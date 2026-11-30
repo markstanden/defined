@@ -44,6 +44,8 @@ function recordingRunner(
     return { runner, calls };
 }
 
+// Why use assertion-in-loop here: both lists express one behaviour — valid
+// names are accepted, invalid names are rejected — and the message names the row.
 test("isValidWorkflowName enforces <namespace>--<verb>[--<target>]", () => {
     // Arrange
     for (const name of [

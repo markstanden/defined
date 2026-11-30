@@ -213,6 +213,8 @@ test("checkMinimums reports multiple failures", () => {
     assert.equal(result.failures.length, 2);
 });
 
+// Why use assertion-in-loop here: all 101 integer minimums are one behaviour
+// (pass iff rate >= minimum/100), and the assertion message names the failing row.
 test("checkMinimums passes at every exact integer minimum", () => {
     // Contract: a metric passes iff rate >= minimum/100. Each rate is the
     // exact decimal a report writes (29% -> "0.29"); as a float, 0.29 * 100 is
@@ -414,6 +416,8 @@ test("write-capable no-fix runs in the repo so the report survives (#65)", async
     assert.match(result.notice ?? "", /90\.0%/u);
 });
 
+// Why use assertion-in-loop here: both report locations are one behaviour
+// (the step finds the report and passes), and the message names the failing row.
 test("passes when coverage meets default 80% minimum", async () => {
     // Arrange
     for (const location of [
@@ -449,6 +453,8 @@ test("passes when coverage meets default 80% minimum", async () => {
     }
 });
 
+// Why use assertion-in-loop here: each scenario is one row of the same
+// line-gate behaviour, and the assertion message names the failing row.
 test("gates line coverage against the minimum", async () => {
     // Arrange
     const SCENARIOS = [

@@ -7,6 +7,9 @@ import { test } from "node:test";
 
 import { formatPercent } from "./coverage.mts";
 
+// Why use assertion-in-loop here: the rows are one behaviour — a round ratio
+// keeps one decimal — and the row's ratio rides the assertion message, so a
+// failure names the failing row.
 test("formatPercent keeps a round percentage at one decimal", () => {
     // Arrange
     const ROUND_RATIOS = [
@@ -20,10 +23,13 @@ test("formatPercent keeps a round percentage at one decimal", () => {
         const shown = formatPercent({ numerator, denominator });
 
         // Assert
-        assert.equal(shown, expected);
+        assert.equal(shown, expected, `${numerator}/${denominator}`);
     }
 });
 
+// Why use assertion-in-loop here: the rows are one behaviour — a ratio just
+// under the next minimum floors instead of rounding up — and the row's ratio
+// rides the assertion message, so a failure names the failing row.
 test("formatPercent floors at four decimals instead of rounding up", () => {
     // Arrange — each ratio is just under a value a rounding formatter would
     // print as meeting the next minimum.
@@ -38,7 +44,7 @@ test("formatPercent floors at four decimals instead of rounding up", () => {
         const shown = formatPercent({ numerator, denominator });
 
         // Assert
-        assert.equal(shown, expected);
+        assert.equal(shown, expected, `${numerator}/${denominator}`);
     }
 });
 

@@ -53,11 +53,18 @@ test("filterEslintFiles keeps lintable extensions and drops the rest", () => {
 });
 
 test("shellQuote wraps the argument and escapes embedded quotes for sh -c", () => {
-    // Act & Assert
-    assert.equal(shellQuote({ arg: "plain.ts" }), "'plain.ts'");
-    // Each ' becomes close-quote, \' and reopen: the classic sed dance.
-    assert.equal(shellQuote({ arg: "it's.ts" }), `'it'\\''s.ts'`);
-    assert.equal(shellQuote({ arg: "a'b'c.ts" }), `'a'\\''b'\\''c.ts'`);
+    // Act
+    const actual = [
+        shellQuote({ arg: "plain.ts" }),
+        // Each ' becomes close-quote, \' and reopen: the classic sed dance.
+        shellQuote({ arg: "it's.ts" }),
+        shellQuote({ arg: "a'b'c.ts" }),
+    ];
+
+    // Assert
+    assert.equal(actual[0], "'plain.ts'");
+    assert.equal(actual[1], `'it'\\''s.ts'`);
+    assert.equal(actual[2], `'a'\\''b'\\''c.ts'`);
 });
 
 test("runEslintStep skips when nothing is lintable", async () => {
@@ -891,6 +898,8 @@ test("every finding is reported without truncation", async () => {
     assert.equal(result.errors?.length, 7);
 });
 
+// Why use assertion-in-loop here: each malformed report is one row of the
+// same fallback behaviour, and the assertion message names the failing row.
 test("unparseable, empty, malformed and warning-only reports fall back", async () => {
     // Arrange
     const dir = await makeTempDir("quality-eslint-fallbacks-");
@@ -1087,9 +1096,9 @@ test("an unchanged scope is served from the eslint cache with no process", async
         ["a.ts", 1],
         ["b.ts", 2],
     ]);
+    const first = lintRunner(findings);
 
     // Act — first run primes the cache and lints both files
-    const first = lintRunner(findings);
     const r1 = await runEslintStep({
         ctx,
         trackedFiles: ["a.ts", "b.ts"],
@@ -1241,16 +1250,29 @@ test("a repo config bypasses the eslint cache", async () => {
     };
     const notes: string[] = [];
 
-    // Act — both runs take the uncached repo-config path
-    for (let run = 0; run < 2; run += 1) {
-        const { runner, calls } = recordingRunner();
-        await runEslintStep({
-            ctx: { ...ctx, notify: (line) => notes.push(line) },
-            trackedFiles: ["eslint.config.mjs", "src/a.ts"],
-            runner,
-        });
-        assert.equal(calls.length, 1, "each run still spawns");
-    }
+    // Arrange — both runs take the uncached repo-config path
+    const first = recordingRunner();
+    const second = recordingRunner();
+
+    // Act
+    await runEslintStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["eslint.config.mjs", "src/a.ts"],
+        runner: first.runner,
+    });
+
+    // Assert
+    assert.equal(first.calls.length, 1, "each run still spawns");
+
+    // Act — second run
+    await runEslintStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["eslint.config.mjs", "src/a.ts"],
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(second.calls.length, 1, "each run still spawns");
 
     // Assert
     assert.deepEqual(notes, [], "no cache metric when bypassed");

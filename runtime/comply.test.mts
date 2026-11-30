@@ -600,6 +600,8 @@ test("runGate_minFailure_keepsDiagnosticsButDropsResults", async () => {
     ]);
 });
 
+// Why use assertion-in-loop here: the loop asserts every timing line the one
+// run emitted, and the message names the line.
 test("runGate_timings_writesDurationsToStderrAndLeavesStdoutAlone", async () => {
     // Arrange
     const printed: string[] = [];
@@ -624,7 +626,7 @@ test("runGate_timings_writesDurationsToStderrAndLeavesStdoutAlone", async () => 
     // stdout is still exactly the one JSON result line.
     assert.deepEqual(printed, ['{"status":"compliant"}']);
     for (const line of notified) {
-        assert.match(line, /^defined: timing .+ \d+ms$/u);
+        assert.match(line, /^defined: timing .+ \d+ms$/u, line);
     }
     const labels = notified.map((line) =>
         line.replace(/^defined: timing /u, "").replace(/ \d+ms$/u, ""),
@@ -702,11 +704,11 @@ test("runGate passes the notify sink only under --timings", async () => {
         return received !== undefined;
     };
 
-    // Act & Assert
-    // Without --timings the cache metrics must stay silent: no notify to steps.
-    assert.equal(await runVerifyWith(false), false);
-    // With --timings the sink reaches the steps.
-    assert.equal(await runVerifyWith(true), true);
+    // Act — run once without --timings and once with it.
+    const received = [await runVerifyWith(false), await runVerifyWith(true)];
+
+    // Assert — the sink reaches the steps only under --timings.
+    assert.deepEqual(received, [false, true]);
 });
 
 test("runExplain_printsOneJsonObjectAndDoesNotExit", async () => {
@@ -771,6 +773,8 @@ test("explainStepIds_coverEveryOrchestratorStep", () => {
     );
 });
 
+// Why use debug-output here: printUsage's captured console output is the
+// assertion subject.
 test("printUsage prints the result-verb usage line with flags", () => {
     // Arrange
     const lines: string[] = [];
@@ -881,6 +885,8 @@ test("runPass_noFix_serialisesStepsSharingAResource", async () => {
     assert.equal(peak, 1, "resource holders never overlap");
 });
 
+// Why use assertion-in-loop here: the loop releases one slot at a time and
+// asserts the bound still holds; the message names the active count.
 test("runPass_noFix_neverExceedsTheConcurrencyBound", async () => {
     // Arrange
     const releases: Array<() => void> = [];
@@ -984,12 +990,11 @@ test("runPass_noFix_keepsStepOrderRegardlessOfCompletionOrder", async () => {
             },
         ],
     });
-    // Resolve the later step first: completion order is second, then first.
+
+    // Assert — the later step completes first; the report keeps step order.
     second.resolve();
     await flushMicrotasks();
     first.resolve();
-
-    // Assert
     const results = await pass;
     assert.deepEqual([...results.keys()], ["first", "second"]);
 });
@@ -1025,12 +1030,12 @@ test("runPass_noFix_emitsTimingsInStepOrder", async () => {
             },
         ],
     });
+
+    // Assert — resolve the later step first, then check the timing order.
     second.resolve();
     await flushMicrotasks();
     first.resolve();
     await pass;
-
-    // Assert
     assert.deepEqual(labels, ["no-fix/first", "no-fix/second"]);
 });
 
@@ -1176,6 +1181,8 @@ test("cancellableRunner_forwardsTheSignalToTheWrappedRunner", async () => {
     assert.equal(seen[0], controller.signal);
 });
 
+// Why use ambient-environment here: the test sets, overrides and restores
+// DEFINED_CONCURRENCY because the env overlay is the behaviour under test.
 test("resolveConcurrency_prefersOverrideThenEnvThenDefault", () => {
     // Arrange
     const previous = process.env.DEFINED_CONCURRENCY;
@@ -1688,6 +1695,8 @@ test("runGate_scan has no selection notice without a file list", async () => {
     assert.equal(parsePrinted(printed).notices, undefined);
 });
 
+// Why use assertion-in-loop here: settleExit mirrors its argument, and the
+// loop covers the one small table of exit codes, each named in the message.
 test("settleExit records the status without ending the process", () => {
     // Arrange — node:test shares this process, so the previous status is
     // restored afterwards rather than leaking a failing status onto the suite.
@@ -1699,7 +1708,11 @@ test("settleExit records the status without ending the process", () => {
             settleExit(exitCode);
 
             // Assert
-            assert.equal(process.exitCode, exitCode);
+            assert.equal(
+                process.exitCode,
+                exitCode,
+                `process.exitCode must be ${exitCode}`,
+            );
         }
     } finally {
         process.exitCode = previous;

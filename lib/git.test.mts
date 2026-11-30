@@ -109,6 +109,8 @@ test("trackedFiles drops deleted files and lists symlinks as themselves", async 
     assert.deepEqual(files.sort(), [".gitignore", "link.sh", "real.sh"]);
 });
 
+// Why use assertion-in-loop here: the loop asserts each entry of the one
+// inventory the call returned, and the failure message names the path.
 test("trackedFiles preserves spaces, quotes, tabs, unicode and newlines", async () => {
     // Arrange
     const root = await makeRepo({ committed: ["with space.sh"] });

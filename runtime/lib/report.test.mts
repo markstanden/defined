@@ -241,6 +241,8 @@ test("renderResult_min_failureKeepsEveryDiagnosticAndDropsResults", () => {
     );
 });
 
+// Why use assertion-in-loop here: the loop covers both fixtures, and each
+// compares the two presentations of the same result, so it is one behaviour.
 test("renderResult_bothPresentations_agreeOnStatus", () => {
     // Arrange
     const clean = buildResult({ steps: [{ id: "node", result: passed({}) }] });
@@ -248,21 +250,29 @@ test("renderResult_bothPresentations_agreeOnStatus", () => {
         steps: [{ id: "node", result: failed({ notice: "bad" }) }],
     });
     for (const result of [clean, dirty]) {
-        // Act & Assert — both presentations agree on the status.
-        const full = JSON.parse(renderResult({ result, presentation: "full" }));
-        const min = JSON.parse(renderResult({ result, presentation: "min" }));
+        // Act
+        const [full, min] = [
+            JSON.parse(renderResult({ result, presentation: "full" })),
+            JSON.parse(renderResult({ result, presentation: "min" })),
+        ];
+
+        // Assert — both presentations agree on the status.
         assert.equal(full.status, min.status);
     }
 });
 
+// Why use assertion-in-loop here: the loop renders one result in each
+// presentation, and each rendering is checked on its own line.
 test("renderResult_output_isOneLineWithNoTrailingWhitespace", () => {
     // Arrange
     const result = buildResult({
         steps: [{ id: "node", result: failed({ notice: "bad" }) }],
     });
     for (const presentation of ["min", "full"] as const) {
-        // Act & Assert — every rendering is one trimmed line.
+        // Act
         const line = renderResult({ result, presentation });
+
+        // Assert — every rendering is one trimmed line.
         assert.equal(line.includes("\n"), false);
         assert.equal(line, line.trim());
     }
@@ -280,9 +290,9 @@ test("mergeRepairErrors_preservesARepairErrorVerifyReadsClean", () => {
 
     // Act
     const steps = mergeRepairErrors({ repair, verify });
-    const node = steps.find((step) => step.id === "node")!;
 
     // Assert
+    const node = steps.find((step) => step.id === "node")!;
     assert.equal(node.result.status, "error");
     assert.equal(node.result.notice, "prettier --write failed");
     // Verification's other steps are untouched.

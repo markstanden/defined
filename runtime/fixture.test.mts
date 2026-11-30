@@ -128,10 +128,13 @@ function isUnsuccessful(result: GateResult, check: string): boolean {
 // registry provider, and flaky egress then fails this e2e for a reason
 // unrelated to the change under test.
 test("the tofu fixture declares no provider and fetches nothing over the network", () => {
+    // Arrange
     const mainTf = brokenFixtureFiles()["main.tf"] ?? "";
 
     // Act & Assert — the fixture source is the subject; nothing to stage.
     assert.match(mainTf, /resource "terraform_data"/u);
+
+    // Act & Assert — and no registry provider is declared.
     assert.doesNotMatch(
         mainTf,
         /required_providers|\bprovider\s+"|\bresource\s+"(?!terraform_data")/u,
@@ -139,6 +142,9 @@ test("the tofu fixture declares no provider and fetches nothing over the network
     );
 });
 
+// Why use assertion-in-loop here: the ecosystem rows are one behaviour — the
+// broken fixture must be picked up in full — and each row's message names the
+// failing ecosystem.
 test(
     "check-only fails read-only on broken code; comply repairs safe findings and stays red for check-only ones",
     { skip: !hasEngine() },
@@ -147,10 +153,10 @@ test(
         const root = await makeTemp();
         try {
             await createBrokenFixture({ root });
-
-            // Act — the read-only pass, baselined by a hash of the tree.
-            // ---- check-only: non-zero, every ecosystem picked up, no writes ----
             const before = hashTree(root);
+
+            // Act — the read-only pass.
+            // ---- check-only: non-zero, every ecosystem picked up, no writes ----
             const checkOnly = await run({
                 cmd: gateShim(),
                 args: ["--check-only", "--full", "--timings"],
@@ -197,12 +203,12 @@ test(
             );
             // The documentation floor must appear in errors: broken docblocks
             // are findings (eslint), never repair output (no autofill).
+            const eslintError = checked.errors?.find(
+                (error) => error.check === "eslint",
+            );
+            assert.ok(eslintError, "an eslint finding must appear in errors");
             assert.ok(
-                checked.errors?.some(
-                    (error) =>
-                        error.check === "eslint" &&
-                        error.rule?.startsWith("jsdoc/"),
-                ),
+                eslintError.rule?.startsWith("jsdoc/") ?? false,
                 "a jsdoc documentation finding must appear in errors",
             );
             assertTreeUntouched(root, before);
@@ -261,6 +267,9 @@ test(
     },
 );
 
+// Why use assertion-in-loop here: the ecosystem rows are one behaviour — scan
+// must pick up the whole broken fixture — and each row's message names the
+// failing ecosystem.
 test(
     "scan reports broken code, skips the bootstrap check, and neither writes nor adopts",
     { skip: !hasEngine() },
@@ -446,6 +455,9 @@ test(
     },
 );
 
+// Why use assertion-in-loop here: both argument variants are one behaviour —
+// the repaired fixture is green either way — and the failure message names the
+// failing variant.
 test(
     "check-only and comply are both green after semantic repair",
     { skip: !hasEngine() },

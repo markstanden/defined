@@ -196,6 +196,8 @@ test("runDotNetStep skips cleanly when no .NET files tracked", async () => {
     assert.equal(calls.length, 0);
 });
 
+// Why use assertion-in-loop here: every recorded call is one returned
+// collection, all of which must end in the scratch directory.
 test("no-fix mode runs restore, format --verify-no-changes, build, test in a scratch workspace", async () => {
     // Arrange
     const repoRoot = await makeDotnetRepo();

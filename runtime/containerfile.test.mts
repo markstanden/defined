@@ -72,8 +72,11 @@ const DOWNLOADS = downloads({ text: await readContainerfile() });
 
 for (const download of DOWNLOADS) {
     test(`verifies the ${download.tool} download before unpacking it`, async () => {
-        // Arrange
+        // Act — read the Containerfile once.
         const text = await readContainerfile();
+
+        // Assert — the verify call precedes the unpack, and both architecture
+        // aliases select that same pin.
         const verified = text.includes(
             `verify "\${${download.tool}_SHA256}" ${download.path}`,
         );
@@ -100,6 +103,9 @@ for (const download of DOWNLOADS) {
     });
 }
 
+// Why use assertion-in-loop here: the loop asserts each tool in the one
+// download table and each architecture in the one pin table; the messages name
+// the tool and variable.
 test("every downloaded tool pins both architectures' sha256", async () => {
     // Arrange
     const pins = await readPins();

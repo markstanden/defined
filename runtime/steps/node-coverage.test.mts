@@ -490,7 +490,7 @@ test("checkMinimums agrees with the exact ratio at every boundary", () => {
             // Assert
             return result.pass === hit * 100 >= minimum * found;
         }),
-        { seed: 20261122, numRuns: 500 },
+        { numRuns: 500 },
     );
 });
 
@@ -530,7 +530,6 @@ test("a failure message never displays the minimum it failed", () => {
             );
             return result.pass === false && shown < minimum;
         }),
-        { seed: 20261130 },
     );
 });
 

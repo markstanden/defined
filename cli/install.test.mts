@@ -198,6 +198,8 @@ const standaloneScript = (fixture: Fixture): string =>
 const installedPath = (fixture: Fixture): string =>
     join(fixture.bin, "defined");
 
+// Why use process-spawn here: the test installs the launcher and then spawns
+// the installed copy, because the baked revision it reports is the behaviour.
 test("installs the launcher and bakes the revision", async () => {
     await withFixture(async (fixture) => {
         // Arrange
@@ -380,6 +382,8 @@ test("the embedded checksum matches cli/defined", async () => {
         .update(await readFile(LAUNCHER))
         .digest("hex");
     const script = await readFile(INSTALL_SH, "utf8");
+
+    // Act
     const match = /^LAUNCHER_SHA256="([0-9a-f]{64})"$/mu.exec(script);
 
     // Assert

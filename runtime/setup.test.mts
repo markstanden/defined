@@ -65,10 +65,10 @@ test("runSetup seeds a pinned .defined.json when the repo has none", async () =>
     try {
         // Act
         await runSetup({ startDir: repo });
-        const raw = await readFile(join(repo, ".defined.json"), "utf8");
-        const config = JSON.parse(raw) as { version?: string };
 
         // Assert
+        const raw = await readFile(join(repo, ".defined.json"), "utf8");
+        const config = JSON.parse(raw) as { version?: string };
         assert.match(
             config.version ?? "",
             /^[0-9a-f]{12}$/u,
@@ -94,9 +94,9 @@ test("runSetup never overwrites an existing .defined.json", async () => {
 
         // Act
         await runSetup({ startDir: repo });
-        const raw = await readFile(join(repo, ".defined.json"), "utf8");
 
         // Assert
+        const raw = await readFile(join(repo, ".defined.json"), "utf8");
         assert.deepEqual(JSON.parse(raw), mine);
     } finally {
         await rm(repo, { recursive: true, force: true });
@@ -112,9 +112,9 @@ test("runSetup preserves pre-existing AGENTS.md content outside the block", asyn
 
         // Act
         await runSetup({ startDir: repo });
-        const agents = await readFile(join(repo, "AGENTS.md"), "utf8");
 
         // Assert
+        const agents = await readFile(join(repo, "AGENTS.md"), "utf8");
         assert.ok(
             agents.startsWith(mine.trimStart().slice(0, "# My Project".length)),
         );
@@ -128,7 +128,6 @@ test("runSetup is idempotent: re-run leaves AGENTS.md byte-identical", async () 
     // Arrange
     const repo = await makeTempRepo();
     try {
-        // Act — the first bootstrap.
         await runSetup({ startDir: repo });
         const first = await readFile(join(repo, "AGENTS.md"), "utf8");
 
@@ -291,12 +290,12 @@ test("runSetup prunes the eslint sidecar exclusion from .git/info/exclude", asyn
 
         // Act
         await runSetup({ startDir: repo });
+
+        // Assert
         const exclude = await readFile(
             join(repo, ".git", "info", "exclude"),
             "utf8",
         );
-
-        // Assert
         assert.equal(
             exclude.split("\n").includes("eslint.config.defined.mjs"),
             false,
@@ -448,28 +447,33 @@ test("checkSetup_weakenedConfigAndEditedSeed_reportsAdvisoryDrift", async () => 
             join(repo, ".defined.json"),
             `${JSON.stringify({ version: "deadbeef", eslint: { disable: true } })}\n`,
         );
-
-        // Act
         await runSetup({ startDir: repo });
         await writeFile(
             join(repo, ".editorconfig"),
             "root = true\nend_of_line = crlf\n",
         );
+
+        // Act
         const check = await checkSetup({ startDir: repo });
 
         // Assert
-        assert.ok(
-            check.drift.some(
-                (notice) =>
-                    notice.kind === "config" &&
-                    notice.message.includes("eslint.disable"),
-            ),
+        const configDrift = check.drift.filter(
+            (notice) => notice.kind === "config",
         );
+        assert.ok(configDrift.length > 0, "a config drift notice is reported");
         assert.ok(
-            check.drift.some(
-                (notice) =>
-                    notice.kind === "seeded" && notice.file === ".editorconfig",
+            configDrift.some((notice) =>
+                notice.message.includes("eslint.disable"),
             ),
+            "the config drift notice names eslint.disable",
+        );
+        const seededDrift = check.drift.filter(
+            (notice) => notice.kind === "seeded",
+        );
+        assert.ok(seededDrift.length > 0, "a seeded drift notice is reported");
+        assert.ok(
+            seededDrift.some((notice) => notice.file === ".editorconfig"),
+            "the seeded drift notice names .editorconfig",
         );
     } finally {
         await rm(repo, { recursive: true, force: true });
@@ -480,8 +484,9 @@ test("checkSetup_bootstrappedRepoWithoutOverrides_reportsNoDrift", async () => {
     // Arrange
     const repo = await makeTempRepo();
     try {
-        // Act
         await runSetup({ startDir: repo });
+
+        // Act
         const check = await checkSetup({ startDir: repo });
 
         // Assert

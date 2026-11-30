@@ -155,15 +155,15 @@ test("writeMarkedBlock replaces only marked lines on re-run, preserving neighbou
 });
 
 test("writeMarkedBlock is idempotent: a second run leaves the file byte-identical", async () => {
-    // Arrange
+    // Arrange — install once, then capture the bytes.
     const root = await makeTempTree();
     try {
         const target = join(root, "AGENTS.md");
         await writeFile(target, `# Project\n\n${BLOCK}\nabove all, be kind.\n`);
-
-        // Act — installed twice in a row
         await writeMarkedBlock({ filePath: target, block: BLOCK });
         const first = await readFile(target, "utf8");
+
+        // Act — install a second time.
         await writeMarkedBlock({ filePath: target, block: BLOCK });
 
         // Assert
@@ -225,7 +225,6 @@ test("a rewrite replaces only the marked span and stays idempotent", async () =>
                 await rm(root, { recursive: true, force: true });
             }
         }),
-        { seed: 20261129 },
     );
 });
 
@@ -260,6 +259,8 @@ test("readContentsOrEmpty returns empty string for a missing file", async () => 
     }
 });
 
+// Why use assertion-in-loop here: the loop walks one table of states, and each
+// row's name is the assertion message, so a failure names the case.
 test("checkMarkedBlock reports absent, present, drift or corrupt", async () => {
     // Arrange — one row per state: no file, the block verbatim, a body that has
     // moved on, and an end marker with no start. The absent row must run first.
