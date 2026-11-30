@@ -45,6 +45,18 @@ test("buildResult_cleanRun_isCompliantWithEveryCheckResult", () => {
     assert.deepEqual(result.errors, []);
 });
 
+test("buildResult_withoutAnAgentsOptIn_emitsNoAgentsError", () => {
+    // Act
+    const result = buildResult({
+        setup: { files: [], agents: undefined, drift: [] },
+        steps: [],
+    });
+
+    // Assert
+    assert.equal(result.results.bootstrap, "pass");
+    assert.deepEqual(result.errors, []);
+});
+
 test("buildResult_failingStep_carriesFindingWithCheckAndMessage", () => {
     // Act
     const result = buildResult({

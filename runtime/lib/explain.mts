@@ -127,6 +127,19 @@ function eslintOwner(ctx: OwnerContext): Owner {
 }
 
 /**
+ * Bootstrap ownership: the gate owns the install mechanism, while the
+ * selection of artefacts is the consumer's opt-in `.defined.json seed`.
+ */
+function bootstrapOwner(ctx: OwnerContext): Owner {
+    return ctx.config.seed !== undefined
+        ? { side: "consumer", detail: ".defined.json seed" }
+        : {
+              side: "n/a",
+              detail: "installs nothing unless .defined.json seed names it",
+          };
+}
+
+/**
  * Purity ownership: the image owns the rules and the pinned parser, while the
  * selection itself is the consumer's opt-in `.defined.json purity` object.
  */
@@ -245,13 +258,7 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
     workflow: {
         kind: "step",
         docRel: "naming.md",
-        owner: (ctx) =>
-            ctx.config.workflow?.disable === true
-                ? { side: "consumer", detail: ".defined.json workflow.disable" }
-                : {
-                      side: "house",
-                      detail: "standards/workflows/defined--verify.yml",
-                  },
+        owner: house("image toolchain (actionlint, zizmor, gitleaks)"),
     },
     tofu: {
         kind: "step",
@@ -268,8 +275,8 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
     bootstrap: {
         kind: "step",
         docRel: "dependabot.md",
-        notice: "seeds house defaults and manages the workflow + AGENTS block; see the README adoption section",
-        owner: house("seeded defaults + managed files (README)"),
+        notice: "installs only what .defined.json seed opts into, and keeps each copy at the gate's; see the README adoption section",
+        owner: bootstrapOwner,
     },
 };
 

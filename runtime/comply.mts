@@ -4,12 +4,11 @@
 // Public surface:
 //   defined comply [--min|--full] [--timings]   bootstrap → repair (fix) pass
 //                                   → fresh verify (no-fix) pass → JSON result.
-//   defined verify [--min|--full] [--timings]   managed-artifact check (never
+//   defined verify [--min|--full] [--timings]   opted-in artefact check (never
 //                                   writes) → complete no-fix pass → JSON result.
 //   defined scan [--min|--full] [--timings]     complete no-fix pass with the
 //                                   bootstrap check skipped: never adopts, so
-//                                   no seeded files, managed workflow or AGENTS
-//                                   block are written or demanded.
+//                                   no gate artefact is written or demanded.
 // `comply` holds a per-checkout lock for the whole flow, so a second invocation
 // on the same checkout reports `busy` instead of racing the same files (#75);
 // read-only `verify` and `scan` take no lock.
@@ -1043,11 +1042,11 @@ async function runComply({
     notify?: (line: string) => void;
 }): Promise<GateResult> {
     await measure(timings, "setup", () => runSetupFn({ startDir: repoRoot }));
-    // Bootstrap writes .editorconfig, Directory.Build.props, .gitattributes,
-    // AGENTS.md and a pinned .defined.json — files the pre-bootstrap
-    // snapshot (taken in main()) cannot contain. Re-fetch so both passes
-    // judge the repo as it exists after setup; otherwise the node step's
-    // prettier file list never sees the gate's own seeded files.
+    // Bootstrap writes the artefacts `.defined.json` seed names plus a pinned
+    // .defined.json — files the pre-bootstrap snapshot (taken in main())
+    // cannot contain. Re-fetch so both passes judge the repo as it exists
+    // after setup; otherwise the node step's prettier file list never sees
+    // the gate's own installed files.
     const scope = (await configContext({ repoRoot })).scope;
     const filesAfterSetup = await trackedFilesFn({ repoRoot });
     const repair = await measure(timings, "fix pass", () =>
@@ -1079,10 +1078,10 @@ async function runComply({
             notify,
         }),
     );
-    // Report any gate-owned bootstrap artifact still out of line after setup
-    // (the managed workflow and AGENTS block are brought to the gate copy; a
-    // seeded default the repo owns is never gated) through the same canonical
-    // result as the step findings — never a raw stack. A repair that failed
+    // Report any opted-in bootstrap artefact still out of line after setup
+    // (each is brought to the gate copy; an unopted file is never read or
+    // gated) through the same canonical result as the step findings — never a
+    // raw stack. A repair that failed
     // while mutating is folded in so it cannot hide behind green verification.
     const setup = await checkSetupFn({ startDir: repoRoot });
     return buildResult({

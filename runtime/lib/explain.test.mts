@@ -216,6 +216,31 @@ test("explainTopic_bootstrap_routesToTheDependabotDoc", async () => {
     assert.equal(e.doc, "standards/dependabot.md");
 });
 
+test("explainTopic_bootstrap_reportsTheSeedOptIn", async () => {
+    // Act — a declared seed delegates ownership of the artefacts to the repo.
+    const chose = await explainTopic({
+        topic: "bootstrap",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: { version: "", seed: ["dotnetProps"] },
+        }),
+    });
+
+    // Assert
+    assert.equal(chose.owner.side, "consumer");
+    assert.equal(chose.owner.detail, ".defined.json seed");
+
+    // Act — with no seed the gate installs nothing.
+    const idle = await explainTopic({
+        topic: "bootstrap",
+        repoRoot: "/repo",
+        deps: fakeDeps(),
+    });
+
+    // Assert
+    assert.equal(idle.owner.side, "n/a");
+});
+
 test("explainTopic_unknownTopic_throwsAConciseError", async () => {
     // Act & Assert
     await assert.rejects(
