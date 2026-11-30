@@ -25,36 +25,53 @@ test("filterTofuFiles finds .tf files", () => {
     );
 });
 
-test("tfDirectories reduces to the top-most module dirs", () => {
-    // Act & Assert
-    // Root only.
-    assert.deepEqual(tfDirectories({ files: ["main.tf", "b.tf"] }), ["."]);
-    // A single nested module, no root .tf.
-    assert.deepEqual(
-        tfDirectories({
-            files: ["infrastructure/main.tf", "infrastructure/variables.tf"],
-        }),
-        ["infrastructure"],
-    );
-    // Root and a nested module are separate modules; a deeper module under the
-    // nested one is dropped (its parent already covers it).
-    assert.deepEqual(
-        tfDirectories({
-            files: [
-                "main.tf",
-                "infrastructure/main.tf",
-                "infrastructure/modules/vnet/main.tf",
-            ],
-        }),
-        [".", "infrastructure"],
-    );
-    // Sibling modules are both kept, sorted.
-    assert.deepEqual(tfDirectories({ files: ["b/main.tf", "a/main.tf"] }), [
-        "a",
-        "b",
-    ]);
-    // Nothing to do.
-    assert.deepEqual(tfDirectories({ files: ["a.sh"] }), []);
+test("tfDirectories returns the root for root files", () => {
+    // Act
+    const dirs = tfDirectories({ files: ["main.tf", "b.tf"] });
+
+    // Assert
+    assert.deepEqual(dirs, ["."]);
+});
+
+test("tfDirectories returns a single nested module", () => {
+    // Act
+    const dirs = tfDirectories({
+        files: ["infrastructure/main.tf", "infrastructure/variables.tf"],
+    });
+
+    // Assert
+    assert.deepEqual(dirs, ["infrastructure"]);
+});
+
+test("tfDirectories drops a module covered by its parent", () => {
+    // Act
+    const dirs = tfDirectories({
+        files: [
+            "main.tf",
+            "infrastructure/main.tf",
+            "infrastructure/modules/vnet/main.tf",
+        ],
+    });
+
+    // Assert — the root and the nested module are separate; the deeper module
+    // under the nested one is dropped.
+    assert.deepEqual(dirs, [".", "infrastructure"]);
+});
+
+test("tfDirectories keeps sibling modules sorted", () => {
+    // Act
+    const dirs = tfDirectories({ files: ["b/main.tf", "a/main.tf"] });
+
+    // Assert
+    assert.deepEqual(dirs, ["a", "b"]);
+});
+
+test("tfDirectories returns nothing without .tf files", () => {
+    // Act
+    const dirs = tfDirectories({ files: ["a.sh"] });
+
+    // Assert
+    assert.deepEqual(dirs, []);
 });
 
 const moduleDir = fc
@@ -85,7 +102,6 @@ test("tfDirectories covers every module file's directory", () => {
                 return dirs.some((entry) => coversDir(entry, dir));
             });
         }),
-        { seed: 20261124 },
     );
 });
 
@@ -105,7 +121,6 @@ test("tfDirectories returns no directory that contains another", () => {
                 ),
             );
         }),
-        { seed: 20261125 },
     );
 });
 
@@ -123,7 +138,6 @@ test("tfDirectories returns its directories in ascending codepoint order", () =>
                 (dir, index) => index === 0 || dirs[index - 1]! < dir,
             );
         }),
-        { seed: 20261126 },
     );
 });
 
@@ -142,7 +156,6 @@ test("tfDirectories is independent of the file list order", () => {
             // Assert
             return forward.join("\n") === backward.join("\n");
         }),
-        { seed: 20261127 },
     );
 });
 

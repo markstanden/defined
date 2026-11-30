@@ -7,23 +7,29 @@ import { test } from "node:test";
 import { isAtLeastFloor, raiseFloor } from "./severities.mts";
 
 test("values at or above the floor pass", () => {
-    // Act & Assert
-    assert.equal(isAtLeastFloor({ value: "warning", floor: "warning" }), true);
+    // Act
+    const atFloor = isAtLeastFloor({ value: "warning", floor: "warning" });
+
+    // Assert
+    assert.equal(atFloor, true);
     assert.equal(isAtLeastFloor({ value: "error", floor: "warning" }), true);
 });
 
 test("values below the floor fail", () => {
-    // Act & Assert
-    assert.equal(isAtLeastFloor({ value: "info", floor: "warning" }), false);
+    // Act
+    const belowFloor = isAtLeastFloor({ value: "info", floor: "warning" });
+
+    // Assert
+    assert.equal(belowFloor, false);
     assert.equal(isAtLeastFloor({ value: "style", floor: "error" }), false);
 });
 
 test("raiseFloor keeps the stricter of two floors", () => {
-    // Act & Assert
-    assert.equal(
-        raiseFloor({ current: "warning", requested: "error" }),
-        "error",
-    );
+    // Act
+    const raised = raiseFloor({ current: "warning", requested: "error" });
+
+    // Assert
+    assert.equal(raised, "error");
     assert.equal(raiseFloor({ current: "error", requested: "info" }), "error");
     assert.equal(
         raiseFloor({ current: "warning", requested: "warning" }),
@@ -37,6 +43,8 @@ test("unknown severities throw instead of ranking as zero", () => {
         () => isAtLeastFloor({ value: "catastrophic", floor: "error" }),
         /unknown severity/u,
     );
+
+    // Assert
     assert.throws(
         () => raiseFloor({ current: "error", requested: "nope" }),
         /unknown severity/u,

@@ -117,10 +117,8 @@ interface StepInput {
     checkFiles: string[];
     /**
      * `scan --files` only: the named files, already validated against the git
-     * inventory. Scoped steps receive them through `checkFiles`; the
-     * test-hygiene step also reads this list for its review tier, so the
-     * reviewer judges exactly the named files. Untracked paths are read from
-     * the working tree.
+     * inventory. Scoped steps receive them through `checkFiles`; the purity
+     * step also reads this list to lint exactly the named files.
      */
     reviewFiles?: readonly string[];
     /** Shared scratch box: the write-capable steps (node/dotnet families, tofu) work in /tmp for no-fix (findings #10, #20; issue #43). */
@@ -283,11 +281,10 @@ const STEPS: Step[] = [
         // is the only judge.
         id: "test-hygiene",
         scoped: true,
-        run: ({ mode, repoRoot, checkFiles, reviewFiles }) =>
+        run: ({ mode, repoRoot, checkFiles }) =>
             runTestHygieneStep({
                 ctx: { mode, repoRoot },
                 trackedFiles: checkFiles,
-                ...(reviewFiles === undefined ? {} : { reviewFiles }),
             }),
     },
     {

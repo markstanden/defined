@@ -6,11 +6,14 @@
 // the reviewer's judgement.
 //
 // Public surface:
-//   reviewTestSources(sources, { review }) — findings for the named sources;
-//     `review: true` adds the review-tier leads (`scan --files` only)
-//   ALWAYS_ON_RULES — the always-on defect ids every surface reports
-//   REVIEW_RULES — the review-tier lead ids a named-file pass also reports
-//   LEAD_RULES — the Bucket C intent leads the gate never owns
+//   reviewTestSources(sources) — every finding for the named sources
+//   DEFECT_RULES — defects: a test that silently does not run, assert or fail;
+//     no escape, on any surface
+//   SUPPRESSIBLE_RULES — rules with a why-note escape; they fail every surface
+//   INTENT_LEAD_RULES — the Bucket C intent leads the gate never emits
+//
+// One gate: `verify`, `comply` and `scan` report the same rule set. A caller
+// chooses scope (which files), never rules.
 //
 // The focused-declaration pair is the first rule family. `focused-test` reads a
 // focused modifier on a test call (`it.only`, `test.only`, `specify.only`);
@@ -29,7 +32,7 @@
 // `DynamicData` runs zero cases and reports green. A JS `it.each` empty table
 // is not read yet.
 //
-// Review tier (`scan --files` only): the determinism family reads ambient
+// Suppressible rules: the determinism family reads ambient
 // state and real I/O in a declaration's masked body — clock, sleep, random,
 // environment, locale, network, filesystem, process spawn, debug output. The
 // structure pair reads phase labels out of the body's comments (`Arrange`,
@@ -45,13 +48,13 @@
 // (`compound-assertion`). An else-if chain fires both conditional and
 // else-branch rules, as the scanner does.
 //
-// A review lead is suppressed by a why-note in the contiguous comment block
-// above its declaration (`lib/test-review/suppression.mts` owns the grammar):
-// `Why use <rule-id> here: <reason>`. A note naming an unknown or wrong-case
-// id, an always-on defect, or giving a vacuous reason is itself a finding
+// A suppressible rule is silenced by a why-note in the contiguous comment
+// block above its declaration (`lib/test-review/suppression.mts` owns the
+// grammar): `Why use <rule-id> here: <reason>`. A note naming an unknown or
+// wrong-case id, a defect, or giving a vacuous reason is itself a finding
 // (`suppression-note`) and suppresses nothing; a note naming an intent lead is
-// accepted and inert. Notes are read in review mode only, so `verify` and
-// `comply` never see one and an always-on defect has no escape.
+// accepted and inert. Notes are read on every surface, so a defect has no
+// escape anywhere.
 //
 // `literal-tautology` reads each declaration's masked body: a comparison of a
 // literal with itself, or an expression with itself, cannot fail for any input.
@@ -59,7 +62,7 @@
 // comment never runs, so nothing is checked at that point. The oracle's rules
 // for other stacks (PHPUnit, Python) land with those declaration layers.
 //
-// `unrouted-property-seed` (review tier) reads a property test's seed, which
+// `unrouted-property-seed` reads a property test's seed, which
 // freezes the run when it is a literal. It reports a numeric `seed:` literal in
 // an `fc.assert` options object — an identifier or call is not a literal — a
 // C# `Replay = "<literal>"` with no `$` interpolation, which freezes and never
@@ -75,7 +78,7 @@
 // string`/`static readonly string` literal; an identifier the file does not
 // define is left alone.
 //
-// `property-canary-missing` (review tier) reads the declarations: a class that
+// `property-canary-missing` reads the declarations: a class that
 // holds `[Property]` laws but no
 // `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact has laws nothing
 // proved able to fail. The check is class-scoped because one canary guards a
@@ -83,9 +86,9 @@
 // why-note, because the gate can see the class's canary list but not whether
 // the canary proves the law.
 //
-// `misplaced-property` (review tier) reads the same declarations: a law in a
+// `misplaced-property` reads the same declarations: a law in a
 // class not named `<Subject>PropertyTests` belongs beside the examples, in its
-// own law class. `unregistered-property-arbitrary` (review tier) reports a law
+// own law class. `unregistered-property-arbitrary` reports a law
 // that registers no `Arbitrary` at the method or its class, a law that builds
 // its generator in the body (`Prop.ForAll`), and an assembly-level `Properties`
 // registration; a registered arbitrary is the whole point, because FsCheck's
@@ -166,8 +169,8 @@ import {
     readEnvironmentVariables,
 } from "./opencollection.mts";
 
-/** The rule ids the always-on pass can report. */
-export const ALWAYS_ON_RULES = [
+/** The defect ids: a test that silently does not run, assert or fail. No escape. */
+export const DEFECT_RULES = [
     "focused-test",
     "focused-suite",
     "theory-without-data",
@@ -181,17 +184,17 @@ export const ALWAYS_ON_RULES = [
     "hardcoded-host",
     "plaintext-credential",
     "unlabelled-secret-var",
+    "suppression-note",
 ] as const;
 
-/** The review-tier lead ids `scan --files` reports and a note can suppress. */
-export const REVIEW_RULES = [
+/** The rule ids a why-note can suppress; they fail every surface. */
+export const SUPPRESSIBLE_RULES = [
     "missing-structure",
     "multi-statement-act",
     "compound-assertion",
     "conditional-assertion",
     "assertion-in-loop",
     "else-branch-assertion",
-    "suppression-note",
     "ambient-clock",
     "sleep",
     "randomness",
@@ -207,8 +210,8 @@ export const REVIEW_RULES = [
     "unregistered-property-arbitrary",
 ] as const;
 
-/** The Bucket C intent leads the gate reports and never owns. */
-export const LEAD_RULES = [
+/** The Bucket C intent lead ids the engine never emits; a note naming one is inert. */
+export const INTENT_LEAD_RULES = [
     "identical-body-shape",
     "single-row-parameterised",
     "literal-expectation",
@@ -220,17 +223,17 @@ export const LEAD_RULES = [
     "legacy-bru-present",
 ] as const;
 
-/** One always-on test-hygiene rule id. */
-export type AlwaysOnRule = (typeof ALWAYS_ON_RULES)[number];
+/** One defect rule id. */
+export type DefectRule = (typeof DEFECT_RULES)[number];
 
-/** One review-tier lead id. */
-export type ReviewRule = (typeof REVIEW_RULES)[number];
+/** One suppressible rule id. */
+export type SuppressibleRule = (typeof SUPPRESSIBLE_RULES)[number];
 
 /** One Bucket C intent lead id. */
-export type LeadRule = (typeof LEAD_RULES)[number];
+export type IntentLeadRule = (typeof INTENT_LEAD_RULES)[number];
 
 /** Any rule id the engine knows. */
-export type TestHygieneRule = AlwaysOnRule | ReviewRule | LeadRule;
+export type TestHygieneRule = DefectRule | SuppressibleRule | IntentLeadRule;
 
 /** One source file the rule engine reads. */
 export interface TestReviewSource {
@@ -240,7 +243,7 @@ export interface TestReviewSource {
     readonly content: string;
 }
 
-/** One always-on finding, shaped for a step diagnostic. */
+/** One test-hygiene finding, shaped for a step diagnostic. */
 export interface TestHygieneFinding {
     /** The rule that fired. */
     readonly rule: TestHygieneRule;
@@ -252,16 +255,16 @@ export interface TestHygieneFinding {
     readonly message: string;
 }
 
-/** One declaration with the review rules its why-notes suppress. */
+/** One declaration with the suppressible rules its why-notes silence. */
 interface ReviewedDeclaration {
     readonly declaration: TestDeclaration;
     readonly suppressed: ReadonlySet<string>;
 }
 
-/** Tier membership as exact-case sets, so a wrong-case id is not a rule. */
-const ALWAYS_ON_IDS: ReadonlySet<string> = new Set(ALWAYS_ON_RULES);
-const REVIEW_IDS: ReadonlySet<string> = new Set(REVIEW_RULES);
-const LEAD_IDS: ReadonlySet<string> = new Set(LEAD_RULES);
+/** Rule class membership as exact-case sets, so a wrong-case id is not a rule. */
+const DEFECT_IDS: ReadonlySet<string> = new Set(DEFECT_RULES);
+const SUPPRESSIBLE_IDS: ReadonlySet<string> = new Set(SUPPRESSIBLE_RULES);
+const INTENT_LEAD_IDS: ReadonlySet<string> = new Set(INTENT_LEAD_RULES);
 
 /** One suppression-note fault at the note's line. */
 function noteFault({
@@ -278,10 +281,10 @@ function noteFault({
 
 /**
  * The notes above one declaration, split into the rules they suppress and the
- * faults they carry. A note naming an always-on defect, an unknown id or a
- * vacuous reason suppresses nothing and reports at its own line; a note naming
- * a review id suppresses that rule for this declaration; a note naming an
- * intent lead is accepted and inert.
+ * faults they carry. A note naming a defect, an unknown id or a vacuous reason
+ * suppresses nothing and reports at its own line; a note naming a suppressible
+ * rule suppresses that rule for this declaration; a note naming an intent lead
+ * is accepted and inert.
  */
 function readSuppressions({
     file,
@@ -300,17 +303,17 @@ function readSuppressions({
             continue;
         }
         const rule = resolveRule(note.rule);
-        if (ALWAYS_ON_IDS.has(rule)) {
+        if (DEFECT_IDS.has(rule)) {
             faults.push(
                 noteFault({
                     file,
                     line: entry.line,
-                    message: `suppression note for "${note.rule}" tries to suppress an always-on defect: always-on defects have no escape`,
+                    message: `suppression note for "${note.rule}" tries to suppress a defect: defects have no escape`,
                 }),
             );
             continue;
         }
-        if (!REVIEW_IDS.has(rule) && !LEAD_IDS.has(rule)) {
+        if (!SUPPRESSIBLE_IDS.has(rule) && !INTENT_LEAD_IDS.has(rule)) {
             faults.push(
                 noteFault({
                     file,
@@ -330,7 +333,7 @@ function readSuppressions({
             );
             continue;
         }
-        if (REVIEW_IDS.has(rule)) {
+        if (SUPPRESSIBLE_IDS.has(rule)) {
             suppressed.add(rule);
         }
     }
@@ -425,7 +428,7 @@ function skippedFindings({
  * consequence is the doctrine's wording, not a verdict.
  */
 const DETERMINISM_RULES: ReadonlyArray<{
-    readonly rule: ReviewRule;
+    readonly rule: SuppressibleRule;
     readonly pattern: RegExp;
     readonly subject: string;
     readonly consequence: string;
@@ -871,7 +874,7 @@ function propertySeedFindings({
     masked: string;
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
-    const rule: ReviewRule = "unrouted-property-seed";
+    const rule: SuppressibleRule = "unrouted-property-seed";
     const raw = source.content;
     const matches = [
         ...(source.path.endsWith(".cs")
@@ -1037,7 +1040,7 @@ function unregisteredArbitraryFindings({
     masked: string;
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
-    const rule: ReviewRule = "unregistered-property-arbitrary";
+    const rule: SuppressibleRule = "unregistered-property-arbitrary";
     const findings: TestHygieneFinding[] = [];
     for (const { declaration, suppressed } of entries) {
         if (declaration.property !== true || suppressed.has(rule)) {
@@ -1886,7 +1889,7 @@ function assertionFinding({
 }: {
     declaration: TestDeclaration;
     body: string;
-    rule: ReviewRule;
+    rule: SuppressibleRule;
     match: { index: number; evidence: string };
     message: (evidence: string) => string;
 }): TestHygieneFinding {
@@ -2075,6 +2078,12 @@ function structureFindings({
             ) {
                 return [];
             }
+            // A statement-free body has no phases to label; a missing
+            // assertion is `no-assertions`' finding, not a structure fault.
+            const inner = declaration.maskedBody.slice(1, -1);
+            if (!inner.split("\n").some((line) => line.trim() !== "")) {
+                return [];
+            }
             const labels = labelLines(declaration.body);
             const found = phasesFound(labels);
             return [
@@ -2092,10 +2101,7 @@ function structureFindings({
 }
 
 /** All findings from one source, in line order. */
-function sourceFindings(
-    source: TestReviewSource,
-    { review }: { review: boolean },
-): TestHygieneFinding[] {
+function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
     const masked = maskTestSource(source.content);
     const declarations = scanTestDeclarations({
         path: source.path,
@@ -2140,21 +2146,17 @@ function sourceFindings(
         ...noAssertionFindings({ source, declarations }),
         ...unawaitedAssertionFindings({ source, declarations }),
         ...swallowedExceptionFindings({ source, declarations }),
-        ...(review
-            ? [
-                  ...suppressions.flatMap((entry) => entry.faults),
-                  ...structureFindings({ entries }),
-                  ...conditionalAssertionFindings({ entries }),
-                  ...loopAssertionFindings({ entries }),
-                  ...elseBranchFindings({ entries }),
-                  ...compoundAssertionFindings({ entries }),
-                  ...determinismFindings({ source, entries }),
-                  ...propertySeedFindings({ source, masked, entries }),
-                  ...canaryFindings({ source, entries }),
-                  ...misplacedPropertyFindings({ source, entries }),
-                  ...unregisteredArbitraryFindings({ source, masked, entries }),
-              ]
-            : []),
+        ...suppressions.flatMap((entry) => entry.faults),
+        ...structureFindings({ entries }),
+        ...conditionalAssertionFindings({ entries }),
+        ...loopAssertionFindings({ entries }),
+        ...elseBranchFindings({ entries }),
+        ...compoundAssertionFindings({ entries }),
+        ...determinismFindings({ source, entries }),
+        ...propertySeedFindings({ source, masked, entries }),
+        ...canaryFindings({ source, entries }),
+        ...misplacedPropertyFindings({ source, entries }),
+        ...unregisteredArbitraryFindings({ source, masked, entries }),
     ];
 }
 
@@ -2179,16 +2181,12 @@ function compareFindings(
  * Run the rule set over the named sources.
  *
  * @param sources Files to read, already read from disk by the caller.
- * @param options the parameter object
- * @param options.review `true` adds the review-tier leads; every other
- *   surface reports the always-on defects only.
  * @returns Findings ordered by file, line and rule.
  */
 export function reviewTestSources(
     sources: readonly TestReviewSource[],
-    { review = false }: { readonly review?: boolean } = {},
 ): TestHygieneFinding[] {
     return sources
-        .flatMap((source) => sourceFindings(source, { review }))
+        .flatMap((source) => sourceFindings(source))
         .sort(compareFindings);
 }

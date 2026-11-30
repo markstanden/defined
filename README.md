@@ -88,7 +88,7 @@ declares them. With no config those steps report `skip`; `scan` runs the
 gate's own lint/scan checks only.
 
 `scan` accepts `--files <paths…>` to narrow the content checks to the named
-files, for a review pass over what you just changed:
+files, for a focused pass over what you just changed:
 
 ```bash
 defined scan --files src/order.ts tests/order.test.ts
@@ -96,16 +96,17 @@ defined scan --files src/order.ts tests/order.test.ts
 
 The named files replace `scope.include` for that run and are handed to the
 seven content steps (`node`, `eslint`, `purity`, `test-hygiene`, `shell`,
-`yaml`, `tofu`); `test-hygiene` also runs its review tier over exactly those
-files. `tofu` format-checks the named `.tf` files but runs `tflint` and
-`validate` per module directory, so those phases can name an unnamed sibling
-`.tf` file. Every other step still judges the whole repository: `dotnet`,
-`dotnet-coverage`, `naming`, `node-checks`, `node-coverage` and `workflow`
-(actionlint, zizmor, gitleaks). The report carries a `selection` notice naming
-those steps, because the exit code keeps its whole-repository meaning: a
-narrowed run can still fail, or pass, on files you did not name. A path must be
-in the git scope (tracked, or untracked and not ignored); one that is not is a
-usage error, so a typo or an ignored file never silently narrows the run.
+`yaml`, `tofu`); every step reports the same rule set as `verify`, so a
+narrowed pass is the full gate over fewer files. `tofu` format-checks the named
+`.tf` files but runs `tflint` and `validate` per module directory, so those
+phases can name an unnamed sibling `.tf` file. Every other step still judges the
+whole repository: `dotnet`, `dotnet-coverage`, `naming`, `node-checks`,
+`node-coverage` and `workflow` (actionlint, zizmor, gitleaks). The report
+carries a `selection` notice naming those steps, because the exit code keeps
+its whole-repository meaning: a narrowed run can still fail, or pass, on files
+you did not name. A path must be in the git scope (tracked, or untracked and
+not ignored); one that is not is a usage error, so a typo or an ignored file
+never silently narrows the run.
 
 `scan` needs an image that knows the verb: an unpinned repo rides `latest`
 (always current), while a repo pinned to an older gate image reports that
@@ -758,7 +759,7 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/testing/unit-testing.md`](standards/testing/unit-testing.md) — C#/xUnit testing patterns (reviewer guidance)
 - [`standards/testing/property-testing.md`](standards/testing/property-testing.md) — the readable C#/FsCheck property shape: law, generator and shrinker, seed ledger, canary and file layout
 - [`standards/testing/node-testing.md`](standards/testing/node-testing.md) — Node/TypeScript testing + module conventions (reviewer guidance)
-- [`standards/testing/test-review.md`](standards/testing/test-review.md) — test-hygiene rule ids, the always-on and review tiers, and the suppression grammar
+- [`standards/testing/test-review.md`](standards/testing/test-review.md) — test-hygiene rule ids, defects versus why-note rules, and the suppression grammar
 - [`standards/node-eslint.md`](standards/node-eslint.md) — the house ESLint step: what it owns, how to override, the v1→v2 growth plan
 - [`standards/node-purity.md`](standards/node-purity.md) — the opt-in purity/CQS step: rule and exception table, supported grammar and limits
 - [`standards/documentation.md`](standards/documentation.md) — the API-documentation doctrine and the durable knowledge-doc convention

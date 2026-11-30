@@ -26,11 +26,11 @@ test("CONSUMER_ESLINT_CONFIGS is the flat-config name set", () => {
 });
 
 test("hasConsumerEslintConfig finds a root config of any flat-config name", () => {
-    // Act & Assert — one root config of each flat-config name.
-    assert.equal(
-        hasConsumerEslintConfig({ files: ["eslint.config.mjs"] }),
-        true,
-    );
+    // Act
+    const mjs = hasConsumerEslintConfig({ files: ["eslint.config.mjs"] });
+
+    // Assert — one root config of each flat-config name.
+    assert.equal(mjs, true);
     assert.equal(
         hasConsumerEslintConfig({
             files: ["eslint.config.ts", "src/a.ts"],
@@ -40,11 +40,13 @@ test("hasConsumerEslintConfig finds a root config of any flat-config name", () =
 });
 
 test("hasConsumerEslintConfig ignores nested configs and the example sidecar", () => {
-    // Act & Assert — a nested config and the example sidecar are both ignored.
-    assert.equal(
-        hasConsumerEslintConfig({ files: ["packages/x/eslint.config.mjs"] }),
-        false,
-    );
+    // Act
+    const nested = hasConsumerEslintConfig({
+        files: ["packages/x/eslint.config.mjs"],
+    });
+
+    // Assert — a nested config and the example sidecar are both ignored.
+    assert.equal(nested, false);
     assert.equal(
         hasConsumerEslintConfig({ files: [ESLINT_EXAMPLE_NAME] }),
         false,
@@ -52,10 +54,12 @@ test("hasConsumerEslintConfig ignores nested configs and the example sidecar", (
 });
 
 test("hasConsumerEslintConfig is false with no config", () => {
-    // Act & Assert — no config at all, and an empty file list.
-    assert.equal(
-        hasConsumerEslintConfig({ files: ["package.json", "src/a.ts"] }),
-        false,
-    );
+    // Act
+    const unrelatedFiles = hasConsumerEslintConfig({
+        files: ["package.json", "src/a.ts"],
+    });
+
+    // Assert — no config at all, and an empty file list.
+    assert.equal(unrelatedFiles, false);
     assert.equal(hasConsumerEslintConfig({ files: [] }), false);
 });

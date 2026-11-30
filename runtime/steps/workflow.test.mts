@@ -689,10 +689,15 @@ test("parseIgnoredPaths keeps ignored dirs and files, drops other entries", () =
 });
 
 test("escapeRegexPath escapes regex metacharacters", () => {
-    // Act & Assert
-    assert.equal(escapeRegexPath("src/App.Core/bin/"), "src/App\\.Core/bin/");
-    assert.equal(escapeRegexPath(".env"), "\\.env");
-    assert.equal(escapeRegexPath("a+b"), "a\\+b");
+    // Act
+    const escaped = [
+        escapeRegexPath("src/App.Core/bin/"),
+        escapeRegexPath(".env"),
+        escapeRegexPath("a+b"),
+    ];
+
+    // Assert
+    assert.deepEqual(escaped, ["src/App\\.Core/bin/", "\\.env", "a\\+b"]);
 });
 
 test("an escaped path is a regex matching exactly that literal", () => {
@@ -738,7 +743,6 @@ test("an escaped path is a regex matching exactly that literal", () => {
                 pattern.test(candidate) === (candidate === expected)
             );
         }),
-        { seed: 20261123 },
     );
 });
 

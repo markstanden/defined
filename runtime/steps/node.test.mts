@@ -137,6 +137,8 @@ test("runNodeStep runs prettier for a docs-only repo (no package.json)", async (
     }
 });
 
+// Why use assertion-in-loop here: each case is one row of the same narrowed-scope
+// behaviour, and the assertion message names the failing row.
 test("a narrowed content scope still checks in-scope files when the repo trigger is outside it", async () => {
     // Arrange
     const cases: { label: string; tree: Record<string, string> }[] = [
@@ -620,6 +622,8 @@ test("cached and uncached runs agree on the verdict", async () => {
         trackedFiles: ["a.md", "b.md"],
         runner: checkedRunner(dirty).runner,
     });
+
+    // Act — same scope with the cache disabled
     const uncached = await runNodeStep({
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["a.md", "b.md"],
@@ -647,16 +651,29 @@ test("a consumer prettier config bypasses the cache", async () => {
     };
     const notes: string[] = [];
 
-    for (let run = 0; run < 2; run += 1) {
-        const runner = checkedRunner(new Set());
-        await runNodeStep({
-            ctx: { ...ctx, notify: (line) => notes.push(line) },
-            trackedFiles: ["prettier.config.mjs", "a.md"],
-            runner: runner.runner,
-        });
-        // Act & Assert
-        assert.equal(runner.calls.length, 1, "each run still spawns");
-    }
+    // Arrange — both runs take the uncached consumer-config path
+    const first = checkedRunner(new Set());
+    const second = checkedRunner(new Set());
+
+    // Act
+    await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["prettier.config.mjs", "a.md"],
+        runner: first.runner,
+    });
+
+    // Assert
+    assert.equal(first.calls.length, 1, "each run still spawns");
+
+    // Act — second run
+    await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["prettier.config.mjs", "a.md"],
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(second.calls.length, 1, "each run still spawns");
 
     // Assert
     assert.deepEqual(notes, [], "no cache metric when bypassed");

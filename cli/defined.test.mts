@@ -389,6 +389,7 @@ async function runLauncher({
 }
 
 test("prefers podman over docker", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -410,6 +411,7 @@ test("prefers podman over docker", async () => {
 });
 
 test("fails loudly when no engine is available", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -427,6 +429,7 @@ test("fails loudly when no engine is available", async () => {
 });
 
 test("resolves the repo root via git and mounts it for comply", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act — from a directory that is not the root, so a cwd-based answer
         // would mount the wrong path and fail the assertion.
@@ -447,6 +450,7 @@ test("resolves the repo root via git and mounts it for comply", async () => {
 });
 
 test("forwards presentation flags through to the runtime", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({ fixture, args: ["verify", "--min"] });
@@ -463,6 +467,7 @@ test("forwards presentation flags through to the runtime", async () => {
 });
 
 test("mounts the repo read-only for verify", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({ fixture, args: ["verify"] });
@@ -477,6 +482,7 @@ test("mounts the repo read-only for verify", async () => {
 });
 
 test("mounts the repo read-only and keeps the cache for scan", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({ fixture, args: ["scan", "--full"] });
@@ -496,6 +502,7 @@ test("mounts the repo read-only and keeps the cache for scan", async () => {
 });
 
 test("mounts read-only with no cache volumes for explain", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({ fixture, args: ["explain", "shell"] });
@@ -515,6 +522,7 @@ test("mounts read-only with no cache volumes for explain", async () => {
 });
 
 test("mounts the content cache volume outside the read-only checkout", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({ fixture, args: ["verify"] });
@@ -779,6 +787,7 @@ test("says nothing when the deps mount point is already writable", async () => {
 });
 
 test("pulls the exact pinned image when it is not present locally", async () => {
+    // Arrange
     await withFixture("feedface", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -805,6 +814,7 @@ test("pulls the exact pinned image when it is not present locally", async () => 
 });
 
 test("does not pull when the image is already present", async () => {
+    // Arrange
     await withFixture("feedface", async (fixture) => {
         // Act
         const r = await runLauncher({ fixture, args: ["verify"] });
@@ -824,6 +834,7 @@ test("does not pull when the image is already present", async () => {
 });
 
 test("refreshes a mutable latest tag even when it is present locally", async () => {
+    // Arrange
     await withFixture(undefined, async (fixture) => {
         // Act
         const r = await runLauncher({ fixture, args: ["verify"] });
@@ -838,6 +849,7 @@ test("refreshes a mutable latest tag even when it is present locally", async () 
 });
 
 test("offline uses a present mutable tag but warns it may be stale", async () => {
+    // Arrange
     await withFixture(undefined, async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -854,6 +866,7 @@ test("offline uses a present mutable tag but warns it may be stale", async () =>
 });
 
 test("fails when the pinned image cannot be pulled", async () => {
+    // Arrange
     await withFixture("feedface", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -870,6 +883,8 @@ test("fails when the pinned image cannot be pulled", async () => {
     });
 });
 
+// Why use assertion-in-loop here: every pin is one row of the same rejection
+// table, and each failure message names the rejected pin.
 test("rejects mutable and malformed pins", async () => {
     // Arrange — one fixture per rejected pin.
     for (const pin of ["latest", "main", "dead-beef", "DEADBEEF", "v1.2.3"]) {
@@ -879,8 +894,12 @@ test("rejects mutable and malformed pins", async () => {
 
             // Assert
             assert.equal(r.status, 1, `pin '${pin}' must be rejected`);
-            assert.match(r.stderr, /immutable|invalid pin/u);
-            assert.deepEqual(r.log, [], "no engine run for a bad pin");
+            assert.match(
+                r.stderr,
+                /immutable|invalid pin/u,
+                `pin '${pin}' must report the rejection`,
+            );
+            assert.deepEqual(r.log, [], `no engine run for a bad pin '${pin}'`);
         });
     }
 });
@@ -926,6 +945,7 @@ test("defaults to the latest image when config is missing, empty or versionless"
 });
 
 test("reports an unknown revision for a hand-installed launcher", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -942,6 +962,7 @@ test("reports an unknown revision for a hand-installed launcher", async () => {
 });
 
 test("forwards unknown verbs to usage and exits non-zero", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({ fixture, args: ["setup"] });
@@ -954,6 +975,7 @@ test("forwards unknown verbs to usage and exits non-zero", async () => {
 });
 
 test("honours DEFINED_ENGINE override", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -977,6 +999,7 @@ test("honours DEFINED_ENGINE override", async () => {
 });
 
 test("offline mode runs the container with no network", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -994,6 +1017,7 @@ test("offline mode runs the container with no network", async () => {
 });
 
 test("offline mode never pulls: a missing image fails loudly", async () => {
+    // Arrange
     await withFixture("abc12345", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -1130,6 +1154,7 @@ test("version reports an unreachable registry as unknown", async () => {
 });
 
 test("version reports an invalid pin without failing", async () => {
+    // Arrange
     await withFixture("main", async (fixture) => {
         // Act
         const r = await runLauncher({ fixture, args: ["version"] });
@@ -1187,7 +1212,10 @@ test("version reports no engine without failing", async () => {
     });
 });
 
+// Why use process-spawn here: the test runs the installed launcher because
+// executing the installed binary is how its baked revision is verified.
 test("update resolves latest and moves pin, launcher and image together", async () => {
+    // Arrange
     await withFixture({ coverage: { node: {} } }, async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -1234,6 +1262,7 @@ test("update resolves latest and moves pin, launcher and image together", async 
 });
 
 test("update accepts an explicit short SHA and replaces the pin", async () => {
+    // Arrange
     await withFixture("olddeadbeef0", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -1309,6 +1338,7 @@ test("update is a no-op when everything is already current", async () => {
 });
 
 test("update refuses to pin a revision whose image is not published", async () => {
+    // Arrange
     await withFixture("olddeadbeef0", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -1340,6 +1370,7 @@ test("update refuses to pin a revision whose image is not published", async () =
 });
 
 test("update fails when the registry cannot confirm the image", async () => {
+    // Arrange
     await withFixture("olddeadbeef0", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -1362,6 +1393,7 @@ test("update fails when the registry cannot confirm the image", async () => {
 });
 
 test("update skips the registry when the image is already present locally", async () => {
+    // Arrange
     await withFixture("olddeadbeef0", async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -1387,6 +1419,7 @@ test("update skips the registry when the image is already present locally", asyn
 });
 
 test("update refuses the defined source repository", async () => {
+    // Arrange
     await withFixture(PIN, async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -1489,6 +1522,7 @@ test("runs the local runtime for comply and verify in the source repo", async ()
 });
 
 test("fails loudly in the source repo when the local runtime is absent", async () => {
+    // Arrange
     await withFixture(PIN, async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -1507,6 +1541,7 @@ test("fails loudly in the source repo when the local runtime is absent", async (
 });
 
 test("update fails loudly offline", async () => {
+    // Arrange
     await withFixture(PIN, async (fixture) => {
         // Act
         const r = await runLauncher({
@@ -1563,6 +1598,8 @@ test("update rejects a too-short revision", async () => {
     });
 });
 
+// Why use process-spawn here: the test runs bash to source the launcher because
+// the shell predicate under that spawn is the behaviour under test.
 test("is_windows_mounted flags only Windows-drive (/mnt) launcher paths", () => {
     // Arrange
     // Sourcing the launcher must not execute main (the BASH_SOURCE == $0

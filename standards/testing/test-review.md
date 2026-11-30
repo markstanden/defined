@@ -1,24 +1,24 @@
-# Test review: hygiene rules and the ratchet
+# Test hygiene: the rules and the why-note
 
-Test hygiene doctrine for the gate: which test defects are mechanical and
-always-on, which are review leads that need the contract, and how a legitimate
-exception is recorded. One rule engine, one rule id, one wording — the review
-skills read this output instead of carrying their own copy of the rules.
+Test-hygiene doctrine for the gate: which test faults are mechanical, which
+need a recorded reason, and how a legitimate exception is written down. One
+rule engine, one rule id, one wording, one gate — `verify`, `comply` and `scan`
+report the same rule set. The review skills read this output instead of
+carrying their own copy of the rules.
 
 ## Where the rules run
 
-The read-only `test-hygiene` step serves all three surfaces, and the caller
-selects scope, never rules:
+The read-only `test-hygiene` step serves every surface, and the caller selects
+scope, never rules:
 
-| surface                         | scope                   | rules                                 | purpose                             |
-| ------------------------------- | ----------------------- | ------------------------------------- | ----------------------------------- |
-| `defined verify` / `comply`     | whole git inventory     | always-on defects                     | merge gate, CI                      |
-| `defined scan`                  | whole git inventory     | always-on defects                     | install-less try-out, ungated repos |
-| `defined scan --files <paths…>` | exactly the named files | always-on defects and the review tier | the review pass                     |
+| surface                         | scope                   | rules        | purpose                             |
+| ------------------------------- | ----------------------- | ------------ | ----------------------------------- |
+| `defined verify` / `comply`     | whole git inventory     | the full set | merge gate, CI                      |
+| `defined scan`                  | whole git inventory     | the full set | install-less try-out, ungated repos |
+| `defined scan --files <paths…>` | exactly the named files | the full set | a narrowed pass over changed files  |
 
-- The rule set is chosen by the step, not the caller. `--files` scopes the
-  always-on rules and adds the review tier to exactly those files. No flag
-  selects an individual rule or a tier on its own.
+- The rule set is the same everywhere. `--files` scopes the content steps; it
+  never selects a rule or a class of rule.
 - `--files` is a run-wide content selection: the seven scoped steps (`node`,
   `eslint`, `purity`, `test-hygiene`, `shell`, `yaml`, `tofu`) receive exactly
   the named files, replacing `.defined.json` `scope.include` for that run. Every
@@ -26,7 +26,7 @@ selects scope, never rules:
   notice naming the steps that were not narrowed, and the exit code keeps
   describing the whole repository, not the selection.
 - Output is the same diagnostics shape as `verify`: rule id, file, line,
-  message. The reviewer reads it; nothing parses prose.
+  message. Nothing parses prose.
 - `--files` is a `scan` flag only. `verify` has no file list, so a reviewer
   cannot narrow the merge gate.
 - A named file is authoritative: an untracked file is read from the working
@@ -36,18 +36,22 @@ selects scope, never rules:
   outside the git inventory (ignored, or not yet listed).
 - There is no baseline, allowlist, history mode or "new findings only" filter.
   Scope is the only variable, and it is explicit.
+- A rule added to this catalogue is a gate rule from the day it lands. Its
+  one-time cost is a sweep of the existing corpus; after that the gate keeps it
+  clean, so the labels and reasons are paid at creation, never in a later bulk
+  refactor.
 
-## Defect and lead
+## Defect and rule
 
 - A **defect** is a test that silently does not run, does not assert, or cannot
   fail for any input. Its cause and its fix are mechanical. It fails every
   surface, and it cannot be suppressed.
-- A **lead** is a measurement that may have a legitimate shape. It fails the
-  `--files` pass until it is fixed or suppressed, and the reviewer promotes it
-  into a finding only after reading the test and the contract, naming the
-  evidence that promoted it. A quiet rule is not a verdict.
+- A **rule** is a measurement that may have a legitimate shape. It also fails
+  every surface, but a legitimate shape carries a why-note beside the test
+  saying how the construct is controlled or why the rule does not apply (see
+  Suppression). A quiet rule is not a verdict; the note is the record.
 
-## Always-on defects
+## Defects
 
 | rule id                     | defect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -64,47 +68,47 @@ selects scope, never rules:
 | `hardcoded-host`            | a literal scheme and host in a request URL instead of a variable.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `plaintext-credential`      | a literal credential in a request auth block.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `unlabelled-secret-var`     | a credential-named environment variable holding a literal value and not marked secret.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `suppression-note`          | a why-note that names a defect, an unknown or wrong-case id, or gives a vacuous reason: it suppresses nothing.                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 The three secrets rules are bounded to test-collection hygiene — test files and
 OpenCollection requests/environments — and are never a repo-wide secrets sweep.
 
-## Review tier
+## Rules with a why-note
 
-These leads fail the `--files` pass until they are fixed or suppressed. A
-legitimate shape carries a why-note (see Suppression); the reviewer still owns
-the judgement.
+These fail every surface until they are fixed or the legitimate shape carries a
+why-note (see Suppression).
 
-| rule id                           | lead to read                                                                                                                                                                                                                                                                |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `missing-structure`               | the phase labels do not cover the body's phases: `Act` and `Assert` labelled separately or as `// Act & Assert`; `Arrange` only when statements precede the first label. Confirm the labels are absent; a single-expression arrow body and a body with no setup are exempt. |
-| `multi-statement-act`             | the act region, from its label to the next label or the body's end, holds more than one depth-0 statement: two outcomes pinned, or an act and an assert sharing a label.                                                                                                    |
-| `compound-assertion`              | one assertion joins two conditions (`Assert.True(a && b)`): the failure message cannot say which broke. Usually two assertions.                                                                                                                                             |
-| `conditional-assertion`           | an assertion inside an `if`/`else` or a braceless guard: it may never run, let alone fail. A branch the test itself controls can be fine; a branch decided by the code under test is the lead.                                                                              |
-| `assertion-in-loop`               | an assertion inside a `for`/`foreach`/`while` body or a `.forEach` callback: several cases reported as one test, with only the first failure visible. Looping one returned collection to assert each element is one behaviour.                                              |
-| `else-branch-assertion`           | an `else` branch that asserts: both branches asserting is two tests in one.                                                                                                                                                                                                 |
-| `ambient-clock`                   | a read of the wall clock: the result depends on when the test ran.                                                                                                                                                                                                          |
-| `sleep`                           | a sleep or delay: the test races the clock instead of controlling it.                                                                                                                                                                                                       |
-| `randomness`                      | a random value or identifier: the input is not reproducible.                                                                                                                                                                                                                |
-| `ambient-environment`             | an environment variable, working directory or machine name read.                                                                                                                                                                                                            |
-| `ambient-locale`                  | the current culture or locale read.                                                                                                                                                                                                                                         |
-| `real-network`                    | a real network client: the test needs a reachable peer.                                                                                                                                                                                                                     |
-| `real-filesystem`                 | real file, directory or temp-path access: the test needs a writable host.                                                                                                                                                                                                   |
-| `process-spawn`                   | a child process started: the test needs the host's binaries.                                                                                                                                                                                                                |
-| `debug-output`                    | console or debug output left in a test.                                                                                                                                                                                                                                     |
-| `unrouted-property-seed`          | a property seed that freezes the run: a numeric `seed:` literal in an `fc.assert` options object, a C# `Replay = "<literal>"` with no `$` interpolation, or a C# replay gamma that is even (FsCheck rejects an even gamma and crashes the test host).                       |
-| `property-canary-missing`         | a class holds `[Property]` laws but no `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact: nothing proves the law can fail. A generator-domain property, or a law with no SUT canary, carries a why-note.                                                           |
-| `misplaced-property`              | a `[Property]` law in a class not named `<Subject>PropertyTests`: laws and named examples are the pair, so the law belongs in its own law class beside the examples file.                                                                                                   |
-| `unregistered-property-arbitrary` | a law that registers no `Arbitrary` at the method or its class, builds its generator in the body (`Prop.ForAll`), or inherits an assembly-level `Properties` registration: FsCheck's invented inputs are not the documented domain.                                         |
-| `suppression-note`                | a why-note that names an always-on defect, an unknown or wrong-case id, or gives a vacuous reason: it suppresses nothing.                                                                                                                                                   |
+| rule id                           | rule to read                                                                                                                                                                                                                                                                 |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing-structure`               | the phase labels do not cover the body's phases: `Act` and `Assert` labelled separately or as `// Act & Assert`; `Arrange` only when statements precede the first label. Confirm the labels are absent; a single-expression arrow body and a statement-free body are exempt. |
+| `multi-statement-act`             | the act region, from its label to the next label or the body's end, holds more than one depth-0 statement: two outcomes pinned, or an act and an assert sharing a label.                                                                                                     |
+| `compound-assertion`              | one assertion joins two conditions (`Assert.True(a && b)`): the failure message cannot say which broke. Usually two assertions.                                                                                                                                              |
+| `conditional-assertion`           | an assertion inside an `if`/`else` or a braceless guard: it may never run, let alone fail. A branch the test itself controls can be fine; a branch decided by the code under test is the rule.                                                                               |
+| `assertion-in-loop`               | an assertion inside a `for`/`foreach`/`while` body or a `.forEach` callback: several cases reported as one test, with only the first failure visible. Looping one returned collection to assert each element is one behaviour.                                               |
+| `else-branch-assertion`           | an `else` branch that asserts: both branches asserting is two tests in one.                                                                                                                                                                                                  |
+| `ambient-clock`                   | a read of the wall clock: the result depends on when the test ran.                                                                                                                                                                                                           |
+| `sleep`                           | a sleep or delay: the test races the clock instead of controlling it.                                                                                                                                                                                                        |
+| `randomness`                      | a random value or identifier: the input is not reproducible.                                                                                                                                                                                                                 |
+| `ambient-environment`             | an environment variable, working directory or machine name read.                                                                                                                                                                                                             |
+| `ambient-locale`                  | the current culture or locale read.                                                                                                                                                                                                                                          |
+| `real-network`                    | a real network client: the test needs a reachable peer.                                                                                                                                                                                                                      |
+| `real-filesystem`                 | real file, directory or temp-path access: the test needs a writable host.                                                                                                                                                                                                    |
+| `process-spawn`                   | a child process started: the test needs the host's binaries.                                                                                                                                                                                                                 |
+| `debug-output`                    | console or debug output left in a test.                                                                                                                                                                                                                                      |
+| `unrouted-property-seed`          | a property seed that freezes the run: a numeric `seed:` literal in an `fc.assert` options object, a C# `Replay = "<literal>"` with no `$` interpolation, or a C# replay gamma that is even (FsCheck rejects an even gamma and crashes the test host).                        |
+| `property-canary-missing`         | a class holds `[Property]` laws but no `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact: nothing proves the law can fail. A generator-domain property, or a law with no SUT canary, carries a why-note.                                                            |
+| `misplaced-property`              | a `[Property]` law in a class not named `<Subject>PropertyTests`: laws and named examples are the pair, so the law belongs in its own law class beside the examples file.                                                                                                    |
+| `unregistered-property-arbitrary` | a law that registers no `Arbitrary` at the method or its class, builds its generator in the body (`Prop.ForAll`), or inherits an assembly-level `Properties` registration: FsCheck's invented inputs are not the documented domain.                                          |
 
-A determinism lead is legitimate when the effect is the subject: a clock
-boundary, a serialisation test over a real temporary file. Control it and say so
-with a why-note, or inject the effect.
+A determinism rule is legitimate when the effect is the subject: a clock
+boundary, a serialisation test over a real temporary file, a launcher spawned
+because the spawn is the behaviour. Control it and say so with a why-note, or
+inject the effect.
 
 ## Leads the gate does not own
 
 These stay with the review pass; they need the contract, the intent or the
-reader, so they are reported and never fail a gate surface.
+reader, so the engine never emits them and they never fail a gate surface.
 
 | rule id                    | why it is a measurement, not a defect                                                                                                        |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -125,9 +129,9 @@ judgement, coverage interpretation and the report shape. Those belong to the
 review skills and `UNIT_TESTS.md`. The creation shape for a property — law,
 generator, shrinker, fresh seed, per-class ledger, canary and promoted example
 — is [`property-testing.md`](property-testing.md). A missing shrinker and an
-unrecorded failing seed are review-only: no gate rule can see them. The review
-pass reports an absent canary, and whether a canary proves the law stays with
-the reviewer.
+unrecorded failing seed are review-only: no gate rule can see them. The gate
+reports an absent canary, and whether a canary proves the law stays with the
+reviewer.
 
 Owned elsewhere, pointed at rather than restated: coverage minimums and
 evidence (`node-coverage`, `dotnet-coverage`), formatting (prettier), lint and
@@ -136,8 +140,8 @@ complexity (`eslint`), module purity and CQS (`purity`), identifier naming
 
 ## Suppression
 
-A review-tier lead is suppressed by a note beside the test, in one grammar.
-An always-on defect has no escape even though the note parses.
+A rule with a legitimate shape is silenced by a note beside the test, in one
+grammar. A defect has no escape even though the note parses.
 
 ```text
 // Why use <rule-id> here: <reason>
@@ -149,8 +153,8 @@ An always-on defect has no escape even though the note parses.
 // Why not use property here: rows are fixed boundary cases, not a law
 ```
 
-- **Review tier only.** An always-on defect cannot be suppressed; the attempt is
-  itself a finding. `computed-title` has no escape at all.
+- **Rules only.** A defect cannot be suppressed; the attempt is itself a
+  finding (`suppression-note`). `computed-title` has no escape at all.
 - **Placement.** The note sits in the contiguous comment block immediately above
   the test declaration, with no blank line between. A note further up the file,
   or above an unrelated declaration, does not apply. The one exception:
@@ -170,16 +174,17 @@ An always-on defect has no escape even though the note parses.
 - One note suppresses one rule for one declaration. No wildcards, no
   file-wide or repo-wide notes.
 
-## The ratchet
+## Adding a rule
 
-- Review-tier rules apply to the files the pass names. Every finding in a named
-  file is fixed, including pre-existing debt: a file is clean once it is
-  touched. Untouched files are not retrofitted in bulk.
-- A large legacy file can be expensive to touch; say so in the verdict and let
-  its owner split the change rather than doing the retrofit here.
-- Historical structure debt does not block CI. That is the accepted trade for
-  having no baseline and no history mode: always-on defects still gate every
-  surface.
+- A new rule lands in the gate, not in a side pass. The change includes the
+  one-time sweep of the existing corpus: every file is fixed or carries its
+  why-note before the rule ships. The corpus is clean afterwards.
+- Consequence: historical structure debt is not allowed to accumulate behind a
+  pass that CI never runs. What the gate does not run, nobody fixes, and the
+  debt becomes a future bulk refactor.
+- A rule that cannot be decided mechanically, or whose legitimate and defective
+  shapes are indistinguishable without the contract, joins "Leads the gate does
+  not own" instead — never a second gating surface.
 
 ## Limits
 
@@ -195,10 +200,10 @@ An always-on defect has no escape even though the note parses.
   `intentional`, `required`, `by design` and their siblings report. A reason
   outside the list always passes, even a bad one.
 - Notes are read in the contiguous comment block above a test declaration, and
-  for `unrouted-property-seed` above the finding's own line (an attribute or
+  for `unrouted-property-seed` above the finding's own line (an attribute or a
   constructor replay). A note above unrelated production code, a suite or a
   file is neither applied nor reported.
-- The property leads read one file at a time: a class split across files
+- The property rules read one file at a time: a class split across files
   (`partial`), a twin example file in another folder and a ledger replayed
   elsewhere are judged only from the file named. A class head the lexical
   scanner misses — attributes on the class's own line — is not judged.

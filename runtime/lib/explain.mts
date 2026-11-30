@@ -23,9 +23,9 @@ import { loadConfig, type DefinedConfig } from "./config.mts";
 import { standardsDir } from "./config-path.mts";
 import { CONSUMER_ESLINT_CONFIGS } from "./eslint-config.mts";
 import {
-    ALWAYS_ON_RULES,
-    LEAD_RULES,
-    REVIEW_RULES,
+    DEFECT_RULES,
+    INTENT_LEAD_RULES,
+    SUPPRESSIBLE_RULES,
 } from "./test-review/rules.mts";
 
 export type OwnerSide = "house" | "consumer" | "mixed" | "n/a";
@@ -168,7 +168,7 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
     "test-hygiene": {
         kind: "step",
         docRel: "testing/test-review.md",
-        notice: "test-hygiene defects and review leads: does the test run, and can it fail",
+        notice: "test-hygiene rules: does the test run, and can it fail",
         owner: house("runtime/lib/test-review/"),
     },
     "node-checks": {
@@ -314,9 +314,9 @@ const YAMLLINT_RULES = new Set([
  * explain.test.mts guards the two against drift.
  */
 const TEST_REVIEW_RULES: ReadonlySet<string> = new Set([
-    ...ALWAYS_ON_RULES,
-    ...REVIEW_RULES,
-    ...LEAD_RULES,
+    ...DEFECT_RULES,
+    ...SUPPRESSIBLE_RULES,
+    ...INTENT_LEAD_RULES,
 ]);
 
 const SHELLCHECK_RE = /^SC\d{3,4}$/u;

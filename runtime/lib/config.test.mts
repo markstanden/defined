@@ -18,13 +18,15 @@ async function assertLoadRejects({
     dir,
     config,
     re,
+    message,
 }: {
     dir: string;
     config: Record<string, unknown>;
     re: RegExp;
+    message?: string;
 }): Promise<void> {
     await writeConfig(dir, JSON.stringify(config));
-    await assert.rejects(() => loadConfig({ repoRoot: dir }), re);
+    await assert.rejects(() => loadConfig({ repoRoot: dir }), re, message);
 }
 
 const SHA = TEST_SHA;
@@ -141,6 +143,8 @@ test("loadConfig rejects array root", async () => {
     );
 });
 
+// Why use assertion-in-loop here: the loop covers one table of version shapes,
+// and each row's label is the assertion message, so a failure names the case.
 test("loadConfig rejects invalid version values", async () => {
     // Arrange
     const BAD_VERSIONS = [
@@ -165,8 +169,8 @@ test("loadConfig rejects invalid version values", async () => {
             dir: await makeTempDir("quality-config-"),
             config,
             re: /"version" must be a 7–40 character hex SHA/u,
+            message: `rejects ${label}`,
         });
-        assert.ok(true, `rejects ${label}`);
     }
 });
 
@@ -291,6 +295,8 @@ test("loadConfig defaults satisfies.package to the repo root", async () => {
     });
 });
 
+// Why use assertion-in-loop here: the loop covers one table of malformed
+// relationships, and the case is the assertion message.
 test("loadConfig rejects a malformed satisfies relationship", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
@@ -302,7 +308,11 @@ test("loadConfig rejects a malformed satisfies relationship", async () => {
         );
 
         // Act & Assert
-        await assert.rejects(() => loadConfig({ repoRoot: dir }), /satisfies/u);
+        await assert.rejects(
+            () => loadConfig({ repoRoot: dir }),
+            /satisfies/u,
+            `rejects ${JSON.stringify(satisfies)}`,
+        );
     }
 });
 
@@ -418,6 +428,7 @@ test("loadConfig rejects coverage command that is not non-empty", async () => {
 });
 
 test("loadConfig rejects minimum outside 0–100", async () => {
+    // Arrange — the loop walks the out-of-range values.
     for (const line of [101, -5]) {
         // Act & Assert
         await assertLoadRejects({
@@ -432,6 +443,7 @@ test("loadConfig rejects minimum outside 0–100", async () => {
 });
 
 test("loadConfig rejects a fractional minimum", async () => {
+    // Arrange — the loop walks the fractional values.
     for (const line of [90.5, 0.07]) {
         // Act & Assert
         await assertLoadRejects({
@@ -584,6 +596,8 @@ test("loadConfig rejects malformed tofu configs", async () => {
     }
 });
 
+// Why use assertion-in-loop here: the loop covers the two boundary values of
+// one contract, and the message names the minimum under test.
 test("loadConfig accepts minimum at the boundary of 0 and 100", async () => {
     for (const line of [0, 100]) {
         // Arrange
@@ -600,7 +614,11 @@ test("loadConfig accepts minimum at the boundary of 0 and 100", async () => {
         const config = await loadConfig({ repoRoot: dir });
 
         // Assert
-        assert.equal(config.coverage?.node?.minimums?.line, line);
+        assert.equal(
+            config.coverage?.node?.minimums?.line,
+            line,
+            `line minimum ${line}`,
+        );
     }
 });
 
@@ -644,6 +662,8 @@ test("loadConfig rejects an unknown eslint key or non-boolean disable", async ()
     });
 });
 
+// Why use assertion-in-loop here: the loop covers one override's accepted
+// values, and the message names the value.
 test("loadConfig parses the eslint complexityMax override", async () => {
     for (const complexityMax of [10, 1, false] as const) {
         // Arrange
@@ -654,11 +674,16 @@ test("loadConfig parses the eslint complexityMax override", async () => {
         const config = await loadConfig({ repoRoot: dir });
 
         // Assert
-        assert.equal(config.eslint?.complexityMax, complexityMax);
+        assert.equal(
+            config.eslint?.complexityMax,
+            complexityMax,
+            `complexityMax ${String(complexityMax)}`,
+        );
     }
 });
 
 test("loadConfig rejects a malformed eslint complexityMax", async () => {
+    // Arrange — the loop walks the malformed values.
     for (const complexityMax of [0, -3, 2.5, "12", true]) {
         // Act & Assert
         await assertLoadRejects({
@@ -669,6 +694,8 @@ test("loadConfig rejects a malformed eslint complexityMax", async () => {
     }
 });
 
+// Why use assertion-in-loop here: the loop covers one flag's two values, and
+// the message names the value.
 test("loadConfig parses the eslint recommended override", async () => {
     for (const recommended of [true, false] as const) {
         // Arrange
@@ -679,7 +706,11 @@ test("loadConfig parses the eslint recommended override", async () => {
         const config = await loadConfig({ repoRoot: dir });
 
         // Assert
-        assert.equal(config.eslint?.recommended, recommended);
+        assert.equal(
+            config.eslint?.recommended,
+            recommended,
+            `recommended ${String(recommended)}`,
+        );
     }
 });
 

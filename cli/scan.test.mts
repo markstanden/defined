@@ -187,6 +187,7 @@ async function cachedPath(fixture: Fixture): Promise<string> {
 
 test("downloads the launcher once, caches it, and runs scan with the flags", async () => {
     await withFixture(async (fixture) => {
+        // Arrange — run scan with the presentation flags.
         // Act
         const r = await runScan({ fixture, args: ["--full", "--timings"] });
 
@@ -270,6 +271,7 @@ test("refuses a launcher that does not match the checksum", async () => {
 
 test("help prints usage and downloads nothing", async () => {
     await withFixture(async (fixture) => {
+        // Arrange — only --help is passed.
         // Act
         const r = await runScan({ fixture, args: ["--help"] });
 
@@ -281,8 +283,13 @@ test("help prints usage and downloads nothing", async () => {
     });
 });
 
+// Why use process-spawn here: the test runs cli/scan.sh in bash because the
+// script's own cache-path resolution is the behaviour under test.
+// Why use ambient-environment here: the test sets HOME and unset
+// XDG_CACHE_HOME because the fallback lookup is the behaviour under test.
 test("falls back to HOME/.cache when XDG_CACHE_HOME is unset", async () => {
     await withFixture(async (fixture) => {
+        // Arrange — the environment is the scenario.
         // Act — passing an empty XDG_CACHE_HOME is not the same as unsetting it,
         // so override it out of the environment rather than blanking the value.
         const result = spawnSync("bash", [SCAN_SH], {
@@ -314,6 +321,8 @@ test("the embedded checksum matches cli/defined", async () => {
     // Arrange
     const expected = await launcherSha();
     const script = await readFile(SCAN_SH, "utf8");
+
+    // Act
     const match = /^LAUNCHER_SHA256="([0-9a-f]{64})"$/mu.exec(script);
 
     // Assert

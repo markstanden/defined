@@ -42,10 +42,11 @@ test("one holder excludes a second acquire; release frees the checkout", async (
 
         // Assert — refused as busy, carrying the holder's details.
         assert.equal(second.kind, "busy");
-        if (second.kind === "busy") {
-            assert.equal(second.lock.command, "comply");
-            assert.equal(second.lock.pid, 4321);
+        if (second.kind !== "busy") {
+            return;
         }
+        assert.equal(second.lock.command, "comply");
+        assert.equal(second.lock.pid, 4321);
     } finally {
         first.handle.release();
     }
@@ -117,8 +118,10 @@ test("the holder refreshes the lock mtime so a live run is not reclaimed", async
         return;
     }
     try {
-        // Act — age the lock to the epoch, then let the heartbeat run.
+        // Arrange — age the lock to the epoch so only the heartbeat can save it.
         utimesSync(path, new Date(0), new Date(0));
+
+        // Act — let the heartbeat run.
         await new Promise((resolve) => setTimeout(resolve, 50));
 
         // Assert
@@ -131,6 +134,7 @@ test("the holder refreshes the lock mtime so a live run is not reclaimed", async
     }
 });
 
+// Why use ambient-clock here: the test models a run that started ten seconds ago, so the current time is the reference under test
 test("busy reports git-scope files edited after the run started", async () => {
     // Arrange — a live holder plus git-scope files, one edited before it
     // started and one after.
@@ -164,9 +168,10 @@ test("busy reports git-scope files edited after the run started", async () => {
 
         // Assert — busy, naming only the file newer than the run.
         assert.equal(busyResult.kind, "busy");
-        if (busyResult.kind === "busy") {
-            assert.deepEqual(busyResult.newerThanRun, ["fresh.ts"]);
+        if (busyResult.kind !== "busy") {
+            return;
         }
+        assert.deepEqual(busyResult.newerThanRun, ["fresh.ts"]);
     } finally {
         held.handle.release();
     }

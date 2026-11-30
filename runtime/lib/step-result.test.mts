@@ -7,8 +7,11 @@ import { test } from "node:test";
 import { blocked, errored, failed, passed, skipped } from "./step-result.mts";
 
 test("passed_carriesPassWithOptionalNotice", () => {
-    // Act & Assert — bare, then with a notice.
-    assert.deepEqual(passed({}), { status: "pass", notice: undefined });
+    // Act
+    const bare = passed({});
+
+    // Assert
+    assert.deepEqual(bare, { status: "pass", notice: undefined });
     assert.deepEqual(passed({ notice: "ok" }), {
         status: "pass",
         notice: "ok",

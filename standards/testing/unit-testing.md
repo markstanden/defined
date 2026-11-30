@@ -2,8 +2,8 @@
 
 Reviewer and agent guidance. The `defined` gate runs `dotnet
 format/build/test` and the test-hygiene rules in
-[`test-review.md`](test-review.md) — always-on defects on every run, structure
-and determinism leads in a named-file review pass. It does **not** mechanically
+[`test-review.md`](test-review.md) — every defect and why-note rule on every
+run, with no side pass. It does **not** mechanically
 check every structure, name or pattern below: treat those as the agreed
 convention for reviews and agent work.
 

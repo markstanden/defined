@@ -66,8 +66,7 @@ test("measure_withoutTimings_runsTheWorkAndReportsNothing", async () => {
 test("now_isMonotonicNonDecreasing", () => {
     // Act
     const first = now();
-    const second = now();
 
     // Assert
-    assert.ok(second >= first, "now() must never go backwards");
+    assert.ok(now() >= first, "now() must never go backwards");
 });

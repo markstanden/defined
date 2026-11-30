@@ -1,5 +1,4 @@
-// steps/test-hygiene.mts — test-hygiene defects over tracked sources, plus the
-// review tier for `scan --files`.
+// steps/test-hygiene.mts — every test-hygiene rule over tracked sources.
 //
 // Tools:    none — the rules live in runtime/lib/test-review/ and travel with
 //           the image, so this step needs no consumer dependency, config or
@@ -8,13 +7,12 @@
 //           fix pass and judges once in the authoritative no-fix pass.
 // Scope:    a scoped step — `.defined.json` `scope.include` narrows the files,
 //           exactly as it narrows every other step that judges consumer
-//           content. The `scan --files` list replaces that scope for this step
-//           and adds the review tier; every other step still judges the
-//           repository as configured.
+//           content. A `scan --files` selection narrows it the same way; the
+//           rule set is the same on every surface.
 //
 // A defect here is a test that silently does not run, does not assert, or
-// cannot fail; a review lead may have a legitimate shape and is suppressed by
-// a why-note beside it. The rule catalogue, tiers and grammar live in
+// cannot fail; a rule with a legitimate shape is silenced by a why-note beside
+// it. The rule catalogue, the note grammar and their one-gate doctrine live in
 // standards/testing/test-review.md, which `defined explain test-hygiene`
 // serves.
 
@@ -99,13 +97,11 @@ async function readSources({
 }
 
 /**
- * Run the always-on test-hygiene rules over the tracked sources.
+ * Run the test-hygiene rules over the scoped sources.
  *
  * @param root0 the parameter object
  * @param root0.ctx the run mode and repo root
  * @param root0.trackedFiles the scoped files to judge
- * @param root0.reviewFiles the `scan --files` list, which replaces the scoped
- *   files when present
  * @param root0.reader source reader, injected so tests need no checkout
  * @returns skip when there is nothing to read, pass when clean, fail with one
  *   diagnostic per finding, or error when a source cannot be read
@@ -113,13 +109,10 @@ async function readSources({
 export async function runTestHygieneStep({
     ctx,
     trackedFiles,
-    reviewFiles,
     reader = (path) => readFile(path, "utf8"),
 }: {
     ctx: TestHygieneRunContext;
     trackedFiles: string[];
-    /** `scan --files` only: exactly the named files, untracked included. */
-    reviewFiles?: readonly string[];
     reader?: Reader;
 }): Promise<StepResult> {
     if (ctx.mode === "fix") {
@@ -127,10 +120,7 @@ export async function runTestHygieneStep({
             notice: "test-hygiene: read-only; checked in the verification pass",
         });
     }
-    const files =
-        reviewFiles === undefined
-            ? filterTestHygieneFiles({ files: trackedFiles })
-            : [...reviewFiles];
+    const files = filterTestHygieneFiles({ files: trackedFiles });
     if (files.length === 0) {
         return skipped({ notice: "test-hygiene: no sources to read" });
     }
@@ -142,9 +132,7 @@ export async function runTestHygieneStep({
     if (typeof sources === "string") {
         return errored({ message: sources });
     }
-    const findings = reviewTestSources(sources, {
-        review: reviewFiles !== undefined,
-    });
+    const findings = reviewTestSources(sources);
     if (findings.length === 0) {
         return passed({
             notice: `test-hygiene: ${files.length} file(s) clean`,

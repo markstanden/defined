@@ -27,9 +27,9 @@ rule:
 - **Assertions**: `node:assert/strict`.
 - **Structure**: label the phases `// Arrange`, `// Act`, `// Assert` inside the
   test body, one behaviour per test — a failing test name should say what broke.
-  A missing label is the `missing-structure` review lead. This is a ratchet:
-  required for new and changed tests, and for historical tests as each area is
-  retrofit. Where one statement both exercises the unit
+  A missing label is the `missing-structure` rule and fails the gate. Label
+  new and changed tests as you write them; the gate keeps them labelled. Where
+  one statement both exercises the unit
   and asserts on it, use the single label `// Act & Assert` rather than
   pretending the phases split. A body with no setup has no Arrange phase: omit
   the label rather than inventing one, and do not add ceremony to satisfy a
