@@ -2,8 +2,9 @@
 //
 // Reads the consumer's .defined.json at the repo root. The file is the single
 // source of truth: it holds the optional immutable image pin (replacing the
-// old .defined-version), optional per-ecosystem coverage configuration, and
-// optional consumer Node project checks ("node" key).
+// old .defined-version), the artefacts the gate installs ("seed" allowlist),
+// optional per-ecosystem coverage configuration, and optional consumer Node
+// project checks ("node" key).
 //
 // Version contract: an omitted `version` means "use the current published
 // default image" (the launcher resolves it); a present `version` is an
@@ -140,24 +141,24 @@ export interface EslintConfig {
     recommended?: boolean;
 }
 
-/** Consumer managed-workflow configuration (`.defined.json` `workflow` key). */
-export interface WorkflowConfig {
-    /**
-     * True stops the gate installing and checking the managed gate workflow
-     * (`.github/workflows/defined--verify.yml`) — for hosts that cannot run
-     * it (Azure DevOps, GitLab, a private server). Local `comply` is
-     * unaffected: every in-container step still runs.
-     */
-    disable?: boolean;
-}
+/** Artefacts a consumer may opt into through `.defined.json` `seed`. */
+export const SEED_TOKENS = [
+    "editorconfig",
+    "gitattributes",
+    "dotnetProps",
+    "agentsBlock",
+    "workflow",
+] as const;
+
+/** One installable gate artefact, named in the `seed` allowlist. */
+export type SeedToken = (typeof SEED_TOKENS)[number];
 
 /** Consumer .NET configuration (`.defined.json` `dotnet` key). */
 export interface DotnetConfig {
     /**
-     * True switches the dotnet and dotnet-coverage steps off and stops the
-     * gate seeding `Directory.Build.props` (which is seeded only to repos
-     * with tracked .NET projects anyway). A repo that has already been
-     * seeded owns its copy — remove it with `git rm` if unwanted.
+     * True switches the dotnet and dotnet-coverage steps off. It does not
+     * affect file ownership: `Directory.Build.props` installs only when
+     * `seed` names `dotnetProps`.
      */
     disable?: boolean;
     /**
@@ -213,8 +214,12 @@ export interface DefinedConfig {
     tofu?: TofuConfig;
     /** ESLint switch. Absent key = the house ESLint step runs. */
     eslint?: EslintConfig;
-    /** Managed-workflow switch. Absent key = the workflow is installed. */
-    workflow?: WorkflowConfig;
+    /**
+     * The gate-installed artefacts this repo opts into. Absent = nothing is
+     * installed; a named artefact is gate-owned (`comply` keeps it at the
+     * gate's copy, `verify` reports drift).
+     */
+    seed?: SeedToken[];
     /** .NET switch and explicit workspaces. Absent key = discovery applies. */
     dotnet?: DotnetConfig;
     /** Purity/CQS policy. Absent key = the purity step skips. */
@@ -616,27 +621,29 @@ function validateEslint(raw: unknown): EslintConfig | undefined {
     return Object.keys(result).length === 0 ? undefined : result;
 }
 
-const WORKFLOW_KEYS = new Set(["disable"]);
+function validateSeedToken(where: string, raw: unknown): SeedToken {
+    if (
+        typeof raw !== "string" ||
+        !(SEED_TOKENS as readonly string[]).includes(raw)
+    ) {
+        throw new Error(
+            `.defined.json: "${where}" must be one of ${SEED_TOKENS.join(", ")}`,
+        );
+    }
+    return raw as SeedToken;
+}
 
-function validateWorkflow(raw: unknown): WorkflowConfig | undefined {
+/** The opted-in artefacts in first-seen order; undefined when none is. */
+function validateSeed(raw: unknown): SeedToken[] | undefined {
     if (raw === undefined || raw === null) {
         return undefined;
     }
-    if (typeof raw !== "object" || Array.isArray(raw)) {
-        throw new TypeError(`.defined.json: "workflow" must be an object`);
-    }
-    const entry = raw as Record<string, unknown>;
-    rejectUnknownKeys(entry, WORKFLOW_KEYS, "workflow");
-    if (entry.disable === undefined) {
-        // `workflow` present but nothing declared: the workflow still installs.
-        return undefined;
-    }
-    if (typeof entry.disable !== "boolean") {
-        throw new TypeError(
-            `.defined.json: "workflow.disable" must be a boolean`,
-        );
-    }
-    return { disable: entry.disable };
+    return dedupeBy(
+        expectNonEmptyArray("seed", raw).map((token, index) =>
+            validateSeedToken(`seed[${index}]`, token),
+        ),
+        (token) => token,
+    );
 }
 
 const DOTNET_KEYS = new Set(["disable", "workspaces"]);
@@ -895,6 +902,11 @@ function validateParsed(raw: unknown): DefinedConfig {
         throw new Error(`.defined.json: must be a JSON object`);
     }
     const obj = raw as Record<string, unknown>;
+    if (obj.workflow !== undefined) {
+        throw new Error(
+            `.defined.json: "workflow" is retired — nothing is installed unless "seed" names it; add "workflow" to "seed" to install the gate workflow`,
+        );
+    }
     // Omitted version = "use the current published default image". A present
     // version must be an immutable pin; empty/null/non-string are errors.
     const version =
@@ -904,7 +916,7 @@ function validateParsed(raw: unknown): DefinedConfig {
     const naming = validateNaming(obj.naming);
     const tofu = validateTofu(obj.tofu);
     const eslint = validateEslint(obj.eslint);
-    const workflow = validateWorkflow(obj.workflow);
+    const seed = validateSeed(obj.seed);
     const dotnet = validateDotnet(obj.dotnet);
     const purity = validatePurity(obj.purity);
     const scope = validateScope(obj.scope);
@@ -920,7 +932,7 @@ function validateParsed(raw: unknown): DefinedConfig {
         naming,
         tofu,
         eslint,
-        workflow,
+        seed,
         dotnet,
         purity,
         scope,
