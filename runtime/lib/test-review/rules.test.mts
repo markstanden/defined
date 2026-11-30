@@ -1,12 +1,27 @@
-// Tests for lib/test-review/rules.mts: the always-on focused-declaration pair.
+// Tests for lib/test-review/rules.mts: the test-hygiene rule engine.
 // Run: node --test runtime/lib/test-review/rules.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { reviewTestSources } from "./rules.mts";
+import { reviewTestSources as reviewAll } from "./rules.mts";
 
 const NODE_IMPORT = 'import { it } from "node:test";\n';
+
+/**
+ * Findings for a rule-focused fixture, without the structure pair: those two
+ * rules have their own tests, and a fixture built to exercise one rule should
+ * not also need phase labels. The structure tests call `reviewAll` instead.
+ */
+function reviewTestSources(
+    sources: Parameters<typeof reviewAll>[0],
+): ReturnType<typeof reviewAll> {
+    return reviewAll(sources).filter(
+        (finding) =>
+            finding.rule !== "missing-structure" &&
+            finding.rule !== "multi-statement-act",
+    );
+}
 
 /** One C# test method wrapped in a class; a `[Fact]` method sits at line 4. */
 function xunitMethod(method: string): string {
@@ -716,7 +731,7 @@ test("counts an assertion nested inside a block", () => {
     // Arrange
     const content =
         `${NODE_IMPORT}it("works", () => {\n` +
-        "    if (ready) {\n" +
+        "    {\n" +
         "        expect(value).toBe(1);\n" +
         "    }\n" +
         "});";
@@ -1320,7 +1335,7 @@ function reviewRulesOf(
         .filter((rule) => DETERMINISM_IDS.has(rule));
 }
 
-test("reports every determinism rule in review mode and none in tracked mode", () => {
+test("reports every determinism rule on every surface", () => {
     // Arrange
     const cases = [
         ["ambient-clock", "const now = Date.now();"],
@@ -1339,18 +1354,13 @@ test("reports every determinism rule in review mode and none in tracked mode", (
     }));
 
     // Act
-    const found = sources.map((source) => ({
-        tracked: reviewRulesOf(reviewTestSources([source])),
-        reviewed: reviewRulesOf(reviewTestSources([source], { review: true })),
-    }));
+    const found = sources.map((source) =>
+        reviewRulesOf(reviewTestSources([source])),
+    );
 
     // Assert
     assert.deepEqual(
-        found.map((item) => item.tracked),
-        cases.map(() => []),
-    );
-    assert.deepEqual(
-        found.map((item) => item.reviewed),
+        found,
         cases.map(([rule]) => [rule]),
     );
 });
@@ -1363,7 +1373,7 @@ test("reports the line and evidence of a determinism lead", () => {
     };
 
     // Act
-    const [finding] = reviewTestSources([source], { review: true }).filter(
+    const [finding] = reviewTestSources([source]).filter(
         (candidate) => candidate.rule === "ambient-clock",
     );
 
@@ -1381,7 +1391,7 @@ test("does not report a determinism name quoted inside a string", () => {
     };
 
     // Act
-    const findings = reviewTestSources([source], { review: true });
+    const findings = reviewAll([source]);
 
     // Assert
     assert.deepEqual(reviewRulesOf(findings), []);
@@ -1416,7 +1426,7 @@ test("accepts a complete Arrange / Act / Assert set", () => {
     };
 
     // Act
-    const findings = reviewTestSources([source], { review: true });
+    const findings = reviewAll([source]);
 
     // Assert
     assert.deepEqual(structureRulesOf(findings), []);
@@ -1439,7 +1449,7 @@ test("accepts Act and Assert combined under every joiner", () => {
 
     // Act
     const found = sources.map((source) =>
-        structureRulesOf(reviewTestSources([source], { review: true })),
+        structureRulesOf(reviewAll([source])),
     );
 
     // Assert
@@ -1463,7 +1473,7 @@ test("requires Arrange when a statement precedes the first label", () => {
     };
 
     // Act
-    const [finding] = reviewTestSources([source], { review: true }).filter(
+    const [finding] = reviewAll([source]).filter(
         (candidate) => candidate.rule === "missing-structure",
     );
 
@@ -1489,7 +1499,7 @@ test("does not accept Given / When / Then as a substitute", () => {
     };
 
     // Act
-    const [finding] = reviewTestSources([source], { review: true }).filter(
+    const [finding] = reviewAll([source]).filter(
         (candidate) => candidate.rule === "missing-structure",
     );
 
@@ -1514,7 +1524,7 @@ test("does not count phase labels quoted inside a fixture string", () => {
     };
 
     // Act
-    const [finding] = reviewTestSources([source], { review: true }).filter(
+    const [finding] = reviewAll([source]).filter(
         (candidate) => candidate.rule === "missing-structure",
     );
 
@@ -1542,7 +1552,7 @@ test("reads phase labels past apostrophes in line and block comments", () => {
 
     // Act
     const found = sources.map((source) =>
-        structureRulesOf(reviewTestSources([source], { review: true })),
+        structureRulesOf(reviewAll([source])),
     );
 
     // Assert
@@ -1560,7 +1570,7 @@ test("reports the phase labels it found when the set is incomplete", () => {
     };
 
     // Act
-    const [finding] = reviewTestSources([source], { review: true }).filter(
+    const [finding] = reviewAll([source]).filter(
         (candidate) => candidate.rule === "missing-structure",
     );
 
@@ -1580,7 +1590,7 @@ test("does not count an assertion call or a commented assertion as a label", () 
     };
 
     // Act
-    const [finding] = reviewTestSources([source], { review: true }).filter(
+    const [finding] = reviewAll([source]).filter(
         (candidate) => candidate.rule === "missing-structure",
     );
 
@@ -1596,7 +1606,7 @@ test("stays silent for a declaration with no delimited body", () => {
     };
 
     // Act
-    const findings = reviewTestSources([source], { review: true });
+    const findings = reviewAll([source]);
 
     // Assert
     assert.deepEqual(structureRulesOf(findings), []);
@@ -1618,7 +1628,7 @@ test("reports a discrete act region with two statements", () => {
     };
 
     // Act
-    const [finding] = reviewTestSources([source], { review: true }).filter(
+    const [finding] = reviewAll([source]).filter(
         (candidate) => candidate.rule === "multi-statement-act",
     );
 
@@ -1641,7 +1651,7 @@ test("reports a combined region with two statements", () => {
     };
 
     // Act
-    const [finding] = reviewTestSources([source], { review: true }).filter(
+    const [finding] = reviewAll([source]).filter(
         (candidate) => candidate.rule === "multi-statement-act",
     );
 
@@ -1669,7 +1679,7 @@ test("counts a multi-line act call as one statement", () => {
     };
 
     // Act
-    const findings = reviewTestSources([source], { review: true });
+    const findings = reviewAll([source]);
 
     // Assert
     assert.deepEqual(structureRulesOf(findings), []);
@@ -1702,7 +1712,7 @@ test("ignores statements nested in a lambda or loop body", () => {
 
     // Act
     const found = sources.map((source) =>
-        structureRulesOf(reviewTestSources([source], { review: true })),
+        structureRulesOf(reviewAll([source])),
     );
 
     // Assert
@@ -1739,9 +1749,7 @@ test("stays silent for semicolonless bodies and assert-only regions", () => {
 
     // Act
     const found = sources.map((source) =>
-        reviewTestSources([source], { review: true }).map(
-            (finding) => finding.rule,
-        ),
+        reviewAll([source]).map((finding) => finding.rule),
     );
 
     // Assert
@@ -1762,7 +1770,7 @@ test("skips a single-expression arrow body entirely", () => {
     };
 
     // Act
-    const findings = reviewTestSources([source], { review: true });
+    const findings = reviewAll([source]);
 
     // Assert
     assert.deepEqual(structureRulesOf(findings), []);
@@ -1773,9 +1781,9 @@ function findingsOf(
     content: string,
     rule: string,
 ): ReturnType<typeof reviewTestSources> {
-    return reviewTestSources([{ path: "a.test.ts", content }], {
-        review: true,
-    }).filter((finding) => finding.rule === rule);
+    return reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === rule,
+    );
 }
 
 test("reports an assertion inside a conditional block", () => {
@@ -2092,7 +2100,7 @@ function labelledBody(act: string): string {
     ].join("\n");
 }
 
-test("a why-note suppresses its review lead and is not itself a finding", () => {
+test("a why-note suppresses its rule and is not itself a finding", () => {
     // Arrange
     const content = notedTest(
         "// Why use sleep here: the delay proves the polling loop gives up",
@@ -2100,9 +2108,7 @@ test("a why-note suppresses its review lead and is not itself a finding", () => 
     );
 
     // Act
-    const findings = reviewTestSources([{ path: "a.test.ts", content }], {
-        review: true,
-    });
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
 
     // Assert
     assert.deepEqual(
@@ -2111,7 +2117,7 @@ test("a why-note suppresses its review lead and is not itself a finding", () => 
     );
 });
 
-test("verify reports the lead and no note, whatever the note says", () => {
+test("a defect is reported and its suppression attempt is a fault", () => {
     // Arrange
     const content = notedTest(
         "// Why use focused-test here: the focused run is intentional",
@@ -2121,30 +2127,15 @@ test("verify reports the lead and no note, whatever the note says", () => {
     // Act
     const findings = reviewTestSources([{ path: "a.test.ts", content }]);
 
-    // Assert
+    // Assert — the defect has no escape, and the note at its own line reports.
     assert.deepEqual(
-        findings.map((finding) => finding.rule),
-        ["focused-test"],
+        findings.map((finding) => [finding.rule, finding.line]),
+        [
+            ["suppression-note", 2],
+            ["focused-test", 3],
+        ],
     );
-});
-
-test("an always-on attempt is a suppression-note fault in review mode", () => {
-    // Arrange
-    const content = notedTest(
-        "// Why use focused-test here: the focused run is intentional",
-        "    // Act & Assert\n    assert.ok(true);",
-    ).replace('test("waits"', 'test.only("waits"');
-
-    // Act
-    const faults = findingsOf(content, "suppression-note").filter((finding) =>
-        finding.message.includes("always-on"),
-    );
-
-    // Assert
-    assert.deepEqual(
-        faults.map((finding) => finding.line),
-        [2],
-    );
+    assert.match(findings[0]?.message ?? "", /tries to suppress a defect/u);
 });
 
 test("a misspelt or wrong-case id suppresses nothing and reports", () => {
@@ -2159,9 +2150,9 @@ test("a misspelt or wrong-case id suppresses nothing and reports", () => {
 
     // Act
     const found = contents.map((content) =>
-        reviewTestSources([{ path: "a.test.ts", content }], {
-            review: true,
-        }).map((finding) => finding.rule),
+        reviewTestSources([{ path: "a.test.ts", content }]).map(
+            (finding) => finding.rule,
+        ),
     );
 
     // Assert
@@ -2179,9 +2170,7 @@ test("a vacuous reason reports and suppresses nothing", () => {
     );
 
     // Act
-    const findings = reviewTestSources([{ path: "a.test.ts", content }], {
-        review: true,
-    });
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
 
     // Assert
     assert.deepEqual(
@@ -2202,9 +2191,9 @@ test("notes naming an intent lead and the alias are accepted and inert", () => {
 
     // Act
     const found = contents.map((content) =>
-        reviewTestSources([{ path: "a.test.ts", content }], {
-            review: true,
-        }).map((finding) => finding.rule),
+        reviewTestSources([{ path: "a.test.ts", content }]).map(
+            (finding) => finding.rule,
+        ),
     );
 
     // Assert
@@ -2226,9 +2215,7 @@ test("a note separated by a blank line suppresses nothing", () => {
     ].join("\n");
 
     // Act
-    const findings = reviewTestSources([{ path: "a.test.ts", content }], {
-        review: true,
-    });
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
 
     // Assert
     assert.deepEqual(
@@ -2251,9 +2238,7 @@ test("a note above one declaration does not suppress another", () => {
     ].join("\n");
 
     // Act
-    const findings = reviewTestSources([{ path: "a.test.ts", content }], {
-        review: true,
-    });
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
 
     // Assert
     assert.deepEqual(
@@ -2301,7 +2286,7 @@ function replayConstructorWithNote(expression: string): string {
     );
 }
 
-/** The property-seed findings one source reports in review mode. */
+/** The property-seed findings one source reports. */
 function propertySeedFindingsOf({
     path,
     content,
@@ -2309,7 +2294,7 @@ function propertySeedFindingsOf({
     path: string;
     content: string;
 }): ReturnType<typeof reviewTestSources> {
-    return reviewTestSources([{ path, content }], { review: true }).filter(
+    return reviewTestSources([{ path, content }]).filter(
         (finding) => finding.rule === "unrouted-property-seed",
     );
 }
@@ -2429,7 +2414,7 @@ test("reports a C# replay whose gamma is even once, naming the gamma", () => {
     assert.ok(found.every(([message]) => /100/u.test(message ?? "")));
 });
 
-test("reports the property-seed lead in review mode only", () => {
+test("reports the property-seed lead on every surface", () => {
     // Arrange
     const source = {
         path: "a.test.ts",
@@ -2437,25 +2422,11 @@ test("reports the property-seed lead in review mode only", () => {
     };
 
     // Act
-    const tracked = reviewTestSources([source]);
-
-    // Assert
-    assert.deepEqual(tracked, []);
-});
-
-test("adds the property-seed lead when the pass is a review", () => {
-    // Arrange
-    const source = {
-        path: "a.test.ts",
-        content: integerProperty(", { seed: 20261129 }"),
-    };
-
-    // Act
-    const reviewed = reviewTestSources([source], { review: true });
+    const findings = reviewTestSources([source]);
 
     // Assert
     assert.deepEqual(
-        reviewed
+        findings
             .map((finding) => finding.rule)
             .filter((rule) => rule === "unrouted-property-seed"),
         ["unrouted-property-seed"],
@@ -2697,23 +2668,12 @@ function sleepingPropertySource() {
     };
 }
 
-test("stays silent for a property body in a tracked pass", () => {
+test("reports a property body's determinism lead", () => {
     // Arrange
     const source = sleepingPropertySource();
 
     // Act
-    const tracked = reviewTestSources([source]);
-
-    // Assert
-    assert.deepEqual(tracked, []);
-});
-
-test("reports a property body's determinism lead in the review pass", () => {
-    // Arrange
-    const source = sleepingPropertySource();
-
-    // Act
-    const reviewed = reviewTestSources([source], { review: true });
+    const reviewed = reviewTestSources([source]);
 
     // Assert
     assert.deepEqual(
@@ -2745,7 +2705,7 @@ function canaryFindingsOf({
     path: string;
     content: string;
 }): ReturnType<typeof reviewTestSources> {
-    return reviewTestSources([{ path, content }], { review: true }).filter(
+    return reviewTestSources([{ path, content }]).filter(
         (finding) => finding.rule === "property-canary-missing",
     );
 }
@@ -2873,7 +2833,7 @@ test("reports a property whose class holds its canary in another class", () => {
     );
 });
 
-test("stays silent for the missing canary in a tracked pass", () => {
+test("reports the missing canary on every surface", () => {
     // Arrange
     const source = {
         path: "CustomerXmlPropertyTests.cs",
@@ -2881,21 +2841,7 @@ test("stays silent for the missing canary in a tracked pass", () => {
     };
 
     // Act
-    const tracked = reviewTestSources([source]);
-
-    // Assert
-    assert.deepEqual(tracked, []);
-});
-
-test("reports the missing canary in the review pass", () => {
-    // Arrange
-    const source = {
-        path: "CustomerXmlPropertyTests.cs",
-        content: `public sealed class CustomerXmlPropertyTests\n{\n${UNCANNED_LAW}\n}`,
-    };
-
-    // Act
-    const reviewed = reviewTestSources([source], { review: true });
+    const reviewed = reviewTestSources([source]);
 
     // Assert
     assert.deepEqual(
@@ -2944,7 +2890,7 @@ function propertyFindingsOf({
     path: string;
     content: string;
 }): ReturnType<typeof reviewTestSources> {
-    return reviewTestSources([{ path, content }], { review: true }).filter(
+    return reviewTestSources([{ path, content }]).filter(
         (finding) => finding.rule === rule,
     );
 }
@@ -3010,7 +2956,7 @@ test("stays silent for a property in a class named for laws", () => {
     assert.deepEqual(findings, []);
 });
 
-test("stays silent for the misplaced property in a tracked pass", () => {
+test("reports the misplaced property on every surface", () => {
     // Arrange
     const source = {
         path: "UnknownCustomerLookupTests.cs",
@@ -3025,28 +2971,7 @@ test("stays silent for the misplaced property in a tracked pass", () => {
     };
 
     // Act
-    const tracked = reviewTestSources([source]);
-
-    // Assert
-    assert.deepEqual(tracked, []);
-});
-
-test("reports the misplaced property in the review pass", () => {
-    // Arrange
-    const source = {
-        path: "UnknownCustomerLookupTests.cs",
-        content: [
-            "public sealed class UnknownCustomerLookupTests",
-            "{",
-            "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
-            "    public void Lookup_WhenCustomerIsUnknown_ReturnsNull(Customer original)",
-            PROPERTY_BODY,
-            "}",
-        ].join("\n"),
-    };
-
-    // Act
-    const reviewed = reviewTestSources([source], { review: true });
+    const reviewed = reviewTestSources([source]);
 
     // Assert
     assert.deepEqual(

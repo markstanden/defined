@@ -544,25 +544,24 @@ property. Surface it to the owner; do not let a generated test settle it.
 ## Where this is enforced
 
 - This page is the creation shape; [`test-review.md`](test-review.md) is the
-  review catalogue. The review pass judges a property against the shape above.
+  rule catalogue. The gate judges a property against the shape above.
 - The C# shapes above compile and run in `docs/fixtures/property-testing/`, and
   `runtime/lib/property-testing-snippets.test.mts` fails the gate when a marked
   snippet and its compiled fixture diverge.
-- The `unrouted-property-seed` review rule enforces the no-frozen-seed half: it
+- The `unrouted-property-seed` rule enforces the no-frozen-seed half: it
   reports a numeric fast-check `seed:` literal, a C# `Replay = "<literal>"` with
-  no `$` interpolation, and an even replay gamma. It runs in the
-  `defined scan --files` review pass, not in `verify` or `comply`.
-- The `property-canary-missing` review lead fails the `defined scan --files`
-  pass when a class holds laws and no
+  no `$` interpolation, and an even replay gamma. It runs on every gate
+  surface (`verify`, `comply` and `scan`).
+- `property-canary-missing` fails the gate when a class holds laws and no
   `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact; a why-note records
   a law that legitimately needs none.
-- The `misplaced-property` and `unregistered-property-arbitrary` review leads
-  fail the same pass: a law belongs in a `<Subject>PropertyTests` class beside
+- `misplaced-property` and `unregistered-property-arbitrary` fail the same
+  surface: a law belongs in a `<Subject>PropertyTests` class beside
   its examples file, and its generator is registered at the method (or a
   domain-named class), never the assembly and never inside the law's body.
 - The shrinker and the unrecorded failing seed are review-only: no gate rule can
   see a missing shrinker or an unrecorded seed; reviewers hold that line.
-- The gate reads a `[Property]` as a test declaration, so the always-on hygiene
+- The gate reads a `[Property]` as a test declaration, so the hygiene
   rules judge its body like any other test. A method returning `Property` is
   exempt from `no-assertions`: FsCheck.Xunit evaluates the law and throws on a
   falsified case, so the framework is the assertion.

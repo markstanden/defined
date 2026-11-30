@@ -52,7 +52,7 @@ test("passes when the sources are clean", async () => {
     // Arrange
     const sources = {
         "a.test.ts":
-            'import { it } from "node:test";\nimport assert from "node:assert/strict";\n\nit("works", () => {\n    assert.equal(value(), 1);\n});\n',
+            'import { it } from "node:test";\nimport assert from "node:assert/strict";\n\nit("works", () => {\n    // Act & Assert\n    assert.equal(value(), 1);\n});\n',
     };
 
     // Act
@@ -71,7 +71,7 @@ test("fails with one diagnostic per finding", async () => {
     // Arrange
     const sources = {
         "a.test.ts":
-            'import { it } from "node:test";\n\nit.only("works", () => {\n    setup();\n});\n',
+            'import { it } from "node:test";\n\nit.only("works", () => {\n    // Act\n    setup();\n    // Assert\n});\n',
     };
 
     // Act
@@ -154,7 +154,7 @@ test("errors when a source cannot be read", async () => {
     assert.match(result.notice ?? "", /permission denied/u);
 });
 
-test("reads exactly the named files, untracked ones included", async () => {
+test("reads the scoped files, untracked ones included", async () => {
     // Arrange
     const sources = {
         "fresh.test.ts":
@@ -164,8 +164,7 @@ test("reads exactly the named files, untracked ones included", async () => {
     // Act
     const result = await runTestHygieneStep({
         ctx: { mode: "no-fix", repoRoot: "/repo" },
-        trackedFiles: [],
-        reviewFiles: ["fresh.test.ts"],
+        trackedFiles: ["fresh.test.ts"],
         reader: readerFor(sources),
     });
 
@@ -180,8 +179,9 @@ test("reads exactly the named files, untracked ones included", async () => {
     );
 });
 
-test("fails a named review lead and stays silent in tracked mode", async () => {
-    // Arrange
+test("reports a lead with no file selection", async () => {
+    // Arrange — the same source, run once over the tracked scope and once
+    // with the file named; scope changes, the rule set does not.
     const sources = {
         "lead.test.ts":
             'import { it } from "node:test";\nimport assert from "node:assert/strict";\n\nit("waits", async () => {\n    await sleep(5);\n    assert.equal(value(), 1);\n});\n',
@@ -200,12 +200,17 @@ test("fails a named review lead and stays silent in tracked mode", async () => {
         run(["lead.test.ts"]),
     ]);
 
-    // Assert
-    assert.equal(tracked.status, "pass");
+    // Assert — both surfaces report the same findings.
+    assert.equal(tracked.status, "fail");
     assert.equal(reviewed.status, "fail");
+    const expected = ["missing-structure", "sleep"];
+    assert.deepEqual(
+        tracked.errors?.map((error) => error.rule),
+        expected,
+    );
     assert.deepEqual(
         reviewed.errors?.map((error) => error.rule),
-        ["missing-structure", "sleep"],
+        expected,
     );
 });
 
@@ -221,8 +226,7 @@ test("reads a named file from disk", async () => {
         // Act
         const result = await runTestHygieneStep({
             ctx: { mode: "no-fix", repoRoot },
-            trackedFiles: [],
-            reviewFiles: ["tests/bad.test.ts"],
+            trackedFiles: ["tests/bad.test.ts"],
         });
 
         // Assert

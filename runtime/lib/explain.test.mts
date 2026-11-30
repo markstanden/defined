@@ -7,9 +7,9 @@ import { test } from "node:test";
 
 import { explainTopic, renderExplanation, STEP_IDS } from "./explain.mts";
 import {
-    ALWAYS_ON_RULES,
-    LEAD_RULES,
-    REVIEW_RULES,
+    DEFECT_RULES,
+    INTENT_LEAD_RULES,
+    SUPPRESSIBLE_RULES,
 } from "./test-review/rules.mts";
 import type { DefinedConfig } from "./config.mts";
 
@@ -345,7 +345,11 @@ test("explainTopic_everyDocumentedTestReviewRule_routesToTheTestReviewDoc", asyn
 
 test("explainTopic_everyEngineTestReviewRule_routesToTheTestReviewDoc", async () => {
     // Arrange
-    const topics = [...ALWAYS_ON_RULES, ...REVIEW_RULES, ...LEAD_RULES];
+    const topics = [
+        ...DEFECT_RULES,
+        ...SUPPRESSIBLE_RULES,
+        ...INTENT_LEAD_RULES,
+    ];
 
     // Act
     const explanations = await Promise.all(

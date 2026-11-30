@@ -1,7 +1,7 @@
 // lib/test-review/opencollection.mts — OpenCollection (Bruno) request and
 // environment readers.
 //
-// Line-oriented on purpose: only the sections the always-on rules need are
+// Line-oriented on purpose: only the sections the collection rules need are
 // read — `info.name`, a literal `http.url`, a literal credential inside
 // `http.auth`, whether `runtime` declares an assertion or a tests script, and
 // the variables of an environment file. Everything else is the reviewer's.

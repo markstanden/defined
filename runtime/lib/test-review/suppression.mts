@@ -1,14 +1,14 @@
 // lib/test-review/suppression.mts — the one why-note grammar.
 //
-// A review-tier lead is suppressed by a note in the contiguous comment block
+// A suppressible rule is silenced by a note in the contiguous comment block
 // immediately above the test declaration, in one frame:
 //
 //   // Why use <rule-id> here: <reason>
 //   // Why not use <rule-id> here: <reason>
 //
 // This module owns the frame, the one alias, the vacuous stop-list and the
-// comment block a note must sit in. Tier membership stays in rules.mts, so the
-// engine decides which ids a note may silence and which are faults.
+// comment block a note must sit in. Rule class membership stays in rules.mts,
+// so the engine decides which ids a note may silence and which are defects.
 //
 // The `i` flag on the frame is deliberate: a wrong-case id (say `Sleep`) is
 // read as a note and then rejected by the exact-case catalogue lookup, so it

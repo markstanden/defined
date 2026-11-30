@@ -1,7 +1,7 @@
 // lib/test-review/declarations.mts — test declarations for the stacks the
 // engine reads.
 //
-// The always-on rules that read a test body need the declaration around it: its
+// The rules that read a test body need the declaration around it: its
 // name, line, body and the skip/focus modifiers on its head. `scanTestDeclarations`
 // dispatches by path: a JavaScript/TypeScript source is read by the JS scanner
 // over offset-preserving masked source (lib/test-review/mask.mts), a `.cs`
