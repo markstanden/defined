@@ -1,7 +1,7 @@
 ---
 Area: runtime
-Keywords: managed workflow, defined--verify.yml, workflow.disable, self-host, dogfood, actionlint, zizmor, gitleaks, checkSetup, skipped, pr-flow, post-merge
-Summary: Why this repo keeps its managed `.github/workflows/defined--verify.yml` (dogfood + audit + byte-parity), why `workflow.disable` is the wrong tool here, and how the host-repo validation step fixed the pr-flow post-merge `skipped` false positive.
+Keywords: managed workflow, defined--verify.yml, workflow.disable, seed, self-host, dogfood, actionlint, zizmor, gitleaks, checkSetup, skipped, pr-flow, post-merge
+Summary: Why this repo keeps its managed `.github/workflows/defined--verify.yml` (dogfood + audit + byte-parity), why `workflow.disable` is the wrong tool here, and how the host-repo validation step fixed the pr-flow post-merge `skipped` false positive. Amended by opt-in seeding: the workflow is installed only when `seed` names it, and this repo opts in.
 ---
 
 # Why this repo keeps its managed workflow
@@ -34,15 +34,20 @@ workflow every consumer runs.
 
 ### Facts
 
-- `workflow.disable` stops the gate installing and checking the managed
-  workflow. It is documented for hosts that **cannot** run it (Azure DevOps,
+- `workflow.disable` stopped the gate installing and checking the managed
+  workflow. It was documented for hosts that **cannot** run it (Azure DevOps,
   GitLab, a private server) — `runtime/lib/config.mts:124`-`130`, `README.md:316`-`326`.
-  It is not a "quiet the skipped run" knob.
-- On every self-host `verify`, `checkSetup` byte-compares each managed
+  It was not a "quiet the skipped run" knob. (Amended by
+  [opt-in-seeding](../decisions/opt-in-seeding.md): the key is retired and
+  fails the config parse; a host that cannot run the workflow simply does not
+  name `workflow` in `seed`.)
+- On every self-host `verify`, `checkSetup` byte-compares each opted-in
   file (the workflow included) against the baked source via `checkManagedFiles` —
-  `runtime/setup.mts:214`-`233`. `bootstrapFiles` drops the workflow from that set
-  when disabled (`runtime/setup.mts:93`-`95`), so disabling also drops the parity
-  check.
+  `runtime/setup.mts:214`-`233`. `bootstrapFiles` dropped the workflow from that
+  set when disabled (`runtime/setup.mts:93`-`95`), so disabling also dropped the
+  parity check. (Amended by [opt-in-seeding](../decisions/opt-in-seeding.md):
+  `bootstrapFiles` and the switch are gone; the workflow is compared because
+  this repo's `seed` names `workflow`.)
 - The `workflow` step actionlints `filterWorkflowFiles`
   (`.github/workflows/*.yml`) and zizmors `filterWorkflowAuditFiles` (the same plus
   `.github/dependabot.yml`) — `runtime/steps/workflow.mts:190`-`230`,
@@ -64,8 +69,9 @@ workflow every consumer runs.
   copy is dogfood, audit and parity for the artifact every consumer runs.
 - If a clean Actions tab is wanted later, the principled order is to
   add `standards/workflows/defined--verify.yml` to the `workflow` step's audit set
-  **first**, then `workflow.disable` + `git rm` the installed copy. Removing without
-  relocating the audit trades a visible no-op for an invisible loss.
+  **first**, then drop `workflow` from `seed` and `git rm` the installed copy.
+  Removing without relocating the audit trades a visible no-op for an invisible
+  loss.
 
 ### Open questions
 

@@ -37,12 +37,14 @@ The other half is durable knowledge: how to write the docs under `docs/` — see
   [`node-eslint.md`](node-eslint.md) for the rule list, its deliberate
   strength, oracle notes, the no-auto-fill guarantee and the `requireJsdoc`
   override).
-- **C#:** `standards/Directory.Build.props` enables
+- **C#:** the house `Directory.Build.props` enables
   `GenerateDocumentationFile` without the `CS1591` suppression, so the
   compiler warns for every publicly visible member without a doc comment, and
-  `TreatWarningsAsErrors` makes the warning fatal. A repo that owns its copy
-  of the props file opts in by removing the suppression (or opts out with
-  `"dotnet": { "disable": true }` — deliberately, never silently).
+  `TreatWarningsAsErrors` makes the warning fatal. Opt in with
+  `"seed": ["dotnetProps", "editorconfig"]`: the props is then gate-owned and
+  replaced verbatim, and `.editorconfig` carries the matching analyser
+  relaxations. `dotnet.disable` switches the steps off but does not opt the
+  files out.
 - **StyleCop.Analyzers** may follow for C# structural completeness
   (empty/placeholder sections); it is not installed — the compiler floor and
   this doctrine are the contract for now.
@@ -50,7 +52,8 @@ The other half is durable knowledge: how to write the docs under `docs/` — see
 ## Adoption notes
 
 - Existing consumers with their own `Directory.Build.props` keep their copy
-  (seeded defaults install only when absent); add the same change to opt in.
+  until they name `dotnetProps` in `seed`; opting in replaces it with the house
+  copy, so move project settings to `Directory.Build.targets` first.
 - Consumers with their own `eslint.config.*` govern themselves; the floor
   applies to house-config consumers, and the sidecar
   (`eslint.config.defined.mjs`) shows the current default.

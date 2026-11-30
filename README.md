@@ -13,7 +13,7 @@ Install the `defined` launcher, then run it from a project root:
 ```bash
 bash cli/install.sh        # one-time install into ~/.local/bin
 
-defined comply             # bootstrap (seeded defaults + managed workflow + AGENTS block) → repair → verify
+defined comply             # bootstrap (installs only what .defined.json seed names) → repair → verify
 ```
 
 `cli/install.sh` resolves the revision to install (the current checkout when run
@@ -45,8 +45,8 @@ last release rather than the change in hand. Both verbs delegate to
 read-only `--check-only` pass. A one-line note on stderr says so, keeping stdout
 to the gate's single JSON result line (see **Output** below).
 
-**Always use `comply` for local and agent work.** It bootstraps the managed
-files, repairs safe findings, then re-verifies — one command, exit 0 only when
+**Always use `comply` for local and agent work.** It installs the artefacts
+`.defined.json` names, repairs safe findings, then re-verifies — one command, exit 0 only when
 the checkout is green. `verify` exists solely for the pipeline: it is the
 read-only check the installed `defined--verify.yml` runs in CI (never writes),
 and is not the command for a developer to reach for.
@@ -55,9 +55,11 @@ and is not the command for a developer to reach for.
 
 `scan` runs the same lint/scan steps as `verify` with the bootstrap check
 skipped. It never creates `.editorconfig`, `.gitattributes`,
-`Directory.Build.props`, the managed workflow, an AGENTS block or a
-`.defined.json`, and it never writes to the checkout. Use it to try the gate on
-a repo you have not adopted — or one you do not own.
+`Directory.Build.props`, the gate workflow, an AGENTS block or a
+`.defined.json`, and it never writes to the checkout. After opt-in seeding
+`verify` also passes on an unadopted repo; `scan` still differs by skipping
+bootstrap and accepting `--files`. Use it to try the gate on a repo you have
+not adopted — or one you do not own.
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/markstanden/defined/main/cli/scan.sh)
@@ -144,20 +146,16 @@ the plan and noise on every run after that:
   Present whenever there is at least one; omitted on success, in both modes.
 - **`notices`** — advisory, present only when found; it never affects `status`
   or the exit code. Each entry is
-  `{ "kind": "config" | "seeded" | "selection", "message", "file"? }`:
-  `config` means a `.defined.json` override weakens the house floor (an
-  `eslint`/`dotnet`/`workflow` `disable` switch, a coverage line minimum below
-  the house default of 80, or a `scope.include` that narrows what the content
-  checks judge), `seeded` means a project-owned seeded default
-  (`.editorconfig`, `.gitattributes`, `Directory.Build.props`) differs from the
-  image copy in more than comments, blank lines, trailing whitespace or line
-  endings — those carry no setting and are not drift — and `selection` means a
-  `scan --files` run narrowed the content
-  checks, with the message naming the steps that still judge the whole
-  repository. Managed-file drift is not a notice — that stays a bootstrap
-  failure. `scan` has no bootstrap check, so it emits no bootstrap errors, but
-  it does report `config` notices: a narrowed scope must be visible on the verb
-  a work repo actually runs.
+  `{ "kind": "config" | "selection", "message", "file"? }`: `config` means a
+  `.defined.json` override weakens the house floor (an `eslint`/`dotnet`
+  `disable` switch, a coverage line minimum below the house default of 80, or a
+  `scope.include` that narrows what the content checks judge), and `selection`
+  means a `scan --files` run narrowed the content checks, with the message
+  naming the steps that still judge the whole repository. Opted-in artefact
+  drift is not a notice — that stays a bootstrap failure. `scan` has no
+  bootstrap check, so it emits no bootstrap errors, but it does report `config`
+  notices: a narrowed scope must be visible on the verb a work repo actually
+  runs.
 - **`results`** — every check in the run plan, including skipped ones, keyed by
   stable id (`pass`, `fail`, `skip`, `error`, `blocked`). Present with `--full`
   only. On `scan`, `bootstrap` is `skip`.
@@ -365,6 +363,23 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     to 80% line coverage. Minimums are integers 0–100 — a fractional value is
     a config error, because the gate compares exactly in integer arithmetic.
 
+    Nothing is installed unless it is named in the top-level `seed` allowlist.
+    A named artefact is **gate-owned**: `comply` keeps it at the gate's copy and
+    `verify` gates its drift. An un-opted file on disk is never read, written or
+    reported.
+
+    ```jsonc
+    "seed": ["editorconfig", "gitattributes", "dotnetProps", "agentsBlock", "workflow"]
+    ```
+
+    | token           | installs                                              | before you opt in                                                                                                                                                                                                                                    |
+    | --------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                |
+    | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                       |
+    | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; a multi-targeting project must also set `<TargetFramework></TargetFramework>` |
+    | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                 |
+    | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                    |
+
     Add optional `node` project checks to run the consumer's own
     ESLint/`tsc`/tests (and any other declared command) — the gate restores the
     package's dependencies first and resolves the consumer's local binaries, not
@@ -433,8 +448,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     See [`standards/documentation.md`](standards/documentation.md) for the
     doctrine and [`standards/node-eslint.md`](standards/node-eslint.md) for
-    the rule list. The .NET equivalent is the `CS1591` floor in the seeded
-    `Directory.Build.props`.
+    the rule list. The .NET equivalent is the `CS1591` floor in
+    `Directory.Build.props` when `seed` names `dotnetProps`.
 
     An `eslint` entry in `node.checks` is only needed to run your _own_
     config/toolchain at a version or with plugins the gate does not carry; a
@@ -481,29 +496,23 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     no rule to break, and config selectors are validated against the whole
     inventory rather than the selection.
 
-    On a host that cannot run the managed GitHub workflow (Azure DevOps, GitLab, a private server), switch off its installation and check — local `comply` still runs every in-container step:
+    `.editorconfig`, `.gitattributes`, `Directory.Build.props`, the gate
+    workflow and the AGENTS block are installed only when `seed` names them
+    (see step 2). Opting in over an existing copy is a conscious decision:
+    `comply` replaces it with the house copy and `verify` reports a hand-edit
+    as drift. A host that cannot run the GitHub workflow simply does not name
+    `workflow`. The retired `"workflow"` key is now a config error; the
+    migration is:
 
-    ```jsonc
-    "workflow": { "disable": true }
+    ```diff
+    -    "workflow": { "disable": true }
+    +    "seed": ["editorconfig", "gitattributes", "agentsBlock"]
     ```
 
-    `comply` then never seeds `.github/workflows/defined--verify.yml` and
-    `verify` never fails on its absence; an already-present copy is left in
-    place with a stderr notice (remove it yourself with `git rm`).
-
-    `Directory.Build.props` is MSBuild plumbing: it is seeded only into repos
-    with tracked `.csproj`/`.sln`/`.slnx` files, so a TypeScript-only repo that
-    deletes it stays rid of it. A repo that has .NET files it does not want
-    gated switches the dotnet tooling off entirely:
-
-    ```jsonc
-    "dotnet": { "disable": true }
-    ```
-
-    That turns the `dotnet` and `dotnet-coverage` steps off and stops the
-    seeding; an already-seeded copy is yours — `git rm` it if unwanted. It
-    cannot be combined with `coverage.dotnet` or `dotnet.workspaces`; the config
-    parse rejects both combinations.
+    `dotnet.disable` turns the `dotnet` and `dotnet-coverage` steps off. It
+    does not affect file ownership — `Directory.Build.props` installs only when
+    `seed` names `dotnetProps` — and cannot be combined with `coverage.dotnet`
+    or `dotnet.workspaces`; the config parse rejects both combinations.
 
     A repo gating part of a multi-project solution names its workspaces
     explicitly. This replaces discovery, which needs exactly one solution or one
@@ -551,7 +560,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     the dependency restore, so a pinned `dotnet.workspaces` build still sees
     every file it references and a config-declared Prettier/ESLint plugin still
     resolves from its manifest, and it never touches gate machinery such as the
-    managed workflow check. A scope that matches no file in the git scope is a
+    gate workflow check. A scope that matches no file in the git scope is a
     config error, not a clean run.
 
     Two consequences to keep in mind. `scan` reports the narrowed scope as a
@@ -607,28 +616,22 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     The coverage command runs once and its report is fresh; a test-execution
     failure and a coverage-threshold failure stay distinct diagnostics.
 
-3. **Gate locally** — run `defined comply`. It bootstraps `.editorconfig`,
-   `Directory.Build.props`, `.gitattributes` and the gate workflow
-   (`.github/workflows/defined--verify.yml`) into the repo and seeds the
-   AGENTS.md managed block, repairs safe findings, then re-verifies. The three
-   config files are **seeded defaults**: installed only when absent, so a repo
-   with its own rules keeps them and the gate never gated on theirs. The gate
-   workflow and the AGENTS block are **managed**: `comply` keeps the workflow
-   byte-identical to the image's copy (updating it when the gate changes). A
-   non-GitHub host opts out with `"workflow": { "disable": true }` (see above),
-   and `Directory.Build.props` is seeded only when tracked .NET projects exist
-   (or never, with `"dotnet": { "disable": true }`).
+3. **Gate locally** — run `defined comply`. It installs only the artefacts
+   `.defined.json` `seed` names (see step 2), repairs safe findings, then
+   re-verifies. A named artefact is **gate-owned**: `comply` replaces a
+   differing copy so a gate update propagates, and `verify` reports absence or
+   drift. An un-opted file is never read, written or reported: with no `seed`
+   key, `comply` creates `.defined.json` and nothing else, and `verify` passes
+   on an otherwise empty checkout.
 
     **Tighten the floor; don't fork it.** The house config is a floor, not a
-    straitjacket — the seeded files are yours once installed (the gate never
-    overwrites or re-gates them), so a repo may go stricter. Keep that
-    tightening in a layer you own rather than editing the seeded baseline: for
-    .NET, put project-specific settings (e.g. `TreatWarningsAsErrors`,
-    `Deterministic`, extra analyzers) in an unmanaged `Directory.Build.targets`,
-    which MSBuild imports after `Directory.Build.props`. The house default then
-    stays recognisable and your deltas are explicit and diffable. The managed
-    gate workflow is the one exception — it stays byte-identical to the image
-    and is never hand-edited.
+    straitjacket — keep project tightening in a layer you own rather than
+    editing a gate-owned file: for .NET, put project-specific settings (e.g.
+    `TreatWarningsAsErrors`, `Deterministic`, extra analyzers) in a
+    `Directory.Build.targets`, which MSBuild imports after
+    `Directory.Build.props`. The house default then stays recognisable and your
+    deltas are explicit and diffable. Raise changes to installed files
+    upstream, never by hand.
 
     Prettier runs to house defaults; a consumer-owned `prettier.config.mjs` (or
     any `.prettierrc*` / `prettier.config.*` file) at the repo root is honoured
@@ -649,7 +652,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     | tool            | the gate brings                                       | a repo's own copy                  |
     | --------------- | ----------------------------------------------------- | ---------------------------------- |
-    | `.editorconfig` | seeded default, installed only when absent            | kept; `verify` never gates on it   |
+    | `.editorconfig` | installed when `seed` names `editorconfig`            | gate-owned; `comply` replaces it   |
     | prettier        | baked `prettier.config.mjs`, selected with `--config` | wins by selection; nothing written |
     | ESLint          | baked `eslint.config.mjs`, selected with `--config`   | runs theirs; house example written |
 
@@ -658,18 +661,18 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     the remainder. Neither the house config nor its plugins live in your
     `package.json`, by design.
 
-4. **Gate in CI** — nothing to add: `comply` installed
-   `.github/workflows/defined--verify.yml`, and it gates every pull request and
+4. **Gate in CI** — name `workflow` in `seed` and `comply` installs
+   `.github/workflows/defined--verify.yml`, which gates every pull request and
    push on its own (no reusable-workflow ref, so there is no gate SHA in your
    workflow to keep in step). It reads the same `.defined.json` pin as the local
    launcher, so local and CI run the same image: a written pin is immutable, an
    omitted `version` rides the current published image. Like the AGENTS block it
-   is managed — change it upstream, never by hand. A host that cannot run GitHub
-   Actions opts out with `"workflow": { "disable": true }`.
+   is gate-owned — change it upstream, never by hand. A host that cannot run
+   GitHub Actions simply does not name `workflow`.
 
-    **Using Dependabot?** Exclude the managed workflow from its `github-actions`
+    **Using Dependabot?** Exclude the gate workflow from its `github-actions`
     updates: Dependabot scans `.github/workflows/`, so it would otherwise propose
-    bumping a pin inside the managed file — a change `comply` rejects as
+    bumping a pin inside the gate-owned file — a change `comply` rejects as
     `differs from gate copy` and reinstalls. Adopt managed pins by bumping the
     `.defined.json` `version` (or running `defined update`) and `comply`. See
     [`standards/dependabot.md`](standards/dependabot.md).
@@ -736,8 +739,9 @@ neither contains secrets.
 There is exactly one consumer-facing gate workflow:
 [`standards/workflows/defined--verify.yml`](standards/workflows/defined--verify.yml).
 `comply` installs it into a consumer repo at `.github/workflows/defined--verify.yml`
-as a **managed file** — byte-identical to the standards copy, checked by
-`verify` — so consumers never hand-edit it and never pin a gate ref.
+when `.defined.json` `seed` names `workflow` — byte-identical to the standards
+copy, checked by `verify` — so consumers never hand-edit it and never pin a gate
+ref.
 
 It owns its own triggers (`pull_request` and `push`, name-agnostic) and reads
 the repo's committed `.defined.json` for the image tag — no inputs — so it runs
@@ -764,10 +768,10 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/node-purity.md`](standards/node-purity.md) — the opt-in purity/CQS step: rule and exception table, supported grammar and limits
 - [`standards/documentation.md`](standards/documentation.md) — the API-documentation doctrine and the durable knowledge-doc convention
 - [`practices/architecture.md`](practices/architecture.md) — delivery, structure, code and working-style preferences
-- [`standards/.editorconfig`](standards/.editorconfig) — editor + dotnet code style (installed by gate setup)
-- [`standards/Directory.Build.props`](standards/Directory.Build.props) — common MSBuild properties (installed by gate setup)
-- [`standards/.gitattributes`](standards/.gitattributes) — LF/whitespace checkout contract (installed by gate setup)
-- [`standards/workflows/defined--verify.yml`](standards/workflows/defined--verify.yml) — the managed gate workflow, installed by gate setup
+- [`standards/.editorconfig`](standards/.editorconfig) — editor + dotnet code style (installed when `seed` names `editorconfig`)
+- [`standards/Directory.Build.props`](standards/Directory.Build.props) — common MSBuild properties, targeting `net10.0` (installed when `seed` names `dotnetProps`)
+- [`standards/.gitattributes`](standards/.gitattributes) — LF/whitespace checkout contract (installed when `seed` names `gitattributes`)
+- [`standards/workflows/defined--verify.yml`](standards/workflows/defined--verify.yml) — the gate workflow, installed when `seed` names `workflow`
 - [`standards/githooks/pre-commit`](standards/githooks/pre-commit) — optional
   reference commit hook that runs `defined verify` (opt-in, repo-owned).
   Deferring to the gate means it can never format to different rules than CI; it
@@ -793,7 +797,7 @@ defined/
 │   └── config/                      # tool configs travelling in the image
 ├── lib/                             # shared building blocks (proc, paths, git)
 ├── standards/                       # house standards and tools
-│   └── workflows/defined--verify.yml # managed gate workflow (installed by setup)
+│   └── workflows/defined--verify.yml # gate workflow (installed when seed names workflow)
 ├── practices/                       # architecture + working-style guidance
 ├── docs/                            # knowledge: brief, deep dives, decisions, issues
 └── .github/workflows/                # defined--verify/test/publish

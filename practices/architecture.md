@@ -79,14 +79,14 @@ are enforced by the gate.
   source shim stays thin too.
 - **Testability by injection**: anything that shells out accepts a runner
   parameter; pure logic is extracted and table-tested.
-- **Floors are exact**: the managed gate workflow must stay byte-identical to
-  the image-baked version (drift fails `verify`; `comply` updates it). Shared
-  configs that express house style (`.editorconfig`, `Directory.Build.props`,
-  `.gitattributes`) are seeded defaults: installed only when absent, so a repo's
-  own rules win. Extension happens through project-level files, not by editing
-  the managed floor. `comply` may apply repairs that modify the working tree —
-  those changes are reviewable, and each tool must pass its own subsequent
-  check in the mandatory second verify pass.
+- **Floors are exact**: every installed artefact is gate-owned and must stay
+  byte-identical to the image-baked copy (drift fails `verify`; `comply`
+  updates it). Nothing is installed unless `.defined.json` `seed` names it, and
+  an un-opted file is never read, written or reported. Extension happens through
+  project-level files the repo owns (`Directory.Build.targets`, a repo prettier
+  or ESLint config), never by editing a gate-owned file. `comply` may apply
+  repairs that modify the working tree — those changes are reviewable, and each
+  tool must pass its own subsequent check in the mandatory second verify pass.
 
 ## Tools
 
