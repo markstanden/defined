@@ -6,8 +6,8 @@
 //           gate. A consumer-owned prettier config at the repo root wins when
 //           present (see prettierConfigArgs). Indentation comes from the
 //           project's .editorconfig, which prettier reads natively and gives
-//           higher priority than --config (verified 2026-08-30) — so gate setup
-//           installing .editorconfig makes prettier, shfmt and IDEs agree from
+//           higher priority than --config (verified 2026-08-30) — so a repo
+//           opting into .editorconfig makes prettier, shfmt and IDEs agree from
 //           one source, and a consumer config cannot break the indent invariant.
 //           NOTE (2026-08-30): prettier resolves ignore patterns relative to
 //           the ignore FILE, not CWD (getRelativePath(file, ignoreFile)) — a
@@ -170,7 +170,7 @@ export async function prettierIgnoreArgs({
  * so a repo with no preferences still formats to house defaults; a
  * consumer-owned config at the repo root wins when present, so a project can
  * express its own Prettier preferences without forking the gate. Indentation
- * stays owned by `.editorconfig` (installed by bootstrap): prettier gives
+ * stays owned by `.editorconfig` (installed when seed names it): prettier gives
  * `.editorconfig` higher priority than `--config`, so the two cannot disagree.
  *
  * `repoRoot` here is the pass's working root: for no-fix it is the scratch

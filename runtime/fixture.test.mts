@@ -195,7 +195,8 @@ test(
                     `${step} should be picked up by the check-only pass, got ${checked.results[step]}`,
                 );
             }
-            // Bootstrap drift is a check-only finding too (fixture has no managed files).
+            // Bootstrap drift is a check-only finding too: the fixture opts in,
+            // and nothing is installed yet.
             assert.equal(checked.results.bootstrap, "fail");
             assert.ok(
                 checked.errors?.some((error) => error.check === "bootstrap"),
@@ -321,13 +322,13 @@ test(
             assert.equal(gate.results["node-checks"], "skip");
             assert.equal(gate.results["node-coverage"], "skip");
             // Never adopts: every gate-owned artefact stays absent, and the
-            // whole tree (including .git) is byte-identical afterwards.
+            // whole tree (including .git) is byte-identical afterwards. The
+            // fixture ships its own .defined.json; the tree hash covers it.
             for (const artefact of [
                 ".editorconfig",
                 ".gitattributes",
                 "Directory.Build.props",
                 "AGENTS.md",
-                ".defined.json",
                 ".github/workflows/defined--verify.yml",
             ]) {
                 assert.equal(
