@@ -1,15 +1,10 @@
 // runtime/lib/managed-files.mts — decision #13: shared files into a repo.
 //
-// Installs a named set of files from a source directory (the standards/ dir)
-// into the target repo. Each file declares a mode (see FileMode):
-//
-// - `managed`: gate-owned plumbing that must match the image. An absent file
-//   is installed, an identical file is a no-op, and a *differing* file is
-//   overwritten by `comply` (a gate update propagates) and reported as drift
-//   by `verify` (read-only — it cannot repair).
-// - `seeded`: a house default. Installed only when absent; an existing copy
-//   belongs to the repo — it is never overwritten and never checked, so a
-//   project with its own rules keeps them.
+// Installs a named set of opted-in files from a source directory (the
+// standards/ dir) into the target repo. Every installed file is gate-owned and
+// must match the image: an absent file is installed, an identical file is a
+// no-op, and a *differing* file is overwritten by `comply` (a gate update
+// propagates) and reported as drift by `verify` (read-only — it cannot repair).
 //
 // Absent files are installed, creating parent directories as needed. Only the
 // listed files are copied, so standards/ stays the single source of truth and
@@ -20,13 +15,7 @@ import { dirname, join } from "node:path";
 
 import { readContentsOrEmpty } from "./agents-block.mts";
 
-/**
- * How the gate treats an existing copy of a file. `managed` files are
- * gate-owned and must stay byte-identical to the image; `seeded` files are
- * defaults the repo may replace with its own.
- */
-export type FileMode = "managed" | "seeded";
-export type InstallStatus = "installed" | "unchanged" | "updated" | "kept";
+export type InstallStatus = "installed" | "unchanged" | "updated";
 export type CheckStatus = "present" | "absent" | "drift";
 
 /**
@@ -40,8 +29,6 @@ export interface ManagedFile {
     source: string;
     /** Where the copy installs in the consumer repo, relative to its root. */
     target: string;
-    /** Seeded (install when absent) or managed (keep identical to the gate's). */
-    mode: FileMode;
 }
 
 export interface InstalledFile {
@@ -59,13 +46,12 @@ export interface CheckedFile {
 }
 
 /**
- * Install the named files from sourceDir into repoRoot, honouring each file's
- * mode. Absent files are written (creating any missing parent directories) and
- * identical files are left alone. A *different* existing file depends on the
- * mode: a managed file is overwritten and reported `updated` (the gate owns
- * it), while a seeded file is left in place and reported `kept` (the repo owns
- * it). No status stops the pass — every file is inspected — and the caller
- * renders the outcome through the report contract.
+ * Install the named files from sourceDir into repoRoot. Absent files are
+ * written (creating any missing parent directories), identical files are left
+ * alone, and a differing file is overwritten and reported `updated` — the
+ * caller only passes files the repo opted into. No status stops the pass —
+ * every file is inspected — and the caller renders the outcome through the
+ * report contract.
  */
 export async function installManagedFiles({
     sourceDir,
@@ -77,7 +63,7 @@ export async function installManagedFiles({
     repoRoot: string;
 }): Promise<InstalledFile[]> {
     return Promise.all(
-        files.map(async ({ source, target, mode }): Promise<InstalledFile> => {
+        files.map(async ({ source, target }): Promise<InstalledFile> => {
             const desired = await readFile(join(sourceDir, source), "utf8");
             const destination = join(repoRoot, target);
             const existing = await readContentsOrEmpty({
@@ -91,21 +77,16 @@ export async function installManagedFiles({
             if (existing === desired) {
                 return { name: target, status: "unchanged" };
             }
-            if (mode === "managed") {
-                await writeFile(destination, desired);
-                return { name: target, status: "updated" };
-            }
-            return { name: target, status: "kept" };
+            await writeFile(destination, desired);
+            return { name: target, status: "updated" };
         }),
     );
 }
 
 /**
- * Read-only counterpart of installManagedFiles: report each managed file as
- * present (identical), absent or drifted without writing a byte. Seeded files
- * are skipped entirely — a repo's own default is never gate business — so the
- * caller gates only on gate-owned files. Used by `verify` to detect bootstrap
- * drift before the check pass.
+ * Read-only counterpart of installManagedFiles: report each file as present
+ * (identical), absent or drifted without writing a byte. Used by `verify` to
+ * detect bootstrap drift before the check pass.
  */
 export async function checkManagedFiles({
     sourceDir,
@@ -117,20 +98,18 @@ export async function checkManagedFiles({
     repoRoot: string;
 }): Promise<CheckedFile[]> {
     return Promise.all(
-        files
-            .filter(({ mode }) => mode !== "seeded")
-            .map(async ({ source, target }): Promise<CheckedFile> => {
-                const desired = await readFile(join(sourceDir, source), "utf8");
-                const existing = await readContentsOrEmpty({
-                    filePath: join(repoRoot, target),
-                });
-                if (existing === "") {
-                    return { name: target, status: "absent" };
-                }
-                if (existing === desired) {
-                    return { name: target, status: "present" };
-                }
-                return { name: target, status: "drift" };
-            }),
+        files.map(async ({ source, target }): Promise<CheckedFile> => {
+            const desired = await readFile(join(sourceDir, source), "utf8");
+            const existing = await readContentsOrEmpty({
+                filePath: join(repoRoot, target),
+            });
+            if (existing === "") {
+                return { name: target, status: "absent" };
+            }
+            if (existing === desired) {
+                return { name: target, status: "present" };
+            }
+            return { name: target, status: "drift" };
+        }),
     );
 }
