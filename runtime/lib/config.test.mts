@@ -14,6 +14,15 @@ async function writeConfig(dir: string, content: string): Promise<void> {
     await writeFile(`${dir}/.defined.json`, content);
 }
 
+/** Load a config declaring one `seed` allowlist, from a fresh temp repo. */
+async function loadSeed(
+    seed: unknown,
+): Promise<Awaited<ReturnType<typeof loadConfig>>> {
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(dir, JSON.stringify({ seed }));
+    return loadConfig({ repoRoot: dir });
+}
+
 async function assertLoadRejects({
     dir,
     config,
@@ -741,18 +750,18 @@ test("loadConfig parses the seed allowlist", async () => {
 
 test("loadConfig accepts every seed token", async () => {
     // Arrange
-    const dir = await makeTempDir("quality-config-");
-    const parsed: unknown[] = [];
-    for (const token of SEED_TOKENS) {
-        await writeConfig(dir, JSON.stringify({ seed: [token] }));
+    const configs: Awaited<ReturnType<typeof loadConfig>>[] = [];
 
-        // Act
-        const config = await loadConfig({ repoRoot: dir });
-        parsed.push(config.seed?.[0]);
+    // Act
+    for (const token of SEED_TOKENS) {
+        configs.push(await loadSeed([token]));
     }
 
     // Assert
-    assert.deepEqual(parsed, [...SEED_TOKENS]);
+    assert.deepEqual(
+        configs.map((config) => config.seed?.[0]),
+        [...SEED_TOKENS],
+    );
 });
 
 test("loadConfig treats an absent seed as nothing opted in", async () => {

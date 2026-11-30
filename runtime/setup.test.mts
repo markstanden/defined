@@ -18,6 +18,11 @@ async function makeTempRepo(): Promise<string> {
     return root;
 }
 
+/** Track a written file, so `git ls-files` reports it. */
+function trackFile(repo: string, path: string): void {
+    spawnSync("git", ["-C", repo, "add", path]);
+}
+
 /** Declare the seed allowlist this run opts into. */
 async function writeSeed(repo: string, seed: string[]): Promise<void> {
     await writeFile(
@@ -26,6 +31,8 @@ async function writeSeed(repo: string, seed: string[]): Promise<void> {
     );
 }
 
+// Why use assertion-in-loop here: one table of absent artefacts shares one
+// behaviour, and the path is the assertion message.
 test("runSetup installs nothing unless seed names it", async () => {
     // Arrange
     const repo = await makeTempRepo();
@@ -37,8 +44,6 @@ test("runSetup installs nothing unless seed names it", async () => {
         assert.ok(
             (await readFile(join(repo, ".defined.json"), "utf8")).length > 0,
         );
-        // Why use assertion-in-loop here: one table of absent artefacts, with
-        // the path as the assertion message.
         for (const path of [
             ".editorconfig",
             ".gitattributes",
@@ -62,7 +67,7 @@ test("runSetup seeds Directory.Build.props only when opted in, whatever is track
     const repo = await makeTempRepo();
     try {
         await writeFile(join(repo, "App.csproj"), "<Project/>");
-        spawnSync("git", ["-C", repo, "add", "App.csproj"]);
+        trackFile(repo, "App.csproj");
 
         // Act
         await runSetup({ startDir: repo });
