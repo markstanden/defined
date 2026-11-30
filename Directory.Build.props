@@ -1,5 +1,12 @@
 <Project>
   <PropertyGroup>
+    <!-- The house target. Properties are last-write-wins: a project on another
+         framework sets TargetFramework in its own .csproj (or in a repo-owned
+         Directory.Build.targets). A multi-targeting project (TargetFrameworks)
+         must also set <TargetFramework></TargetFramework>, or it is built for
+         net10.0 only. -->
+    <TargetFramework>net10.0</TargetFramework>
+
     <!-- Common build properties -->
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
@@ -34,10 +41,10 @@
     <!-- With GenerateDocumentationFile on, the compiler warns (CS1591) for every
          publicly visible type/member without an XML doc comment. Together with
          TreatWarningsAsErrors this makes documentation part of the build:
-         public APIs describe their contract. Document private helpers only when
-         their behaviour needs explanation; never add filler to satisfy the
-         warning. This root copy mirrors standards/Directory.Build.props (the
-         seeded default); keep both in step. -->
+         public APIs describe their contract (see standards/). Document private
+         helpers only when their behaviour needs explanation; never add filler
+         to satisfy the warning. To relax per-project (e.g. generated code),
+         re-suppress CS1591 in that project — this file is gate-owned. -->
     <!-- <NoWarn> deliberately does not suppress CS1591: public API docs are required. -->
   </PropertyGroup>
 </Project>

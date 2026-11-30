@@ -20,7 +20,7 @@ verification is the gate's own suite plus the self-host gate.
 - `./runtime/comply.sh` — the gate on itself (`defined comply` equivalent for
   gate development). `--check-only` is the read-only pass. Both print one JSON
   result line. Tool-pin changes rebuild the image automatically.
-- TypeScript typecheck runs in-image (global `tsc`); the host has no tsc.
+- TypeScript typecheck runs in-image (global `tsc`).
 
 ## Layout
 
@@ -31,8 +31,8 @@ verification is the gate's own suite plus the self-host gate.
 - `runtime/lib/` gate internals, `lib/` shared host modules, `cli/` launcher.
 - `runtime/tool-versions.env` — the single pin source; its sha256 (first 12) IS
   the local image tag and the published tag.
-- `standards/` — seeded consumer defaults + house doctrine (consumers own their
-  seeded copies after install; managed files get restored by comply).
+- `standards/` — opt-in gate-owned defaults + house doctrine (installed only
+  when `.defined.json` `seed` names them; comply restores each copy).
 - `runtime/lib/explain.mts` — step/rule/guide → house-doc map (`docRel`); `defined
 explain` serves `standards/` docs verbatim.
 - `docs/` — knowledge: this brief, `<area>/` deep dives, `decisions/`, `issues/`.

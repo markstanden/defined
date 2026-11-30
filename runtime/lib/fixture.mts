@@ -17,6 +17,10 @@ import { run } from "../../lib/proc.mts";
 /** Path → content for every broken file. Deterministic and self-contained. */
 export function brokenFixtureFiles(): Record<string, string> {
     return {
+        // The e2e proves the house .NET floor and the house indent; nothing is
+        // installed unless `seed` names it.
+        ".defined.json": '{ "seed": ["editorconfig", "dotnetProps"] }\n',
+
         // node: unformatted JSON; prettier --write repairs.
         "package.json": '{ "name" :  "fixture" }\n',
 
@@ -61,15 +65,16 @@ export function brokenFixtureFiles(): Record<string, string> {
 
         // dotnet (2026-10-03): the CS1591 floor. A packageless classlib (no
         // NuGet sources needed) with an undocumented public static holder —
-        // the shape avoids CA1822/CA1052 so the seeded floor's only findings
+        // the shape avoids CA1822/CA1052 so the opted-in floor's only findings
         // are the two CS1591 doc errors. dotnet test exits 0 on a classlib.
-        // Bootstrap seeds Directory.Build.props on comply; check-only on a
-        // fresh clone has no props yet, so this offence reads as compliant
-        // there and red after comply — the seeded-defaults adoption path
-        // itself, end to end.
+        // The project names no TargetFramework: the opted-in house props is
+        // what makes it build, which is the tripwire for that rule. Check-only
+        // on a fresh clone has no props yet, so the step errors NETSDK1013
+        // there and the CS1591 floor bites after comply — the opt-in adoption
+        // path itself, end to end.
         ".gitignore": "obj/\nbin/\n",
         "src/Contracts/Contracts.csproj":
-            '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n',
+            '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n  </PropertyGroup>\n</Project>\n',
         "src/Contracts/Probe.cs":
             "namespace Contracts;\n\npublic static class Probe\n{\n    public static int Measure(int value)\n    {\n        return value;\n    }\n}\n",
 
@@ -142,7 +147,7 @@ export async function createBrokenFixture({
 
 /**
  * A minimal clean, unadopted repository: no `.defined.json`, no AGENTS.md, no
- * seeded defaults, no managed workflow. Content is formatted to the gate's
+ * gate-owned defaults, no gate workflow. Content is formatted to the gate's
  * baked defaults — prettier's pure defaults with no `.editorconfig` in the
  * repo — so a read-only scan is green and proves the gate demands no adoption.
  */

@@ -1,15 +1,16 @@
-# Dependabot and the managed gate workflow
+# Dependabot and the gate workflow
 
-`comply` installs `.github/workflows/defined--verify.yml` and keeps it
-byte-identical to the copy baked into the image (`standards/workflows/defined--verify.yml`).
-It is **managed**: the gate restores it on every run and reports a hand-edit as
-`differs from gate copy`, so its action pins move upstream with the gate and are
-never bumped in the consumer repo.
+`comply` installs `.github/workflows/defined--verify.yml` when `.defined.json`
+`seed` names `workflow`, and keeps it byte-identical to the copy baked into the
+image (`standards/workflows/defined--verify.yml`). It is **gate-owned**: the
+gate restores it on every run and reports a hand-edit as `differs from gate
+copy`, so its action pins move upstream with the gate and are never bumped in
+the consumer repo.
 
 Dependabot's `github-actions` ecosystem scans `.github/workflows/`, so it will
-propose bumping a pin inside that managed file. Such a PR can never go green —
+propose bumping a pin inside that gate-owned file. Such a PR can never go green —
 `comply` overwrites the file from the image and the change is reported as drift.
-Exclude the managed file, and let Dependabot keep every repo-owned workflow
+Exclude the gate workflow, and let Dependabot keep every repo-owned workflow
 current:
 
 ```yaml

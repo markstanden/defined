@@ -39,6 +39,9 @@ friction, feed fixes back into `defined`, and align the template afterwards.
    now _seeded defaults_: installed only when absent, never overwritten and
    never gated. A repo with its own copies keeps them, so the first `comply` is
    no longer blocked. Only the gate workflow is a byte-identical managed file.
+   (Amended by [opt-in-seeding](opt-in-seeding.md): managed again, by opt-in —
+   `.defined.json` `seed` names an artefact and `comply` then replaces it,
+   workflow and shared config alike.)
 
 3. **The template is not aligned with standards.** `csharp-template`'s
    `.editorconfig` (88 lines vs standards' 200) and `Directory.Build.props`
@@ -63,7 +66,10 @@ friction, feed fixes back into `defined`, and align the template afterwards.
    byte-identical), so a repo owns its props once installed. The README's
    "Tighten the floor; don't fork it" note directs project-specific tightening
    into an unmanaged `Directory.Build.targets` so the house baseline stays
-   recognisable and the deltas stay diffable.
+   recognisable and the deltas stay diffable. (Amended by
+   [opt-in-seeding](opt-in-seeding.md): managed again, by opt-in — an
+   opted-in `Directory.Build.props` is replaced verbatim, so project tightening
+   belongs in `Directory.Build.targets` whether or not the props is opted in.)
 
 5. **XML-declared coverage gates vs CLI-declared.** The template enforced a
    **100% branch** gate via coverlet XML thresholds in the test csproj
@@ -173,7 +179,7 @@ Status of each finding against the current plan of record (`PLAN.md`):
 | #   | Finding                                   | Status                                                         |
 | --- | ----------------------------------------- | -------------------------------------------------------------- |
 | 1   | Installed launcher drifts                 | **Resolved** — `defined version` / `defined update` (PLAN #35) |
-| 2   | Bootstrap refuses differing managed files | **Superseded** — shared config is now seeded, not managed      |
+| 2   | Bootstrap refuses differing managed files | **Superseded** — shared config is managed again, by opt-in     |
 | 3   | Template not aligned to standards         | **Open** — external (Phase 3), no longer a blocker             |
 | 4   | Tightening layer undocumented             | **Documented** — README "Tighten the floor; don't fork it"     |
 | 5   | XML vs CLI coverage gates                 | Resolved — minimums live only in `.defined.json`               |

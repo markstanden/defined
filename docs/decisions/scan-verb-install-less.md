@@ -8,12 +8,16 @@ Summary: A third result verb, `scan`, runs the gate's lint/scan steps read-only 
 
 ## Facts
 
-- `comply` writes adoption artefacts: seeded defaults (`.editorconfig`,
-  `.gitattributes`, `Directory.Build.props` when .NET files are tracked), the
-  managed workflow, the AGENTS.md block and a pinned `.defined.json`.
+- `comply` writes adoption artefacts: `.editorconfig`, `.gitattributes`,
+  `Directory.Build.props`, the gate workflow, the AGENTS.md block and a pinned
+  `.defined.json`. (Amended by [opt-in-seeding](opt-in-seeding.md): nothing is
+  installed unless `.defined.json` `seed` names it.)
 - `verify` never writes, but its bootstrap check **fails** on an unadopted
-  repo (missing managed workflow and AGENTS block), so it cannot be used as a
-  try-out on a repo you do not own.
+  repo (missing gate workflow and AGENTS block), so it cannot be used as a
+  try-out on a repo you do not own. (Amended by
+  [opt-in-seeding](opt-in-seeding.md): after opt-in seeding `verify` passes on
+  an unadopted repo; `scan` still differs by skipping bootstrap and accepting
+  `--files`.)
 - `scan` is the verify flow with `checkSetup` skipped. It reports
   `results.bootstrap: "skip"`, emits no bootstrap errors, never takes the
   comply lock, mounts the repo read-only, and runs the identical no-fix pass

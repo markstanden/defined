@@ -1,8 +1,8 @@
 // steps/dotnet.mts — .NET projects: restore, format, build, test via dotnet CLI.
 //
 // Tools:    dotnet SDK (restore, format, build, test)
-// Config:   .editorconfig, Directory.Build.props installed by gate setup;
-//           projects may add stricter rules via .defined.json
+// Config:   .editorconfig and Directory.Build.props, installed when the repo
+//           opts into seed; projects may add stricter rules via .defined.json
 // Fix:      dotnet format rewrites, then step re-verifies — a fix that
 //           leaves diffs can never read as success
 // Restore:  always runs first into the container-shadowed NuGet cache

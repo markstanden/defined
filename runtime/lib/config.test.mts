@@ -5,13 +5,22 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { afterEach, test } from "node:test";
 
-import { loadConfig } from "./config.mts";
+import { loadConfig, SEED_TOKENS } from "./config.mts";
 import { cleanupTempDirs, makeTempDir, TEST_SHA } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
 async function writeConfig(dir: string, content: string): Promise<void> {
     await writeFile(`${dir}/.defined.json`, content);
+}
+
+/** Load a config declaring one `seed` allowlist, from a fresh temp repo. */
+async function loadSeed(
+    seed: unknown,
+): Promise<Awaited<ReturnType<typeof loadConfig>>> {
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(dir, JSON.stringify({ seed }));
+    return loadConfig({ repoRoot: dir });
 }
 
 async function assertLoadRejects({
@@ -41,6 +50,7 @@ test("loadConfig returns empty config when file is absent", async () => {
     // Assert
     assert.equal(config.version, "");
     assert.equal(config.coverage, undefined);
+    assert.equal(config.seed, undefined);
 });
 
 test("loadConfig parses version-only config", async () => {
@@ -723,43 +733,123 @@ test("loadConfig rejects a non-boolean eslint recommended", async () => {
     });
 });
 
-test("loadConfig parses the workflow disable flag", async () => {
+test("loadConfig parses the seed allowlist", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
-    await writeConfig(dir, JSON.stringify({ workflow: { disable: true } }));
+    await writeConfig(
+        dir,
+        JSON.stringify({ seed: ["dotnetProps", "workflow"] }),
+    );
 
     // Act
     const config = await loadConfig({ repoRoot: dir });
 
     // Assert
-    assert.equal(config.workflow?.disable, true);
+    assert.deepEqual(config.seed, ["dotnetProps", "workflow"]);
 });
 
-test("loadConfig treats an empty workflow key as absent", async () => {
+test("loadConfig accepts every seed token", async () => {
+    // Arrange
+    const configs: Awaited<ReturnType<typeof loadConfig>>[] = [];
+
+    // Act
+    for (const token of SEED_TOKENS) {
+        configs.push(await loadSeed([token]));
+    }
+
+    // Assert
+    assert.deepEqual(
+        configs.map((config) => config.seed?.[0]),
+        [...SEED_TOKENS],
+    );
+});
+
+test("loadConfig treats an absent seed as nothing opted in", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
-    await writeConfig(dir, JSON.stringify({ workflow: {} }));
+    await writeConfig(dir, JSON.stringify({ eslint: { disable: true } }));
 
     // Act
     const config = await loadConfig({ repoRoot: dir });
 
     // Assert
-    assert.equal(config.workflow, undefined);
+    assert.equal(config.seed, undefined);
 });
 
-test("loadConfig rejects an unknown workflow key or non-boolean disable", async () => {
+test("loadConfig dedupes repeated seed entries", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({ seed: ["workflow", "editorconfig", "workflow"] }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.seed, ["workflow", "editorconfig"]);
+});
+
+test("loadConfig rejects an empty seed list", async () => {
     // Act & Assert
     await assertLoadRejects({
         dir: await makeTempDir("quality-config-"),
-        config: { workflow: { host: "ado" } },
-        re: /unknown workflow key "host"/,
+        config: { seed: [] },
+        re: /"seed" must be a non-empty array/u,
     });
+});
 
+test("loadConfig rejects a seed that is not an array", async () => {
     // Act & Assert
     await assertLoadRejects({
         dir: await makeTempDir("quality-config-"),
-        config: { workflow: { disable: "yes" } },
-        re: /"workflow\.disable" must be a boolean/,
+        config: { seed: "workflow" },
+        re: /"seed" must be a non-empty array/u,
+    });
+});
+
+// Why use assertion-in-loop here: the loop walks one vocabulary's malformed
+// values, and the message names the case.
+test("loadConfig rejects an unknown or mis-cased seed token", async () => {
+    // Arrange
+    const bad: unknown[] = [["workflows"], ["Editorconfig"], [42]];
+    for (const seed of bad) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: { seed },
+            re: /"seed\[0\]" must be one of editorconfig, gitattributes, dotnetProps, agentsBlock, workflow/u,
+            message: `rejects ${JSON.stringify(seed)}`,
+        });
+    }
+});
+
+test("loadConfig allows dotnet.disable beside seed dotnetProps", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            dotnet: { disable: true },
+            seed: ["dotnetProps"],
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config.dotnet?.disable, true);
+    assert.deepEqual(config.seed, ["dotnetProps"]);
+});
+
+test("loadConfig rejects the retired workflow key", async () => {
+    // Act & Assert
+    await assertLoadRejects({
+        dir: await makeTempDir("quality-config-"),
+        config: { workflow: { disable: true } },
+        re: /retired — remove the key to install nothing, or add "workflow" to "seed"/u,
     });
 });
 

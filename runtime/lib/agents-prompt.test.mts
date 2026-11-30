@@ -68,14 +68,14 @@ test("the block forbids weakening checks to get green", async () => {
     assert.match(text, /Do not weaken or disable a check/u);
 });
 
-test("the block distinguishes seeded (project-owned) from managed artifacts", async () => {
+test("the block makes the seed allowlist the install contract", async () => {
     // Act
     const text = await block();
 
     // Assert
-    assert.match(text, /seeds house defaults/u);
-    assert.match(text, /this project then owns/u);
-    assert.match(text, /manages plumbing/u);
+    assert.match(text, /unless `\.defined\.json` `seed`\s+names it/u);
+    assert.match(text, /is gate-owned/u);
+    assert.match(text, /reports a hand-edit as\s+drift/u);
     assert.match(text, /never fork them locally/u);
 });
 

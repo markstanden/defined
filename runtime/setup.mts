@@ -2,15 +2,14 @@
 // setup.mts — gate bootstrap (decisions #13–14).
 //
 // runSetup is the write path, invoked as the first phase of `comply`; it
-// installs shared files from standards/ into the repo, seeds the AGENTS.md
-// managed block from config/agents-block.md, and creates a pinned
-// .defined.json when the repo has none. Idempotent: re-runs rewrite the block
-// only, leave unchanged files alone, and never touch an existing
-// .defined.json. Seeded defaults are installed only when absent (the repo's
-// own copy always wins); managed files are brought back to the gate copy so a
-// gate update propagates. checkSetup is the read-only path used by `verify`;
-// it reports gate-owned bootstrap state (seeded defaults are not gated)
-// without writing a byte.
+// installs the artefacts `.defined.json` `seed` opts into from standards/ into
+// the repo, seeds the AGENTS.md managed block when `agentsBlock` is named, and
+// creates a pinned .defined.json when the repo has none. Idempotent: re-runs
+// rewrite the block only and leave unchanged files alone. Every installed file
+// is gate-owned: an absent file is installed and a differing file is brought
+// back to the gate copy, so a gate update propagates. Nothing is installed
+// unless `seed` names it. checkSetup is the read-only path used by `verify`;
+// it reports the same opted-in artefacts without writing a byte.
 //
 // Pure module: no top-level main — comply.mts owns the entry point, so this
 // file is never double-executed when imported.
@@ -34,93 +33,54 @@ import {
     type ManagedFile,
 } from "./lib/managed-files.mts";
 import { gateConfigPath, standardsDir } from "./lib/config-path.mts";
-import { loadConfig, type DefinedConfig } from "./lib/config.mts";
+import {
+    loadConfig,
+    SEED_TOKENS,
+    type DefinedConfig,
+    type SeedToken,
+} from "./lib/config.mts";
 import { hasConsumerEslintConfig } from "./lib/eslint-config.mts";
 import { removeExample } from "./lib/eslint-example.mts";
-import { ownershipDrift, type DriftNotice } from "./lib/ownership-drift.mts";
+import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";
 import { trackedFiles } from "../lib/git.mts";
 import { MANAGED_WORKFLOW_FILE } from "./lib/workflow-files.mts";
-import { filterDotNetFiles } from "./steps/dotnet.mts";
 import { deriveRepoRoot } from "../lib/paths.mts";
 
-const DOTNET_PROPS_FILE = "Directory.Build.props";
-
-// Shared files for every consumer repo, in two tiers. standards/ is the single
-// source of truth (decision #19): each file lives there and is installed from
-// it — no copied config/root/ that can drift. Sources are relative to
-// standards/, targets to the repo root; they differ where standards/ does not
-// mirror the repo layout (the gate workflow).
-//
-// - seeded: house defaults (.editorconfig, Directory.Build.props,
-//   .gitattributes). Installed only when absent — a repo with its own rules
-//   keeps them, and `verify` never gates on them. `.gitattributes` carries the
-//   same LF/whitespace contract as .editorconfig's end_of_line.
-//   Directory.Build.props is .NET plumbing: it is seeded only when tracked
-//   .NET projects exist and `"dotnet": { "disable": true }` is not set, so a
-//   TS-only repo that deletes it stays rid of it.
-// - managed: gate-owned plumbing (.github/workflows/defined--verify.yml).
-//   Byte-identical to the image: `comply` overwrites a differing copy so a
-//   gate update propagates, and `verify` fails on drift. It carries no gate
-//   version, so the pin lives only in .defined.json (decision #36).
-const BOOTSTRAP_FILES: ManagedFile[] = [
-    { source: ".editorconfig", target: ".editorconfig", mode: "seeded" },
-    { source: DOTNET_PROPS_FILE, target: DOTNET_PROPS_FILE, mode: "seeded" },
-    { source: ".gitattributes", target: ".gitattributes", mode: "seeded" },
-    {
+/** The `seed` tokens that install a file, and where each lands. */
+const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile> = {
+    editorconfig: { source: ".editorconfig", target: ".editorconfig" },
+    gitattributes: { source: ".gitattributes", target: ".gitattributes" },
+    dotnetProps: {
+        source: "Directory.Build.props",
+        target: "Directory.Build.props",
+    },
+    workflow: {
         source: "workflows/defined--verify.yml",
         target: MANAGED_WORKFLOW_FILE,
-        mode: "managed",
     },
-];
+};
+
+/**
+ * The opted-in files in token order. standards/ is the single source of truth
+ * (decision #19): each file lives there and is installed from it — no copied
+ * config/root/ that can drift. Token order keeps reports deterministic, never
+ * the config's order.
+ */
+function optedInFiles(config: DefinedConfig): ManagedFile[] {
+    const wanted = new Set(config.seed ?? []);
+    return SEED_TOKENS.flatMap((token) =>
+        token in SEED_FILES && wanted.has(token)
+            ? [SEED_FILES[token as Exclude<SeedToken, "agentsBlock">]]
+            : [],
+    );
+}
+
+/** True when `.defined.json` seed names the token. */
+function optedIn(config: DefinedConfig, token: SeedToken): boolean {
+    return config.seed?.includes(token) ?? false;
+}
 
 const CONFIG_FILE = ".defined.json";
-
-/**
- * The bootstrap set for this repo. Two gates apply on top of the static list:
- *
- * - the managed workflow is gate-owned plumbing for GitHub-hosted repos;
- *   `"workflow": { "disable": true }` drops it from install and check, so a
- *   non-GitHub host is never seeded a workflow it can never run and `verify`
- *   never fails on its absence.
- * - `Directory.Build.props` is MSBuild plumbing: seeded only when tracked .NET
- *   projects exist and `"dotnet": { "disable": true }` is not set — a TS-only
- *   repo that deletes it stays rid of it.
- */
-function bootstrapFiles(
-    config: DefinedConfig,
-    tracked: string[],
-): ManagedFile[] {
-    const wanted = new Set(BOOTSTRAP_FILES.map((file) => file.target));
-    if (config.workflow?.disable === true) {
-        wanted.delete(MANAGED_WORKFLOW_FILE);
-    }
-    const dotnetWanted =
-        config.dotnet?.disable !== true &&
-        filterDotNetFiles({ files: tracked }).length > 0;
-    if (!dotnetWanted) {
-        wanted.delete(DOTNET_PROPS_FILE);
-    }
-    return BOOTSTRAP_FILES.filter((file) => wanted.has(file.target));
-}
-
-/**
- * One stderr notice when the workflow is disabled but a copy is already on
- * disk: comply never deletes a possibly-committed file, so the contributor is
- * told it is deliberate rather than silently left wondering.
- */
-function warnWorkflowDisabled({
-    repoRoot,
-    notify,
-}: {
-    repoRoot: string;
-    notify: (line: string) => void;
-}): void {
-    if (existsSync(join(repoRoot, MANAGED_WORKFLOW_FILE))) {
-        notify(
-            `defined: workflow disabled in .defined.json; left ${MANAGED_WORKFLOW_FILE} in place (git rm it if unwanted)`,
-        );
-    }
-}
 
 // tool-versions.env lives next to setup.mts — /opt/defined/runtime baked in
 // the image, runtime/ on a host checkout. Same bytes either way, so the
@@ -157,28 +117,38 @@ async function ensureConfigFile(repoRoot: string): Promise<void> {
 }
 
 /**
- * Bootstrap a target repo (startDir's git root): install seeded defaults and
- * managed files, upsert the AGENTS.md managed block, and seed a pinned
- * .defined.json when absent. Order matters — the block references the installed
- * files, so it reflects reality by the time it is written. Prints nothing:
- * `comply` renders output via the report contract.
+ * Bootstrap a target repo (startDir's git root): install the artefacts
+ * `.defined.json` `seed` names, upsert the AGENTS.md managed block when
+ * `agentsBlock` is named, and seed a pinned .defined.json when absent. Prints
+ * nothing itself; a file **restored** over a differing copy is named on
+ * `notifyFn` (stderr by default) so an overwrite is never silent — an install
+ * or an unchanged file stays quiet. `comply` renders output via the report
+ * contract.
  */
 export async function runSetup({
     startDir,
     notifyFn = (line) => process.stderr.write(`${line}\n`),
 }: {
     startDir: string;
-    /** Sink for the disabled-workflow advisory (stderr by default). */
+    /** Sink for the restored-file advisory (stderr by default). */
     notifyFn?: (line: string) => void;
 }): Promise<void> {
     const repoRoot = await deriveRepoRoot({ startDir });
     const config = await loadConfig({ repoRoot });
     const tracked = await trackedFiles({ repoRoot });
-    await installManagedFiles({
+    const installed = await installManagedFiles({
         sourceDir: standardsDir(),
-        files: bootstrapFiles(config, tracked),
+        files: optedInFiles(config),
         repoRoot,
     });
+    const restored = installed
+        .filter((file) => file.status === "updated")
+        .map((file) => file.name);
+    if (restored.length > 0) {
+        notifyFn(
+            `defined: restored gate-owned ${restored.join(", ")} to the gate copy (review with git diff)`,
+        );
+    }
     // A repair may have deleted the repo's ESLint config since the ESLint step
     // wrote the house-example sidecar, leaving a stale file the git scope must
     // not keep (#62). Bootstrap is the second owner: prune it (and its
@@ -186,33 +156,34 @@ export async function runSetup({
     if (!hasConsumerEslintConfig({ files: tracked })) {
         await removeExample({ workingRoot: repoRoot });
     }
-    if (config.workflow?.disable === true) {
-        warnWorkflowDisabled({ repoRoot, notify: notifyFn });
-    }
     await ensureConfigFile(repoRoot);
 
-    const block = await readMarkedBlock({
-        templatePath: gateConfigPath({ name: "agents-block.md" }),
-    });
-    await writeMarkedBlock({ filePath: join(repoRoot, "AGENTS.md"), block });
+    if (optedIn(config, "agentsBlock")) {
+        const block = await readMarkedBlock({
+            templatePath: gateConfigPath({ name: "agents-block.md" }),
+        });
+        await writeMarkedBlock({
+            filePath: join(repoRoot, "AGENTS.md"),
+            block,
+        });
+    }
 }
 
 export interface SetupCheck {
-    /** Every gate-owned managed file's check outcome. */
+    /** Every opted-in file's check outcome. */
     files: CheckedFile[];
-    /** Drift state of the AGENTS.md managed block. */
-    agents: MarkedBlockStatus;
-    /** Advisory ownership drift: weakened overrides and edited seeded defaults. */
+    /** Drift state of the AGENTS.md block when `agentsBlock` is opted in. */
+    agents?: MarkedBlockStatus;
+    /** Advisory ownership drift: weakened config overrides. */
     drift: DriftNotice[];
 }
 
 /**
- * Read-only bootstrap state for `verify`: report every gate-owned artifact
- * (the managed workflow + AGENTS.md block) without writing a byte. Seeded
- * defaults are deliberately absent from the verdict — the repo's own copy is
- * its business. `comply` installs and repairs these; `verify` must detect
- * absence/drift/corruption and fail loudly so local green always implies a
- * fully bootstrapped checkout.
+ * Read-only bootstrap state for `verify`: report every artefact `.defined.json`
+ * `seed` names without writing a byte. An un-opted artefact is never read,
+ * written or reported, so an empty bootstrap always passes. `comply` installs
+ * and repairs these; `verify` must detect absence/drift/corruption and fail
+ * loudly so local green always implies a fully bootstrapped checkout.
  */
 export async function checkSetup({
     startDir,
@@ -221,25 +192,21 @@ export async function checkSetup({
 }): Promise<SetupCheck> {
     const repoRoot = await deriveRepoRoot({ startDir });
     const config = await loadConfig({ repoRoot });
-    const tracked = await trackedFiles({ repoRoot });
-    const files = bootstrapFiles(config, tracked);
     const checked = await checkManagedFiles({
         sourceDir: standardsDir(),
-        files,
+        files: optedInFiles(config),
         repoRoot,
     });
-    const block = await readMarkedBlock({
-        templatePath: gateConfigPath({ name: "agents-block.md" }),
-    });
-    const agents = await checkMarkedBlock({
-        filePath: join(repoRoot, "AGENTS.md"),
-        block,
-    });
-    const drift = await ownershipDrift({
-        config,
-        sourceDir: standardsDir(),
-        files,
-        repoRoot,
-    });
+    let agents: MarkedBlockStatus | undefined;
+    if (optedIn(config, "agentsBlock")) {
+        const block = await readMarkedBlock({
+            templatePath: gateConfigPath({ name: "agents-block.md" }),
+        });
+        agents = await checkMarkedBlock({
+            filePath: join(repoRoot, "AGENTS.md"),
+            block,
+        });
+    }
+    const drift = configDrift(config);
     return { files: checked, agents, drift };
 }

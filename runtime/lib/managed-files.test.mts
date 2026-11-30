@@ -1,4 +1,4 @@
-// Tests for lib/managed-files.mts: mode-aware install + check of shared files.
+// Tests for lib/managed-files.mts: install + check of gate-owned shared files.
 // Run: node --test runtime/lib/managed-files.test.mts
 
 import assert from "node:assert/strict";
@@ -73,12 +73,10 @@ test("installs the named absent files into the repo root", async () => {
                 {
                     source: ".editorconfig",
                     target: ".editorconfig",
-                    mode: "seeded",
                 },
                 {
                     source: "Directory.Build.props",
                     target: "Directory.Build.props",
-                    mode: "seeded",
                 },
             ],
             repoRoot: repo,
@@ -114,7 +112,6 @@ test("installs a file whose source and target paths differ, creating parents", a
                 {
                     source: "workflows/defined--verify.yml",
                     target: ".github/workflows/defined--verify.yml",
-                    mode: "managed",
                 },
             ],
             repoRoot: repo,
@@ -151,7 +148,6 @@ test("leaves an identical existing file untouched and reports unchanged", async 
                 {
                     source: ".editorconfig",
                     target: ".editorconfig",
-                    mode: "seeded",
                 },
             ],
             repoRoot: repo,
@@ -164,35 +160,6 @@ test("leaves an identical existing file untouched and reports unchanged", async 
         assert.equal(
             await readFile(join(repo, ".editorconfig"), "utf8"),
             "root = true\n",
-        );
-    });
-});
-
-test("keeps a differing seeded file: never overwritten, reported kept", async () => {
-    await withFixture(async ({ src, repo }) => {
-        // Arrange
-        await seedSource(src, { ".editorconfig": "indent_size = 4\n" });
-        await writeFile(join(repo, ".editorconfig"), "indent_size = 2\n");
-
-        // Act
-        const result = await installManagedFiles({
-            sourceDir: src,
-            files: [
-                {
-                    source: ".editorconfig",
-                    target: ".editorconfig",
-                    mode: "seeded",
-                },
-            ],
-            repoRoot: repo,
-        });
-
-        // Assert
-        assert.deepEqual(result, [{ name: ".editorconfig", status: "kept" }]);
-        assert.equal(
-            await readFile(join(repo, ".editorconfig"), "utf8"),
-            "indent_size = 2\n",
-            "a seeded default never overwrites the repo's own rules",
         );
     });
 });
@@ -214,7 +181,6 @@ test("overwrites a differing managed file and reports updated", async () => {
                 {
                     source: "workflows/defined--verify.yml",
                     target: ".github/workflows/defined--verify.yml",
-                    mode: "managed",
                 },
             ],
             repoRoot: repo,
@@ -235,11 +201,11 @@ test("overwrites a differing managed file and reports updated", async () => {
     });
 });
 
-test("a kept seeded file does not stop the pass: later files still install", async () => {
+test("an updated file does not stop the pass: later files still install", async () => {
     await withFixture(async ({ src, repo }) => {
         // Arrange
         await seedSource(src, {
-            ".editorconfig": "indent_size = 4\n",
+            ".editorconfig": "root = true\n",
             ".gitattributes": "* text=auto eol=lf\n",
         });
         await writeFile(join(repo, ".editorconfig"), "indent_size = 2\n");
@@ -251,12 +217,10 @@ test("a kept seeded file does not stop the pass: later files still install", asy
                 {
                     source: ".editorconfig",
                     target: ".editorconfig",
-                    mode: "seeded",
                 },
                 {
                     source: ".gitattributes",
                     target: ".gitattributes",
-                    mode: "seeded",
                 },
             ],
             repoRoot: repo,
@@ -264,7 +228,7 @@ test("a kept seeded file does not stop the pass: later files still install", asy
 
         // Assert
         assert.deepEqual(result, [
-            { name: ".editorconfig", status: "kept" },
+            { name: ".editorconfig", status: "updated" },
             { name: ".gitattributes", status: "installed" },
         ]);
     });
@@ -285,7 +249,6 @@ test("installs only the named files, ignoring others in the source dir", async (
                 {
                     source: ".editorconfig",
                     target: ".editorconfig",
-                    mode: "seeded",
                 },
             ],
             repoRoot: repo,
@@ -318,7 +281,6 @@ test("re-running after a clean install is a no-op (unchanged)", async () => {
                 {
                     source: ".editorconfig",
                     target: ".editorconfig",
-                    mode: "seeded",
                 },
             ],
             repoRoot: repo,
@@ -351,12 +313,10 @@ test("check reports present, absent and drift without writing", async () => {
                 {
                     source: ".editorconfig",
                     target: ".editorconfig",
-                    mode: "managed",
                 },
                 {
                     source: "Directory.Build.props",
                     target: "Directory.Build.props",
-                    mode: "managed",
                 },
             ],
             repoRoot: repo,
@@ -387,7 +347,6 @@ test("check reports present for an identical existing file", async () => {
                 {
                     source: ".editorconfig",
                     target: ".editorconfig",
-                    mode: "managed",
                 },
             ],
             repoRoot: repo,
@@ -420,7 +379,6 @@ test("check reports a mapped target absent when only the source path exists", as
                 {
                     source: "workflows/defined--verify.yml",
                     target: ".github/workflows/defined--verify.yml",
-                    mode: "managed",
                 },
             ],
             repoRoot: repo,
@@ -430,37 +388,5 @@ test("check reports a mapped target absent when only the source path exists", as
         assert.deepEqual(result, [
             { name: ".github/workflows/defined--verify.yml", status: "absent" },
         ]);
-    });
-});
-
-test("check skips seeded files: a repo's own default is never gated", async () => {
-    await withFixture(async ({ src, repo }) => {
-        // Arrange
-        await seedSource(src, {
-            ".editorconfig": "root = true\n",
-            "Directory.Build.props": "<Project />\n",
-        });
-        await writeFile(join(repo, ".editorconfig"), "indent_size = 2\n");
-
-        // Act
-        const result = await checkManagedFiles({
-            sourceDir: src,
-            files: [
-                {
-                    source: ".editorconfig",
-                    target: ".editorconfig",
-                    mode: "seeded",
-                },
-                {
-                    source: "Directory.Build.props",
-                    target: "Directory.Build.props",
-                    mode: "seeded",
-                },
-            ],
-            repoRoot: repo,
-        });
-
-        // Assert
-        assert.deepEqual(result, []);
     });
 });
