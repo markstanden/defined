@@ -22,14 +22,21 @@ Claim sections follow [`standards/documentation.md`](../../standards/documentati
   order (`runtime/lib/config.mts`).
 - A named artefact is gate-owned. An absent file is installed, an identical one
   is left alone, and a differing one is overwritten and reported `updated` by
-  `comply`; `verify` reports it `absent` or `drift`
-  (`runtime/lib/managed-files.mts`). There is no second install mode.
+  `installManagedFiles`; `comply` names each restored file on stderr so the
+  overwrite is never silent, and `verify` reports the copy `absent` or `drift`
+  (`runtime/lib/managed-files.mts`, `runtime/setup.mts`). There is no second
+  install mode.
 - An un-opted file on disk is never read, written or reported. With no `seed`
   key, `comply` creates `.defined.json` and nothing else, and `verify` reports
   `bootstrap: pass` on an otherwise empty checkout.
-- The retired `workflow` key fails the config parse with a message naming the
-  fix: `.defined.json: "workflow" is retired — nothing is installed unless
-"seed" names it`. On `comply`/`verify` that parse error is an unhandled
+- An existing consumer carries no `seed` key, so after an image update its
+  on-disk artefacts are neither updated nor checked while `verify` stays green.
+  The README's "Upgrading an adopted repo" note tells it to add the set it
+  already carries, naming only what it wants gate-owned.
+- The retired `workflow` key fails the config parse with a message naming both
+  fixes: `.defined.json: "workflow" is retired — remove the key to install
+nothing, or add "workflow" to "seed" to install the gate workflow`. On
+  `comply`/`verify` that parse error is an unhandled
   rejection (pre-existing for every config error); `scan` reports it through
   the JSON contract.
 - `dotnet.disable` still switches the `dotnet`/`dotnet-coverage` steps off, but
@@ -65,6 +72,14 @@ Claim sections follow [`standards/documentation.md`](../../standards/documentati
 - The retired key fails loudly rather than warning: a silently ignored
   `workflow` key reads as "opted in" to an operator who expected the workflow
   installed. No local consumer carried the key.
+- The upgrade is a documented, one-time edit, not a migration shim: a missing
+  key cannot be distinguished from a deliberate opt-out, and inferring "this
+  repo meant the old defaults" would reintroduce the implicit ownership this
+  decision removes.
+- A restored file is reported on stderr rather than in the result JSON: the
+  report contract's `errors` are findings and `notices` are weakened floors,
+  while an overwritten gate copy is a repair. One stderr line keeps the single
+  JSON result line intact and matches the earlier disabled-workflow advisory.
 - Deleting the seeded-drift heuristic follows from the contract: an opted-in
   file's only permitted state is the gate's copy, which the bootstrap check
   already gates. Cosmetic-sensitive notices were noise, and the file-format
@@ -80,10 +95,10 @@ Claim sections follow [`standards/documentation.md`](../../standards/documentati
 - `node --test runtime/lib/managed-files.test.mts` — 10 pass, 0 fail: a
   differing file is overwritten and reported `updated`, and the pass continues.
 - `node --test runtime/setup.test.mts runtime/lib/report.test.mts
-runtime/lib/explain.test.mts` — 66 pass, 0 fail: installs nothing without
+runtime/lib/explain.test.mts` — 68 pass, 0 fail: installs nothing without
   `seed`, installs exactly what each token names, replaces a differing opted-in
-  file, leaves un-opted files untouched, and checks nothing when nothing is
-  opted in.
+  file and names it on the advisory sink (quiet on install/unchanged), leaves
+  un-opted files untouched, and checks nothing when nothing is opted in.
 - `node --test runtime/lib/ownership-drift.test.mts` — 8 pass, 0 fail, all
   through `configDrift` with no filesystem.
 - `node --test runtime/fixture.test.mts` — 7 pass, 0 fail, 0 skipped against the

@@ -147,7 +147,7 @@ export async function createBrokenFixture({
 
 /**
  * A minimal clean, unadopted repository: no `.defined.json`, no AGENTS.md, no
- * seeded defaults, no managed workflow. Content is formatted to the gate's
+ * gate-owned defaults, no gate workflow. Content is formatted to the gate's
  * baked defaults — prettier's pure defaults with no `.editorconfig` in the
  * repo — so a read-only scan is green and proves the gate demands no adoption.
  */

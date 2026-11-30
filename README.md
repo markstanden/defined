@@ -499,15 +499,28 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     `.editorconfig`, `.gitattributes`, `Directory.Build.props`, the gate
     workflow and the AGENTS block are installed only when `seed` names them
     (see step 2). Opting in over an existing copy is a conscious decision:
-    `comply` replaces it with the house copy and `verify` reports a hand-edit
-    as drift. A host that cannot run the GitHub workflow simply does not name
-    `workflow`. The retired `"workflow"` key is now a config error; the
-    migration is:
+    `comply` replaces it with the house copy (naming each restored file on
+    stderr) and `verify` reports a hand-edit as drift. To keep your own rules,
+    leave the artefact out of `seed` — an un-named file is never read, written
+    or reported.
 
-    ```diff
-    -    "workflow": { "disable": true }
-    +    "seed": ["editorconfig", "gitattributes", "agentsBlock"]
+    **Upgrading an adopted repo.** A `.defined.json` with no `seed` installs
+    nothing, so an existing repo keeps its files but stops receiving gate
+    updates — including its AGENTS block and CI workflow, while `verify` still
+    passes. Add the set you already carry:
+
+    ```jsonc
+    "seed": ["editorconfig", "gitattributes", "agentsBlock", "workflow"]
     ```
+
+    Name only what you want gate-owned. A repo-local `Directory.Build.props`
+    (or a customised `.editorconfig`/`.gitattributes`) stays yours by leaving
+    its token out; move .NET settings you want to keep into a
+    `Directory.Build.targets` before naming `dotnetProps`.
+
+    The retired `"workflow"` key is now a config error. A host that cannot run
+    the GitHub workflow simply does not name `workflow`: remove the key and
+    `comply` installs nothing for it.
 
     `dotnet.disable` turns the `dotnet` and `dotnet-coverage` steps off. It
     does not affect file ownership — `Directory.Build.props` installs only when

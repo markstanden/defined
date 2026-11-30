@@ -134,7 +134,7 @@ test("runSetup replaces a differing opted-in file", async () => {
         await writeSeed(repo, ["editorconfig"]);
 
         // Act
-        await runSetup({ startDir: repo });
+        await runSetup({ startDir: repo, notifyFn: () => {} });
 
         // Assert
         assert.ok(
@@ -143,6 +143,53 @@ test("runSetup replaces a differing opted-in file", async () => {
             ),
             "an opted-in file is brought back to the gate copy",
         );
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+test("runSetup names each restored file on the advisory sink", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeFile(join(repo, ".editorconfig"), "indent_size = 2\n");
+        await writeSeed(repo, ["editorconfig"]);
+        const lines: string[] = [];
+
+        // Act
+        await runSetup({
+            startDir: repo,
+            notifyFn: (line) => lines.push(line),
+        });
+
+        // Assert
+        assert.deepEqual(lines, [
+            "defined: restored gate-owned .editorconfig to the gate copy (review with git diff)",
+        ]);
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+test("runSetup stays quiet when it only installs or leaves files alone", async () => {
+    // Arrange — a first run installs the absent file and must stay quiet.
+    const repo = await makeTempRepo();
+    try {
+        await writeSeed(repo, ["editorconfig"]);
+        const lines: string[] = [];
+        await runSetup({
+            startDir: repo,
+            notifyFn: (line) => lines.push(line),
+        });
+
+        // Act — the second run leaves the identical file unchanged.
+        await runSetup({
+            startDir: repo,
+            notifyFn: (line) => lines.push(line),
+        });
+
+        // Assert
+        assert.deepEqual(lines, []);
     } finally {
         await rm(repo, { recursive: true, force: true });
     }
@@ -355,7 +402,7 @@ test("runSetup brings a drifted managed workflow back to the gate copy", async (
         await writeSeed(repo, ["workflow"]);
 
         // Act
-        await runSetup({ startDir: repo });
+        await runSetup({ startDir: repo, notifyFn: () => {} });
 
         // Assert
         assert.doesNotMatch(
@@ -484,7 +531,7 @@ test("runSetup prunes the eslint sidecar exclusion from .git/info/exclude", asyn
     }
 });
 
-test("checkSetup_weakenedConfigAndEditedSeed_reportsAdvisoryDrift", async () => {
+test("checkSetup_weakenedConfigAndUnoptedFile_reportsOnlyConfigDrift", async () => {
     // Arrange
     const repo = await makeTempRepo();
     try {

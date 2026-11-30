@@ -849,7 +849,7 @@ test("loadConfig rejects the retired workflow key", async () => {
     await assertLoadRejects({
         dir: await makeTempDir("quality-config-"),
         config: { workflow: { disable: true } },
-        re: /retired/u,
+        re: /retired — remove the key to install nothing, or add "workflow" to "seed"/u,
     });
 });
 

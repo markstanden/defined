@@ -469,8 +469,9 @@ test(
             await createBrokenFixture({ root });
 
             // Act
-            // comply bootstraps managed files + repairs safe findings; workflow
-            // stays red until a human/agent fixes the check-only finding.
+            // comply installs the opted-in artefacts + repairs safe findings;
+            // workflow stays red until a human/agent fixes the check-only
+            // finding.
             const comply = await run({
                 cmd: gateShim(),
                 args: ["--full"],
@@ -506,7 +507,7 @@ test(
             // system-config PR #62 (exclude `[` from the class, written
             // `[^[\]]` — the spelling the core no-useless-escape rule
             // accepts), and the documentation floor's real prose — written by
-            // hand, never autofilled, matching the seeded style (4-space
+            // hand, never autofilled, matching the house style (4-space
             // indent).
             await writeFile(
                 join(root, "lib/healthcheck.mts"),

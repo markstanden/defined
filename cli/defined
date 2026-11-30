@@ -5,8 +5,8 @@
 # `comply` is the command to use locally and for agent work (bootstrap +
 # repair + verify); `verify` is the read-only check the pipeline runs and
 # nothing else; `scan` is the install-less read-only check (same no-fix pass,
-# bootstrap check skipped — it never adopts, so no seeded files, managed
-# workflow or AGENTS block are written or demanded). Reads
+# bootstrap check skipped — it never adopts, so no gate-owned artefact is
+# written or demanded). Reads
 # the consumer's committed .defined.json `version` (omitted → current default
 # image), picks a container engine (podman preferred), ensures the exact image
 # is present, then runs it — mounting the repo read-write for comply,

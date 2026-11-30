@@ -120,21 +120,35 @@ async function ensureConfigFile(repoRoot: string): Promise<void> {
  * Bootstrap a target repo (startDir's git root): install the artefacts
  * `.defined.json` `seed` names, upsert the AGENTS.md managed block when
  * `agentsBlock` is named, and seed a pinned .defined.json when absent. Prints
- * nothing: `comply` renders output via the report contract.
+ * nothing itself; a file **restored** over a differing copy is named on
+ * `notifyFn` (stderr by default) so an overwrite is never silent — an install
+ * or an unchanged file stays quiet. `comply` renders output via the report
+ * contract.
  */
 export async function runSetup({
     startDir,
+    notifyFn = (line) => process.stderr.write(`${line}\n`),
 }: {
     startDir: string;
+    /** Sink for the restored-file advisory (stderr by default). */
+    notifyFn?: (line: string) => void;
 }): Promise<void> {
     const repoRoot = await deriveRepoRoot({ startDir });
     const config = await loadConfig({ repoRoot });
     const tracked = await trackedFiles({ repoRoot });
-    await installManagedFiles({
+    const installed = await installManagedFiles({
         sourceDir: standardsDir(),
         files: optedInFiles(config),
         repoRoot,
     });
+    const restored = installed
+        .filter((file) => file.status === "updated")
+        .map((file) => file.name);
+    if (restored.length > 0) {
+        notifyFn(
+            `defined: restored gate-owned ${restored.join(", ")} to the gate copy (review with git diff)`,
+        );
+    }
     // A repair may have deleted the repo's ESLint config since the ESLint step
     // wrote the house-example sidecar, leaving a stale file the git scope must
     // not keep (#62). Bootstrap is the second owner: prune it (and its

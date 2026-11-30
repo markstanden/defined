@@ -904,7 +904,7 @@ function validateParsed(raw: unknown): DefinedConfig {
     const obj = raw as Record<string, unknown>;
     if (obj.workflow !== undefined) {
         throw new Error(
-            `.defined.json: "workflow" is retired — nothing is installed unless "seed" names it; add "workflow" to "seed" to install the gate workflow`,
+            `.defined.json: "workflow" is retired — remove the key to install nothing, or add "workflow" to "seed" to install the gate workflow`,
         );
     }
     // Omitted version = "use the current published default image". A present
