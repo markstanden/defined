@@ -100,6 +100,6 @@ jobs:
               # Inert until the SONAR_TOKEN secret is added — the gate has
               # already published coverage/lcov.info for the scanner to read.
               if: env.SONAR_TOKEN != ''
-              uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9
+              uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
