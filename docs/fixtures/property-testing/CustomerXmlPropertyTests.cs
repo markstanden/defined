@@ -22,26 +22,31 @@ public sealed class CustomerXmlPropertyTests
     public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)
     {
         // Act
-        bool restored = RoundTrips(CustomerXml.Render, CustomerXml.Parse, original);
+        bool restored = ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original);
 
         // Assert
         restored.ShouldBeTrue($"render then parse must restore {original}");
     }
 
-    // Why use multi-statement-act here: the control and the mutant are the canary's two halves
-    [Fact]
-    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified()
-    {
-        // Arrange
-        Customer original = new(1, "Alan");
+    private static readonly Customer Original = new(1, "Alan");
 
+    public static TheoryData<MutationCase> ComposesToIdentityMutations() =>
+    [
+        new MutationCase("control: the real render and parse restore the customer", Expected: true,
+            () => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, Original)),
+        new MutationCase("a parse that uppercases the name must be caught by the equality clause", Expected: false,
+            () => ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, Original))
+    ];
+
+    [Theory]
+    [MemberData(nameof(ComposesToIdentityMutations))]
+    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified(MutationCase mutation)
+    {
         // Act
-        bool realRestores = RoundTrips(CustomerXml.Render, CustomerXml.Parse, original);
-        bool uppercasingParseRestores = RoundTrips(CustomerXml.Render, UppercasingParse, original);
+        bool verdict = mutation.Judge();
 
         // Assert
-        realRestores.ShouldBeTrue("the control proves the real implementation satisfies the law");
-        uppercasingParseRestores.ShouldBeFalse("the name clause must reject a parse that changes case");
+        verdict.ShouldBe(mutation.Expected, mutation.Because);
     }
 
     /// <summary>Mutant: uppercases the name, so the name clause must reject it.</summary>
@@ -62,7 +67,7 @@ public sealed class CustomerXmlPropertyTests
         Replay replay = new(new Rnd(seedValue, gamma), null);
         Property law = Prop.ForAll(
             CustomerArbitraries.ValidCustomer(),
-            (Customer original) => RoundTrips(CustomerXml.Render, CustomerXml.Parse, original));
+            (Customer original) => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original));
 
         // Act / Assert
         Check.One(Config.QuickThrowOnFailure.WithReplay(FSharpOption<Replay>.Some(replay)), law);
@@ -72,7 +77,7 @@ public sealed class CustomerXmlPropertyTests
     /// The round-trip law: for any customer the pair admits, rendering and
     /// parsing returns the original.
     /// </summary>
-    private static bool RoundTrips(
+    private static bool ComposesToIdentityByParsing(
         Func<Customer, string> render,
         Func<string, Customer> parse,
         Customer original) =>

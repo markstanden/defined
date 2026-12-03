@@ -15,8 +15,9 @@
              page's own contract; the root .editorconfig relaxes the same two
              analysers for tests/. Fixture types sit in the global namespace
              because each marked snippet is contained verbatim, not because this
-             is a library. -->
-        <NoWarn>$(NoWarn);CA1707;CA1515;CA1050</NoWarn>
+             is a library. CA1062 is a theory parameter: generated data, not a
+             public-API argument, so the fixture never null-checks it. -->
+        <NoWarn>$(NoWarn);CA1707;CA1515;CA1050;CA1062</NoWarn>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="FsCheck" Version="3.3.2" />

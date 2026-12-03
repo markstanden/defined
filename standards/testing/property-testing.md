@@ -108,21 +108,21 @@ public sealed class CustomerXmlPropertyTests
     public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)
     {
         // Act
-        bool restored = RoundTrips(CustomerXml.Render, CustomerXml.Parse, original);
+        bool restored = ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original);
 
         // Assert
         restored.ShouldBeTrue($"render then parse must restore {original}");
     }
 ```
 
-<!-- snippet: round-trips -->
+<!-- snippet: composes-to-identity -->
 
 ```csharp
     /// <summary>
     /// The round-trip law: for any customer the pair admits, rendering and
     /// parsing returns the original.
     /// </summary>
-    private static bool RoundTrips(
+    private static bool ComposesToIdentityByParsing(
         Func<Customer, string> render,
         Func<string, Customer> parse,
         Customer original) =>
@@ -310,7 +310,7 @@ random properties. It needs `FsCheck`, `FsCheck.Fluent`, `Microsoft.FSharp.Core`
         Replay replay = new(new Rnd(seedValue, gamma), null);
         Property law = Prop.ForAll(
             CustomerArbitraries.ValidCustomer(),
-            (Customer original) => RoundTrips(CustomerXml.Render, CustomerXml.Parse, original));
+            (Customer original) => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original));
 
         // Act / Assert
         Check.One(Config.QuickThrowOnFailure.WithReplay(FSharpOption<Replay>.Some(replay)), law);
@@ -332,7 +332,7 @@ random properties. It needs `FsCheck`, `FsCheck.Fluent`, `Microsoft.FSharp.Core`
   `QuickThrowOnFailure` makes a replay failure throw so xUnit reports it.
 - The property carries no `Replay`. A per-site literal freezes one property; the
   ledger holds every recorded seed and is the one place to add another.
-- `RoundTrips` is the law body extracted from the `[Property]` method above, so
+- `ComposesToIdentityByParsing` is the law body extracted from the `[Property]` method above, so
   the random property and the replay theory run the same assertions and a
   recorded seed cannot drift from the live law.
 - The ledger sits beside the class it guards, not in `Support/` or a central
@@ -345,25 +345,50 @@ random properties. It needs `FsCheck`, `FsCheck.Fluent`, `Microsoft.FSharp.Core`
 
 A property can pass without being able to fail: a law written against the
 implementation, a clause that is always true, or a predicate that ignores its
-input. The canary proves the law can fail, and it is one `[Fact]` per law body.
+input. The canary proves the law can fail, and it is one `[Theory]` per law body
+over a mutation matrix.
+
+The matrix's row record carries the judgement, the verdict it must return and the
+reason, so the runner names each case:
+
+<!-- snippet: mutation-case -->
+
+```csharp
+/// <summary>
+/// One row of a canary's mutation matrix: the judgement that runs the implementation or mutant
+/// through its clause, the verdict that judgement must return, and the reason the verdict is
+/// expected. ToString() names the case in the runner.
+/// </summary>
+public sealed record MutationCase(string Because, bool Expected, Func<bool> Judge)
+{
+    public override string ToString() => Because;
+}
+```
+
+The family is one `[Theory]` over a matrix of those rows:
 
 <!-- snippet: canary -->
 
 ```csharp
-    // Why use multi-statement-act here: the control and the mutant are the canary's two halves
-    [Fact]
-    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified()
-    {
-        // Arrange
-        Customer original = new(1, "Alan");
+    private static readonly Customer Original = new(1, "Alan");
 
+    public static TheoryData<MutationCase> ComposesToIdentityMutations() =>
+    [
+        new MutationCase("control: the real render and parse restore the customer", Expected: true,
+            () => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, Original)),
+        new MutationCase("a parse that uppercases the name must be caught by the equality clause", Expected: false,
+            () => ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, Original))
+    ];
+
+    [Theory]
+    [MemberData(nameof(ComposesToIdentityMutations))]
+    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified(MutationCase mutation)
+    {
         // Act
-        bool realRestores = RoundTrips(CustomerXml.Render, CustomerXml.Parse, original);
-        bool uppercasingParseRestores = RoundTrips(CustomerXml.Render, UppercasingParse, original);
+        bool verdict = mutation.Judge();
 
         // Assert
-        realRestores.ShouldBeTrue("the control proves the real implementation satisfies the law");
-        uppercasingParseRestores.ShouldBeFalse("the name clause must reject a parse that changes case");
+        verdict.ShouldBe(mutation.Expected, mutation.Because);
     }
 
     /// <summary>Mutant: uppercases the name, so the name clause must reject it.</summary>
@@ -374,6 +399,17 @@ input. The canary proves the law can fail, and it is one `[Fact]` per law body.
     }
 ```
 
+- The matrix is a `[Theory]` over `TheoryData<MutationCase>`: control rows first,
+  one row per mutant and clause, and a row for a clause a mutant deliberately
+  leaves alone. The body is two phases — `// Act`
+  `bool verdict = mutation.Judge();` then `// Assert`
+  `verdict.ShouldBe(mutation.Expected, mutation.Because);` — and the row's
+  `ToString()` names the case in the runner. `Judge` closes over fixed inputs;
+  there is no why-note.
+- `MutationCase` is a class, so a strict project reports CA1062 when the theory
+  body dereferences its parameter. Add `CA1062` to the test project's `NoWarn`
+  (a generated row is data, not a public-API argument), or make the record a
+  struct; the fixture uses the `NoWarn`.
 - The control is not optional. An always-false law passes a canary that only
   asserts its mutants fail; the control proves the real implementation satisfies
   the law before the mutant is judged.
@@ -385,10 +421,8 @@ input. The canary proves the law can fail, and it is one `[Fact]` per law body.
   non-deterministic and duplicate the property's job.
 - The canary sits beside the laws, is named
   `<Family>_WhenTheImplementationIsMutated_IsFalsified`, and docblocks each
-  mutant with the clause it proves. The control and the mutant are one act with
-  two halves, so the declaration carries a `multi-statement-act` why-note. A
-  canary that passes against a mutant means the law is vacuous and the property
-  is decoration.
+  mutant with the clause it proves. A canary that passes against a mutant means
+  the law is vacuous and the property is decoration.
 - The canary is a hard gate for new and changed property laws: a property
   without a canary in the same class is not reviewable. The `--files` review
   pass reports a property class that holds none (`property-canary-missing`); a
@@ -397,6 +431,26 @@ input. The canary proves the law can fail, and it is one `[Fact]` per law body.
   reviewer.
 - Mutation testing tools can complement the canary, but they do not replace a
   per-law guard that runs in the normal suite.
+
+Shapes tried and retired; do not reinstate them:
+
+- A `[Fact]` holding the control and a mutant as two Act statements under a
+  `multi-statement-act` why-note: it reports only the first failing mutant and
+  carries no per-case reason.
+- A `[Fact]` whose Act calls a `Judge*` helper returning a positional verdicts
+  record: it compiles with two swapped `bool`s, and the first failed assertion
+  hides the rest.
+- `new(new(...))` rows in a `TheoryDataRow<MutationCase>[]`: two target-typed
+  `new`s stacked, neither type visible.
+- A bare `new(...)` row inside a `TheoryData<T>` initialiser: the compiler binds
+  it to xUnit's `TheoryDataRow`, so the row must name its type.
+- A `Verdict` delegate: `Judge` is the verb, and the verdict is the `bool` it
+  returns.
+- `RoundTrips`, `IsRecoveredByRoundTrip` and any other journey noun for a
+  round-trip clause: the term is `ComposesToIdentity`, qualified by the
+  recovering step.
+- Lowercase named arguments on the row: a positional record's parameters are
+  `Because`, `Expected`, `Judge`, so the named form is `Expected: false`.
 
 ## Where the files live
 
@@ -447,7 +501,7 @@ the implementation to understand the law, the domain or the canary.
   symptom. The `SeedCase` fields carry them, so no separate comment is needed.
 
 The worked shapes above show all five categories: the class summary, the law
-summary and the `RoundTrips` summary, the two generator member summaries, the
+summary and the `ComposesToIdentityByParsing` summary, the two generator member summaries, the
 mutant summary and the populated `SeedCase`.
 
 ## What a failure looks like
@@ -553,7 +607,7 @@ property. Surface it to the owner; do not let a generated test settle it.
   no `$` interpolation, and an even replay gamma. It runs on every gate
   surface (`verify`, `comply` and `scan`).
 - `property-canary-missing` fails the gate when a class holds laws and no
-  `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact; a why-note records
+  `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact or theory; a why-note records
   a law that legitimately needs none.
 - `misplaced-property` and `unregistered-property-arbitrary` fail the same
   surface: a law belongs in a `<Subject>PropertyTests` class beside

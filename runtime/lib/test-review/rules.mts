@@ -80,8 +80,8 @@
 //
 // `property-canary-missing` reads the declarations: a class that
 // holds `[Property]` laws but no
-// `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact has laws nothing
-// proved able to fail. The check is class-scoped because one canary guards a
+// `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact or theory has laws
+// nothing proved able to fail. The check is class-scoped because one canary guards a
 // law family; a law that needs none — a generator-domain property — carries a
 // why-note, because the gate can see the class's canary list but not whether
 // the canary proves the law.

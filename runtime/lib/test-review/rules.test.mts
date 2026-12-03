@@ -2880,6 +2880,44 @@ test("a why-note suppresses the missing-canary lead for one law", () => {
     assert.deepEqual(findings, []);
 });
 
+test("characterisation: a Theory with the canary suffix satisfies the canary rule", () => {
+    // Arrange — the matrix shape the standard teaches, not a Fact.
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original);",
+        "",
+        "        // Assert",
+        '        restored.ShouldBeTrue($"render then parse must restore {original}");',
+        "    }",
+        "",
+        "    [Theory]",
+        "    [MemberData(nameof(ComposesToIdentityMutations))]",
+        "    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified(MutationCase mutation)",
+        "    {",
+        "        // Act",
+        "        bool verdict = mutation.Judge();",
+        "",
+        "        // Assert",
+        "        verdict.ShouldBe(mutation.Expected, mutation.Because);",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = canaryFindingsOf({
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 /** The findings one source reports for one rule in review mode. */
 function propertyFindingsOf({
     rule,

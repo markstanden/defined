@@ -18,9 +18,10 @@ const FIXTURES = join(REPO_ROOT, "docs", "fixtures", "property-testing");
 const FIXTURE_BY_SNIPPET: Readonly<Record<string, string>> = {
     "domain-type": "CustomerXml.cs",
     law: "CustomerXmlPropertyTests.cs",
-    "round-trips": "CustomerXmlPropertyTests.cs",
+    "composes-to-identity": "CustomerXmlPropertyTests.cs",
     generator: "CustomerArbitraries.cs",
     "seed-ledger": "CustomerXmlSeeds.cs",
+    "mutation-case": "MutationCase.cs",
     canary: "CustomerXmlPropertyTests.cs",
     "replay-theory": "CustomerXmlPropertyTests.cs",
     "promoted-example": "CustomerXmlTests.cs",
