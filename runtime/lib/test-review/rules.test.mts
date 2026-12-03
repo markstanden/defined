@@ -3227,3 +3227,231 @@ test("stays silent when the class head cannot be read", () => {
     // Assert
     assert.deepEqual(findings, []);
 });
+
+test("reports a law clause named for the journey", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = RollsOver(CustomerXml.Render, CustomerXml.Parse, original);",
+        "",
+        "        // Assert",
+        '        restored.ShouldBeTrue($"render then parse must restore {original}");',
+        "    }",
+        "",
+        "    private static bool RollsOver(",
+        "        Func<Customer, string> render,",
+        "        Func<string, Customer> parse,",
+        "        Customer original) =>",
+        "        parse(render(original)) == original;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-clause-name",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 13);
+    assert.match(findings[0]?.message ?? "", /RollsOver/u);
+    assert.match(findings[0]?.message ?? "", /ComposesToIdentity/u);
+});
+
+test("stays silent for a clause named with the house vocabulary", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, original);",
+        "",
+        "        // Assert",
+        '        restored.ShouldBeTrue($"render then parse must restore {original}");',
+        "    }",
+        "",
+        "    private static bool IsRecoveredByParsing(",
+        "        Func<Customer, string> render,",
+        "        Func<string, Customer> parse,",
+        "        Customer original) =>",
+        "        parse(render(original)) == original;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-clause-name",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a bool mutant referenced only from the canary", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, original);",
+        "",
+        "        // Assert",
+        '        restored.ShouldBeTrue($"render then parse must restore {original}");',
+        "    }",
+        "",
+        "    public static TheoryData<MutationCase> Mutations() =>",
+        "    [",
+        '        new MutationCase("expiring a day early must be caught", Expected: false,',
+        "            () => ExpiresEarly(original))",
+        "    ];",
+        "",
+        "    [Theory]",
+        "    [MemberData(nameof(Mutations))]",
+        "    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified(MutationCase mutation)",
+        "    {",
+        "        // Act",
+        "        bool verdict = mutation.Judge();",
+        "",
+        "        // Assert",
+        "        verdict.ShouldBe(mutation.Expected, mutation.Because);",
+        "    }",
+        "",
+        "    private static bool IsRecoveredByParsing(",
+        "        Func<Customer, string> render,",
+        "        Func<string, Customer> parse,",
+        "        Customer original) =>",
+        "        parse(render(original)) == original;",
+        "",
+        "    private static bool ExpiresEarly(Customer original) => original.Id == 1;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-clause-name",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports the retired RoundTrips term", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = RoundTrips(CustomerXml.Render, CustomerXml.Parse, original);",
+        "",
+        "        // Assert",
+        '        restored.ShouldBeTrue($"render then parse must restore {original}");',
+        "    }",
+        "",
+        "    private static bool RoundTrips(",
+        "        Func<Customer, string> render,",
+        "        Func<string, Customer> parse,",
+        "        Customer original) =>",
+        "        parse(render(original)) == original;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-clause-name",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /RoundTrips/u);
+});
+
+test("a why-note above the clause suppresses the clause-name rule", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = RollsOver(CustomerXml.Render, CustomerXml.Parse, original);",
+        "",
+        "        // Assert",
+        '        restored.ShouldBeTrue($"render then parse must restore {original}");',
+        "    }",
+        "",
+        "    // Why not use property-clause-name here: the contract names the operation, not the property",
+        "    private static bool RollsOver(",
+        "        Func<Customer, string> render,",
+        "        Func<string, Customer> parse,",
+        "        Customer original) =>",
+        "        parse(render(original)) == original;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-clause-name",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a clause called by a law outside a property class", () => {
+    // Arrange — misplaced-property owns that shape; one root cause, one finding.
+    const content = [
+        "public sealed class CustomerXmlTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = RollsOver(CustomerXml.Render, CustomerXml.Parse, original);",
+        "",
+        "        // Assert",
+        '        restored.ShouldBeTrue($"render then parse must restore {original}");',
+        "    }",
+        "",
+        "    private static bool RollsOver(",
+        "        Func<Customer, string> render,",
+        "        Func<string, Customer> parse,",
+        "        Customer original) =>",
+        "        parse(render(original)) == original;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-clause-name",
+        path: "CustomerXmlTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});

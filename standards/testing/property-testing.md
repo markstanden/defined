@@ -142,6 +142,10 @@ Every part earns its place:
   substituted uses the output as the seam instead: the body takes the value the
   law asserts over, the property passes the real service's result, and the
   canary passes a corrupted copy.
+- A shared clause predicate names the property, not the journey: `Is*`, `Has*`
+  or `ComposesToIdentity*`, qualified by the recovering step when a class holds
+  more than one. The gate enforces that vocabulary (`property-clause-name`), so
+  `RoundTrips`, `HoldsRollsOver` and `LawHolds` do not come back.
 - The property's `Act` is one call. The two production calls are one behaviour
   inside the law body: a round trip is an operation with two halves. Splitting
   them into `Arrange` would hide that the render is part of what is tested.
