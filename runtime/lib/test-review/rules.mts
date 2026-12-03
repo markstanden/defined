@@ -95,6 +95,11 @@
 // invented inputs are not the documented domain. The classic inline shape
 // reports once, as the unregistered arbitrary, so one root cause is one
 // finding.
+//
+// `property-clause-name` reads a shared clause: a `private static bool` member
+// a `[Property]` law calls must be named `Is*`, `Has*` or `ComposesToIdentity*`,
+// so a clause says what it proves rather than where it goes. A bool helper no
+// law calls is a canary mutant, not a clause, and stays silent.
 
 //
 // The tautology patterns cover the Jest/Vitest `expect` shapes and the
@@ -206,6 +211,7 @@ export const SUPPRESSIBLE_RULES = [
     "debug-output",
     "unrouted-property-seed",
     "property-canary-missing",
+    "property-clause-name",
     "misplaced-property",
     "unregistered-property-arbitrary",
 ] as const;
@@ -1083,6 +1089,73 @@ function unregisteredArbitraryFindings({
             line,
             message:
                 "assembly-level FsCheck registration: an arbitrary registered for the assembly hides the domain from every law; register it at the method",
+        });
+    }
+    return findings;
+}
+
+/** The house vocabulary for a shared clause predicate. */
+const CLAUSE_VOCABULARY = /^(?:Is|Has|ComposesToIdentity)\w*$/u;
+
+/** A private static bool member: the shape a shared law clause takes. */
+const BOOL_CLAUSE = /^[ \t]*private\s+static\s+bool\s+([A-Za-z_]\w*)\s*\(/gmu;
+
+/**
+ * Clause predicates in a property class whose name leaves the house vocabulary:
+ * `Is*`, `Has*` or `ComposesToIdentity*`. The exemption is the same test: a bool
+ * helper no `[Property]` law calls is a canary mutant, not a clause, so a
+ * mutant's verb-led name stays silent. One finding per member, at its line;
+ * a why-note above the clause silences it.
+ */
+function clauseNameFindings({
+    source,
+    masked,
+    entries,
+}: {
+    source: TestReviewSource;
+    masked: string;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-clause-name";
+    const laws = entries.filter(
+        ({ declaration }) =>
+            declaration.property === true &&
+            (declaration.container?.name ?? "").endsWith("PropertyTests"),
+    );
+    if (laws.length === 0) {
+        return [];
+    }
+    const findings: TestHygieneFinding[] = [];
+    for (const match of masked.matchAll(BOOL_CLAUSE)) {
+        const name = match[1] ?? "";
+        if (name === "" || CLAUSE_VOCABULARY.test(name)) {
+            continue;
+        }
+        const called = new RegExp(`\\b${name}\\b`, "u");
+        const fromALaw = laws.some(({ declaration }) =>
+            called.test(declaration.maskedBody ?? ""),
+        );
+        if (!fromALaw) {
+            continue;
+        }
+        const line = lineAt({
+            content: source.content,
+            index: match.index ?? 0,
+        });
+        const { suppressed, faults } = readSuppressions({
+            file: source.path,
+            content: source.content,
+            line,
+        });
+        findings.push(...faults);
+        if (suppressed.has(rule)) {
+            continue;
+        }
+        findings.push({
+            rule,
+            file: source.path,
+            line,
+            message: `clause "${name}" is called from a law: name it Is*, Has*, or ComposesToIdentity*, or put a why-note above the clause`,
         });
     }
     return findings;
@@ -2157,6 +2230,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...canaryFindings({ source, entries }),
         ...misplacedPropertyFindings({ source, entries }),
         ...unregisteredArbitraryFindings({ source, masked, entries }),
+        ...clauseNameFindings({ source, masked, entries }),
     ];
 }
 
