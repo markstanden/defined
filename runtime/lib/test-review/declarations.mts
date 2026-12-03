@@ -64,7 +64,11 @@ export interface TestDeclaration {
     readonly focused: boolean;
     /** The focus marker as written, when the declaration is focused. */
     readonly focusMarker?: string;
-    /** Whether the declaration is parameterised but names no data source. */
+    /**
+     * Whether the declaration is parameterised but runs no cases: a C#
+     * `[Theory]` with no data attribute, or an `it.each` table that is an empty
+     * array literal.
+     */
     readonly dataSourceMissing?: boolean;
     /** Whether the declaration is an FsCheck property. */
     readonly property?: boolean;
@@ -444,38 +448,54 @@ function bracketEnd(masked: string, start: number): number | null {
 }
 
 /**
- * Offset of a declaration's argument-list `(`, or `null` when the head opens
- * no call.
+ * A declaration head's argument list and the table argument before it, if any.
+ * `it.each(TABLE)(…)` carries the table in the head's own parentheses, so an
+ * empty array literal's span is `([])`; `it(…)` has no table.
+ */
+interface ArgumentList {
+    /** Offset of the argument-list `(`. */
+    readonly open: number;
+    /** Masked text of the table argument, or `null` when the head carries none. */
+    readonly table: string | null;
+}
+
+/**
+ * The declaration's argument list, and the masked table argument when the head
+ * carries one.
  *
  * A head may carry one table argument before its own arguments
  * (`it.each(cases)(…)`, `it.each([…])(…)`, `` it.each`…`(…) ``). The first
  * bracket span is therefore only a table when another `(` follows it;
  * otherwise it is the argument list itself.
  */
-function argumentListOpen(
+function argumentList(
     content: string,
     masked: string,
     from: number,
-): number | null {
+): ArgumentList | null {
     const start = skipWhitespace(content, from);
     const char = content[start] ?? "";
-    let afterTable: number;
+    let spanEnd: number;
     if (char === "`") {
-        afterTable = skipWhitespace(content, quotedEnd(content, start, "`"));
+        spanEnd = quotedEnd(content, start, "`");
     } else if (char === "(" || char === "[") {
         const end = bracketEnd(masked, start);
         if (end === null) {
             return null;
         }
-        afterTable = skipWhitespace(content, end);
+        spanEnd = end;
     } else {
         return null;
     }
-    if (content[afterTable] === "(") {
-        return afterTable;
+    const afterSpan = skipWhitespace(content, spanEnd);
+    if (content[afterSpan] === "(") {
+        return { open: afterSpan, table: masked.slice(start, spanEnd) };
     }
-    return char === "(" ? start : null;
+    return char === "(" ? { open: start, table: null } : null;
 }
+
+/** An `it.each` table with no rows: the runner executes zero cases. */
+const EMPTY_TABLE = /^\(\s*\[\s*\]\s*\)$/u;
 
 /**
  * Read every JavaScript/TypeScript test declaration in one source.
@@ -505,20 +525,20 @@ function scanJavaScriptDeclarations({
         if (!inCode(content, masked, index)) {
             continue;
         }
-        const open = argumentListOpen(content, masked, index + match[0].length);
-        if (open === null) {
+        const list = argumentList(content, masked, index + match[0].length);
+        if (list === null) {
             continue;
         }
         const title = javascriptTitle(
             content,
             masked,
-            skipWhitespace(content, open + 1),
+            skipWhitespace(content, list.open + 1),
         );
         if (title === null) {
             continue;
         }
         const line = lineAt({ content, index });
-        const span = javaScriptBodySpan(masked, open);
+        const span = javaScriptBodySpan(masked, list.open);
         const { body, maskedBody, bodyLine } = bodySlice(
             content,
             masked,
@@ -530,7 +550,10 @@ function scanJavaScriptDeclarations({
             line,
             name: title.name,
             framework,
-            ...modifierFlags(content.slice(index, open + 1)),
+            ...modifierFlags(content.slice(index, list.open + 1)),
+            ...(list.table !== null && EMPTY_TABLE.test(list.table)
+                ? { dataSourceMissing: true }
+                : {}),
             body,
             maskedBody,
             bodyLine,

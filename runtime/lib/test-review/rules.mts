@@ -27,10 +27,11 @@
 // block above it, or the C# attribute block parks the skip; a reason the
 // framework records in its annotation (C# `Skip = "…"`) always does.
 //
-// `theory-without-data` reads the C# declaration layer: a `[Theory]` or
+// `theory-without-data` reads the declaration layer: a C# `[Theory]` or
 // `[DataTestMethod]` with no `InlineData`/`MemberData`/`ClassData`/`DataRow`/
-// `DynamicData` runs zero cases and reports green. A JS `it.each` empty table
-// is not read yet.
+// `DynamicData` runs zero cases and reports green, and so does a JavaScript
+// `it.each` table that is an empty array literal. A named, computed,
+// type-asserted (`[] as const`) or tagged-template table is not read.
 //
 // Suppressible rules: the determinism family reads ambient
 // state and real I/O in a declaration's masked body — clock, sleep, random,
@@ -211,6 +212,7 @@ export const SUPPRESSIBLE_RULES = [
     "debug-output",
     "unrouted-property-seed",
     "property-canary-missing",
+    "property-canary-shape",
     "property-clause-name",
     "misplaced-property",
     "unregistered-property-arbitrary",
@@ -965,6 +967,49 @@ function canaryFindings({
                     file: source.path,
                     line: declaration.line,
                     message: `property "${declaration.name}" has no falsifiability canary ${where}: add ${lawFamily(declaration.name)}${CANARY_SUFFIX} beside the laws, or a why-note saying why this law needs none`,
+                },
+            ];
+        },
+    );
+}
+
+/** An attribute that makes the method a single-case test. */
+const SINGLE_CASE_ATTRIBUTE = /\[\s*(?:Fact|Test|TestMethod)\b/u;
+
+/**
+ * A canary written as a single-case fact or test. Since the 2026-12-03 matrix
+ * decision the standard's canary is a `[Theory]` over a mutation matrix, so
+ * every mutant is its own named case; a `[Fact]` canary is the retired shape.
+ * The gate proves the theory has a data attribute, not that its rows are a
+ * matrix. One finding per canary, at its line; a why-note above the method
+ * records a canary that must stay a single case.
+ */
+function canaryShapeFindings({
+    source,
+    entries,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-canary-shape";
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            if (
+                suppressed.has(rule) ||
+                !declaration.name.endsWith(CANARY_SUFFIX) ||
+                !(declaration.container?.name ?? "").endsWith(
+                    "PropertyTests",
+                ) ||
+                !SINGLE_CASE_ATTRIBUTE.test(declaration.attributes ?? "")
+            ) {
+                return [];
+            }
+            return [
+                {
+                    rule,
+                    file: source.path,
+                    line: declaration.line,
+                    message: `canary "${declaration.name}" is a single-case test: the standard's canary is a [Theory] over a mutation matrix, so each mutant is its own named case — convert it, or put a why-note above the method`,
                 },
             ];
         },
@@ -2228,6 +2273,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...determinismFindings({ source, entries }),
         ...propertySeedFindings({ source, masked, entries }),
         ...canaryFindings({ source, entries }),
+        ...canaryShapeFindings({ source, entries }),
         ...misplacedPropertyFindings({ source, entries }),
         ...unregisteredArbitraryFindings({ source, masked, entries }),
         ...clauseNameFindings({ source, masked, entries }),

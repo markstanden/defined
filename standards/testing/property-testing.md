@@ -432,7 +432,9 @@ The family is one `[Theory]` over a matrix of those rows:
   pass reports a property class that holds none (`property-canary-missing`); a
   law that needs none carries a why-note. The gate sees the class's canary list,
   not whether the canary proves the law, so the judgement stays with the
-  reviewer.
+  reviewer. A canary written as a `[Fact]` reports `property-canary-shape`: the
+  matrix is the shape, so convert it, or carry a why-note saying why this canary
+  is a single case.
 - Mutation testing tools can complement the canary, but they do not replace a
   per-law guard that runs in the normal suite.
 
