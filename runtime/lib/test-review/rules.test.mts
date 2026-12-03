@@ -1095,6 +1095,34 @@ test("reports an empty each table as a theory with no data", () => {
     assert.match(findings[0]?.message ?? "", /zero cases/u);
 });
 
+test("reports an empty MemberData table as a theory with no data", () => {
+    // Arrange
+    const content = xunitMethod(
+        [
+            "    [Theory]",
+            "    [MemberData(nameof(Mutations))]",
+            "    public void Checks_ForAnyRow_Holds(MutationCase mutation)",
+            "    {",
+            "        Assert.True(mutation.Judge());",
+            "    }",
+            "",
+            "    public static TheoryData<MutationCase> Mutations() => [];",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "MathTests.cs", content },
+    ]).filter((finding) => finding.rule === "theory-without-data");
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.line),
+        [5],
+    );
+    assert.match(findings[0]?.message ?? "", /zero cases/u);
+});
+
 test("stays silent for a theory with inline data", () => {
     // Arrange
     const content = xunitMethod(

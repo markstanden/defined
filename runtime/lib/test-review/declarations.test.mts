@@ -8,6 +8,33 @@ import { scanTestDeclarations } from "./declarations.mts";
 
 const NODE_IMPORT = 'import { it } from "node:test";\n';
 
+/** A `[Theory]` whose data source is a same-file member. */
+function xunitTheoryWithDataMember({
+    attribute = "[MemberData(nameof(Mutations))]",
+    member,
+}: {
+    attribute?: string;
+    member: string;
+}): string {
+    return [
+        "public sealed class MutationTests",
+        "{",
+        "    [Theory]",
+        `    ${attribute}`,
+        "    public void Checks_ForAnyRow_Holds(MutationCase mutation)",
+        "    {",
+        "        // Act",
+        "        bool verdict = mutation.Judge();",
+        "",
+        "        // Assert",
+        "        verdict.ShouldBeTrue();",
+        "    }",
+        "",
+        member,
+        "}",
+    ].join("\n");
+}
+
 const VITEST_MODIFIERS = `import { describe, it, expect } from "vitest";
 
 describe.only("focused", () => {
@@ -388,6 +415,98 @@ test("scanTestDeclarations leaves a one-row table's data source present", () => 
 
     // Assert
     assert.equal(declaration?.dataSourceMissing, undefined);
+});
+
+test("scanTestDeclarations flags an expression-bodied empty MemberData table", () => {
+    // Arrange
+    const content = xunitTheoryWithDataMember({
+        member: "    public static TheoryData<MutationCase> Mutations() => [];",
+    });
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "MutationTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});
+
+test("scanTestDeclarations flags a block-bodied empty MemberData table", () => {
+    // Arrange
+    const content = xunitTheoryWithDataMember({
+        member: [
+            "    public static TheoryData<MutationCase> Mutations()",
+            "    {",
+            "        return [];",
+            "    }",
+        ].join("\n"),
+    });
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "MutationTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});
+
+test("scanTestDeclarations flags an empty TheoryData constructor", () => {
+    // Arrange
+    const content = xunitTheoryWithDataMember({
+        member: "    public static TheoryData<MutationCase> Mutations() => new TheoryData<MutationCase>();",
+    });
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "MutationTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});
+
+test("scanTestDeclarations leaves a one-row MemberData table's data source present", () => {
+    // Arrange
+    const content = xunitTheoryWithDataMember({
+        member: [
+            "    public static TheoryData<MutationCase> Mutations() =>",
+            "    [",
+            '        new MutationCase("control", Expected: true, () => IsTrue())',
+            "    ];",
+        ].join("\n"),
+    });
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "MutationTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, false);
+});
+
+test("scanTestDeclarations leaves a cross-class MemberData table unread", () => {
+    // Arrange — the rows live in another type, so the file cannot see them.
+    const content = xunitTheoryWithDataMember({
+        attribute:
+            "[MemberData(nameof(Mutations), MemberType = typeof(MutationSets))]",
+        member: "",
+    });
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "MutationTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, false);
 });
 
 test("scanTestDeclarations keeps a quoted title's punctuation", () => {
