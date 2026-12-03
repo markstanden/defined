@@ -98,6 +98,7 @@ why-note (see Suppression).
 | `unrouted-property-seed`          | a property seed that freezes the run: a numeric `seed:` literal in an `fc.assert` options object, a C# `Replay = "<literal>"` with no `$` interpolation, or a C# replay gamma that is even (FsCheck rejects an even gamma and crashes the test host).                                                                                 |
 | `property-canary-missing`         | a class holds `[Property]` laws but no `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact or theory: nothing proves the law can fail. A generator-domain property, or a law with no SUT canary, carries a why-note.                                                                                                           |
 | `property-canary-shape`           | a canary named `<Family>_WhenTheImplementationIsMutated_IsFalsified` in a `<Subject>PropertyTests` class is declared `[Fact]`/`[Test]`/`[TestMethod]`: the standard's canary is a `[Theory]` over a mutation matrix, so each mutant is its own named case. A why-note above the method records a canary that must stay a single case. |
+| `property-canary-clause-coverage` | a `private static bool` clause a `[Property]` law calls is not called from the class's canary rows (its attributes, body or same-file `[MemberData]` member): the matrix proves only the clauses it exercises. A why-note above the clause records a clause the matrix deliberately leaves alone.                                     |
 | `property-clause-name`            | a `private static bool` clause a `[Property]` law calls is not named `Is*`, `Has*` or `ComposesToIdentity*`: one vocabulary, so a clause name says what it proves. A why-note above the clause records a name the vocabulary cannot express.                                                                                          |
 | `misplaced-property`              | a `[Property]` law in a class not named `<Subject>PropertyTests`: laws and named examples are the pair, so the law belongs in its own law class beside the examples file.                                                                                                                                                             |
 | `unregistered-property-arbitrary` | a law that registers no `Arbitrary` at the method or its class, builds its generator in the body (`Prop.ForAll`), or inherits an assembly-level `Properties` registration: FsCheck's invented inputs are not the documented domain.                                                                                                   |
@@ -211,7 +212,11 @@ grammar. A defect has no escape even though the note parses.
   scanner misses — attributes on the class's own line — is not judged.
   `property-clause-name` reads `private static bool` in that modifier order and
   only a direct call in the law's body; a clause reached through another helper
-  is not seen. `property-canary-shape` reads the attribute block above a canary
+  is not seen. `property-canary-clause-coverage` reads the same direct call and
+  the canary's same-file rows: a `MemberType`, `ClassData` or `DynamicData`
+  source, a member in another file, or rows built indirectly are not read, and
+  a single-case canary is left to `property-canary-shape`.
+  `property-canary-shape` reads the attribute block above a canary
   in a `*PropertyTests` class: a `[Theory]` whose data yields no rows is not
   seen, and a canary-named `[Fact]` elsewhere, or in a JavaScript file, is not
   judged.
