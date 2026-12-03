@@ -3472,3 +3472,185 @@ test("stays silent for a clause called by a law outside a property class", () =>
     // Assert
     assert.deepEqual(findings, []);
 });
+
+/** A property canary's name, as the standard pins it. */
+const CANARY_NAME =
+    "RenderThenParse_WhenTheImplementationIsMutated_IsFalsified";
+
+/** A property class holding one canary declared with the given attributes. */
+function canaryClass({
+    attributes,
+    note = "",
+    name = CANARY_NAME,
+    container = "CustomerXmlPropertyTests",
+}: {
+    attributes: string;
+    note?: string;
+    name?: string;
+    container?: string;
+}): string {
+    return [
+        `public sealed class ${container}`,
+        "{",
+        ...(note === "" ? [] : [`    // ${note}`]),
+        `    ${attributes}`,
+        `    public void ${name}()`,
+        "    {",
+        "        // Act",
+        "        bool verdict = JudgeTheMatrix();",
+        "",
+        "        // Assert",
+        "        verdict.ShouldBeTrue();",
+        "    }",
+        "}",
+    ].join("\n");
+}
+
+test("reports a canary written as a fact", () => {
+    // Arrange — the retired two-act shape, with the note that silences its structure rule.
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    // Why use multi-statement-act here: control and mutant are one act with two halves",
+        "    [Fact]",
+        `    public void ${CANARY_NAME}()`,
+        "    {",
+        "        // Act",
+        "        bool control = ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, Original);",
+        "        bool mutant = ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, Original);",
+        "",
+        "        // Assert",
+        "        control.ShouldBeTrue();",
+        "        mutant.ShouldBeFalse();",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-shape",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.line),
+        [5],
+    );
+    assert.match(findings[0]?.message ?? "", /mutation matrix/u);
+});
+
+test("stays silent for a canary theory over a matrix", () => {
+    // Arrange
+    const content = canaryClass({
+        attributes:
+            "[Theory]\n    [MemberData(nameof(ComposesToIdentityMutations))]",
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-shape",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a canary theory over inline rows", () => {
+    // Arrange — the gate proves the theory has rows, not that they are a matrix.
+    const content = canaryClass({
+        attributes: "[Theory]\n    [InlineData(1)]",
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-shape",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note above the canary's fact suppresses the shape rule", () => {
+    // Arrange
+    const content = canaryClass({
+        attributes: "[Fact]",
+        note: "Why use property-canary-shape here: the mutant is a hand-written script, so one case is the whole matrix",
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-shape",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a fact that is not a canary", () => {
+    // Arrange
+    const content = canaryClass({
+        attributes: "[Fact]",
+        name: "Add_WithNumbers_ReturnsSum",
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-shape",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a canary-named fact outside a property class", () => {
+    // Arrange — misplaced-property owns the class; the shape rule judged no fact
+    // in an examples class before and does not start now.
+    const content = canaryClass({
+        attributes: "[Fact]",
+        container: "CustomerXmlTests",
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-shape",
+        path: "CustomerXmlTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a canary-named JavaScript test", () => {
+    // Arrange — the rule is .NET-only; TypeScript has no house property standard.
+    const content = [
+        'import { it } from "node:test";',
+        'import assert from "node:assert/strict";',
+        `it("${CANARY_NAME}", () => {`,
+        "    // Act",
+        "    const verdict = judgeTheMatrix();",
+        "    // Assert",
+        "    assert.equal(verdict, true);",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-shape",
+        path: "CustomerXmlPropertyTests.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
