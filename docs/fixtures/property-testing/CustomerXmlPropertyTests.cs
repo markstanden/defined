@@ -28,20 +28,25 @@ public sealed class CustomerXmlPropertyTests
         restored.ShouldBeTrue($"render then parse must restore {original}");
     }
 
-    // Why use multi-statement-act here: the control and the mutant are the canary's two halves
-    [Fact]
-    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified()
-    {
-        // Arrange
-        Customer original = new(1, "Alan");
+    private static readonly Customer Original = new(1, "Alan");
 
+    public static TheoryData<MutationCase> ComposesToIdentityMutations() =>
+    [
+        new MutationCase("control: the real render and parse restore the customer", Expected: true,
+            () => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, Original)),
+        new MutationCase("a parse that uppercases the name must be caught by the equality clause", Expected: false,
+            () => ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, Original))
+    ];
+
+    [Theory]
+    [MemberData(nameof(ComposesToIdentityMutations))]
+    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified(MutationCase mutation)
+    {
         // Act
-        bool realRestores = ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original);
-        bool uppercasingParseRestores = ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, original);
+        bool verdict = mutation.Judge();
 
         // Assert
-        realRestores.ShouldBeTrue("the control proves the real implementation satisfies the law");
-        uppercasingParseRestores.ShouldBeFalse("the name clause must reject a parse that changes case");
+        verdict.ShouldBe(mutation.Expected, mutation.Because);
     }
 
     /// <summary>Mutant: uppercases the name, so the name clause must reject it.</summary>
