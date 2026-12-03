@@ -1371,7 +1371,7 @@ function uncoveredClauseFindings({
         if (reported.has(clause.name)) {
             continue;
         }
-        const called = new RegExp(`\\b${clause.name}\\b`, "u");
+        const called = new RegExp(String.raw`\b${clause.name}\b`, "u");
         if (!called.test(law.maskedBody ?? "") || called.test(canaryText)) {
             continue;
         }

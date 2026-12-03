@@ -737,20 +737,30 @@ const MEMBER_DATA_NAME = /\[MemberData\(\s*nameof\(\s*([A-Za-z_]\w*)\s*\)/u;
 const DOTNET_DATA_ATTRIBUTE =
     /\b(?:InlineData|MemberData|ClassData|DataRow|DynamicData)\b/u;
 
-/** An expression that holds no theory rows. */
-const EMPTY_THEORY_DATA =
-    /^(?:\[\s*\]|new\s+TheoryData(?:<[^>]*>)?\s*(?:\(\s*\)|\{\s*\})|(?:Array|Enumerable)\s*\.\s*Empty<[^>]*>\s*\(\s*\))$/u;
+/** Expressions that hold no theory rows. */
+const EMPTY_THEORY_DATA: readonly RegExp[] = [
+    /^\[\s*\]$/u,
+    /^new\s+TheoryData(?:<[^>]*>)?\s*(?:\(\s*\)|\{\s*\})$/u,
+    /^(?:Array|Enumerable)\s*\.\s*Empty<[^>]*>\s*\(\s*\)$/u,
+];
 
 /** Whether a theory's data expression holds no rows. */
 export function isEmptyTheoryData(expression: string): boolean {
-    return EMPTY_THEORY_DATA.test(expression.trim());
+    const trimmed = expression.trim();
+    return EMPTY_THEORY_DATA.some((pattern) => pattern.test(trimmed));
 }
+
+/** The closing bracket paired with each opening bracket. */
+const BRACKET_CLOSERS: Readonly<Record<string, string>> = {
+    "(": ")",
+    "[": "]",
+    "{": "}",
+};
 
 /** Index of the bracket closing the one at `open`, kind-matched, or `-1`. */
 function closeBracket(masked: string, open: number): number {
     const opener = masked[open] ?? "";
-    const closer =
-        opener === "(" ? ")" : opener === "[" ? "]" : opener === "{" ? "}" : "";
+    const closer = BRACKET_CLOSERS[opener] ?? "";
     if (closer === "") {
         return -1;
     }
@@ -823,7 +833,7 @@ function memberExpressionAt(masked: string, from: number): string | null {
 
 /** The body of the same-file member named `name`, or `null`. */
 function memberExpression(masked: string, name: string): string | null {
-    const head = new RegExp(`\\b${name}\\b`, "gu");
+    const head = new RegExp(String.raw`\b${name}\b`, "gu");
     for (const match of masked.matchAll(head)) {
         const body = memberExpressionAt(
             masked,
