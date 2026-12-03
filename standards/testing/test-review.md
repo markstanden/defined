@@ -211,4 +211,6 @@ grammar. A defect has no escape even though the note parses.
   `property-clause-name` reads `private static bool` in that modifier order and
   only a direct call in the law's body; a clause reached through another helper
   is not seen.
+- `theory-without-data` reads a JavaScript array-literal table only: a named,
+  computed, type-asserted (`[] as const`) or tagged-template table is not read.
 - The engine never measures coverage and never estimates it.

@@ -310,6 +310,86 @@ test("scanTestDeclarations reads array and tag-table .each forms", () => {
     assert.deepEqual(names, ["row %i", "row"]);
 });
 
+test("scanTestDeclarations flags an empty array table as a missing data source", () => {
+    // Arrange
+    const content =
+        NODE_IMPORT +
+        'it.each([])("checks %s", (value) => {\n    assert.ok(value);\n});';
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});
+
+test("scanTestDeclarations reads a block-commented empty table as empty", () => {
+    // Arrange
+    const content =
+        NODE_IMPORT +
+        'it.each([ /* no rows yet */ ])("checks %s", (value) => {\n    assert.ok(value);\n});';
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});
+
+test("scanTestDeclarations reads a line-commented empty table as empty", () => {
+    // Arrange — the comment sits on its own line, so the closing bracket survives.
+    const content =
+        NODE_IMPORT +
+        'it.each([\n    // no rows recorded yet\n])("checks %s", (value) => {\n    assert.ok(value);\n});';
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});
+
+test("scanTestDeclarations leaves an argless row's data source present", () => {
+    // Arrange — one row holding no arguments is still one case.
+    const content =
+        NODE_IMPORT +
+        'it.each([[]])("checks %s", (value) => {\n    assert.ok(value);\n});';
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, undefined);
+});
+
+test("scanTestDeclarations leaves a one-row table's data source present", () => {
+    // Arrange
+    const content =
+        NODE_IMPORT +
+        'it.each([1])("checks %s", (value) => {\n    assert.ok(value);\n});';
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, undefined);
+});
+
 test("scanTestDeclarations keeps a quoted title's punctuation", () => {
     // Arrange
     const content = `${NODE_IMPORT}it('a, "b" (c)', () => {});`;

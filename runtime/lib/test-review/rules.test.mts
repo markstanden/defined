@@ -1078,6 +1078,23 @@ test("reports a theory with no data source", () => {
     assert.match(findings[0]?.message ?? "", /zero cases/u);
 });
 
+test("reports an empty each table as a theory with no data", () => {
+    // Arrange
+    const content =
+        NODE_IMPORT +
+        'it.each([])("checks %s", (value) => {\n    assert.ok(value);\n});';
+
+    // Act
+    const findings = findingsOf(content, "theory-without-data");
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.line),
+        [2],
+    );
+    assert.match(findings[0]?.message ?? "", /zero cases/u);
+});
+
 test("stays silent for a theory with inline data", () => {
     // Arrange
     const content = xunitMethod(

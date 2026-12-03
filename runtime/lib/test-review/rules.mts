@@ -27,10 +27,11 @@
 // block above it, or the C# attribute block parks the skip; a reason the
 // framework records in its annotation (C# `Skip = "…"`) always does.
 //
-// `theory-without-data` reads the C# declaration layer: a `[Theory]` or
+// `theory-without-data` reads the declaration layer: a C# `[Theory]` or
 // `[DataTestMethod]` with no `InlineData`/`MemberData`/`ClassData`/`DataRow`/
-// `DynamicData` runs zero cases and reports green. A JS `it.each` empty table
-// is not read yet.
+// `DynamicData` runs zero cases and reports green, and so does a JavaScript
+// `it.each` table that is an empty array literal. A named, computed,
+// type-asserted (`[] as const`) or tagged-template table is not read.
 //
 // Suppressible rules: the determinism family reads ambient
 // state and real I/O in a declaration's masked body — clock, sleep, random,
