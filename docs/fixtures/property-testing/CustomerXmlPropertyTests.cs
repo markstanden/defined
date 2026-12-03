@@ -22,7 +22,7 @@ public sealed class CustomerXmlPropertyTests
     public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)
     {
         // Act
-        bool restored = RoundTrips(CustomerXml.Render, CustomerXml.Parse, original);
+        bool restored = ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original);
 
         // Assert
         restored.ShouldBeTrue($"render then parse must restore {original}");
@@ -36,8 +36,8 @@ public sealed class CustomerXmlPropertyTests
         Customer original = new(1, "Alan");
 
         // Act
-        bool realRestores = RoundTrips(CustomerXml.Render, CustomerXml.Parse, original);
-        bool uppercasingParseRestores = RoundTrips(CustomerXml.Render, UppercasingParse, original);
+        bool realRestores = ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original);
+        bool uppercasingParseRestores = ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, original);
 
         // Assert
         realRestores.ShouldBeTrue("the control proves the real implementation satisfies the law");
@@ -62,7 +62,7 @@ public sealed class CustomerXmlPropertyTests
         Replay replay = new(new Rnd(seedValue, gamma), null);
         Property law = Prop.ForAll(
             CustomerArbitraries.ValidCustomer(),
-            (Customer original) => RoundTrips(CustomerXml.Render, CustomerXml.Parse, original));
+            (Customer original) => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original));
 
         // Act / Assert
         Check.One(Config.QuickThrowOnFailure.WithReplay(FSharpOption<Replay>.Some(replay)), law);
@@ -72,7 +72,7 @@ public sealed class CustomerXmlPropertyTests
     /// The round-trip law: for any customer the pair admits, rendering and
     /// parsing returns the original.
     /// </summary>
-    private static bool RoundTrips(
+    private static bool ComposesToIdentityByParsing(
         Func<Customer, string> render,
         Func<string, Customer> parse,
         Customer original) =>

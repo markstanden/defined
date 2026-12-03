@@ -108,21 +108,21 @@ public sealed class CustomerXmlPropertyTests
     public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)
     {
         // Act
-        bool restored = RoundTrips(CustomerXml.Render, CustomerXml.Parse, original);
+        bool restored = ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original);
 
         // Assert
         restored.ShouldBeTrue($"render then parse must restore {original}");
     }
 ```
 
-<!-- snippet: round-trips -->
+<!-- snippet: composes-to-identity -->
 
 ```csharp
     /// <summary>
     /// The round-trip law: for any customer the pair admits, rendering and
     /// parsing returns the original.
     /// </summary>
-    private static bool RoundTrips(
+    private static bool ComposesToIdentityByParsing(
         Func<Customer, string> render,
         Func<string, Customer> parse,
         Customer original) =>
@@ -310,7 +310,7 @@ random properties. It needs `FsCheck`, `FsCheck.Fluent`, `Microsoft.FSharp.Core`
         Replay replay = new(new Rnd(seedValue, gamma), null);
         Property law = Prop.ForAll(
             CustomerArbitraries.ValidCustomer(),
-            (Customer original) => RoundTrips(CustomerXml.Render, CustomerXml.Parse, original));
+            (Customer original) => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original));
 
         // Act / Assert
         Check.One(Config.QuickThrowOnFailure.WithReplay(FSharpOption<Replay>.Some(replay)), law);
@@ -332,7 +332,7 @@ random properties. It needs `FsCheck`, `FsCheck.Fluent`, `Microsoft.FSharp.Core`
   `QuickThrowOnFailure` makes a replay failure throw so xUnit reports it.
 - The property carries no `Replay`. A per-site literal freezes one property; the
   ledger holds every recorded seed and is the one place to add another.
-- `RoundTrips` is the law body extracted from the `[Property]` method above, so
+- `ComposesToIdentityByParsing` is the law body extracted from the `[Property]` method above, so
   the random property and the replay theory run the same assertions and a
   recorded seed cannot drift from the live law.
 - The ledger sits beside the class it guards, not in `Support/` or a central
@@ -358,8 +358,8 @@ input. The canary proves the law can fail, and it is one `[Fact]` per law body.
         Customer original = new(1, "Alan");
 
         // Act
-        bool realRestores = RoundTrips(CustomerXml.Render, CustomerXml.Parse, original);
-        bool uppercasingParseRestores = RoundTrips(CustomerXml.Render, UppercasingParse, original);
+        bool realRestores = ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original);
+        bool uppercasingParseRestores = ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, original);
 
         // Assert
         realRestores.ShouldBeTrue("the control proves the real implementation satisfies the law");
@@ -447,7 +447,7 @@ the implementation to understand the law, the domain or the canary.
   symptom. The `SeedCase` fields carry them, so no separate comment is needed.
 
 The worked shapes above show all five categories: the class summary, the law
-summary and the `RoundTrips` summary, the two generator member summaries, the
+summary and the `ComposesToIdentityByParsing` summary, the two generator member summaries, the
 mutant summary and the populated `SeedCase`.
 
 ## What a failure looks like
