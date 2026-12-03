@@ -730,14 +730,157 @@ function dotNetSkipReason(annotations: string): string | null {
     return null;
 }
 
+/** A `[MemberData]` that names a member by `nameof`. */
+const MEMBER_DATA_NAME = /\[MemberData\(\s*nameof\(\s*([A-Za-z_]\w*)\s*\)/u;
+
+/** A data attribute whose rows the runner reads at runtime. */
+const DOTNET_DATA_ATTRIBUTE =
+    /\b(?:InlineData|MemberData|ClassData|DataRow|DynamicData)\b/u;
+
+/** Expressions that hold no theory rows. */
+const EMPTY_THEORY_DATA: readonly RegExp[] = [
+    /^\[\s*\]$/u,
+    /^new\s+TheoryData(?:<[^>]*>)?\s*(?:\(\s*\)|\{\s*\})$/u,
+    /^(?:Array|Enumerable)\s*\.\s*Empty<[^>]*>\s*\(\s*\)$/u,
+];
+
+/** Whether a theory's data expression holds no rows. */
+export function isEmptyTheoryData(expression: string): boolean {
+    const trimmed = expression.trim();
+    return EMPTY_THEORY_DATA.some((pattern) => pattern.test(trimmed));
+}
+
+/** The closing bracket paired with each opening bracket. */
+const BRACKET_CLOSERS: Readonly<Record<string, string>> = {
+    "(": ")",
+    "[": "]",
+    "{": "}",
+};
+
+/** Index of the bracket closing the one at `open`, kind-matched, or `-1`. */
+function closeBracket(masked: string, open: number): number {
+    const opener = masked[open] ?? "";
+    const closer = BRACKET_CLOSERS[opener] ?? "";
+    if (closer === "") {
+        return -1;
+    }
+    let depth = 0;
+    for (let index = open; index < masked.length; index++) {
+        if (masked[index] === opener) {
+            depth++;
+        } else if (masked[index] === closer) {
+            depth--;
+            if (depth === 0) {
+                return index;
+            }
+        }
+    }
+    return -1;
+}
+
+/** The text from `from` to the first depth-0 semicolon, or `null`. */
+function expressionToSemicolon(masked: string, from: number): string | null {
+    let depth = 0;
+    for (let index = from; index < masked.length; index++) {
+        const char = masked[index] ?? "";
+        if (isOpener(char)) {
+            depth++;
+        } else if (isCloser(char)) {
+            if (depth === 0) {
+                return null;
+            }
+            depth--;
+        } else if (char === ";" && depth === 0) {
+            return masked.slice(from, index);
+        }
+    }
+    return null;
+}
+
+/** The expression a single-`return` block returns, or `null`. */
+function returnedExpression(block: string): string | null {
+    const body = block.trim();
+    const returned = /^return\b/u.exec(body);
+    return returned === null
+        ? null
+        : expressionToSemicolon(body, returned[0].length);
+}
+
+/** The body that follows a member name at `from`, or `null`. */
+function memberExpressionAt(masked: string, from: number): string | null {
+    let after = skipWhitespace(masked, from);
+    if (masked[after] === "(") {
+        const close = closeBracket(masked, after);
+        if (close === -1) {
+            return null;
+        }
+        after = skipWhitespace(masked, close + 1);
+    }
+    if (masked.startsWith("=>", after)) {
+        return expressionToSemicolon(masked, after + 2);
+    }
+    if (masked[after] === "{") {
+        const close = closeBracket(masked, after);
+        return close === -1
+            ? null
+            : returnedExpression(masked.slice(after + 1, close));
+    }
+    if (masked[after] === "=" && masked[after + 1] !== "=") {
+        return expressionToSemicolon(masked, after + 1);
+    }
+    return null;
+}
+
+/** The body of the same-file member named `name`, or `null`. */
+function memberExpression(masked: string, name: string): string | null {
+    const head = new RegExp(String.raw`\b${name}\b`, "gu");
+    for (const match of masked.matchAll(head)) {
+        const body = memberExpressionAt(
+            masked,
+            (match.index ?? 0) + name.length,
+        );
+        if (body !== null) {
+            return body;
+        }
+    }
+    return null;
+}
+
+/**
+ * The body of the same-file member a `[MemberData(nameof(X))]` names, or
+ * `null` when the attribute names another type or the member is not in this
+ * file.
+ */
+export function memberDataBody({
+    masked,
+    annotations,
+}: {
+    masked: string;
+    annotations: string;
+}): string | null {
+    if (/\bMemberType\s*=/u.test(annotations)) {
+        return null;
+    }
+    const named = MEMBER_DATA_NAME.exec(annotations)?.[1];
+    return named === undefined ? null : memberExpression(masked, named);
+}
+
 /** Whether a parameterised C# declaration names no data source. */
-function dotNetDataSourceMissing(annotations: string): boolean {
-    return (
-        /\b(?:Theory|DataTestMethod)\b/u.test(annotations) &&
-        !/\b(?:InlineData|MemberData|ClassData|DataRow|DynamicData)\b/u.test(
-            annotations,
-        )
-    );
+function dotNetDataSourceMissing({
+    annotations,
+    masked,
+}: {
+    annotations: string;
+    masked: string;
+}): boolean {
+    if (!/\b(?:Theory|DataTestMethod)\b/u.test(annotations)) {
+        return false;
+    }
+    if (!DOTNET_DATA_ATTRIBUTE.test(annotations)) {
+        return true;
+    }
+    const body = memberDataBody({ masked, annotations });
+    return body !== null && isEmptyTheoryData(body);
 }
 
 /** The declaration one C# method head opens, or `null` when it is not a test. */
@@ -794,7 +937,7 @@ function dotNetDeclaration({
         skipped: skipReason !== null,
         ...(skipReason === null || skipReason === "" ? {} : { skipReason }),
         focused: false,
-        dataSourceMissing: dotNetDataSourceMissing(annotations),
+        dataSourceMissing: dotNetDataSourceMissing({ annotations, masked }),
         body,
         maskedBody,
         bodyLine,

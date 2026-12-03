@@ -145,7 +145,10 @@ Every part earns its place:
 - A shared clause predicate names the property, not the journey: `Is*`, `Has*`
   or `ComposesToIdentity*`, qualified by the recovering step when a class holds
   more than one. The gate enforces that vocabulary (`property-clause-name`), so
-  `RoundTrips`, `HoldsRollsOver` and `LawHolds` do not come back.
+  `RoundTrips`, `HoldsRollsOver` and `LawHolds` do not come back. It also
+  requires every clause a law calls to be called from a canary row
+  (`property-canary-clause-coverage`); a clause the matrix deliberately leaves
+  alone carries a why-note above it.
 - The property's `Act` is one call. The two production calls are one behaviour
   inside the law body: a round trip is an operation with two halves. Splitting
   them into `Arrange` would hide that the render is part of what is tested.

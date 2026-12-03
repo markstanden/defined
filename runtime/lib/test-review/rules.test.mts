@@ -1095,6 +1095,34 @@ test("reports an empty each table as a theory with no data", () => {
     assert.match(findings[0]?.message ?? "", /zero cases/u);
 });
 
+test("reports an empty MemberData table as a theory with no data", () => {
+    // Arrange
+    const content = xunitMethod(
+        [
+            "    [Theory]",
+            "    [MemberData(nameof(Mutations))]",
+            "    public void Checks_ForAnyRow_Holds(MutationCase mutation)",
+            "    {",
+            "        Assert.True(mutation.Judge());",
+            "    }",
+            "",
+            "    public static TheoryData<MutationCase> Mutations() => [];",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "MathTests.cs", content },
+    ]).filter((finding) => finding.rule === "theory-without-data");
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.line),
+        [5],
+    );
+    assert.match(findings[0]?.message ?? "", /zero cases/u);
+});
+
 test("stays silent for a theory with inline data", () => {
     // Arrange
     const content = xunitMethod(
@@ -3648,6 +3676,256 @@ test("stays silent for a canary-named JavaScript test", () => {
     const findings = propertyFindingsOf({
         rule: "property-canary-shape",
         path: "CustomerXmlPropertyTests.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+/** A property class whose matrix rows and clauses the coverage rule reads. */
+function canaryCoverageClass({
+    rows = [
+        '        new MutationCase("control: the real operation restores the customer", Expected: true,',
+        "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original))",
+    ],
+    attributes = "[Theory]\n    [MemberData(nameof(Mutations))]",
+    includeCanary = true,
+    includeDataMember = true,
+    clauseNote = "",
+    extraClause = "",
+}: {
+    rows?: string[];
+    attributes?: string;
+    includeCanary?: boolean;
+    includeDataMember?: boolean;
+    clauseNote?: string;
+    extraClause?: string;
+} = {}): string {
+    return [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, original)",
+        "            && HasAName(original);",
+        "",
+        "        // Assert",
+        "        restored.ShouldBeTrue();",
+        "    }",
+        "",
+        ...(includeDataMember
+            ? [
+                  "    public static TheoryData<MutationCase> Mutations() =>",
+                  "    [",
+                  ...rows,
+                  "    ];",
+                  "",
+              ]
+            : []),
+        ...(includeCanary
+            ? [
+                  `    ${attributes}`,
+                  `    public void ${CANARY_NAME}(MutationCase mutation)`,
+                  "    {",
+                  "        // Act",
+                  "        bool verdict = mutation.Judge();",
+                  "",
+                  "        // Assert",
+                  "        verdict.ShouldBe(mutation.Expected, mutation.Because);",
+                  "    }",
+                  "",
+              ]
+            : []),
+        ...(clauseNote === "" ? [] : [`    // ${clauseNote}`]),
+        "    private static bool HasAName(Customer original) => original.Name.Length > 0;",
+        ...(extraClause === "" ? [] : ["", extraClause]),
+        "",
+        "    private static bool IsRecoveredByParsing(",
+        "        Func<Customer, string> render,",
+        "        Func<string, Customer> parse,",
+        "        Customer original) =>",
+        "        parse(render(original)) == original;",
+        "}",
+    ].join("\n");
+}
+
+test("reports a law clause that no canary row calls", () => {
+    // Arrange
+    const content = canaryCoverageClass();
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.line),
+        [31],
+    );
+    assert.match(findings[0]?.message ?? "", /HasAName/u);
+});
+
+test("stays silent when a canary row calls every law clause", () => {
+    // Arrange
+    const content = canaryCoverageClass({
+        rows: [
+            '        new MutationCase("control: the real operation restores the customer", Expected: true,',
+            "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original)),",
+            '        new MutationCase("control: the real customer has a name", Expected: true,',
+            "            () => HasAName(Original))",
+        ],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent when the class has no canary", () => {
+    // Arrange — property-canary-missing owns that root cause.
+    const content = canaryCoverageClass({
+        includeCanary: false,
+        includeDataMember: false,
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a data member in another type", () => {
+    // Arrange
+    const content = canaryCoverageClass({
+        attributes:
+            "[Theory]\n    [MemberData(nameof(Mutations), MemberType = typeof(MutationSets))]",
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent when the data member is not in the file", () => {
+    // Arrange — a partial class can hold the rows in another file.
+    const content = canaryCoverageClass({ includeDataMember: false });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for an empty canary matrix", () => {
+    // Arrange — theory-without-data owns the zero-row table.
+    const content = canaryCoverageClass({ rows: [] });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent when the matrix rows are built indirectly", () => {
+    // Arrange — a builder hides the clause calls, so the rows are not read.
+    const content = canaryCoverageClass({
+        rows: ["        IndirectedRows(Original)"],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a single-case canary", () => {
+    // Arrange — property-canary-shape owns the retired fact shape.
+    const content = canaryCoverageClass({ attributes: "[Fact]" });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a clause that no law calls", () => {
+    // Arrange — the canary's own helpers are not law clauses.
+    const content = canaryCoverageClass({
+        rows: [
+            '        new MutationCase("control: the real operation restores the customer", Expected: true,',
+            "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original)),",
+            '        new MutationCase("control: the real customer has a name", Expected: true,',
+            "            () => HasAName(Original))",
+        ],
+        extraClause:
+            "    private static bool IsUnused(Customer original) => original.Id > 0;",
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note above the clause suppresses the coverage rule", () => {
+    // Arrange
+    const content = canaryCoverageClass({
+        clauseNote:
+            "Why not use property-canary-clause-coverage here: the examples file covers the name clause",
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
         content,
     });
 

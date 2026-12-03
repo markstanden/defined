@@ -29,9 +29,11 @@
 //
 // `theory-without-data` reads the declaration layer: a C# `[Theory]` or
 // `[DataTestMethod]` with no `InlineData`/`MemberData`/`ClassData`/`DataRow`/
-// `DynamicData` runs zero cases and reports green, and so does a JavaScript
-// `it.each` table that is an empty array literal. A named, computed,
-// type-asserted (`[] as const`) or tagged-template table is not read.
+// `DynamicData` runs zero cases and reports green, and so does a same-file
+// `[MemberData]` member that returns an empty table, or a JavaScript `it.each`
+// table that is an empty array literal. A named, computed, type-asserted
+// (`[] as const`) or tagged-template table is not read, and neither is a
+// `[MemberData]` member in another file.
 //
 // Suppressible rules: the determinism family reads ambient
 // state and real I/O in a declaration's masked body — clock, sleep, random,
@@ -101,6 +103,14 @@
 // a `[Property]` law calls must be named `Is*`, `Has*` or `ComposesToIdentity*`,
 // so a clause says what it proves rather than where it goes. A bool helper no
 // law calls is a canary mutant, not a clause, and stays silent.
+//
+// `property-canary-clause-coverage` pairs the clause with the canary: every
+// clause a `[Property]` law calls must be called from the class's canary rows,
+// because a matrix that exercises half the law proves only that half can fail.
+// The rows are read from the canary's attributes, its body and a same-file
+// `[MemberData]` member; a `MemberType`, `ClassData`/`DynamicData` source or a
+// member in another file is not read, and a why-note above the clause records a
+// clause the matrix deliberately leaves alone.
 
 //
 // The tautology patterns cover the Jest/Vitest `expect` shapes and the
@@ -160,7 +170,12 @@
 // declaration head has the same shape. The marker also matches wherever the
 // call text appears in masked code, not only at a declaration head.
 
-import { lineAt, scanTestDeclarations } from "./declarations.mts";
+import {
+    isEmptyTheoryData,
+    lineAt,
+    memberDataBody,
+    scanTestDeclarations,
+} from "./declarations.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
 import { maskTestSource } from "./mask.mts";
 import {
@@ -213,6 +228,7 @@ export const SUPPRESSIBLE_RULES = [
     "unrouted-property-seed",
     "property-canary-missing",
     "property-canary-shape",
+    "property-canary-clause-coverage",
     "property-clause-name",
     "misplaced-property",
     "unregistered-property-arbitrary",
@@ -1202,6 +1218,216 @@ function clauseNameFindings({
             line,
             message: `clause "${name}" is called from a law: name it Is*, Has*, or ComposesToIdentity*, or put a why-note above the clause`,
         });
+    }
+    return findings;
+}
+
+/** A `[MemberData]` that names a member by `nameof`. */
+const NAMED_MEMBER_DATA = /\[MemberData\(\s*nameof\(\s*([A-Za-z_]\w*)\s*\)/u;
+
+/** Whether a canary's attribute block declares the matrix's theory shape. */
+function isMatrixTheory(attributes: string): boolean {
+    return (
+        /\b(?:Theory|DataTestMethod)\b/u.test(attributes) &&
+        !/\b(?:ClassData|DynamicData)\b/u.test(attributes)
+    );
+}
+
+/**
+ * The text a canary's rows occupy: its attribute block and body, plus the body
+ * of a same-file `[MemberData(nameof(X))]` member. `null` when the canary is a
+ * single-case test, the rows come from another type (`MemberType`, `ClassData`,
+ * `DynamicData`), the member is not in this file, the table is empty (a
+ * `theory-without-data` defect), or the rows are not built as `MutationCase`
+ * values here, so the rows cannot be read.
+ */
+function canaryRows(
+    declaration: TestDeclaration,
+    masked: string,
+): string | null {
+    const attributes = declaration.attributes ?? "";
+    if (!isMatrixTheory(attributes)) {
+        return null;
+    }
+    if (!/\bMemberData\b/u.test(attributes)) {
+        return `${attributes}\n${declaration.maskedBody ?? ""}`;
+    }
+    if (!NAMED_MEMBER_DATA.test(attributes)) {
+        return null;
+    }
+    const body = memberDataBody({ masked, annotations: attributes });
+    if (
+        body === null ||
+        isEmptyTheoryData(body) ||
+        !/\bMutationCase\b/u.test(body)
+    ) {
+        return null;
+    }
+    return `${attributes}\n${declaration.maskedBody ?? ""}\n${body}`;
+}
+
+/** The canary rows a class offers, joined, or `null` when unreadable. */
+function canaryRowsFor({
+    entries,
+    container,
+    masked,
+}: {
+    entries: readonly ReviewedDeclaration[];
+    container: string;
+    masked: string;
+}): string | null {
+    const canaries = entries.filter(
+        ({ declaration }) =>
+            declaration.name.endsWith(CANARY_SUFFIX) &&
+            (declaration.container?.name ?? "") === container,
+    );
+    if (canaries.length === 0) {
+        return null;
+    }
+    const rows: string[] = [];
+    for (const { declaration } of canaries) {
+        const text = canaryRows(declaration, masked);
+        if (text === null) {
+            return null;
+        }
+        rows.push(text);
+    }
+    return rows.join("\n");
+}
+
+/** The shared clause predicates declared in one masked source. */
+function clauseDeclarations({
+    source,
+    masked,
+}: {
+    source: TestReviewSource;
+    masked: string;
+}): ReadonlyArray<{ readonly name: string; readonly line: number }> {
+    return [...masked.matchAll(BOOL_CLAUSE)].flatMap((match) => {
+        const name = match[1] ?? "";
+        return name === ""
+            ? []
+            : [
+                  {
+                      name,
+                      line: lineAt({
+                          content: source.content,
+                          index: match.index ?? 0,
+                      }),
+                  },
+              ];
+    });
+}
+
+/** One finding for an uncovered clause, with its suppression faults. */
+function coverageFindings({
+    source,
+    rule,
+    clause,
+    law,
+}: {
+    source: TestReviewSource;
+    rule: SuppressibleRule;
+    clause: { readonly name: string; readonly line: number };
+    law: TestDeclaration;
+}): TestHygieneFinding[] {
+    const { suppressed, faults } = readSuppressions({
+        file: source.path,
+        content: source.content,
+        line: clause.line,
+    });
+    if (suppressed.has(rule)) {
+        return [...faults];
+    }
+    return [
+        ...faults,
+        {
+            rule,
+            file: source.path,
+            line: clause.line,
+            message: `clause "${clause.name}" is called from law "${law.name}" but no canary row calls it: add a row proving the clause rejects its mutant, or put a why-note above the clause`,
+        },
+    ];
+}
+
+/** Uncovered clauses of one law's class, reporting each clause once. */
+function uncoveredClauseFindings({
+    source,
+    rule,
+    clauses,
+    law,
+    canaryText,
+    reported,
+}: {
+    source: TestReviewSource;
+    rule: SuppressibleRule;
+    clauses: ReadonlyArray<{ readonly name: string; readonly line: number }>;
+    law: TestDeclaration;
+    canaryText: string;
+    reported: Set<string>;
+}): TestHygieneFinding[] {
+    const findings: TestHygieneFinding[] = [];
+    for (const clause of clauses) {
+        if (reported.has(clause.name)) {
+            continue;
+        }
+        const called = new RegExp(String.raw`\b${clause.name}\b`, "u");
+        if (!called.test(law.maskedBody ?? "") || called.test(canaryText)) {
+            continue;
+        }
+        reported.add(clause.name);
+        findings.push(...coverageFindings({ source, rule, clause, law }));
+    }
+    return findings;
+}
+
+/**
+ * Clause predicates a class's canary never calls. The law and its canary share
+ * the extracted clauses, so a matrix that exercises only some of them proves
+ * only those can fail. One finding per clause, at its line; a why-note above
+ * the clause records a clause the matrix deliberately leaves alone. A class
+ * whose canary rows live in another type is not judged.
+ */
+function canaryClauseCoverageFindings({
+    source,
+    masked,
+    entries,
+}: {
+    source: TestReviewSource;
+    masked: string;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-canary-clause-coverage";
+    const laws = entries.filter(
+        ({ declaration }) =>
+            declaration.property === true &&
+            (declaration.container?.name ?? "").endsWith("PropertyTests"),
+    );
+    if (laws.length === 0) {
+        return [];
+    }
+    const clauses = clauseDeclarations({ source, masked });
+    const findings: TestHygieneFinding[] = [];
+    const reported = new Set<string>();
+    for (const { declaration: law } of laws) {
+        const canaryText = canaryRowsFor({
+            entries,
+            container: law.container?.name ?? "",
+            masked,
+        });
+        if (canaryText === null) {
+            continue;
+        }
+        findings.push(
+            ...uncoveredClauseFindings({
+                source,
+                rule,
+                clauses,
+                law,
+                canaryText,
+                reported,
+            }),
+        );
     }
     return findings;
 }
@@ -2277,6 +2503,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...misplacedPropertyFindings({ source, entries }),
         ...unregisteredArbitraryFindings({ source, masked, entries }),
         ...clauseNameFindings({ source, masked, entries }),
+        ...canaryClauseCoverageFindings({ source, masked, entries }),
     ];
 }
 
