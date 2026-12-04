@@ -124,6 +124,13 @@ export async function createFixture({
         cwd: root,
     });
     await run({ cmd: "git", args: ["config", "gc.auto", "0"], cwd: root });
+    // The host may sign commits (commit.gpgsign = true); a temporary fixture has
+    // no key, so the commit would hang on a pinentry prompt. Pin it repo-local.
+    await run({
+        cmd: "git",
+        args: ["config", "commit.gpgsign", "false"],
+        cwd: root,
+    });
     await run({ cmd: "git", args: ["add", "-A"], cwd: root });
     await run({
         cmd: "git",
