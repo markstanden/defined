@@ -61,7 +61,7 @@ stacks, and the P id when teaching the C# shape.
 | P3  | A property must be able to fail                                                                       | PT4  | `property-canary-missing`                                         |
 | P4  | Never copy the implementation into the oracle                                                         | PT2  | review                                                            |
 | P5  | Generate valid inputs by construction                                                                 | PT5  | `unregistered-property-arbitrary` (registration); validity review |
-| P6  | Inspect the generator's distribution                                                                  | PT7  | review; `property-sampling-missing` (TS, planned)                 |
+| P6  | Inspect the generator's distribution                                                                  | PT7  | review; `property-sampling-missing` (TS)                          |
 | P7  | Keep properties fast, pure and module-level                                                           | PT13 | determinism family (effects); performance review                  |
 | P8  | Write the property as documentation                                                                   | PT14 | `property-docblock` (TS law); C# review until the d365i sweep     |
 | P9  | Keep decision boundaries as named examples                                                            | PT10 | `property-trigger-unmet`                                          |

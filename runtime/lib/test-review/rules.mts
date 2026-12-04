@@ -243,6 +243,7 @@ export const SUPPRESSIBLE_RULES = [
     "unnamed-property-generator",
     "property-one-law",
     "property-docblock",
+    "property-sampling-missing",
     "property-trigger-unmet",
 ] as const;
 
@@ -256,7 +257,6 @@ export const INTENT_LEAD_RULES = [
     "single-line-summary",
     "status-only-tests",
     "legacy-bru-present",
-    "property-sampling-missing",
 ] as const;
 
 /** One defect rule id. */
@@ -1633,6 +1633,51 @@ function docblockFindings({
             ];
         },
     );
+}
+
+/** A fast-check sample call: the distribution proof. */
+const FAST_CHECK_SAMPLE = /\bfc\.sample\s*\(/u;
+
+/**
+ * Property files with laws but no sampling test. PT7 asks the generator to
+ * prove it reaches the documented edges, not only the safe middle. One finding
+ * per file, at its first law, with a why-note above that declaration as the
+ * escape for a generator with no documented edge.
+ */
+function samplingFindings({
+    source,
+    masked,
+    entries,
+}: {
+    source: TestReviewSource;
+    masked: string;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-sampling-missing";
+    if (!TS_PROPERTY_FILE.test(source.path)) {
+        return [];
+    }
+    const laws = entries.filter(
+        ({ declaration }) =>
+            declaration.property === true &&
+            isTypeScriptDeclaration(declaration),
+    );
+    const first = laws[0];
+    if (
+        first === undefined ||
+        first.suppressed.has(rule) ||
+        FAST_CHECK_SAMPLE.test(masked)
+    ) {
+        return [];
+    }
+    return [
+        {
+            rule,
+            file: source.path,
+            line: first.declaration.line,
+            message: `property file states ${laws.length} law(s) but has no sampling test: prove the generator reaches its documented edges with fc.sample, or add a why-note`,
+        },
+    ];
 }
 
 /** A file-level property marker: code, or the fast-check import specifier. */
@@ -3340,6 +3385,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...unnamedGeneratorFindings({ source, entries }),
         ...oneLawFindings({ source, entries }),
         ...docblockFindings({ source, entries }),
+        ...samplingFindings({ source, masked, entries }),
         ...clauseNameFindings({ source, masked, entries }),
         ...typeScriptClauseNameFindings({ source, masked, entries }),
         ...canaryClauseCoverageFindings({ source, masked, entries }),

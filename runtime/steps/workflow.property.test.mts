@@ -87,6 +87,23 @@ test("escapeRegexPath_ForAnyEscapedPath_MatchesExactlyItsLiteral", () => {
     );
 });
 
+test("escapedPathArbitrary_reachesTheDocumentedEdges", () => {
+    // Act
+    const samples = fc.sample(escapedPathArbitrary, {
+        seed: PROPERTY_SEED,
+        numRuns: 200,
+    });
+
+    // Assert
+    assert.equal(
+        samples.some((sample) => sample === ""),
+        true,
+        "the empty path is reached",
+    );
+    const reached = [...new Set(samples.join(""))].sort();
+    assert.deepEqual(reached, [...new Set(METACHARS)].sort());
+});
+
 /** One row of the canary matrix. */
 interface MutationCase {
     readonly because: string;
