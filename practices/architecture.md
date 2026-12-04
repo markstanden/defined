@@ -72,8 +72,9 @@ are enforced by the gate.
   step enforces the contract. Time comes from an injected `TimeProvider`, never
   `DateTime.UtcNow`; the banned-symbols list makes that mechanical.
 - **Laws earn generated tests**: round-trip, idempotence, ordering and
-  normalisation laws derive their generators from the documented domain and pin
-  the seed; named examples stay for the cases the law cannot name.
+  normalisation laws derive their generators from the documented domain and
+  route every assert through the package seed channel (override → CI pin →
+  logged fresh random); named examples stay for the cases the law cannot name.
 - **TypeScript core, strip-types runtime**: no enums/namespaces, extensioned
   imports, zero dependencies. The host launcher is a thin bash shim and the
   source shim stays thin too.

@@ -299,6 +299,28 @@ test("explainTopic_propertyTestingGuide_routesToThePropertyDoc", async () => {
     });
 });
 
+test("explainTopic_propertyTestingTypeScriptGuide_routesToTheTypeScriptPropertyDoc", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "property-testing-typescript",
+        repoRoot: "/repo",
+        deps: fakeDeps({ doc: "# TypeScript property testing\n" }),
+    });
+
+    // Assert
+    assert.deepEqual(e, {
+        topic: "property-testing-typescript",
+        kind: "guide",
+        owner: {
+            side: "house",
+            detail: "standards/testing/property-testing-typescript.md",
+        },
+        doc: "standards/testing/property-testing-typescript.md",
+        guidance: "# TypeScript property testing\n",
+        notice: "the TypeScript/fast-check property shape: law, generator, seed channel, canary and layout",
+    });
+});
+
 test("renderExplanation_isOneCompactJsonLine", async () => {
     // Arrange — an explanation to render.
     const e = await explainTopic({

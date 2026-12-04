@@ -296,6 +296,7 @@ defined explain shell       # a step id from the run plan
 defined explain SC2086      # a rule id from an error's `rule` field
 defined explain complexity
 defined explain property-testing   # a house guide
+defined explain property-testing-typescript   # the TypeScript shape
 ```
 
 `explain` answers "what does this check mean?" from the house guidance **inside
@@ -305,7 +306,8 @@ topic, a **step id** (`naming`, `eslint`, `purity`, `yaml`, … the ids in
 `results`), a **rule id** (shellcheck `SC…`, a yamllint rule name, or an eslint
 rule such as `complexity` / `regexp/*` / `jsdoc/*`, or a purity rule such as
 `defined/pure-module` / `defined/cqs-query`), or a **house guide**
-(`property-testing`), and prints one compact JSON object:
+(`property-testing`, `property-testing-typescript`), and prints one compact JSON
+object:
 
 ```json
 {
@@ -775,6 +777,7 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/shell.md`](standards/shell.md) — shell script rules (bash shebang, `[[ ]]`, explicit `return`)
 - [`standards/testing/unit-testing.md`](standards/testing/unit-testing.md) — C#/xUnit testing patterns (reviewer guidance)
 - [`standards/testing/property-testing.md`](standards/testing/property-testing.md) — the readable C#/FsCheck property shape: law, generator and shrinker, seed ledger, canary and file layout
+- [`standards/testing/property-testing-typescript.md`](standards/testing/property-testing-typescript.md) — the readable TypeScript/fast-check property shape: law, generator, seed channel, canary and file layout
 - [`standards/testing/node-testing.md`](standards/testing/node-testing.md) — Node/TypeScript testing + module conventions (reviewer guidance)
 - [`standards/testing/test-review.md`](standards/testing/test-review.md) — test-hygiene rule ids, defects versus why-note rules, and the suppression grammar
 - [`standards/node-eslint.md`](standards/node-eslint.md) — the house ESLint step: what it owns, how to override, the v1→v2 growth plan

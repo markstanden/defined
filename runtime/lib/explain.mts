@@ -292,6 +292,12 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
         notice: "the C#/FsCheck property shape: law, generator and shrinker, seed ledger, canary and layout",
         owner: house("standards/testing/property-testing.md"),
     },
+    "property-testing-typescript": {
+        kind: "guide",
+        docRel: "testing/property-testing-typescript.md",
+        notice: "the TypeScript/fast-check property shape: law, generator, seed channel, canary and layout",
+        owner: house("standards/testing/property-testing-typescript.md"),
+    },
 };
 
 /** yamllint rule names the gate recognises (house overrides + common defaults). */
@@ -408,7 +414,7 @@ function resolveTopic(
 function unknownTopic(raw: string): Error {
     return new Error(
         `unknown topic '${raw}' — known steps: ${STEP_IDS.join(", ")}; ` +
-            "house guides: property-testing; " +
+            "house guides: property-testing, property-testing-typescript; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
             "(line-length, document-start, truthy, comments, …), eslint " +
             "complexity, regexp/<rule>, jsdoc/<rule>, " +

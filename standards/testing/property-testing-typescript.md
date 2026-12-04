@@ -1,0 +1,449 @@
+# Property-based tests (TypeScript / fast-check)
+
+This is the shape to write when a TypeScript contract states a law. It mirrors
+the [C#/FsCheck page](property-testing.md) for `node:test` and
+[fast-check](https://fast-check.dev/): the intent and the rule ids are shared,
+and the seed channel is the same idea in a smaller frame. The worked example is
+the gate's own mask test, `runtime/lib/test-review/mask.property.test.mts`:
+every marked snippet below appears there verbatim, so this page cannot drift
+from a working test.
+
+> One law per test; the generator is named at module scope; the seed is routed
+> through the package channel; a shared clause names the property; a canary
+> matrix proves the law can fail; named examples stay beside the law. The rest
+> of this page says why.
+
+## Why a property test
+
+An example test says: for this input, this output. A table says: for these N
+inputs, these outputs. A property says: for every input the contract allows,
+this relationship holds.
+
+That buys two things:
+
+- **the long tail** — generated inputs reach combinations nobody typed into a
+  table;
+- **the smallest counterexample** — when one fails, fast-check shrinks the
+  input to the simplest case that still fails, which is usually the boundary
+  the contract cares about.
+
+It costs one thing: a property is only as good as its generator. A property
+over inputs the contract never promised proves nothing, and a law copied from
+the implementation proves only that the implementation agrees with itself. The
+law and the generator come from the documented contract, not from the code
+under test.
+
+## What fast-check does
+
+`fc.assert(fc.property(arbitrary, predicate), options)` is the test:
+
+1. it generates a value from `arbitrary` for each case (100 by default);
+2. it calls `predicate` once per generated case, and treats a thrown assertion
+   or a `false` return as a falsification;
+3. a failure ends the run and fast-check shrinks the input to the smallest
+   failing case;
+4. the failure prints the seed and the shrunk case, so the run can be repeated
+   exactly.
+
+The generated value is the arrangement. That is why the readable law has no
+`// Arrange` block: there is no setup for the reader to follow.
+
+## The rules
+
+| Rule | What it asks                                                                                   |
+| ---- | ---------------------------------------------------------------------------------------------- |
+| TS1  | State a law the documented contract makes, not one inferred from the implementation.           |
+| TS2  | One law per test, and one `fc.assert` per test.                                                |
+| TS3  | Build the valid generator from the documented viable set; keep an invalid generator separate.  |
+| TS4  | Prove the generator reaches the documented boundaries with a sampling test.                    |
+| TS5  | Name the generator at module scope so the domain is visible.                                   |
+| TS6  | Name a shared clause `is*`, `has*` or `composesToIdentity*`, qualified by the recovering step. |
+| TS7  | Write a canary matrix with the control row first, one mutant per clause.                       |
+| TS8  | Route every assert through the package seed channel; a numeric seed literal is a finding.      |
+| TS9  | Promote the shrunk counterexample to a named example and record the seed in the ledger.        |
+| TS10 | Keep the readable examples beside the law for the cases a reader scans.                        |
+| TS11 | Leave a why-not note when a trigger fires and a property is not the instrument.                |
+| TS12 | Keep the law pure and fast; inject effects and never sleep or touch the network.               |
+| TS13 | Docblock the law, the clause, the generator and each canary mutant.                            |
+
+## The law
+
+Read the shape below as a sentence: for any source the mask admits, masking
+keeps the text the same length and keeps every newline at its original index.
+The law body is a bool predicate, so the property and the canary run the same
+clause.
+
+<!-- snippet: law -->
+
+```typescript
+/**
+ * The documented offset law: masking keeps the source's length and every
+ * newline at its original index.
+ */
+test("maskTestSource_ForAnySource_PreservesOffsets", () => {
+    // Act & Assert
+    fc.assert(
+        fc.property(sourceArbitrary, (original) => {
+            // Act
+            const masked = maskTestSource(original);
+
+            // Assert
+            return hasAlignedOffsets({ original, masked });
+        }),
+        { seed: PROPERTY_SEED },
+    );
+});
+```
+
+Every part earns its place:
+
+- `maskTestSource_ForAnySource_PreservesOffsets` names the operation, the
+  domain and the law. A failure in CI names the contract before anyone opens
+  the file.
+- `sourceArbitrary` is visible at the call site. The reader does not have to
+  infer the domain from an inline `fc.integer()`.
+- The property is one `fc.assert`, one `fc.property` and one clause call.
+  Options are the second argument of `fc.assert`. An async law awaits
+  `fc.assert(fc.asyncProperty(...), options)` with the same seed option.
+- The `// Act & Assert` label is honest: the `fc.assert` call exercises the
+  law and asserts on it. The inner `// Act` and `// Assert` keep the property
+  body readable.
+- There is no seed literal, no inline generator and no `fc.configureGlobal`
+  in the body. Those are infrastructure; the law is the only thing the reader
+  should have to hold in their head.
+
+## The shared clause
+
+<!-- snippet: clause -->
+
+```typescript
+function hasAlignedOffsets({
+    original,
+    masked,
+}: {
+    original: string;
+    masked: string;
+}): boolean {
+    if (masked.length !== original.length) {
+        return false;
+    }
+    for (let index = 0; index < original.length; index += 1) {
+        if ((masked[index] === "\n") !== (original[index] === "\n")) {
+            return false;
+        }
+    }
+    return true;
+}
+```
+
+- The clause returns the verdict; it does not assert. That lets the property,
+  the canary and any replay call the same body, and it keeps the failure
+  message in the test that knows the domain.
+- The C# vocabulary is `Is*`, `Has*` and `ComposesToIdentity*`. TypeScript
+  functions are camelCase under the house naming rule, so the TypeScript
+  spelling is `is*`, `has*` and `composesToIdentity*`; the intent is identical.
+- Qualify a clause that could name more than one property in the file, as the
+  C# page does.
+- A service whose call cannot be substituted uses the value the law asserts
+  over as the seam: the property passes the real result, the canary passes a
+  corrupted copy.
+
+## The generator
+
+<!-- snippet: generator -->
+
+```typescript
+const sourceArbitrary = fc.oneof(
+    fc.constant(""),
+    fc.string({ maxLength: 80 }),
+    fc.constant('const a = "x";\n// note\nconst re = /a[/]b/;\n'),
+);
+```
+
+- `sourceArbitrary` is a module-scope constant with a name. A reader sees the
+  documented domain without opening another file, and the law, the sampling
+  test and the canary can all reference it.
+- `fc.oneof` puts the empty source and the constructs the module names —
+  strings, comments and regexes — in front of the arbitrary text. The plain
+  `fc.string` sweep is the long tail; the constants are the edges the contract
+  cares about most.
+- Build the valid generator from the documented viable set. Where the contract
+  also documents rejected values, a separate invalid generator sits beside it
+  and the test that expects rejection names that domain. Never generate the
+  invalid set inside the valid one.
+- A generator with one consumer lives in the law file below the clause. A
+  domain shared by more than one test file moves to a domain-named module
+  beside the tests, not to a convenience grab-bag.
+- Name every generator, even a one-primitive one. A deliberate inline
+  generator carries a why-note; the name is what makes the domain reviewable.
+
+A generator that never reaches the boundary is a vacuous property. The sampling
+test is the cheap proof:
+
+```typescript
+test("sourceArbitrary_reachesTheDocumentedConstructs", () => {
+    // Act
+    const samples = fc.sample(sourceArbitrary, {
+        seed: PROPERTY_SEED,
+        numRuns: 200,
+    });
+
+    // Assert
+    assert.equal(samples.includes(""), true, "the empty source is reached");
+    assert.equal(
+        samples.some((sample) => sample.includes("\n")),
+        true,
+        "a newline is reached",
+    );
+    assert.equal(
+        samples.some((sample) => sample.includes('"')),
+        true,
+        "a quote is reached",
+    );
+});
+```
+
+`fc.sample` takes the channel seed too, so the sampling proof is
+deterministic on CI and still rotates locally. A generator that samples only
+one shape is the red test: narrow the generator on purpose and the sampling
+test must fail.
+
+## The seed
+
+The seed is how a failing run is reproduced. It is routing, not evidence, and
+it never appears in the law.
+
+One helper per package owns the decision: `PROPERTY_PIN` is the one constant a
+seed change touches; `resolveSeed({ env, random })` honours a `PROPERTY_SEED`
+override, then the CI pin when `CI` or `TF_BUILD` is set, then a fresh random
+seed so local runs keep exploring. The resolved `PROPERTY_SEED` is what every
+assert uses:
+
+<!-- snippet: seed-channel -->
+
+```typescript
+export const PROPERTY_SEED = resolveSeed({
+    env: process.env,
+    random: Math.random,
+});
+
+console.error(`property seed: ${PROPERTY_SEED}`);
+
+// Backstop: a property that forgets its explicit seed still inherits the
+// channel instead of flaking CI on a fresh seed.
+fc.configureGlobal({ seed: PROPERTY_SEED });
+```
+
+- Call sites stay visible: `import { PROPERTY_SEED } from ".../property-seed.mts"`
+  and `{ seed: PROPERTY_SEED }` at each `fc.assert` or `fc.sample`. The
+  global configure is a backstop, never a substitute for the explicit option.
+- An empty `PROPERTY_SEED` is malformed and throws; so do `abc`, `-1` and
+  `1.5`. Only a non-negative integer is an override.
+- Log the seed with `console.error`, never stdout: the gate's stdout contract
+  stays clean, and the seed is still in the job log.
+- A numeric seed literal is `unrouted-property-seed`'s finding. Replay the
+  printed seed locally with `PROPERTY_SEED=<seed>` instead of freezing the
+  file.
+- The channel is not a deliverable of its own. A seed channel with no property
+  is not a test; when the contract is a list of cases, leave the why-not note
+  instead of building one.
+- The gate's own helper is `runtime/lib/property-seed.mts`; a consumer puts
+  the same shape in `lib/property-seed.mts` and imports it from the tests.
+
+## The canary
+
+A property can pass without being able to fail: a law written against the
+implementation, a clause that is always true, or a predicate that ignores its
+input. The canary proves the law can fail, and it is one test over a mutation
+matrix.
+
+The matrix's row carries the judgement, the verdict it must return and the
+reason, so the runner names each case:
+
+<!-- snippet: canary -->
+
+```typescript
+/** One row of the canary matrix: a judgement and the verdict it must return. */
+interface MutationCase {
+    readonly because: string;
+    readonly expected: boolean;
+    readonly judge: () => boolean;
+}
+
+const CANARY_SOURCE = 'const a = "x";\n// note\nconst b = 2;\n';
+
+const MUTATIONS: MutationCase[] = [
+    {
+        because: "control: the real mask preserves every offset",
+        expected: true,
+        judge: () =>
+            hasAlignedOffsets({
+                original: CANARY_SOURCE,
+                masked: maskTestSource(CANARY_SOURCE),
+            }),
+    },
+    {
+        because:
+            "trimEnd drops the trailing newline, so the length clause must reject it",
+        expected: false,
+        judge: () =>
+            hasAlignedOffsets({
+                original: CANARY_SOURCE,
+                masked: maskTestSource(CANARY_SOURCE).trimEnd(),
+            }),
+    },
+    {
+        because:
+            "a newline replaced by a space moves the line, so the newline clause must reject it",
+        expected: false,
+        judge: () =>
+            hasAlignedOffsets({
+                original: CANARY_SOURCE,
+                masked: maskTestSource(CANARY_SOURCE).replace(/\n/gu, " "),
+            }),
+    },
+    {
+        because:
+            "slice(1) drops the first character, so the length clause must reject it",
+        expected: false,
+        judge: () =>
+            hasAlignedOffsets({
+                original: CANARY_SOURCE,
+                masked: maskTestSource(CANARY_SOURCE).slice(1),
+            }),
+    },
+];
+
+test("maskTestSource_WhenTheImplementationIsMutated_IsFalsified", () => {
+    // Act
+    const failed = MUTATIONS.filter(
+        ({ expected, judge }) => judge() !== expected,
+    ).map(({ because }) => because);
+
+    // Assert
+    assert.deepEqual(failed, []);
+});
+```
+
+- The control comes first: the real implementation must satisfy the law before
+  a mutant is judged. An always-false law passes a canary that only asserts
+  its mutants fail.
+- One mutant per clause whose bite you want proven. More mutants than clauses
+  add runtime without proving another rule.
+- Compute the `failed` rows and make one `assert.deepEqual(failed, [])`. A
+  per-row `test()` with a computed title trips `computed-title`; a loop of
+  assertions trips `assertion-in-loop`. The aggregate also reports every
+  failed row with its `because`.
+- Fixed, readable inputs only. Generated inputs make the canary
+  non-deterministic and duplicate the property's job.
+- The canary sits beside the laws, is named
+  `<Family>_WhenTheImplementationIsMutated_IsFalsified`, and docblocks each
+  mutant with the clause it proves. A canary that passes against a mutant
+  means the law is vacuous.
+- The gate can read the name and the matrix; whether a mutant targets the
+  right clause stays with the reviewer.
+
+## The promoted case
+
+A failed run prints the seed and the shrunk case. Rerun exactly with
+`PROPERTY_SEED=<seed> node --test <file>`; the channel honours the override.
+
+Then triage by contract:
+
+- a contract-true invariant means the case is a defect — fix the code;
+- a case outside the documented viable set means the generator or the law
+  overclaims — fix the test;
+- a boundary nobody has settled is `[NEEDS DECISION]`, never a silent edit.
+
+Promote the shrunk case into a plain named example in `<module>.test.mts`.
+That example is readable without fast-check, fails against the pre-fix code,
+and does not depend on a generator or a seed. Record the seed that found it in
+the commit or the ticket; the override is the replay handle, and the named
+example is the durable regression.
+
+Unlike FsCheck, fast-check takes the seed at the assert, so there is no
+`(seed, gamma)` pair and no separate replay theory. The recorded seed and the
+promoted example are the TypeScript ledger: the override replays the run, and
+the example keeps the case.
+
+## Where the files live
+
+```text
+lib/
+  property-seed.mts              the package seed channel
+  <module>.mts                   the module under test
+  <module>.test.mts              named examples, including promoted cases
+  <module>.property.test.mts     laws, shared clause, generator, sampling test, canary
+```
+
+- Co-locate one test file per module as `<module>.test.mts`. Pair
+  `<module>.property.test.mts` beside it when the subject has more than one law
+  or a canary; a single law may live in the example file. The pair is review
+  guidance for TypeScript, not a gate rule yet.
+- One subject per property file, and one contract level. Do not mix a pure
+  rule with a whole-service transform in one file; a failure must name which
+  contract broke.
+- Order inside the law file: shared clause, generator, law, sampling test,
+  canary. The named examples stay in the example file.
+
+## Docblocks
+
+The smallest addition with the biggest read: a reviewer should not have to open
+the implementation to understand the law, the domain or the canary. Tests are
+exempt from the gate's JSDoc floor, so this is discipline, not a scanner count.
+
+- **Each law**: one short summary stating the law and the domain. Never
+  restate the method name.
+- **Each clause**: the property it names, not the journey.
+- **Each generator**: the documented domain and why the boundary sits there. A
+  magic spread becomes a named constant, because a reader cannot tell a range
+  from a bug.
+- **Each canary mutant**: the clause it proves. The row's `because` carries the
+  same sentence into the runner.
+
+The worked shapes above show the law and clause summaries and the canary row
+reasons.
+
+## When a property is the right tool
+
+Reach for a property when the contract states a law rather than a list:
+
+- the contract says **always**, **never**, **every**, **no more than**,
+  **round trip**, **sorted**, **unique**, or **reconciles**;
+- a format/parse, serialise/deserialise, or encode/decode pair both appear —
+  that pair gets a round-trip property;
+- two example tests differ only in their data;
+- an example table would need four or more rows to cover the range.
+
+A finite documented domain can be enumerated exhaustively without fast-check —
+every port, every status pair. Completeness is the property there, so you do
+not need shrinking.
+
+Keep named examples where the contract is a list of cases: permissions, status
+transitions, error mapping. If a trigger fires and a property is not the right
+instrument, leave a why-not note immediately above the test declaration — the
+gate reads only the contiguous comment block above it:
+
+```typescript
+// Why not use property here: the contract is a fixed list of status transitions
+```
+
+Silence is the failure mode; the note is the decision.
+
+A law that exists only in the implementation is `[NEEDS DECISION]`, not a
+property. Surface it to the owner; do not let a generated test settle it.
+
+## Where this is enforced
+
+- This page is the creation shape; [`test-review.md`](test-review.md) is the
+  rule catalogue. The C# page covers the same laws in FsCheck.
+- The marked snippets above are guarded by
+  `runtime/lib/property-testing-typescript-snippets.test.mts`: a marked block
+  that drifts from its shipping test fails the gate.
+- `unrouted-property-seed` reports a numeric fast-check seed literal on every
+  gate surface (`verify`, `comply` and `scan`); `{ seed: PROPERTY_SEED }` and
+  the channel helper are silent. The missing-option half and the canary,
+  clause and trigger rules are landing rule by rule; until a rule lists
+  TypeScript here, the reviewer holds the whole shape.
+- `fc.assert` contains `assert(`, so it counts as an assertion for
+  `no-assertions`; no exemption is needed for a property test.
