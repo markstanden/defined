@@ -340,8 +340,8 @@ test("maskTestSource_WhenTheImplementationIsMutated_IsFalsified", () => {
   `<Family>_WhenTheImplementationIsMutated_IsFalsified`, and docblocks each
   mutant with the clause it proves. A canary that passes against a mutant
   means the law is vacuous.
-- The gate can read the name and the matrix; whether a mutant targets the
-  right clause stays with the reviewer.
+- The shared rule reads the name and the matrix; whether a mutant targets
+  the right clause stays with the reviewer.
 
 ## The promoted case
 
@@ -393,7 +393,7 @@ the implementation to understand the law, the domain or the canary. Tests are
 exempt from the gate's JSDoc floor, so this is discipline, not a scanner count.
 
 - **Each law**: one short summary stating the law and the domain. Never
-  restate the method name.
+  restate the test name.
 - **Each clause**: the property it names, not the journey.
 - **Each generator**: the documented domain and why the boundary sits there. A
   magic spread becomes a named constant, because a reader cannot tell a range
