@@ -217,10 +217,10 @@ test("sourceArbitrary_reachesTheDocumentedConstructs", () => {
 `fc.sample` takes the channel seed too, so the sampling proof is
 deterministic on CI and still rotates locally. A generator that samples only
 one shape is the red test: narrow the generator on purpose and the sampling
-test must fail. This is PT7. `property-sampling-missing` is a review lead, not
-a gate rule: a corpus sweep found eight of nine property files without a sample,
-and a file-level rule would demand ceremony where the canary matrix already
-proves the edge.
+test must fail. This is PT7, and `property-sampling-missing` gates it: a
+`.property.test` file with a law and no `fc.sample` reports. One sample in the
+file satisfies every law, and a why-note above the first law records a
+generator with no documented edge to inspect.
 
 ## The seed
 
@@ -518,8 +518,9 @@ property. Surface it to the owner; do not let a generated test settle it.
   a clause the family canary rows never call.
 - `property-trigger-unmet` reports a four-plus-row static table with no
   property marker or house why-note; a computed or dynamic table is unread.
-- `property-sampling-missing` is a review lead, never emitted; the sampling
-  test is review-only (PT7), as are PT16's overlap judgement and PT17's model
-  fit.
+- `property-sampling-missing` reports a `.property.test` file with a law and
+  no `fc.sample`; a why-note above the first law records a generator with no
+  documented edge. PT16's overlap judgement and PT17's model fit stay review
+  leads.
 - `fc.assert` contains `assert(`, so it counts as an assertion for
   `no-assertions`; no exemption is needed for a property test.

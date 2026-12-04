@@ -58,19 +58,18 @@ const IDENTITY_MUTATIONS: MutationCase[] = [
     },
 ];
 
+/** The documented parts domain: the six keys, optional, values up to 12 characters. */
+const partsArbitrary = fc.dictionary(
+    fc.constantFrom("tool", "config", "ignore", "env", "plugin", "engine"),
+    fc.string({ maxLength: 12 }),
+    { minKeys: 0, maxKeys: 6 },
+);
+
 /** For any dictionary of the six documented part keys, insertion order never changes the digest. */
 test("identityHash ignores the order its parts were inserted", () => {
-    // Contract: "Keys are sorted, so part order never changes the digest."
-    // Arrange
-    const parts = fc.dictionary(
-        fc.constantFrom("tool", "config", "ignore", "env", "plugin", "engine"),
-        fc.string({ maxLength: 12 }),
-        { minKeys: 0, maxKeys: 6 },
-    );
-
     // Act & Assert
     fc.assert(
-        fc.property(parts, (record) => {
+        fc.property(partsArbitrary, (record) => {
             // Act
             const sameDigest = isOrderIndependent({
                 hash: hashParts,
@@ -81,6 +80,32 @@ test("identityHash ignores the order its parts were inserted", () => {
             return sameDigest;
         }),
         { seed: PROPERTY_SEED },
+    );
+});
+
+test("partsArbitrary_reachesTheDocumentedEdges", () => {
+    // Act
+    const samples = fc.sample(partsArbitrary, {
+        seed: PROPERTY_SEED,
+        numRuns: 200,
+    });
+
+    // Assert
+    const keys = [
+        ...new Set(samples.flatMap((record) => Object.keys(record))),
+    ].sort();
+    assert.deepEqual(keys, [
+        "config",
+        "engine",
+        "env",
+        "ignore",
+        "plugin",
+        "tool",
+    ]);
+    assert.equal(
+        samples.some((record) => Object.keys(record).length === 0),
+        true,
+        "the empty parts record is reached",
     );
 });
 

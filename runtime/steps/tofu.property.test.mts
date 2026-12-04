@@ -160,6 +160,31 @@ test("tfDirectories is independent of the file list order", () => {
     );
 });
 
+test("tfFiles_reachesTheDocumentedEdges", () => {
+    // Act
+    const samples = fc.sample(tfFiles, {
+        seed: PROPERTY_SEED,
+        numRuns: 200,
+    });
+
+    // Assert
+    assert.equal(
+        samples.some((files) => files.length === 0),
+        true,
+        "the empty file list is reached",
+    );
+    assert.equal(
+        samples.some((files) => files.includes("main.tf")),
+        true,
+        "a top-level module is reached",
+    );
+    assert.equal(
+        samples.some((files) => files.some((file) => file.includes("/"))),
+        true,
+        "a nested module is reached",
+    );
+});
+
 /** One row of the canary matrix. */
 interface MutationCase {
     readonly because: string;

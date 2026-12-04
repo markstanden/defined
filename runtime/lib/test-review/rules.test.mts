@@ -2807,6 +2807,105 @@ test("stays silent for a non-property test", () => {
     assert.deepEqual(findings, []);
 });
 
+/** The sampling findings one source reports. */
+function samplingFindingsOf({
+    path,
+    content,
+}: {
+    path: string;
+    content: string;
+}): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path, content }]).filter(
+        (finding) => finding.rule === "property-sampling-missing",
+    );
+}
+
+test("reports a property file with a law and no sampling test", () => {
+    // Act
+    const [finding] = samplingFindingsOf({
+        path: "a.property.test.ts",
+        content: oneLawBody(1),
+    });
+
+    // Assert
+    assert.equal(finding?.rule, "property-sampling-missing");
+    assert.equal(finding?.line, 2);
+    assert.match(finding?.message ?? "", /no sampling test/u);
+});
+
+test("stays silent when the property file samples the generator", () => {
+    // Arrange
+    const content = declaredBody(
+        [
+            "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+            "    const samples = fc.sample(fc.integer(), { seed: PROPERTY_SEED, numRuns: 200 });",
+            "    assert.equal(samples.length, 200);",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = samplingFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a law outside a property file", () => {
+    // Act
+    const findings = samplingFindingsOf({
+        path: "a.test.ts",
+        content: oneLawBody(1),
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note above the first law suppresses the sampling finding", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "// Why use property-sampling-missing here: the primitive has no documented edge to sample",
+        'test("case", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = samplingFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("does not count fc.sample inside a comment or string", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'test("case", () => {',
+        "    // fc.sample(fc.integer()) is the shape we mean",
+        '    const note = "fc.sample(fc.integer())";',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+        "    assert.equal(note.length > 0, true);",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = samplingFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
 test("a JavaScript property gets the TypeScript canary rule, not the C# arbitrary rule", () => {
     // Act
     const findings = reviewTestSources([
@@ -2819,7 +2918,11 @@ test("a JavaScript property gets the TypeScript canary rule, not the C# arbitrar
     // Assert
     assert.deepEqual(
         findings.map((finding) => finding.rule),
-        ["property-canary-missing", "property-docblock"],
+        [
+            "property-canary-missing",
+            "property-docblock",
+            "property-sampling-missing",
+        ],
     );
     assert.match(findings[0]?.message ?? "", /in this file/u);
 });

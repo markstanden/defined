@@ -180,6 +180,30 @@ test("writeMarkedBlock_ForAnyStaleSpan_ReplacesOnlyTheMarkedSpan", async () => {
     );
 });
 
+test("neighbourLines_reachesTheDocumentedEdges", () => {
+    // Act
+    const samples = fc.sample(neighbourLines, {
+        seed: PROPERTY_SEED,
+        numRuns: 200,
+    });
+
+    // Assert
+    assert.equal(
+        samples.some((lines) => lines.length === 0),
+        true,
+        "the empty neighbour list is reached",
+    );
+    const values = [...new Set(samples.flat())].sort();
+    assert.deepEqual(values, [
+        "",
+        "## heading",
+        "- item",
+        "```",
+        "text",
+        "trailing  ",
+    ]);
+});
+
 /** One row of the canary matrix. */
 interface MutationCase {
     readonly because: string;

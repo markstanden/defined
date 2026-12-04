@@ -61,6 +61,37 @@ function hasFailureMessageBelowMinimum({
     return shown < minimum;
 }
 
+/** The round coverage totals the contract admits. */
+const ROUND_DENOMINATORS = [100, 200, 400, 500, 1000, 2000];
+
+/** The boundary minimums are weighted to the two ends, so a sample must reach them. */
+const boundaryMinimum = fc.oneof(
+    fc.constant(0),
+    fc.constant(100),
+    fc.integer({ min: 1, max: 99 }),
+);
+const boundaryCounters = boundaryMinimum.chain((minimum) =>
+    fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
+        found,
+        minimum,
+        hit: (minimum * found) / 100,
+    })),
+);
+
+/** The failing minimums are weighted to the two ends, so a sample must reach them. */
+const failingMinimum = fc.oneof(
+    fc.constant(1),
+    fc.constant(100),
+    fc.integer({ min: 2, max: 99 }),
+);
+const failingCounters = failingMinimum.chain((minimum) =>
+    fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
+        found,
+        minimum,
+        hit: Math.max(0, Math.floor((minimum * found) / 100) - 1),
+    })),
+);
+
 /** For any integer counter exactly on a documented threshold, the verdict agrees with the exact ratio. */
 test("checkMinimums_ForAnyBoundary_AgreesWithTheExactRatio", () => {
     // Contract: a metric passes iff hit/found >= minimum/100. With integer
@@ -71,16 +102,6 @@ test("checkMinimums_ForAnyBoundary_AgreesWithTheExactRatio", () => {
     // boundary is where the contract decides, and where a borrowed float
     // comparison drifts. It must stay an integer counter: the contract rejects
     // fractional counts as malformed before any comparison.
-    // Arrange
-    const ROUND_DENOMINATORS = [100, 200, 400, 500, 1000, 2000];
-    const boundaryCounters = fc.integer({ min: 0, max: 100 }).chain((minimum) =>
-        fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
-            found,
-            minimum,
-            hit: (minimum * found) / 100,
-        })),
-    );
-
     // Act & Assert
     fc.assert(
         fc.property(boundaryCounters, ({ found, hit, minimum }) => {
@@ -103,16 +124,6 @@ test("checkMinimums_WhenTheFailureMessageIsShown_NeverDisplaysTheMinimum", () =>
     // Contract: the message must not contradict the verdict. The displayed
     // percentage is floored, so a failing case always reads below its minimum,
     // however small the exact shortfall.
-    // Arrange
-    const ROUND_DENOMINATORS = [100, 200, 400, 500, 1000, 2000];
-    const failingCounters = fc.integer({ min: 1, max: 100 }).chain((minimum) =>
-        fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
-            found,
-            minimum,
-            hit: Math.max(0, Math.floor((minimum * found) / 100) - 1),
-        })),
-    );
-
     // Act & Assert
     fc.assert(
         fc.property(failingCounters, ({ found, hit, minimum }) => {
@@ -126,6 +137,25 @@ test("checkMinimums_WhenTheFailureMessageIsShown_NeverDisplaysTheMinimum", () =>
             return hasFailureMessageBelowMinimum({ result, minimum });
         }),
         { seed: PROPERTY_SEED },
+    );
+});
+
+test("boundaryCounters_reachesTheDocumentedEdges", () => {
+    // Act
+    const samples = fc.sample(boundaryCounters, {
+        seed: PROPERTY_SEED,
+        numRuns: 300,
+    });
+
+    // Assert
+    const minimums = new Set(samples.map(({ minimum }) => minimum));
+    assert.equal(minimums.has(0), true, "the zero minimum is reached");
+    assert.equal(minimums.has(100), true, "the maximum minimum is reached");
+    const denominators = new Set(samples.map(({ found }) => found));
+    assert.equal(
+        denominators.size,
+        ROUND_DENOMINATORS.length,
+        "every round denominator is reached",
     );
 });
 
