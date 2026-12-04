@@ -3696,6 +3696,7 @@ function canaryCoverageClass({
     extraClause = "",
     canaryNote = "",
     canaryBody = "bool verdict = mutation.Judge();",
+    container = "CustomerXmlPropertyTests",
 }: {
     rows?: string[];
     attributes?: string;
@@ -3705,9 +3706,10 @@ function canaryCoverageClass({
     extraClause?: string;
     canaryNote?: string;
     canaryBody?: string;
+    container?: string;
 } = {}): string {
     return [
-        "public sealed class CustomerXmlPropertyTests",
+        `public sealed class ${container}`,
         "{",
         "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
         "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
@@ -4123,4 +4125,64 @@ test("reports a missing control once when two canaries share the matrix", () => 
         findings.map((finding) => finding.line),
         [10],
     );
+});
+
+test("reads a positional row verdict", () => {
+    // Arrange — the second positional argument is the Expected verdict.
+    const content = canaryCoverageClass({
+        rows: [
+            '        new MutationCase("a mutant must be caught", false,',
+            "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original))",
+        ],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-control-row",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.line),
+        [22],
+    );
+    assert.match(findings[0]?.message ?? "", /control row/u);
+});
+
+test("stays silent when the data member is not in the file", () => {
+    // Arrange — a partial class can hold the rows in another file.
+    const content = canaryCoverageClass({ includeDataMember: false });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-control-row",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a matrix outside a property class", () => {
+    // Arrange — misplaced-property owns the class, so the row shape is not judged.
+    const content = canaryCoverageClass({
+        container: "CustomerXmlTests",
+        rows: [
+            '        new MutationCase("a mutant must be caught", Expected: false,',
+            "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original))",
+        ],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-control-row",
+        path: "CustomerXmlTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
 });
