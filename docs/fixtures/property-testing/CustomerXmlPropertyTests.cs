@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
@@ -26,6 +28,26 @@ public sealed class CustomerXmlPropertyTests
 
         // Assert
         restored.ShouldBeTrue($"render then parse must restore {original}");
+    }
+
+    /// <summary>
+    /// The generator reaches every documented name, not only the common one.
+    /// </summary>
+    [Fact]
+    public void ValidCustomer_reachesEveryDocumentedName()
+    {
+        // Act
+        IReadOnlyList<Customer> samples = Gen.Sample(
+            CustomerArbitraries.ValidCustomer().Generator,
+            200,
+            new Rnd(1234567890UL, 987654321UL),
+            50);
+
+        // Assert
+        string names = string.Join(
+            ",",
+            samples.Select(customer => customer.Name).Distinct().Order());
+        names.ShouldBe("Ada,Alan,Grace");
     }
 
     private static readonly Customer Original = new(1, "Alan");

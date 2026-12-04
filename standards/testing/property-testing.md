@@ -47,6 +47,28 @@ under test.
 The generated parameter is the arrangement. That is why the readable test has
 no `// Arrange` block: there is no setup for the reader to follow.
 
+## The rules
+
+The canonical ids are PT1–PT17 on the
+[shared conventions page](property-testing-conventions.md); the P labels below
+are this page's aliases. Cite the PT id when a finding must be read across
+stacks, and the P id when teaching the C# shape.
+
+| #   | Rule                                                                                                  | PT   | Enforced by                                                        |
+| --- | ----------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------ |
+| P1  | Assert the strongest law the contract supports                                                        | PT1  | review                                                             |
+| P2  | One property asserts one law                                                                          | PT3  | `compound-assertion`                                               |
+| P3  | A property must be able to fail                                                                       | PT4  | `property-canary-missing`                                          |
+| P4  | Never copy the implementation into the oracle                                                         | PT2  | review                                                             |
+| P5  | Generate valid inputs by construction                                                                 | PT5  | `unregistered-property-arbitrary` (registration); validity review  |
+| P6  | Inspect the generator's distribution                                                                  | PT7  | review; `property-sampling-missing` (TS, planned)                  |
+| P7  | Keep properties fast, pure and module-level                                                           | PT13 | determinism family (effects); performance review                   |
+| P8  | Write the property as documentation                                                                   | PT14 | `property-docblock` (TS, planned); C# review until the d365i sweep |
+| P9  | Keep decision boundaries as named examples                                                            | PT10 | `property-trigger-unmet`                                           |
+| P10 | Eliminate overlapping and weak properties                                                             | PT16 | review                                                             |
+| P11 | Use a model for multi-step or stateful behaviour                                                      | PT17 | review                                                             |
+| P12 | Promote the shrunk counterexample to an example test, and record the failing seed in the class ledger | PT9  | review; the seed replay is PT8 (`unrouted-property-seed`)          |
+
 ## The shape that is hard to read
 
 This is the shape generated tests often arrive in. It is not wrong because it
@@ -267,6 +289,49 @@ still rejects".
   sides of the threshold. A generator that never reaches the boundary is a
   vacuous property.
 
+## The sampling test
+
+A law can pass over the safe middle of the domain and prove nothing about the
+edges. The sampling test is the cheap proof that the generator reaches the
+documented values at all.
+
+<!-- snippet: sampling-test -->
+
+```csharp
+    /// <summary>
+    /// The generator reaches every documented name, not only the common one.
+    /// </summary>
+    [Fact]
+    public void ValidCustomer_reachesEveryDocumentedName()
+    {
+        // Act
+        IReadOnlyList<Customer> samples = Gen.Sample(
+            CustomerArbitraries.ValidCustomer().Generator,
+            200,
+            new Rnd(1234567890UL, 987654321UL),
+            50);
+
+        // Assert
+        string names = string.Join(
+            ",",
+            samples.Select(customer => customer.Name).Distinct().Order());
+        names.ShouldBe("Ada,Alan,Grace");
+    }
+```
+
+- The sampling test exercises the generator, not the production code. It is a
+  `[Fact]` in the law file, beside the generator it protects.
+- Fix the `Rnd` so the sample is reproducible. This is a generator fixture, not
+  a property seed: a `[Property]` still carries no `Replay`, and PT8 is
+  unchanged.
+- Assert the distribution claim as one aggregate, not one assertion per sample;
+  a per-sample loop repeats one claim and hides the shape of the set.
+- A generator with a threshold that a uniform draw will not reach is the
+  problem, not the sample count. Weight the boundary into the generator
+  (`Gen.Frequency` with the boundary constants) and assert it here.
+- A generator that samples only one shape is the red test: narrow it
+  deliberately and the sampling test must fail.
+
 ## The seed
 
 The seed is how a failing run is reproduced. It is routing, not evidence, and
@@ -274,6 +339,12 @@ it never appears in the law.
 
 The suite does not pin a seed. FsCheck draws a fresh one on every run, local and
 CI alike, and prints it with the shrunk case when a property fails.
+
+One policy, two mechanics: this page records the printed pair in a per-class
+ledger and replays it, while the TypeScript page routes every assert through
+`PROPERTY_SEED`. Both ban the frozen literal — here a `Replay = "…"` literal,
+there a numeric `seed:`. The canonical id is PT8 on the
+[shared conventions page](property-testing-conventions.md).
 
 A failure is a signal, not a flake: investigate it. Either the code is wrong,
 the generator admits inputs the contract does not, or the law is too weak. Fix
@@ -484,8 +555,8 @@ tests/
   contract broke.
 - Order inside the law file: class docblock, fixtures, properties grouped by
   production method, private helpers including the shared law body, the
-  single-consumer generator, then the canary and the replay theory. The ledger
-  file sits beside the class it guards.
+  single-consumer generator, the sampling test, then the canary and the replay
+  theory. The ledger file sits beside the class it guards.
 - The shared folder is for domains, not for convenience. A generator with one
   consumer stays in the law file; only a domain that more than one class
   generates belongs in `TestData/Arbitraries/`.
@@ -512,7 +583,9 @@ the implementation to understand the law, the domain or the canary.
 
 The worked shapes above show all five categories: the class summary, the law
 summary and the `ComposesToIdentityByParsing` summary, the two generator member summaries, the
-mutant summary and the populated `SeedCase`.
+mutant summary and the populated `SeedCase`. This is PT14 on the
+[shared conventions page](property-testing-conventions.md); TypeScript gates it
+first (`property-docblock`), and C# stays review-only until the d365i sweep.
 
 ## What a failure looks like
 
@@ -626,6 +699,8 @@ property. Surface it to the owner; do not let a generated test settle it.
   surface: a law belongs in a `<Subject>PropertyTests` class beside
   its examples file, and its generator is registered at the method (or a
   domain-named class), never the assembly and never inside the law's body.
+- The sampling test is review-only in C#: `property-sampling-missing` is
+  planned for TypeScript first, so a reviewer holds PT7 here.
 - The shrinker and the unrecorded failing seed are review-only: no gate rule can
   see a missing shrinker or an unrecorded seed; reviewers hold that line.
 - The gate reads a `[Property]` as a test declaration, so the hygiene

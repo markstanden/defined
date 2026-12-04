@@ -2,8 +2,10 @@
 
 This is the shape to write when a TypeScript contract states a law. It mirrors
 the [C#/FsCheck page](property-testing.md) for `node:test` and
-[fast-check](https://fast-check.dev/): the intent and the rule ids are shared,
-and the seed channel is the same idea in a smaller frame. The worked example is
+[fast-check](https://fast-check.dev/): the intent is shared, the canonical ids
+are PT1–PT17 on the
+[shared conventions page](property-testing-conventions.md), and the seed
+channel is the same idea in a smaller frame. The worked example is
 the gate's own mask test, `runtime/lib/test-review/mask.property.test.mts`:
 every marked snippet below appears there verbatim, so this page cannot drift
 from a working test.
@@ -50,22 +52,27 @@ The generated value is the arrangement. That is why the readable law has no
 
 ## The rules
 
-| Rule | What it asks                                                                                                |
-| ---- | ----------------------------------------------------------------------------------------------------------- |
-| TS1  | State a law the documented contract makes, not one inferred from the implementation.                        |
-| TS2  | One law per test, and one `fc.assert` per test.                                                             |
-| TS3  | Build the valid generator from the documented viable set; keep an invalid generator separate.               |
-| TS4  | Prove the generator reaches the documented boundaries with a sampling test.                                 |
-| TS5  | Name the generator at module scope so the domain is visible.                                                |
-| TS6  | Name a shared clause `is*`, `has*` or `composesToIdentity*`, qualified by the recovering step.              |
-| TS7  | Write a canary matrix with the control row first, one mutant per clause.                                    |
-| TS8  | Route every assert through the package seed channel; a missing seed or a numeric literal is a finding.      |
-| TS9  | Promote the shrunk counterexample to a named example and record the seed in the ledger.                     |
-| TS10 | Keep the readable examples beside the law for the cases a reader scans.                                     |
-| TS11 | Leave a why-not note when a four-plus-row table has no property; the gate reports `property-trigger-unmet`. |
-| TS12 | Keep the law pure and fast; inject effects and never sleep or touch the network.                            |
-| TS13 | Docblock the law, the clause, the generator and each canary mutant.                                         |
-| TS14 | Put a fast-check law in `<module>.property.test.mts`; the gate reports a law in any other file.             |
+The canonical ids are PT1–PT17 on the
+[shared conventions page](property-testing-conventions.md); the TS labels below
+are this page's aliases. Cite the PT id when a finding must be read across
+stacks, and the TS id when teaching the TypeScript shape.
+
+| Rule | PT        | What it asks                                                                                                |
+| ---- | --------- | ----------------------------------------------------------------------------------------------------------- |
+| TS1  | PT1, PT2  | State a law the documented contract makes, not one inferred from the implementation.                        |
+| TS2  | PT3       | One law per test, and one `fc.assert` per test.                                                             |
+| TS3  | PT5       | Build the valid generator from the documented viable set; keep an invalid generator separate.               |
+| TS4  | PT7       | Prove the generator reaches the documented boundaries with a sampling test.                                 |
+| TS5  | PT6       | Name the generator at module scope so the domain is visible.                                                |
+| TS6  | PT11      | Name a shared clause `is*`, `has*` or `composesToIdentity*`, qualified by the recovering step.              |
+| TS7  | PT4, PT12 | Write a canary matrix with the control row first, one mutant per clause.                                    |
+| TS8  | PT8       | Route every assert through the package seed channel; a missing seed or a numeric literal is a finding.      |
+| TS9  | PT9       | Promote the shrunk counterexample to a named example and record the seed in the ledger.                     |
+| TS10 | PT10      | Keep the readable examples beside the law for the cases a reader scans.                                     |
+| TS11 | PT10      | Leave a why-not note when a four-plus-row table has no property; the gate reports `property-trigger-unmet`. |
+| TS12 | PT13      | Keep the law pure and fast; inject effects and never sleep or touch the network.                            |
+| TS13 | PT14      | Docblock the law, the clause, the generator and each canary mutant.                                         |
+| TS14 | PT15      | Put a fast-check law in `<module>.property.test.mts`; the gate reports a law in any other file.             |
 
 ## The law
 
@@ -210,12 +217,19 @@ test("sourceArbitrary_reachesTheDocumentedConstructs", () => {
 `fc.sample` takes the channel seed too, so the sampling proof is
 deterministic on CI and still rotates locally. A generator that samples only
 one shape is the red test: narrow the generator on purpose and the sampling
-test must fail.
+test must fail. This is PT7; `property-sampling-missing` is planned, and the
+why-note escape is the fallback if the gate proves too noisy.
 
 ## The seed
 
 The seed is how a failing run is reproduced. It is routing, not evidence, and
 it never appears in the law.
+
+One policy, two mechanics: this page routes every assert through
+`PROPERTY_SEED`, while the C# page records the printed pair in a per-class
+ledger and replays it. Both ban the frozen literal — here a numeric `seed:`,
+there a `Replay = "…"`. The canonical id is PT8 on the
+[shared conventions page](property-testing-conventions.md).
 
 One helper per package owns the decision: `PROPERTY_PIN` is the one constant a
 seed change touches; `resolveSeed({ env, random })` honours a `PROPERTY_SEED`
@@ -410,6 +424,41 @@ exempt from the gate's JSDoc floor, so this is discipline, not a scanner count.
 The worked shapes above show the law and clause summaries and the canary row
 reasons.
 
+## Eliminate overlapping and weak properties (PT16)
+
+Two laws that always fail together prove one thing, and a weak law that a
+stronger one subsumes adds runtime without covering another contract.
+
+- Before adding a law, name the one clause it alone settles. If the answer is
+  the same clause as an existing law, strengthen that law instead.
+- Delete a law when a stronger law in the same file implies it. A round-trip
+  law already covers "parse accepts rendered output", and an idempotence law
+  subsumes "the second call does not throw".
+- Overlap shows in the canary too: if one mutant trips two laws, they measure
+  the same clause. Keep the one whose name states the contract.
+- The review test: remove one law and one of its mutants; the suite should lose
+  exactly one distinct failure, not the same failure twice.
+- This is review-only. The gate can count laws and canaries, not their
+  distinctness.
+
+## Use a model for multi-step or stateful behaviour (PT17)
+
+A sequence of operations is not one law, and ad-hoc invariants over generated
+sequences miss the contract's order. Model-based testing is the strong shape: a
+simplified model of the documented state, commands that check a precondition
+and update the model, and a postcondition comparing the real result with the
+model.
+
+- Model the smallest state the contract promises — an array for a list, a set
+  for uniqueness — never the implementation's internals.
+- One command per documented operation, with its precondition and its model
+  update. A precondition that rejects most sequences is the vacuity trap; keep
+  the reachable states honest.
+- fast-check provides `fc.commands` and `fc.modelRun`; the C# page's P11 is the
+  same rule.
+- This is review-only. Whether the model matches the contract is a judgement,
+  not a shape the gate can see.
+
 ## When a property is the right tool
 
 Reach for a property when the contract states a law rather than a list:
@@ -462,5 +511,7 @@ property. Surface it to the owner; do not let a generated test settle it.
   a clause the family canary rows never call.
 - `property-trigger-unmet` reports a four-plus-row static table with no
   property marker or house why-note; a computed or dynamic table is unread.
+- `property-sampling-missing` is planned; the sampling test is review-only
+  today (PT7), as are PT16's overlap judgement and PT17's model fit.
 - `fc.assert` contains `assert(`, so it counts as an assertion for
   `no-assertions`; no exemption is needed for a property test.

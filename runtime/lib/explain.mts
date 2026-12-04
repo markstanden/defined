@@ -298,6 +298,12 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
         notice: "the TypeScript/fast-check property shape: law, generator, seed channel, canary and layout",
         owner: house("standards/testing/property-testing-typescript.md"),
     },
+    "property-testing-conventions": {
+        kind: "guide",
+        docRel: "testing/property-testing-conventions.md",
+        notice: "the canonical PT1–PT17 property conventions shared by the C# and TypeScript shapes",
+        owner: house("standards/testing/property-testing-conventions.md"),
+    },
 };
 
 /** yamllint rule names the gate recognises (house overrides + common defaults). */
@@ -414,7 +420,8 @@ function resolveTopic(
 function unknownTopic(raw: string): Error {
     return new Error(
         `unknown topic '${raw}' — known steps: ${STEP_IDS.join(", ")}; ` +
-            "house guides: property-testing, property-testing-typescript; " +
+            "house guides: property-testing, property-testing-typescript, " +
+            "property-testing-conventions; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
             "(line-length, document-start, truthy, comments, …), eslint " +
             "complexity, regexp/<rule>, jsdoc/<rule>, " +

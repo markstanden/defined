@@ -135,7 +135,9 @@ review skills and `UNIT_TESTS.md`. The creation shape for a property — law,
 generator, shrinker, seed, canary and promoted example — is
 [`property-testing.md`](property-testing.md) for C#/FsCheck and
 [`property-testing-typescript.md`](property-testing-typescript.md) for
-TypeScript/fast-check. A missing shrinker and an
+TypeScript/fast-check; their canonical ids are PT1–PT17 in
+[`property-testing-conventions.md`](property-testing-conventions.md). A missing
+shrinker and an
 unrecorded failing seed are review-only: no gate rule can see them. The gate
 reports an absent canary, and whether a canary proves the law stays with the
 reviewer.

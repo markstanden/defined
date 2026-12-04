@@ -321,6 +321,28 @@ test("explainTopic_propertyTestingTypeScriptGuide_routesToTheTypeScriptPropertyD
     });
 });
 
+test("explainTopic_propertyTestingConventionsGuide_routesToTheSharedDoc", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "property-testing-conventions",
+        repoRoot: "/repo",
+        deps: fakeDeps({ doc: "# Property conventions\n" }),
+    });
+
+    // Assert
+    assert.deepEqual(e, {
+        topic: "property-testing-conventions",
+        kind: "guide",
+        owner: {
+            side: "house",
+            detail: "standards/testing/property-testing-conventions.md",
+        },
+        doc: "standards/testing/property-testing-conventions.md",
+        guidance: "# Property conventions\n",
+        notice: "the canonical PT1–PT17 property conventions shared by the C# and TypeScript shapes",
+    });
+});
+
 test("renderExplanation_isOneCompactJsonLine", async () => {
     // Arrange — an explanation to render.
     const e = await explainTopic({

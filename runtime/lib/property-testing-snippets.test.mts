@@ -19,6 +19,7 @@ const FIXTURE_BY_SNIPPET: Readonly<Record<string, string>> = {
     "domain-type": "CustomerXml.cs",
     law: "CustomerXmlPropertyTests.cs",
     "composes-to-identity": "CustomerXmlPropertyTests.cs",
+    "sampling-test": "CustomerXmlPropertyTests.cs",
     generator: "CustomerArbitraries.cs",
     "seed-ledger": "CustomerXmlSeeds.cs",
     "mutation-case": "MutationCase.cs",
