@@ -951,6 +951,14 @@ function lawFamily(name: string): string {
     return name.split("_")[0] || name;
 }
 
+/** Whether a declaration is a canary in a property class. */
+function isCanaryDeclaration(declaration: TestDeclaration): boolean {
+    return (
+        declaration.name.endsWith(CANARY_SUFFIX) &&
+        (declaration.container?.name ?? "").endsWith("PropertyTests")
+    );
+}
+
 /**
  * Classes holding property laws with no falsifiability canary. The 2026-11-27
  * decision makes a canary a hard gate for new and changed laws; the gate can
@@ -1020,10 +1028,7 @@ function canaryShapeFindings({
         ({ declaration, suppressed }): TestHygieneFinding[] => {
             if (
                 suppressed.has(rule) ||
-                !declaration.name.endsWith(CANARY_SUFFIX) ||
-                !(declaration.container?.name ?? "").endsWith(
-                    "PropertyTests",
-                ) ||
+                !isCanaryDeclaration(declaration) ||
                 !SINGLE_CASE_ATTRIBUTE.test(declaration.attributes ?? "")
             ) {
                 return [];
@@ -1512,14 +1517,6 @@ function canaryClauseCoverageFindings({
     return findings;
 }
 
-/** Whether a declaration is a canary in a property class. */
-function canaryDeclaration(declaration: TestDeclaration): boolean {
-    return (
-        declaration.name.endsWith(CANARY_SUFFIX) &&
-        (declaration.container?.name ?? "").endsWith("PropertyTests")
-    );
-}
-
 /** Whether the rows carry a control: `null` when any verdict is unread. */
 function controlRowState(rows: readonly MutationRow[]): boolean | null {
     if (rows.some((row) => row.expected === null)) {
@@ -1549,7 +1546,7 @@ function canaryControlRowFindings({
     const findings: TestHygieneFinding[] = [];
     const reported = new Set<string>();
     for (const { declaration, suppressed } of entries) {
-        if (suppressed.has(rule) || !canaryDeclaration(declaration)) {
+        if (suppressed.has(rule) || !isCanaryDeclaration(declaration)) {
             continue;
         }
         const matrix = canaryRows(declaration, masked);
