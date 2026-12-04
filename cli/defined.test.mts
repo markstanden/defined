@@ -126,6 +126,7 @@ async function withFixture<T>(
  *   FAKE_MANIFEST_FAIL=1  → `manifest inspect` exits 1 (tag unknown/offline)
  *   FAKE_MANIFEST_ERROR=… → the failure message (default "manifest unknown")
  *   FAKE_PULL_FAIL=1      → `pull` exits 1 (offline)
+ *   FAKE_VOLUME_FAIL=1    → `volume rm` exits 1 (prune is best-effort)
  *   FAKE_NO_ENGINE=1      → `--version`/inspect succeed but do nothing
  *   FAKE_RUN_OBSERVE=<p>  → `run` records what is at path <p> as
  *                           present:<uid>:<entries> or absent:0:0
@@ -166,6 +167,9 @@ if [[ "$1" == "manifest" && "$2" == "inspect" ]]; then
 fi
 if [[ "$1" == "pull" ]]; then
     [[ "\${FAKE_PULL_FAIL:-0}" == "1" ]] && exit 1 || exit 0
+fi
+if [[ "$1" == "volume" ]]; then
+    [[ "\${FAKE_VOLUME_FAIL:-0}" == "1" ]] && exit 1 || exit 0
 fi
 if [[ "$1" == "run" ]]; then
     if [[ -n "\${FAKE_RUN_OBSERVE:-}" ]]; then
@@ -1333,6 +1337,137 @@ test("update is a no-op when everything is already current", async () => {
         assert.equal(
             await readFile(join(fixture.repo, ".defined.json"), "utf8"),
             before,
+        );
+    });
+});
+
+test("update prunes the previous pin's per-repo volumes", async () => {
+    // Arrange — a distinct 12-char hex pin, so the volume key is readable.
+    const oldPin = "abcdef123456";
+    await withFixture(oldPin, async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const volumeKey = `-${oldPin}-[0-9a-f]{12}$`;
+        assert.ok(
+            r.log.some((line) =>
+                new RegExp(`^volume rm -f defined-node${volumeKey}`, "u").test(
+                    line,
+                ),
+            ),
+            "the replaced pin's dependency volume is removed",
+        );
+        assert.ok(
+            r.log.some((line) =>
+                new RegExp(`^volume rm -f defined-cache${volumeKey}`, "u").test(
+                    line,
+                ),
+            ),
+            "the replaced pin's content cache is removed",
+        );
+        assert.ok(
+            !r.log.some((line) => line.includes("defined-npm-")),
+            "the repo-scoped npm cache survives the pin bump",
+        );
+        assert.ok(
+            !r.log.some((line) => line.includes("defined-nuget-")),
+            "the repo-scoped nuget cache survives the pin bump",
+        );
+        assert.ok(
+            !r.log.some((line) => line.startsWith("image rm")),
+            "images are shared across repos and are not a per-repo prune",
+        );
+    });
+});
+
+test("update from a versionless config prunes no volumes", async () => {
+    // Arrange
+    await withFixture({ coverage: {} }, async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update"],
+            env: {
+                FAKE_REMOTE_REV: REMOTE_REV,
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                FAKE_INSPECT_FAIL: "1",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.ok(
+            !r.log.some((line) => line.startsWith("volume rm")),
+            "there is no previous pin to prune",
+        );
+    });
+});
+
+test("update at the current pin prunes nothing", async () => {
+    // Arrange
+    await withFixture(PIN, async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.ok(
+            !r.log.some((line) => line.startsWith("volume rm")),
+            "an unchanged pin orphans nothing",
+        );
+    });
+});
+
+test("update still succeeds when pruning the old volumes fails", async () => {
+    // Arrange
+    const oldPin = "abcdef123456";
+    await withFixture(oldPin, async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                FAKE_VOLUME_FAIL: "1",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0, "a failed prune must not fail the update");
+        assert.match(
+            r.stderr,
+            /could not prune/u,
+            "the failed prune is reported, not swallowed",
+        );
+        const config = JSON.parse(
+            await readFile(join(fixture.repo, ".defined.json"), "utf8"),
+        );
+        assert.equal(config.version, PIN);
+        assert.ok(
+            r.log.some((line) => line.startsWith("volume rm")),
+            "the prune was attempted",
         );
     });
 });

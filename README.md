@@ -34,8 +34,11 @@ defined --version                # terse one-liner: defined <rev>
 degrades to "unknown" for anything it cannot resolve offline (`DEFINED_OFFLINE=1`).
 `defined update` resolves `latest` to a concrete SHA (never a mutable tag),
 writes the pin into `.defined.json` as a working-tree change for you to commit,
-reinstalls the launcher at that revision, then pulls the exact image. It refuses
-to run in the defined source repo itself.
+reinstalls the launcher at that revision, then pulls the exact image. After the
+pull it removes the volumes keyed to the pin it replaced (the repo's dependency
+and content caches); the image and the repo-scoped npm/nuget caches are shared
+across pins and are never touched. It refuses to run in the defined source repo
+itself.
 
 In the defined source repo itself, `comply` and `verify` never use the published
 image: the image is built _from_ this code, so gating against it would test the

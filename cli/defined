@@ -476,11 +476,29 @@ install_launcher_at() {
     return 0
 }
 
+# Remove the two volumes a pin bump orphans for this repo:
+# `defined-node-<pin>-<repo>` and `defined-cache-<pin>-<repo>` (the run path's
+# keys). The repo-scoped npm/nuget caches and the image are shared across pins,
+# so they are never touched here. Returns non-zero when the engine refused, so
+# the caller can report it; `volume rm -f` is idempotent when already gone.
+prune_old_pin_volumes() {
+    local engine="$1" root="$2" old_pin="$3"
+    local repo_hash
+    repo_hash="$(printf '%s' "${root}" | sha256sum | cut -c1-12)"
+    local kind status=0
+    for kind in node cache; do
+        "${engine}" volume rm -f "defined-${kind}-${old_pin}-${repo_hash}" \
+            >/dev/null 2>&1 || status=1
+    done
+    return "${status}"
+}
+
 # `defined update [<sha>|latest]`: move the pin, the installed launcher and the
 # local image together. `latest` resolves to a concrete 12-char SHA (never a
 # mutable tag). Needs the network; `comply`/`verify` stay offline-capable. The
 # image is confirmed fetchable *before* the pin is written, so a failed update
-# cannot leave the repo pinned to an image that does not exist.
+# cannot leave the repo pinned to an image that does not exist. Once the new
+# image is present, the replaced pin's per-repo volumes are pruned.
 run_update() {
     local arg="${1:-latest}"
     if [[ -n "${DEFINED_OFFLINE:-}" ]]; then
@@ -512,6 +530,12 @@ run_update() {
     local engine
     engine="$(pick_engine)" || return 1
 
+    # Remember the pin being replaced: its per-repo volumes are orphaned once
+    # the move succeeds. Soft mode keeps a versionless or malformed pin as
+    # `latest`/`invalid:…`, which the guard below treats as "no previous pin".
+    local previous_pin
+    previous_pin="$(read_pin "${root}" soft 2>/dev/null || true)"
+
     # Pre-flight: confirm the image can be fetched before mutating anything, so
     # a failed update can never leave the repo pinned to an image that does not
     # exist. Local presence needs no network; otherwise the registry must
@@ -530,6 +554,18 @@ run_update() {
     write_pin "${root}" "${pin}"
     install_launcher_at "${rev}"
     ensure_image "${engine}" "${image}" "" || return 1
+
+    # The move succeeded, so the old pin's dependency and content volumes can
+    # never be reused. Only a real hex pin that actually changed is pruned; a
+    # refused prune is reported but never fails the update.
+    if [[ "${previous_pin}" =~ ^[0-9a-f]{7,40}$ ]] &&
+        [[ "${previous_pin}" != "${pin}" ]]; then
+        if prune_old_pin_volumes "${engine}" "${root}" "${previous_pin}"; then
+            echo "update: pruned the ${previous_pin} per-repo volumes"
+        else
+            echo "update: could not prune the ${previous_pin} per-repo volumes — continuing" >&2
+        fi
+    fi
 
     echo "update: ${CONFIG_FILE} -> ${pin} (working-tree change — commit it)"
     echo "update: launcher and image ${image} up to date"
