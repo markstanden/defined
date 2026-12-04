@@ -65,6 +65,7 @@ The generated value is the arrangement. That is why the readable law has no
 | TS11 | Leave a why-not note when a four-plus-row table has no property; the gate reports `property-trigger-unmet`. |
 | TS12 | Keep the law pure and fast; inject effects and never sleep or touch the network.                            |
 | TS13 | Docblock the law, the clause, the generator and each canary mutant.                                         |
+| TS14 | Put a fast-check law in `<module>.property.test.mts`; the gate reports a law in any other file.             |
 
 ## The law
 
@@ -380,10 +381,11 @@ lib/
   <module>.property.test.mts     laws, shared clause, generator, sampling test, canary
 ```
 
-- Co-locate one test file per module as `<module>.test.mts`. Pair
-  `<module>.property.test.mts` beside it when the subject has more than one law
-  or a canary; a single law may live in the example file. The pair is review
-  guidance for TypeScript, not a gate rule yet.
+- Co-locate one test file per module as `<module>.test.mts`. A fast-check law
+  lives in `<module>.property.test.mts` beside it; the gate reports a law in any
+  other file (`misplaced-property`). `.property.test.ts` is accepted too, so a
+  vitest consumer keeps its extension. A why-note above the law records a
+  deliberate exception.
 - One subject per property file, and one contract level. Do not mix a pure
   rule with a whole-service transform in one file; a failure must name which
   contract broke.

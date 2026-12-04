@@ -2558,7 +2558,7 @@ test("a JavaScript property gets the TypeScript canary rule, not the C# arbitrar
     // Act
     const findings = reviewTestSources([
         {
-            path: "a.test.ts",
+            path: "a.property.test.ts",
             content: fastCheckLaw({ generator: "sourceArbitrary" }),
         },
     ]);
@@ -3981,6 +3981,93 @@ test("stays silent for a property in a class named for laws", () => {
     const findings = propertyFindingsOf({
         rule: "misplaced-property",
         path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a TypeScript law outside a property test file", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'import fc from "fast-check";',
+        'test("subject_ForAnyValue_IsTrue", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value));",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "misplaced-property",
+        path: "lib/subject.test.mts",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 3);
+    assert.match(findings[0]?.message ?? "", /property\.test\.mts/u);
+});
+
+test("stays silent for a TypeScript law in a .property.test.mts file", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'import fc from "fast-check";',
+        'test("subject_ForAnyValue_IsTrue", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value));",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "misplaced-property",
+        path: "lib/subject.property.test.mts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a TypeScript law in a .property.test.ts file", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'import fc from "fast-check";',
+        'test("subject_ForAnyValue_IsTrue", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value));",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "misplaced-property",
+        path: "lib/subject.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note suppresses the TypeScript misplaced-property finding", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'import fc from "fast-check";',
+        "// Why not use misplaced-property here: this file is the subject's only test file",
+        'test("subject_ForAnyValue_IsTrue", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value));",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "misplaced-property",
+        path: "lib/subject.test.mts",
         content,
     });
 

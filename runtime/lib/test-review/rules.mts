@@ -1331,10 +1331,14 @@ function lawClassName(container: string): string {
     return `${subject === "" ? "Subject" : subject}PropertyTests`;
 }
 
+/** A TypeScript/JavaScript property-law file: `<module>.property.test.<ext>`. */
+const TS_PROPERTY_FILE = /\.property\.test\.[cm]?[jt]s$/u;
+
 /**
- * Property laws in a class not named for laws. The pair is the readability rule
- * made physical: `<Subject>Tests` keeps the named edges and
- * `<Subject>PropertyTests` the laws, in the same folder and namespace.
+ * Property laws outside their law file. For C# the pair is a class name: a law
+ * in `<Subject>Tests` belongs in `<Subject>PropertyTests`, in the same folder
+ * and namespace. For TypeScript/JavaScript the pair is a file name: a law in
+ * `<module>.test.mts` belongs in `<module>.property.test.mts`, beside it.
  */
 function misplacedPropertyFindings({
     source,
@@ -1350,6 +1354,19 @@ function misplacedPropertyFindings({
                 suppressed.has("misplaced-property")
             ) {
                 return [];
+            }
+            if (!source.path.endsWith(".cs")) {
+                if (TS_PROPERTY_FILE.test(source.path)) {
+                    return [];
+                }
+                return [
+                    {
+                        rule: "misplaced-property",
+                        file: source.path,
+                        line: declaration.line,
+                        message: `property "${declaration.name}" lives in ${source.path}: laws sit in a <module>.property.test.mts file, paired with the examples file`,
+                    },
+                ];
             }
             const container = declaration.container?.name ?? "";
             // A class the lexical scanner missed is a ceiling, not a defect:
