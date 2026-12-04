@@ -105,6 +105,7 @@ why-note (see Suppression).
 | `unregistered-property-arbitrary` | a law that registers no `Arbitrary` at the method or its class, builds its generator in the body (`Prop.ForAll`), or inherits an assembly-level `Properties` registration: FsCheck's invented inputs are not the documented domain.                                                                                                                                                                                                                                |
 | `unnamed-property-generator`      | a fast-check law's `fc.property`/`fc.asyncProperty` takes an inline `fc.*` generator as its first argument instead of a named generator: the documented domain is hidden in the law. A generator wrapped in another call or a non-literal generator is unread; a why-note records a deliberate one-primitive case.                                                                                                                                                 |
 | `property-one-law`                | more than one `fc.assert` in one TypeScript test declaration: two laws share a test name, so a failure cannot say which contract broke. Split the declaration, or put a why-note above it recording a test whose asserts are one contract.                                                                                                                                                                                                                         |
+| `property-docblock`               | a TypeScript property law has no JSDoc block directly above it: state the law and its domain for the reader, or put a why-note above the declaration. C# docblocks stay review-only until the d365i suite is swept.                                                                                                                                                                                                                                                |
 | `property-trigger-unmet`          | a parameterised declaration has four or more static data rows, no `fc.assert`/`fast-check`/`[Property]` marker anywhere in the file, and no why-note beside the table: convert the rows to a property, or record why they are distinct cases. A computed or dynamic table is unread; a loop table reports at its loop line.                                                                                                                                        |
 
 A determinism rule is legitimate when the effect is the subject: a clock
@@ -117,16 +118,17 @@ inject the effect.
 These stay with the review pass; they need the contract, the intent or the
 reader, so the engine never emits them and they never fail a gate surface.
 
-| rule id                    | why it is a measurement, not a defect                                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identical-body-shape`     | normalised bodies collide, and two contracts can share a shape. Similarity is never a deletion finding.                                      |
-| `single-row-parameterised` | a one-row table can be ceremony, or the one boundary case that matters.                                                                      |
-| `literal-expectation`      | a bare literal can be idiomatic arithmetic or a business value that lost its name.                                                           |
-| `computed-expectation`     | the expectation can derive from the contract or copy the implementation's own formula; ask where it came from.                               |
-| `computed-title`           | a call or template title can resolve to one stable, descriptive name; a title built at run time is invisible to name search. No suppression. |
-| `single-line-summary`      | a one-line C# `<summary>` can restate the member or say something useful; judge the text, not the length.                                    |
-| `status-only-tests`        | an endpoint whose whole contract is the status code is legitimately status-only.                                                             |
-| `legacy-bru-present`       | a legacy `.bru` file beside an OpenCollection collection is a migration fact, not a broken test.                                             |
+| rule id                     | why it is a measurement, not a defect                                                                                                                                                                      |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identical-body-shape`      | normalised bodies collide, and two contracts can share a shape. Similarity is never a deletion finding.                                                                                                    |
+| `single-row-parameterised`  | a one-row table can be ceremony, or the one boundary case that matters.                                                                                                                                    |
+| `literal-expectation`       | a bare literal can be idiomatic arithmetic or a business value that lost its name.                                                                                                                         |
+| `computed-expectation`      | the expectation can derive from the contract or copy the implementation's own formula; ask where it came from.                                                                                             |
+| `computed-title`            | a call or template title can resolve to one stable, descriptive name; a title built at run time is invisible to name search. No suppression.                                                               |
+| `single-line-summary`       | a one-line C# `<summary>` can restate the member or say something useful; judge the text, not the length.                                                                                                  |
+| `status-only-tests`         | an endpoint whose whole contract is the status code is legitimately status-only.                                                                                                                           |
+| `legacy-bru-present`        | a legacy `.bru` file beside an OpenCollection collection is a migration fact, not a broken test.                                                                                                           |
+| `property-sampling-missing` | a property file with no `fc.sample` may still prove its boundary with the canary matrix; a file-level gate would demand ceremony. Judge whether a documented edge needs sampling, never count the absence. |
 
 Judgement the gate never owns: the behaviour inventory, contract authority,
 oracle independence, boundary and null/whitespace coverage, parameterisation and
@@ -227,6 +229,10 @@ grammar. A defect has no escape even though the note parses.
   masked body. An alias, a bare `fc.assert` outside a property declaration, or
   a law in a module-scope helper is unread; a why-note above the declaration
   records a deliberate multi-assert test.
+- `property-docblock` reads a contiguous JSDoc block ending directly above the
+  declaration. A line comment, a blank-separated block, a non-JSDoc block, or a
+  docblock on a helper is unread. TypeScript only: C# docblocks wait for the
+  d365i sweep.
 - The property rules read one file at a time: a class split across files
   (`partial`), a twin example file in another folder and a ledger replayed
   elsewhere are judged only from the file named. A class head the lexical

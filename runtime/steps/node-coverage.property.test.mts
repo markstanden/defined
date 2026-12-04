@@ -61,6 +61,7 @@ function hasFailureMessageBelowMinimum({
     return shown < minimum;
 }
 
+/** For any integer counter exactly on a documented threshold, the verdict agrees with the exact ratio. */
 test("checkMinimums_ForAnyBoundary_AgreesWithTheExactRatio", () => {
     // Contract: a metric passes iff hit/found >= minimum/100. With integer
     // counters and minimums the exact form is hit*100 >= minimum*found; the
@@ -97,6 +98,7 @@ test("checkMinimums_ForAnyBoundary_AgreesWithTheExactRatio", () => {
     );
 });
 
+/** A failing minimum never displays a percentage at or above that minimum. */
 test("checkMinimums_WhenTheFailureMessageIsShown_NeverDisplaysTheMinimum", () => {
     // Contract: the message must not contradict the verdict. The displayed
     // percentage is floored, so a failing case always reads below its minimum,

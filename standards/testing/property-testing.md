@@ -54,20 +54,20 @@ The canonical ids are PT1–PT17 on the
 are this page's aliases. Cite the PT id when a finding must be read across
 stacks, and the P id when teaching the C# shape.
 
-| #   | Rule                                                                                                  | PT   | Enforced by                                                        |
-| --- | ----------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------ |
-| P1  | Assert the strongest law the contract supports                                                        | PT1  | review                                                             |
-| P2  | One property asserts one law                                                                          | PT3  | `compound-assertion`                                               |
-| P3  | A property must be able to fail                                                                       | PT4  | `property-canary-missing`                                          |
-| P4  | Never copy the implementation into the oracle                                                         | PT2  | review                                                             |
-| P5  | Generate valid inputs by construction                                                                 | PT5  | `unregistered-property-arbitrary` (registration); validity review  |
-| P6  | Inspect the generator's distribution                                                                  | PT7  | review; `property-sampling-missing` (TS, planned)                  |
-| P7  | Keep properties fast, pure and module-level                                                           | PT13 | determinism family (effects); performance review                   |
-| P8  | Write the property as documentation                                                                   | PT14 | `property-docblock` (TS, planned); C# review until the d365i sweep |
-| P9  | Keep decision boundaries as named examples                                                            | PT10 | `property-trigger-unmet`                                           |
-| P10 | Eliminate overlapping and weak properties                                                             | PT16 | review                                                             |
-| P11 | Use a model for multi-step or stateful behaviour                                                      | PT17 | review                                                             |
-| P12 | Promote the shrunk counterexample to an example test, and record the failing seed in the class ledger | PT9  | review; the seed replay is PT8 (`unrouted-property-seed`)          |
+| #   | Rule                                                                                                  | PT   | Enforced by                                                       |
+| --- | ----------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------- |
+| P1  | Assert the strongest law the contract supports                                                        | PT1  | review                                                            |
+| P2  | One property asserts one law                                                                          | PT3  | `compound-assertion`                                              |
+| P3  | A property must be able to fail                                                                       | PT4  | `property-canary-missing`                                         |
+| P4  | Never copy the implementation into the oracle                                                         | PT2  | review                                                            |
+| P5  | Generate valid inputs by construction                                                                 | PT5  | `unregistered-property-arbitrary` (registration); validity review |
+| P6  | Inspect the generator's distribution                                                                  | PT7  | review; `property-sampling-missing` (TS, planned)                 |
+| P7  | Keep properties fast, pure and module-level                                                           | PT13 | determinism family (effects); performance review                  |
+| P8  | Write the property as documentation                                                                   | PT14 | `property-docblock` (TS law); C# review until the d365i sweep     |
+| P9  | Keep decision boundaries as named examples                                                            | PT10 | `property-trigger-unmet`                                          |
+| P10 | Eliminate overlapping and weak properties                                                             | PT16 | review                                                            |
+| P11 | Use a model for multi-step or stateful behaviour                                                      | PT17 | review                                                            |
+| P12 | Promote the shrunk counterexample to an example test, and record the failing seed in the class ledger | PT9  | review; the seed replay is PT8 (`unrouted-property-seed`)         |
 
 ## The shape that is hard to read
 

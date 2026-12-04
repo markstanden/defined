@@ -58,6 +58,7 @@ const IDENTITY_MUTATIONS: MutationCase[] = [
     },
 ];
 
+/** For any dictionary of the six documented part keys, insertion order never changes the digest. */
 test("identityHash ignores the order its parts were inserted", () => {
     // Contract: "Keys are sorted, so part order never changes the digest."
     // Arrange

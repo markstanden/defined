@@ -217,8 +217,10 @@ test("sourceArbitrary_reachesTheDocumentedConstructs", () => {
 `fc.sample` takes the channel seed too, so the sampling proof is
 deterministic on CI and still rotates locally. A generator that samples only
 one shape is the red test: narrow the generator on purpose and the sampling
-test must fail. This is PT7; `property-sampling-missing` is planned, and the
-why-note escape is the fallback if the gate proves too noisy.
+test must fail. This is PT7. `property-sampling-missing` is a review lead, not
+a gate rule: a corpus sweep found eight of nine property files without a sample,
+and a file-level rule would demand ceremony where the canary matrix already
+proves the edge.
 
 ## The seed
 
@@ -505,6 +507,8 @@ property. Surface it to the owner; do not let a generated test settle it.
 - `property-one-law` reports a TypeScript law declaration with more than one
   `fc.assert`; a why-note above the declaration records a deliberate
   multi-assert test.
+- `property-docblock` reports a TypeScript law with no JSDoc block directly
+  above it; the clause, generator and mutant docblocks stay a review lead.
 - `property-canary-missing` reports a TypeScript law family with no canary in
   the same file; `property-canary-shape` reports a TypeScript canary with no
   mutation matrix; `property-canary-control-row` reports a matrix with no
@@ -514,7 +518,8 @@ property. Surface it to the owner; do not let a generated test settle it.
   a clause the family canary rows never call.
 - `property-trigger-unmet` reports a four-plus-row static table with no
   property marker or house why-note; a computed or dynamic table is unread.
-- `property-sampling-missing` is planned; the sampling test is review-only
-  today (PT7), as are PT16's overlap judgement and PT17's model fit.
+- `property-sampling-missing` is a review lead, never emitted; the sampling
+  test is review-only (PT7), as are PT16's overlap judgement and PT17's model
+  fit.
 - `fc.assert` contains `assert(`, so it counts as an assertion for
   `no-assertions`; no exemption is needed for a property test.

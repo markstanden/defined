@@ -66,6 +66,7 @@ function hasMatchedExactlyItsLiteral({
     );
 }
 
+/** For any escaped path, the pattern matches that literal and no other generated candidate. */
 test("escapeRegexPath_ForAnyEscapedPath_MatchesExactlyItsLiteral", () => {
     // The property walks the metacharacter long tail the three literal cases
     // in workflow.test.mts cannot enumerate.

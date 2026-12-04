@@ -2648,6 +2648,165 @@ test("a why-note above the declaration suppresses the one-law finding", () => {
     assert.deepEqual(findings, []);
 });
 
+/** The docblock findings one source reports. */
+function docblockFindingsOf({
+    path,
+    content,
+}: {
+    path: string;
+    content: string;
+}): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path, content }]).filter(
+        (finding) => finding.rule === "property-docblock",
+    );
+}
+
+test("reports a TypeScript law with no docblock summary", () => {
+    // Act
+    const [finding] = docblockFindingsOf({
+        path: "a.property.test.ts",
+        content: oneLawBody(1),
+    });
+
+    // Assert
+    assert.equal(finding?.rule, "property-docblock");
+    assert.equal(finding?.line, 2);
+    assert.match(finding?.message ?? "", /no docblock summary/u);
+});
+
+test("stays silent for a contiguous JSDoc summary", () => {
+    // Arrange
+    const contents = [
+        [
+            'import { test } from "node:test";',
+            "/** The documented law: every integer is preserved. */",
+            'test("case", () => {',
+            "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+            "});",
+        ].join("\n"),
+        [
+            'import { test } from "node:test";',
+            "/**",
+            " * The documented law: every integer is preserved.",
+            " */",
+            'test("case", () => {',
+            "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+            "});",
+        ].join("\n"),
+    ];
+
+    // Act
+    const found = contents.map((content) =>
+        docblockFindingsOf({ path: "a.property.test.ts", content }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("does not accept a blank-separated docblock", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "/** The documented law: every integer is preserved. */",
+        "",
+        'test("case", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = docblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("does not accept a line comment as the docblock", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "// The documented law: every integer is preserved.",
+        'test("case", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = docblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("a why-note above the declaration suppresses the docblock finding", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "// Why use property-docblock here: the test name states the law and the domain",
+        'test("case", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = docblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a C# property law, which the sweep will cover", () => {
+    // Arrange
+    const content = [
+        "public class MathTests",
+        "{",
+        "    [Property]",
+        "    public bool Roundtrips(int value) => value == value;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = docblockFindingsOf({
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a non-property test", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'test("case", () => {',
+        "    assert.equal(1, 1);",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = docblockFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("a JavaScript property gets the TypeScript canary rule, not the C# arbitrary rule", () => {
     // Act
     const findings = reviewTestSources([
@@ -2660,7 +2819,7 @@ test("a JavaScript property gets the TypeScript canary rule, not the C# arbitrar
     // Assert
     assert.deepEqual(
         findings.map((finding) => finding.rule),
-        ["property-canary-missing"],
+        ["property-canary-missing", "property-docblock"],
     );
     assert.match(findings[0]?.message ?? "", /in this file/u);
 });
