@@ -1525,6 +1525,23 @@ function controlRowState(rows: readonly MutationRow[]): boolean | null {
     return rows.some((row) => row.expected === true);
 }
 
+/** A readable matrix's control state, or `null` when it cannot be read. */
+function matrixControl(
+    declaration: TestDeclaration,
+    masked: string,
+): { readonly memberName: string; readonly control: boolean } | null {
+    const matrix = canaryRows(declaration, masked);
+    const rows = matrix?.rows;
+    if (!rows || rows.length === 0) {
+        return null;
+    }
+    const control = controlRowState(rows);
+    if (control === null) {
+        return null;
+    }
+    return { memberName: matrix?.memberName ?? "", control };
+}
+
 /**
  * A readable mutation matrix with no control row. A matrix of mutants alone
  * proves the law can fail but never that the real implementation passes, so the
@@ -1549,11 +1566,8 @@ function canaryControlRowFindings({
         if (suppressed.has(rule) || !isCanaryDeclaration(declaration)) {
             continue;
         }
-        const matrix = canaryRows(declaration, masked);
-        if (matrix === null || matrix.rows === null) {
-            continue;
-        }
-        if (controlRowState(matrix.rows) !== false) {
+        const matrix = matrixControl(declaration, masked);
+        if (matrix === null || matrix.control) {
             continue;
         }
         const key = `${declaration.container?.name ?? ""}\u0000${matrix.memberName}`;
