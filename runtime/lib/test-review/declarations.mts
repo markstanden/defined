@@ -70,6 +70,10 @@ export interface TestDeclaration {
      * array literal.
      */
     readonly dataSourceMissing?: boolean;
+    /** Static data rows in a table or loop, or undefined when unread. */
+    readonly dataRowCount?: number;
+    /** 1-based line of the loop table when it differs from the declaration. */
+    readonly dataRowLine?: number;
     /** Whether the declaration is an FsCheck property. */
     readonly property?: boolean;
     /** The .NET return type as written, without modifiers. */
@@ -527,6 +531,171 @@ function fastCheckPropertyFlag(
     return isFastCheckProperty(body) ? { property: true } : {};
 }
 
+/** Top-level row count of a literal array, or undefined when unread. */
+/** The array text of a literal table, or null when the table is not one. */
+function literalTableText(table: string | null): string | null {
+    if (table === null) {
+        return null;
+    }
+    const trimmed = table.trim();
+    const inner =
+        trimmed.startsWith("(") && trimmed.endsWith(")")
+            ? trimmed.slice(1, -1).trim()
+            : trimmed;
+    if (!inner.startsWith("[")) {
+        return null;
+    }
+    const end = bracketEnd(inner, 0);
+    if (end === null) {
+        return null;
+    }
+    const tail = inner.slice(end).trim();
+    if (tail !== "" && !/^as const$/u.test(tail)) {
+        return null;
+    }
+    return inner;
+}
+
+/** Top-level element count inside a literal array. */
+function arrayRowCount(array: string): number {
+    const close = (bracketEnd(array, 0) ?? array.length) - 1;
+    const body = array.slice(1, close);
+    if (body.trim() === "") {
+        return 0;
+    }
+    let depth = 0;
+    let count = 1;
+    for (let index = 1; index < close; index += 1) {
+        const char = array[index] ?? "";
+        if (isOpener(char)) {
+            depth += 1;
+        } else if (isCloser(char)) {
+            depth -= 1;
+        } else if (char === "," && depth === 0) {
+            count += 1;
+        }
+    }
+    return body.trimEnd().endsWith(",") ? count - 1 : count;
+}
+
+/** Top-level row count of a literal table, or undefined when unread. */
+function tableRowCount(table: string | null): number | undefined {
+    const array = literalTableText(table);
+    return array === null ? undefined : arrayRowCount(array);
+}
+
+/** One brace-bodied `for (... of [...])` table. */
+interface LoopTable {
+    readonly start: number;
+    readonly rows: number;
+}
+
+/** A `for (... of ...)` header, up to the iterable. */
+const LOOP_TABLE = /\bfor\s*\([^)]*\bof\s+/gu;
+
+/** Header close of a loop whose array literal ends `]` or `] as const`. */
+function literalHeaderClose(masked: string, close: number): number | null {
+    const headerClose = masked.indexOf(")", close);
+    if (headerClose === -1) {
+        return null;
+    }
+    const tail = masked.slice(close + 1, headerClose).trim();
+    return tail === "" || /^as const$/u.test(tail) ? headerClose : null;
+}
+
+/** The literal array and brace body a loop header wraps, or null. */
+function literalLoopBody(
+    masked: string,
+    afterOf: number,
+): {
+    readonly open: number;
+    readonly end: number;
+    readonly bodyOpen: number;
+    readonly bodyEnd: number;
+} | null {
+    const open = masked.indexOf("[", afterOf);
+    if (open === -1 || masked.slice(afterOf, open).trim() !== "") {
+        return null;
+    }
+    const end = bracketEnd(masked, open);
+    if (end === null) {
+        return null;
+    }
+    const headerClose = literalHeaderClose(masked, end - 1);
+    if (headerClose === null) {
+        return null;
+    }
+    const bodyOpen = masked.indexOf("{", headerClose);
+    if (
+        bodyOpen === -1 ||
+        masked.slice(headerClose + 1, bodyOpen).trim() !== ""
+    ) {
+        return null;
+    }
+    const bodyEnd = bracketEnd(masked, bodyOpen);
+    return bodyEnd === null ? null : { open, end, bodyOpen, bodyEnd };
+}
+
+/** Rows of the literal-array table this loop header wraps `index` in, or null. */
+function enclosedLoopRows(
+    masked: string,
+    afterOf: number,
+    index: number,
+): number | null {
+    const body = literalLoopBody(masked, afterOf);
+    if (body === null || index <= body.bodyOpen || index >= body.bodyEnd) {
+        return null;
+    }
+    return tableRowCount(masked.slice(body.open, body.end)) ?? null;
+}
+
+/**
+ * The nearest enclosing brace-bodied `for (... of [...])` table, or null. A
+ * computed iterable or an unbraced body is unread, matching the scanner.
+ */
+function loopTable(masked: string, index: number): LoopTable | null {
+    const windowStart = Math.max(0, index - 20_000);
+    const window = masked.slice(windowStart, index);
+    const candidates = [...window.matchAll(LOOP_TABLE)]
+        .map((match) => ({
+            start: windowStart + (match.index ?? 0),
+            afterOf: windowStart + (match.index ?? 0) + match[0].length,
+        }))
+        .reverse();
+    for (const candidate of candidates) {
+        const rows = enclosedLoopRows(masked, candidate.afterOf, index);
+        if (rows !== null) {
+            return { start: candidate.start, rows };
+        }
+    }
+    return null;
+}
+
+/** The data-row fields for one JavaScript declaration. */
+function dataRowFields({
+    content,
+    masked,
+    index,
+    table,
+}: {
+    content: string;
+    masked: string;
+    index: number;
+    table: string | null;
+}): Pick<TestDeclaration, "dataRowCount" | "dataRowLine"> {
+    const eachRows = tableRowCount(table);
+    const loop = loopTable(masked, index);
+    const dataRowCount = eachRows ?? loop?.rows;
+    const dataRowLine =
+        eachRows === undefined && loop !== null
+            ? lineAt({ content, index: loop.start })
+            : undefined;
+    return {
+        ...(dataRowCount === undefined ? {} : { dataRowCount }),
+        ...(dataRowLine === undefined ? {} : { dataRowLine }),
+    };
+}
+
 /**
  * Read every JavaScript/TypeScript test declaration in one source.
  *
@@ -584,6 +753,7 @@ function scanJavaScriptDeclarations({
             ...(list.table !== null && EMPTY_TABLE.test(list.table)
                 ? { dataSourceMissing: true }
                 : {}),
+            ...dataRowFields({ content, masked, index, table: list.table }),
             ...fastCheckPropertyFlag(maskedBody),
             body,
             maskedBody,
@@ -914,6 +1084,16 @@ function dotNetDataSourceMissing({
     return body !== null && isEmptyTheoryData(body);
 }
 
+/** Static C# data rows: InlineData/DataRow, or undefined for a dynamic source. */
+function dotNetDataRowCount(annotations: string): number | undefined {
+    if (/\b(?:MemberData|ClassData|DynamicData)\b/u.test(annotations)) {
+        return undefined;
+    }
+    const rows = [...annotations.matchAll(/\[(?:InlineData|DataRow)\b/gu)]
+        .length;
+    return rows === 0 ? undefined : rows;
+}
+
 /** The declaration one C# method head opens, or `null` when it is not a test. */
 function dotNetDeclaration({
     path,
@@ -969,6 +1149,7 @@ function dotNetDeclaration({
         ...(skipReason === null || skipReason === "" ? {} : { skipReason }),
         focused: false,
         dataSourceMissing: dotNetDataSourceMissing({ annotations, masked }),
+        dataRowCount: dotNetDataRowCount(annotations),
         body,
         maskedBody,
         bodyLine,

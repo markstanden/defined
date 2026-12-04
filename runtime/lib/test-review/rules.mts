@@ -241,6 +241,7 @@ export const SUPPRESSIBLE_RULES = [
     "misplaced-property",
     "unregistered-property-arbitrary",
     "unnamed-property-generator",
+    "property-trigger-unmet",
 ] as const;
 
 /** The Bucket C intent lead ids the engine never emits; a note naming one is inert. */
@@ -250,7 +251,6 @@ export const INTENT_LEAD_RULES = [
     "literal-expectation",
     "computed-expectation",
     "computed-title",
-    "property-trigger-unmet",
     "single-line-summary",
     "status-only-tests",
     "legacy-bru-present",
@@ -1523,6 +1523,66 @@ function unnamedGeneratorFindings({
                     ];
                 },
             );
+        },
+    );
+}
+
+/** A file-level property marker: code, or the fast-check import specifier. */
+const PROPERTY_TRIGGER_MARKER = /\bfc\.assert\b|\[Property\]/u;
+const FAST_CHECK_IMPORT =
+    /\bfrom\s+["']fast-check["']|\brequire\s*\(\s*["']fast-check["']\s*\)/u;
+
+/**
+ * Parameterised tables of four or more static rows with no property marker or
+ * why-note. The trigger is file-level: one property in the file answers every
+ * table in it. A table whose rows the scanner cannot count is unread, so the
+ * rule stays silent rather than guess; a loop table reports and suppresses at
+ * its loop line, where the note sits.
+ */
+function propertyTriggerFindings({
+    source,
+    masked,
+    entries,
+}: {
+    source: TestReviewSource;
+    masked: string;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-trigger-unmet";
+    if (
+        PROPERTY_TRIGGER_MARKER.test(masked) ||
+        FAST_CHECK_IMPORT.test(source.content)
+    ) {
+        return [];
+    }
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            const rows = declaration.dataRowCount;
+            if (rows === undefined || rows < 4) {
+                return [];
+            }
+            const line = declaration.dataRowLine ?? declaration.line;
+            const findings: TestHygieneFinding[] = [];
+            if (declaration.dataRowLine !== undefined) {
+                const loop = readSuppressions({
+                    file: source.path,
+                    content: source.content,
+                    line,
+                });
+                if (loop.suppressed.has(rule)) {
+                    return [...loop.faults];
+                }
+                findings.push(...loop.faults);
+            } else if (suppressed.has(rule)) {
+                return [];
+            }
+            findings.push({
+                rule,
+                file: source.path,
+                line,
+                message: `${rows} data rows: convert the sweep to a property, or put a why-note beside the table saying why these rows are distinct cases`,
+            });
+            return findings;
         },
     );
 }
@@ -3184,6 +3244,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
             entries,
             masked,
         }),
+        ...propertyTriggerFindings({ source, masked, entries }),
     ];
 }
 

@@ -619,6 +619,9 @@ property. Surface it to the owner; do not let a generated test settle it.
 - `property-canary-missing` fails the gate when a class holds laws and no
   `<Family>_WhenTheImplementationIsMutated_IsFalsified` fact or theory; a why-note records
   a law that legitimately needs none.
+- `property-trigger-unmet` fails the gate when a table of four or more static
+  rows has no property marker (`fc.assert`, `fast-check`, `[Property]`) in the
+  file and no why-note beside it; a computed or dynamic table is unread.
 - `misplaced-property` and `unregistered-property-arbitrary` fail the same
   surface: a law belongs in a `<Subject>PropertyTests` class beside
   its examples file, and its generator is registered at the method (or a

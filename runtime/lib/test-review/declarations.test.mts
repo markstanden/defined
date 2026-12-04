@@ -605,3 +605,161 @@ test("scanTestDeclarations keeps a quoted title's punctuation", () => {
     // Assert
     assert.equal(declaration?.name, 'a, "b" (c)');
 });
+
+test("scanTestDeclarations counts a static it.each table", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([1, 2, 3, 4])("checks %i", (value) => {\n    assert.ok(value);\n});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 4);
+    assert.equal(declaration?.dataRowLine, undefined);
+});
+
+test("scanTestDeclarations does not count a trailing comma as a row", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([1, 2, 3,])("checks %i", (value) => {\n    assert.ok(value);\n});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 3);
+});
+
+test("scanTestDeclarations leaves a named it.each table unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each(cases)("checks %s", (value) => {\n    assert.ok(value);\n});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations counts a literal loop table at its loop line", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for (const value of [1, 2, 3, 4]) {\n    it("checks", () => {\n        assert.ok(value);\n    });\n}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 4);
+    assert.equal(declaration?.dataRowLine, 2);
+});
+
+test("scanTestDeclarations leaves a computed loop table unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for (const value of cases) {\n    it("checks", () => {\n        assert.ok(value);\n    });\n}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations counts C# InlineData rows", () => {
+    // Arrange
+    const content = [
+        "public sealed class MathTests",
+        "{",
+        "    [Theory]",
+        "    [InlineData(1)]",
+        "    [InlineData(2)]",
+        "    [InlineData(3)]",
+        "    [InlineData(4)]",
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 4);
+});
+
+test("scanTestDeclarations counts C# DataRow rows", () => {
+    // Arrange
+    const content = [
+        "public sealed class MathTests",
+        "{",
+        "    [Theory]",
+        "    [DataRow(1)]",
+        "    [DataRow(2)]",
+        "    [DataRow(3)]",
+        "    [DataRow(4)]",
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 4);
+});
+
+test("scanTestDeclarations leaves a dynamic C# data source unread", () => {
+    // Arrange
+    const sources = [
+        "[MemberData(nameof(Rows))]",
+        "[ClassData(typeof(Rows))]",
+        "[DynamicData(nameof(Rows))]",
+    ];
+    const contents = sources.map((source) =>
+        [
+            "public sealed class MathTests",
+            "{",
+            "    [Theory]",
+            `    ${source}`,
+            "    public void Checks(int value)",
+            "    {",
+            "    }",
+            "}",
+        ].join("\n"),
+    );
+
+    // Act
+    const found = contents.map(
+        (content) =>
+            scanTestDeclarations({ path: "MathTests.cs", content })[0]
+                ?.dataRowCount,
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => undefined),
+    );
+});

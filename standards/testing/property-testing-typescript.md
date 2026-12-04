@@ -50,21 +50,21 @@ The generated value is the arrangement. That is why the readable law has no
 
 ## The rules
 
-| Rule | What it asks                                                                                           |
-| ---- | ------------------------------------------------------------------------------------------------------ |
-| TS1  | State a law the documented contract makes, not one inferred from the implementation.                   |
-| TS2  | One law per test, and one `fc.assert` per test.                                                        |
-| TS3  | Build the valid generator from the documented viable set; keep an invalid generator separate.          |
-| TS4  | Prove the generator reaches the documented boundaries with a sampling test.                            |
-| TS5  | Name the generator at module scope so the domain is visible.                                           |
-| TS6  | Name a shared clause `is*`, `has*` or `composesToIdentity*`, qualified by the recovering step.         |
-| TS7  | Write a canary matrix with the control row first, one mutant per clause.                               |
-| TS8  | Route every assert through the package seed channel; a missing seed or a numeric literal is a finding. |
-| TS9  | Promote the shrunk counterexample to a named example and record the seed in the ledger.                |
-| TS10 | Keep the readable examples beside the law for the cases a reader scans.                                |
-| TS11 | Leave a why-not note when a trigger fires and a property is not the instrument.                        |
-| TS12 | Keep the law pure and fast; inject effects and never sleep or touch the network.                       |
-| TS13 | Docblock the law, the clause, the generator and each canary mutant.                                    |
+| Rule | What it asks                                                                                                |
+| ---- | ----------------------------------------------------------------------------------------------------------- |
+| TS1  | State a law the documented contract makes, not one inferred from the implementation.                        |
+| TS2  | One law per test, and one `fc.assert` per test.                                                             |
+| TS3  | Build the valid generator from the documented viable set; keep an invalid generator separate.               |
+| TS4  | Prove the generator reaches the documented boundaries with a sampling test.                                 |
+| TS5  | Name the generator at module scope so the domain is visible.                                                |
+| TS6  | Name a shared clause `is*`, `has*` or `composesToIdentity*`, qualified by the recovering step.              |
+| TS7  | Write a canary matrix with the control row first, one mutant per clause.                                    |
+| TS8  | Route every assert through the package seed channel; a missing seed or a numeric literal is a finding.      |
+| TS9  | Promote the shrunk counterexample to a named example and record the seed in the ledger.                     |
+| TS10 | Keep the readable examples beside the law for the cases a reader scans.                                     |
+| TS11 | Leave a why-not note when a four-plus-row table has no property; the gate reports `property-trigger-unmet`. |
+| TS12 | Keep the law pure and fast; inject effects and never sleep or touch the network.                            |
+| TS13 | Docblock the law, the clause, the generator and each canary mutant.                                         |
 
 ## The law
 
@@ -432,7 +432,9 @@ gate reads only the contiguous comment block above it:
 // Why not use property here: the contract is a fixed list of status transitions
 ```
 
-Silence is the failure mode; the note is the decision.
+Silence is the failure mode; the note is the decision. The gate reports a
+table of four or more static rows with no property marker or why-note
+(`property-trigger-unmet`); the note is the escape.
 
 A law that exists only in the implementation is `[NEEDS DECISION]`, not a
 property. Surface it to the owner; do not let a generated test settle it.
@@ -455,6 +457,8 @@ property. Surface it to the owner; do not let a generated test settle it.
   literal `expected: true`.
 - `property-clause-name` reports a TypeScript clause outside
   `is*`/`has*`/`composesToIdentity*`; `property-canary-clause-coverage` reports
-  a clause the family canary rows never call. The trigger rule is landing next.
+  a clause the family canary rows never call.
+- `property-trigger-unmet` reports a four-plus-row static table with no
+  property marker or house why-note; a computed or dynamic table is unread.
 - `fc.assert` contains `assert(`, so it counts as an assertion for
   `no-assertions`; no exemption is needed for a property test.

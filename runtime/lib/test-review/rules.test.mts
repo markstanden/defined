@@ -2576,6 +2576,11 @@ function nodeSource(...parts: string[]): string {
     return `import { test } from "node:test";\nimport fc from "fast-check";\n\n${parts.join("\n\n")}`;
 }
 
+/** One node:test source without the fast-check import. */
+function plainSource(...parts: string[]): string {
+    return `import { test } from "node:test";\n\n${parts.join("\n\n")}`;
+}
+
 /** One named fast-check law over a named generator. */
 function fastCheckLawNamed(name: string): string {
     return `test("${name}", () => {\n    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });\n});`;
@@ -3106,6 +3111,226 @@ test("a why-note above the clause suppresses the coverage rule", () => {
 
     // Act
     const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+/** One it.each table with the given row count. */
+function itEachRows(rows: number, note = ""): string {
+    const values = Array.from({ length: rows }, (_, index) => index + 1).join(
+        ", ",
+    );
+    return `${note}it.each([${values}])("checks %i", (value) => {\n    assert.ok(value);\n});`;
+}
+
+/** One C# Theory with static rows and an optional [Property] law. */
+function csharpTable({
+    rows = 4,
+    property = false,
+}: {
+    rows?: number;
+    property?: boolean;
+} = {}): string {
+    return [
+        property
+            ? "public sealed class MathPropertyTests"
+            : "public sealed class MathTests",
+        "{",
+        ...(property
+            ? ["    [Property]", "    public void Law(int value) { }", ""]
+            : []),
+        "    [Theory]",
+        ...Array.from(
+            { length: rows },
+            (_, index) => `    [InlineData(${index + 1})]`,
+        ),
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+}
+
+/** The property-trigger findings for one source. */
+function triggerFindingsFor(
+    path: string,
+    content: string,
+): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path, content }]).filter(
+        (finding) => finding.rule === "property-trigger-unmet",
+    );
+}
+
+test("reports a four-row it.each table with no marker or note", () => {
+    // Act
+    const findings = triggerFindingsFor(
+        "a.test.ts",
+        plainSource(itEachRows(4)),
+    );
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => [finding.rule, finding.line]),
+        [["property-trigger-unmet", 3]],
+    );
+    assert.match(findings[0]?.message ?? "", /4 data rows/u);
+});
+
+test("stays silent below four rows", () => {
+    // Act
+    const findings = triggerFindingsFor(
+        "a.test.ts",
+        plainSource(itEachRows(3)),
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports at five rows", () => {
+    // Act
+    const findings = triggerFindingsFor(
+        "a.test.ts",
+        plainSource(itEachRows(5)),
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("stays silent when the file uses fc.assert elsewhere", () => {
+    // Act
+    const findings = triggerFindingsFor(
+        "a.test.ts",
+        plainSource(
+            itEachRows(4),
+            fastCheckLawNamed("law_ForAnyValue_HoldsTheLaw"),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent when the file imports fast-check", () => {
+    // Arrange
+    const content = `import { test } from "node:test";\nimport fc from "fast-check";\n\n${itEachRows(4)}`;
+
+    // Act
+    const findings = triggerFindingsFor("a.test.ts", content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a C# Theory with four InlineData rows", () => {
+    // Act
+    const findings = triggerFindingsFor("MathTests.cs", csharpTable());
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /4 data rows/u);
+});
+
+test("stays silent when a C# file holds a [Property] law", () => {
+    // Act
+    const findings = triggerFindingsFor(
+        "MathTests.cs",
+        csharpTable({ property: true }),
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a C# MemberData table", () => {
+    // Arrange
+    const content = [
+        "public sealed class MathTests",
+        "{",
+        "    [Theory]",
+        "    [MemberData(nameof(Rows))]",
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = triggerFindingsFor("MathTests.cs", content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a computed it.each table", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each(cases)("checks %s", (value) => {\n    assert.ok(value);\n});`;
+
+    // Act
+    const findings = triggerFindingsFor("a.test.ts", content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a computed loop table", () => {
+    // Arrange
+    const content = plainSource(
+        'for (const value of cases) {\n    it("checks", () => {\n        assert.ok(value);\n    });\n}',
+    );
+
+    // Act
+    const findings = triggerFindingsFor("a.test.ts", content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a house why-note beside the table suppresses the trigger", () => {
+    // Arrange
+    const notes = [
+        "Why not use property here: the rows are the documented status transitions",
+        "Why not use property-trigger-unmet here: the rows are the documented status transitions",
+    ];
+    const contents = notes.map((note) =>
+        plainSource(`${`// ${note}`}\n${itEachRows(4)}`),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        triggerFindingsFor("a.test.ts", content),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a loop table reports at the loop line", () => {
+    // Arrange
+    const content = plainSource(
+        'for (const value of [1, 2, 3, 4]) {\n    it("checks", () => {\n        assert.ok(value);\n    });\n}',
+    );
+
+    // Act
+    const [finding] = triggerFindingsFor("a.test.ts", content);
+
+    // Assert
+    assert.equal(finding?.line, 3);
+});
+
+test("a why-note above the loop table suppresses the trigger", () => {
+    // Arrange
+    const content = plainSource(
+        '// Why not use property here: the rows are the documented loop cases\nfor (const value of [1, 2, 3, 4]) {\n    it("checks", () => {\n        assert.ok(value);\n    });\n}',
+    );
+
+    // Act
+    const findings = triggerFindingsFor("a.test.ts", content);
 
     // Assert
     assert.deepEqual(findings, []);

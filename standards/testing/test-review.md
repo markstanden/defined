@@ -104,6 +104,7 @@ why-note (see Suppression).
 | `misplaced-property`              | a `[Property]` law in a class not named `<Subject>PropertyTests`: laws and named examples are the pair, so the law belongs in its own law class beside the examples file.                                                                                                                                                                                                                                                                                          |
 | `unregistered-property-arbitrary` | a law that registers no `Arbitrary` at the method or its class, builds its generator in the body (`Prop.ForAll`), or inherits an assembly-level `Properties` registration: FsCheck's invented inputs are not the documented domain.                                                                                                                                                                                                                                |
 | `unnamed-property-generator`      | a fast-check law's `fc.property`/`fc.asyncProperty` takes an inline `fc.*` generator as its first argument instead of a named generator: the documented domain is hidden in the law. A generator wrapped in another call or a non-literal generator is unread; a why-note records a deliberate one-primitive case.                                                                                                                                                 |
+| `property-trigger-unmet`          | a parameterised declaration has four or more static data rows, no `fc.assert`/`fast-check`/`[Property]` marker anywhere in the file, and no why-note beside the table: convert the rows to a property, or record why they are distinct cases. A computed or dynamic table is unread; a loop table reports at its loop line.                                                                                                                                        |
 
 A determinism rule is legitimate when the effect is the subject: a clock
 boundary, a serialisation test over a real temporary file, a launcher spawned
@@ -122,7 +123,6 @@ reader, so the engine never emits them and they never fail a gate surface.
 | `literal-expectation`      | a bare literal can be idiomatic arithmetic or a business value that lost its name.                                                           |
 | `computed-expectation`     | the expectation can derive from the contract or copy the implementation's own formula; ask where it came from.                               |
 | `computed-title`           | a call or template title can resolve to one stable, descriptive name; a title built at run time is invisible to name search. No suppression. |
-| `property-trigger-unmet`   | a dual pair or a table of four or more rows with neither a property nor a why-not note; converting is a judgement.                           |
 | `single-line-summary`      | a one-line C# `<summary>` can restate the member or say something useful; judge the text, not the length.                                    |
 | `status-only-tests`        | an endpoint whose whole contract is the status code is legitimately status-only.                                                             |
 | `legacy-bru-present`       | a legacy `.bru` file beside an OpenCollection collection is a migration fact, not a broken test.                                             |
@@ -251,6 +251,11 @@ grammar. A defect has no escape even though the note parses.
   type is not a clause. Coverage reads the family canary's readable matrix rows
   only; a clause called only in the canary body reports, and a missing canary
   or unreadable matrix is left to those rules.
+- `property-trigger-unmet` reads static rows only: a JavaScript `it.each` array
+  literal or a brace-bodied `for (... of [...])` table, and C#
+  `[InlineData]`/`[DataRow]`. `MemberData`/`ClassData`/`DynamicData`, a
+  computed/named/tagged table, a builder, and an unbraced loop are unread. The
+  marker is file-level; a loop table reports and suppresses at its loop line.
 - `theory-without-data` reads a JavaScript array-literal table only: a named,
   computed, type-asserted (`[] as const`) or tagged-template table is not read.
   A C# `[MemberData]` member in another file, or one whose rows are built
