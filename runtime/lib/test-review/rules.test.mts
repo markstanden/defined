@@ -2993,6 +2993,20 @@ test("a boolean helper no law calls is not a clause", () => {
     assert.deepEqual(findings, []);
 });
 
+test("a boolean function a law only references is not a clause", () => {
+    // Arrange — the law uses the function as a value, not a call.
+    const content = nodeSource(
+        fastCheckLawCalling("roundTrips"),
+        booleanClause("roundTrips"),
+    );
+
+    // Act
+    const findings = clauseNameFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("a why-note above the clause suppresses the clause-name rule", () => {
     // Arrange
     const content = nodeSource(

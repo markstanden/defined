@@ -1944,7 +1944,7 @@ function typeScriptClauseNameFindings({
         if (TS_CLAUSE_VOCABULARY.test(clause.name)) {
             continue;
         }
-        const called = new RegExp(String.raw`\b${clause.name}\b`, "u");
+        const called = new RegExp(String.raw`\b${clause.name}\s*\(`, "u");
         const fromALaw = laws.some(({ declaration }) =>
             called.test(declaration.maskedBody ?? ""),
         );
@@ -2015,7 +2015,7 @@ function typeScriptCanaryClauseCoverageFindings({
             if (reported.has(clause.name)) {
                 continue;
             }
-            const called = new RegExp(String.raw`\b${clause.name}\b`, "u");
+            const called = new RegExp(String.raw`\b${clause.name}\s*\(`, "u");
             if (
                 !called.test(law.maskedBody ?? "") ||
                 called.test(matrix.text)
