@@ -83,6 +83,7 @@ function isOrderIndependent({
     );
 }
 
+/** Every discovered module directory is named in the result or sits below one that is. */
 test("tfDirectories covers every module file's directory", () => {
     // Contract: the output is the minimal top-most set, so each discovered
     // module directory must be named, or sit below one that is.
@@ -102,6 +103,7 @@ test("tfDirectories covers every module file's directory", () => {
     );
 });
 
+/** No result directory contains another result directory. */
 test("tfDirectories returns no directory that contains another", () => {
     // Contract: modules are reduced to the top-most directory, so the result
     // is an antichain — no entry may contain a sibling entry.
@@ -121,6 +123,7 @@ test("tfDirectories returns no directory that contains another", () => {
     );
 });
 
+/** The directory result is in strict ascending codepoint order, which also pins uniqueness. */
 test("tfDirectories returns its directories in ascending codepoint order", () => {
     // Contract: "Codepoint order for paths: deterministic and locale-independent"
     // — strict ascending order also pins uniqueness.
@@ -137,6 +140,7 @@ test("tfDirectories returns its directories in ascending codepoint order", () =>
     );
 });
 
+/** The directory result is the same for any order of the discovered files. */
 test("tfDirectories is independent of the file list order", () => {
     // Contract: the reduced set is a function of the discovered directories,
     // not of the order git happened to list the files in.

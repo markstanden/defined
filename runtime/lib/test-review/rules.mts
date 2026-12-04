@@ -242,6 +242,7 @@ export const SUPPRESSIBLE_RULES = [
     "unregistered-property-arbitrary",
     "unnamed-property-generator",
     "property-one-law",
+    "property-docblock",
     "property-trigger-unmet",
 ] as const;
 
@@ -255,6 +256,7 @@ export const INTENT_LEAD_RULES = [
     "single-line-summary",
     "status-only-tests",
     "legacy-bru-present",
+    "property-sampling-missing",
 ] as const;
 
 /** One defect rule id. */
@@ -1575,6 +1577,58 @@ function oneLawFindings({
                     file: source.path,
                     line: declaration.line,
                     message: `test "${declaration.name}" holds ${count} fast-check laws: split it so one test states one law, or add a why-note`,
+                },
+            ];
+        },
+    );
+}
+
+/** Whether a JSDoc block ends on the line directly above the declaration. */
+function hasDocblockAbove(content: string, line: number): boolean {
+    const lines = content.split("\n");
+    for (let index = line - 2; index >= 0; index -= 1) {
+        const trimmed = lines[index]?.trim() ?? "";
+        if (trimmed.startsWith("/**")) {
+            return true;
+        }
+        if (!trimmed.startsWith("*")) {
+            return false;
+        }
+    }
+    return false;
+}
+
+/**
+ * TypeScript property laws with no docblock summary directly above them. The
+ * reader should not have to open the implementation to learn the law and its
+ * domain; the test name alone is not the documentation. One finding per law,
+ * at its declaration line, with a why-note as the escape. C# docblocks stay a
+ * review lead until the d365i sweep.
+ */
+function docblockFindings({
+    source,
+    entries,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-docblock";
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            if (
+                declaration.property !== true ||
+                !isTypeScriptDeclaration(declaration) ||
+                suppressed.has(rule) ||
+                hasDocblockAbove(source.content, declaration.line)
+            ) {
+                return [];
+            }
+            return [
+                {
+                    rule,
+                    file: source.path,
+                    line: declaration.line,
+                    message: `property "${declaration.name}" has no docblock summary: state the law and its domain above the declaration, or add a why-note`,
                 },
             ];
         },
@@ -3285,6 +3339,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...unregisteredArbitraryFindings({ source, masked, entries }),
         ...unnamedGeneratorFindings({ source, entries }),
         ...oneLawFindings({ source, entries }),
+        ...docblockFindings({ source, entries }),
         ...clauseNameFindings({ source, masked, entries }),
         ...typeScriptClauseNameFindings({ source, masked, entries }),
         ...canaryClauseCoverageFindings({ source, masked, entries }),

@@ -114,6 +114,7 @@ function hasOnlyTheMarkedSpanReplaced({
 }
 
 // Why use real-filesystem here: the managed-block write is the subject, so the law exercises a real file.
+/** The documented idempotence: installing the managed block twice changes nothing, for any neighbour lines around it. */
 test("writeMarkedBlock_WhenInstalledTwice_IsIdempotent", async () => {
     // Act & Assert
     await fc.assert(
@@ -135,6 +136,7 @@ test("writeMarkedBlock_WhenInstalledTwice_IsIdempotent", async () => {
     );
 });
 
+/** A rewrite leaves every line before and after the managed block untouched. */
 test("writeMarkedBlock_OnEveryRewrite_PreservesNeighbours", async () => {
     // Act & Assert
     await fc.assert(
@@ -156,6 +158,7 @@ test("writeMarkedBlock_OnEveryRewrite_PreservesNeighbours", async () => {
     );
 });
 
+/** A stale marked span is replaced in place; the surrounding document is unchanged. */
 test("writeMarkedBlock_ForAnyStaleSpan_ReplacesOnlyTheMarkedSpan", async () => {
     // Act & Assert
     await fc.assert(

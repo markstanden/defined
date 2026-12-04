@@ -15,14 +15,14 @@ already names it.
 | PT4  | The law must be able to fail                                | P3           | TS7            | `property-canary-missing`                                                                       |
 | PT5  | Valid inputs by construction                                | P5           | TS3            | `unregistered-property-arbitrary` / `unnamed-property-generator` (naming only; validity review) |
 | PT6  | Name the generator and state its domain                     | —            | TS5            | same as PT5                                                                                     |
-| PT7  | Inspect the distribution with a sampling test               | P6           | TS4            | review; `property-sampling-missing` (TS, planned)                                               |
+| PT7  | Inspect the distribution with a sampling test               | P6           | TS4            | review (`property-sampling-missing` is an intent lead)                                          |
 | PT8  | Route the seed through the channel; never freeze it         | seed policy  | TS8            | `unrouted-property-seed`                                                                        |
 | PT9  | Promote the shrunk counterexample                           | P12          | TS9            | review; the seed replay is PT8                                                                  |
 | PT10 | Keep decision boundaries as named examples, with a why-note | P9           | TS10, TS11     | `property-trigger-unmet`                                                                        |
 | PT11 | Name a shared clause `is*`/`has*`/`composesToIdentity*`     | clause rule  | TS6            | `property-clause-name`                                                                          |
 | PT12 | Prove each clause from the canary matrix                    | canary rules | TS7            | `property-canary-shape` / `-control-row` / `-clause-coverage`                                   |
 | PT13 | Keep properties fast, pure and module-level                 | P7           | TS12           | determinism family (effects); performance review                                                |
-| PT14 | Docblock the law, clause, generator and mutant              | P8           | TS13           | `property-docblock` (TS, planned); C# review until the d365i sweep                              |
+| PT14 | Docblock the law, clause, generator and mutant              | P8           | TS13           | `property-docblock` (TS law); C# review until the d365i sweep                                   |
 | PT15 | Pair the law file with the examples file                    | layout note  | TS14           | `misplaced-property`                                                                            |
 | PT16 | Eliminate overlapping and weak properties                   | P10          | — (TS section) | review                                                                                          |
 | PT17 | Use a model for multi-step or stateful behaviour            | P11          | — (TS section) | review                                                                                          |
@@ -51,18 +51,19 @@ already names it.
 ## Enforcement status
 
 - **Shipped gate rules**: `compound-assertion` (C#), `property-one-law` (TS),
-  `property-canary-missing`, `property-canary-shape`,
-  `property-canary-control-row`, `property-canary-clause-coverage`,
-  `property-clause-name`, `property-trigger-unmet`, `misplaced-property`,
+  `property-docblock` (TS), `property-canary-missing`,
+  `property-canary-shape`, `property-canary-control-row`,
+  `property-canary-clause-coverage`, `property-clause-name`,
+  `property-trigger-unmet`, `misplaced-property`,
   `unregistered-property-arbitrary`, `unnamed-property-generator` and
   `unrouted-property-seed`.
-- **Planned, TypeScript first**: `property-sampling-missing` and
-  `property-docblock`. C# docblocks stay review-only until the d365i suite is
-  swept, so its next pin bump stays green.
+- **Planned**: none.
 - **Review-only**: law strength and oracle independence (PT1–PT2), the promoted
-  example (PT9), the performance half of PT13, the validity half of PT5–PT6, and
-  PT16–PT17. No gate rule can see whether a law is the strongest one or whether
-  a model matches the contract.
+  example (PT9), the performance half of PT13, the validity half of PT5–PT6,
+  sampling (PT7: `property-sampling-missing` is an intent lead, never emitted),
+  the C# docblock half of PT14 until the d365i sweep, and PT16–PT17. No gate
+  rule can see whether a law is the strongest one or whether a model matches
+  the contract.
 
 ## The seed is one policy in two mechanics
 
