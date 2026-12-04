@@ -16,6 +16,7 @@ import {
     parseLcov,
     runNodeCoverageStep,
 } from "./node-coverage.mts";
+import type { LcovSummary } from "./node-coverage.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
     cleanupTempDirs,
@@ -453,7 +454,58 @@ test("checkMinimums passes when coverage exactly meets the minimum", () => {
     assert.deepEqual(result.failures, []);
 });
 
-test("checkMinimums agrees with the exact ratio at every boundary", () => {
+/** The lcov summary for a line-counter pair; other metrics stay zero. */
+function summaryOf({
+    found,
+    hit,
+}: {
+    found: number;
+    hit: number;
+}): LcovSummary {
+    return {
+        linesFound: found,
+        linesHit: hit,
+        branchesFound: 0,
+        branchesHit: 0,
+        functionsFound: 0,
+        functionsHit: 0,
+    };
+}
+
+/** Whether a check's pass verdict agrees with the exact integer ratio. */
+function hasExactRatioVerdict({
+    check,
+    summary,
+    minimum,
+}: {
+    check: typeof checkMinimums;
+    summary: LcovSummary;
+    minimum: number;
+}): boolean {
+    const result = check({ summary, minimums: { line: minimum } });
+    return (
+        result.pass === summary.linesHit * 100 >= minimum * summary.linesFound
+    );
+}
+
+/** Whether a failing message always reads below the minimum it failed. */
+function hasFailureMessageBelowMinimum({
+    result,
+    minimum,
+}: {
+    result: ReturnType<typeof checkMinimums>;
+    minimum: number;
+}): boolean {
+    if (result.pass !== false) {
+        return false;
+    }
+    const shown = Number(
+        /^line: ([\d.]+)%/u.exec(result.failures[0] ?? "")?.[1],
+    );
+    return shown < minimum;
+}
+
+test("checkMinimums_ForAnyBoundary_AgreesWithTheExactRatio", () => {
     // Contract: a metric passes iff hit/found >= minimum/100. With integer
     // counters and minimums the exact form is hit*100 >= minimum*found; the
     // float form (hit/found)*100 >= minimum can round below the boundary.
@@ -476,26 +528,20 @@ test("checkMinimums agrees with the exact ratio at every boundary", () => {
     fc.assert(
         fc.property(boundaryCounters, ({ found, hit, minimum }) => {
             // Act
-            const result = checkMinimums({
-                summary: {
-                    linesFound: found,
-                    linesHit: hit,
-                    branchesFound: 0,
-                    branchesHit: 0,
-                    functionsFound: 0,
-                    functionsHit: 0,
-                },
-                minimums: { line: minimum },
+            const exact = hasExactRatioVerdict({
+                check: checkMinimums,
+                summary: summaryOf({ found, hit }),
+                minimum,
             });
 
             // Assert
-            return result.pass === hit * 100 >= minimum * found;
+            return exact;
         }),
         { seed: PROPERTY_SEED, numRuns: 500 },
     );
 });
 
-test("a failure message never displays the minimum it failed", () => {
+test("checkMinimums_WhenTheFailureMessageIsShown_NeverDisplaysTheMinimum", () => {
     // Contract: the message must not contradict the verdict. The displayed
     // percentage is floored, so a failing case always reads below its minimum,
     // however small the exact shortfall.
@@ -514,25 +560,90 @@ test("a failure message never displays the minimum it failed", () => {
         fc.property(failingCounters, ({ found, hit, minimum }) => {
             // Act
             const result = checkMinimums({
-                summary: {
-                    linesFound: found,
-                    linesHit: hit,
-                    branchesFound: 0,
-                    branchesHit: 0,
-                    functionsFound: 0,
-                    functionsHit: 0,
-                },
+                summary: summaryOf({ found, hit }),
                 minimums: { line: minimum },
             });
 
             // Assert
-            const shown = Number(
-                /^line: ([\d.]+)%/u.exec(result.failures[0] ?? "")?.[1],
-            );
-            return result.pass === false && shown < minimum;
+            return hasFailureMessageBelowMinimum({ result, minimum });
         }),
         { seed: PROPERTY_SEED },
     );
+});
+
+/** One row of the canary matrix. */
+interface MutationCase {
+    readonly because: string;
+    readonly expected: boolean;
+    readonly judge: () => boolean;
+}
+
+/** A mutant that always reports pass: the ratio clause must reject it. */
+const alwaysPassCheck: typeof checkMinimums = (input) => ({
+    ...checkMinimums(input),
+    pass: true,
+});
+
+const FAILING_RESULT = checkMinimums({
+    summary: summaryOf({ found: 1000, hit: 980 }),
+    minimums: { line: 99 },
+});
+
+const MINIMUM_IN_MESSAGE = {
+    ...FAILING_RESULT,
+    pass: false,
+    failures: ["line: 99.0% (990/1000) < 99% minimum"],
+};
+
+const MINIMUM_MUTATIONS: MutationCase[] = [
+    {
+        because: "control: the real check agrees with the exact ratio",
+        expected: true,
+        judge: () =>
+            hasExactRatioVerdict({
+                check: checkMinimums,
+                summary: summaryOf({ found: 1000, hit: 990 }),
+                minimum: 99,
+            }),
+    },
+    {
+        because: "a check that always passes must be caught",
+        expected: false,
+        judge: () =>
+            hasExactRatioVerdict({
+                check: alwaysPassCheck,
+                summary: summaryOf({ found: 1000, hit: 980 }),
+                minimum: 99,
+            }),
+    },
+    {
+        because: "control: the real message reads below the minimum",
+        expected: true,
+        judge: () =>
+            hasFailureMessageBelowMinimum({
+                result: FAILING_RESULT,
+                minimum: 99,
+            }),
+    },
+    {
+        because: "a message that displays the minimum must be caught",
+        expected: false,
+        judge: () =>
+            hasFailureMessageBelowMinimum({
+                result: MINIMUM_IN_MESSAGE,
+                minimum: 99,
+            }),
+    },
+];
+
+test("checkMinimums_WhenTheImplementationIsMutated_IsFalsified", () => {
+    // Act
+    const failed = MINIMUM_MUTATIONS.filter(
+        ({ expected, judge }) => judge() !== expected,
+    ).map(({ because }) => because);
+
+    // Assert
+    assert.deepEqual(failed, []);
 });
 
 // --- runNodeCoverageStep ---

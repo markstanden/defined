@@ -446,7 +446,9 @@ property. Surface it to the owner; do not let a generated test settle it.
   `{ seed: PROPERTY_SEED }` and the channel helper are silent.
 - `unnamed-property-generator` reports an inline `fc.*` generator in the first
   argument of `fc.property`/`fc.asyncProperty`; a named generator is silent.
-- The canary, clause and trigger rules are landing rule by rule; until a rule
-  lists TypeScript here, the reviewer holds the whole shape.
+- `property-canary-missing` reports a TypeScript law family with no canary in
+  the same file; `property-canary-shape` reports a TypeScript canary with no
+  mutation matrix; `property-canary-control-row` reports a matrix with no
+  literal `expected: true`. The clause and trigger rules are landing next.
 - `fc.assert` contains `assert(`, so it counts as an assertion for
   `no-assertions`; no exemption is needed for a property test.

@@ -1060,6 +1060,229 @@ function canaryFindings({
     );
 }
 
+/** Whether a declaration is a JavaScript/TypeScript test. */
+function isTypeScriptDeclaration(declaration: TestDeclaration): boolean {
+    return (
+        declaration.framework === "node-test" ||
+        declaration.framework === "jest" ||
+        declaration.framework === "vitest"
+    );
+}
+
+/** The law family a TypeScript law states: the first `_` or whitespace token. */
+function typeScriptLawFamily(name: string): string {
+    return name.split(/[_\s]/u)[0] || name;
+}
+
+/** Whether a declaration is a TypeScript falsifiability canary. */
+function isTypeScriptCanary(declaration: TestDeclaration): boolean {
+    return (
+        isTypeScriptDeclaration(declaration) &&
+        declaration.name.endsWith(CANARY_SUFFIX)
+    );
+}
+
+/** Index of the `]` closing the `[` at `open`, or the last index. */
+function matchingSquare(text: string, open: number): number {
+    let depth = 0;
+    for (let index = open; index < text.length; index += 1) {
+        if (text[index] === "[") {
+            depth += 1;
+        } else if (text[index] === "]") {
+            depth -= 1;
+            if (depth === 0) {
+                return index;
+            }
+        }
+    }
+    return text.length - 1;
+}
+
+/** The first array literal in `text` whose body carries an `expected:` row. */
+function firstMatrixArray(text: string): string | null {
+    for (
+        let index = text.indexOf("[");
+        index !== -1;
+        index = text.indexOf("[", index + 1)
+    ) {
+        const close = matchingSquare(text, index);
+        const slice = text.slice(index, close + 1);
+        if (/\bexpected\s*:/u.test(slice)) {
+            return slice;
+        }
+    }
+    return null;
+}
+
+/** One TypeScript canary matrix, inline or a same-file const. */
+interface TypeScriptMatrix {
+    readonly name: string;
+    readonly text: string;
+}
+
+/**
+ * The mutation matrix a TypeScript canary uses: an inline array literal with an
+ * `expected:` row, or a same-file `const` array the canary body names. A matrix
+ * imported from another file, built by a call or declared with a multi-line
+ * type annotation is unread.
+ */
+function typeScriptMatrix({
+    declaration,
+    masked,
+}: {
+    declaration: TestDeclaration;
+    masked: string;
+}): TypeScriptMatrix | null {
+    const body = declaration.maskedBody ?? "";
+    const inline = firstMatrixArray(body);
+    if (inline !== null) {
+        return { name: "inline", text: inline };
+    }
+    for (const match of masked.matchAll(
+        /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=/gu,
+    )) {
+        const name = match[1] ?? "";
+        if (!new RegExp(String.raw`\b${name}\b`, "u").test(body)) {
+            continue;
+        }
+        const after = (match.index ?? 0) + match[0].length;
+        const open = masked.indexOf("[", after);
+        if (open === -1) {
+            continue;
+        }
+        const close = matchingSquare(masked, open);
+        const text = masked.slice(open, close + 1);
+        if (!/\bexpected\s*:/u.test(text)) {
+            continue;
+        }
+        return { name, text };
+    }
+    return null;
+}
+
+/**
+ * TypeScript property laws whose family has no falsifiability canary in the
+ * same file. The family is the law name's first `_` or whitespace token, so
+ * `tfDirectories covers …` and `tfDirectories_ForAny…` share the canary
+ * `tfDirectories_WhenTheImplementationIsMutated_IsFalsified`. One finding per
+ * family, at its first unsuppressed law.
+ */
+function typeScriptCanaryFindings({
+    source,
+    entries,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    if (source.path.endsWith(".cs")) {
+        return [];
+    }
+    const canaries = new Set(
+        entries
+            .filter(({ declaration }) => isTypeScriptCanary(declaration))
+            .map(({ declaration }) => declaration.name),
+    );
+    const reported = new Set<string>();
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            if (
+                declaration.property !== true ||
+                suppressed.has("property-canary-missing")
+            ) {
+                return [];
+            }
+            const family = typeScriptLawFamily(declaration.name);
+            const canaryName = `${family}${CANARY_SUFFIX}`;
+            if (canaries.has(canaryName) || reported.has(family)) {
+                return [];
+            }
+            reported.add(family);
+            return [
+                {
+                    rule: "property-canary-missing",
+                    file: source.path,
+                    line: declaration.line,
+                    message: `property "${declaration.name}" has no falsifiability canary in this file: add ${canaryName}, or a why-note saying why this law needs none`,
+                },
+            ];
+        },
+    );
+}
+
+/**
+ * TypeScript canaries with no mutation matrix. The matrix is the shape: a table
+ * of rows with an `expected` verdict, inline or as a same-file const the canary
+ * body names. A matrix read as unreadable stays silent here and is review-only.
+ */
+function typeScriptCanaryShapeFindings({
+    source,
+    entries,
+    masked,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+    masked: string;
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-canary-shape";
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            if (suppressed.has(rule) || !isTypeScriptCanary(declaration)) {
+                return [];
+            }
+            if (typeScriptMatrix({ declaration, masked }) !== null) {
+                return [];
+            }
+            return [
+                {
+                    rule,
+                    file: source.path,
+                    line: declaration.line,
+                    message: `canary "${declaration.name}" has no mutation matrix: build a MutationCase table with a control row, or put a why-note above the test`,
+                },
+            ];
+        },
+    );
+}
+
+/**
+ * A TypeScript canary matrix with no literal control row. The control proves
+ * the real implementation satisfies the law before a mutant is judged; a
+ * computed verdict is not a readable control.
+ */
+function typeScriptCanaryControlRowFindings({
+    source,
+    entries,
+    masked,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+    masked: string;
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-canary-control-row";
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            if (suppressed.has(rule) || !isTypeScriptCanary(declaration)) {
+                return [];
+            }
+            const matrix = typeScriptMatrix({ declaration, masked });
+            if (matrix === null) {
+                return [];
+            }
+            if (/\bexpected\s*:\s*true\b/iu.test(matrix.text)) {
+                return [];
+            }
+            return [
+                {
+                    rule,
+                    file: source.path,
+                    line: declaration.line,
+                    message: `canary matrix "${matrix.name}" has no control row: add a row whose expected verdict is true for the real implementation, or put a why-note above the canary`,
+                },
+            ];
+        },
+    );
+}
+
 /** An attribute that makes the method a single-case test. */
 const SINGLE_CASE_ATTRIBUTE = /\[\s*(?:Fact|Test|TestMethod)\b/u;
 
@@ -2788,13 +3011,20 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...determinismFindings({ source, entries }),
         ...propertySeedFindings({ source, masked, entries }),
         ...canaryFindings({ source, entries }),
+        ...typeScriptCanaryFindings({ source, entries }),
         ...canaryShapeFindings({ source, entries }),
+        ...typeScriptCanaryShapeFindings({ source, entries, masked }),
         ...misplacedPropertyFindings({ source, entries }),
         ...unregisteredArbitraryFindings({ source, masked, entries }),
         ...unnamedGeneratorFindings({ source, entries }),
         ...clauseNameFindings({ source, masked, entries }),
         ...canaryClauseCoverageFindings({ source, masked, entries }),
         ...canaryControlRowFindings({ source, masked, entries }),
+        ...typeScriptCanaryControlRowFindings({
+            source,
+            entries,
+            masked,
+        }),
     ];
 }
 

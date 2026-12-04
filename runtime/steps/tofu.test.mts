@@ -84,8 +84,68 @@ const tfFile = moduleDir.map((dir) =>
 const tfFiles = fc.array(tfFile, { maxLength: 12 });
 
 /** True when `entry` names `dir` or a strict ancestor of it. */
-function coversDir(entry: string, dir: string): boolean {
+function isCoveredBy({ entry, dir }: { entry: string; dir: string }): boolean {
     return entry === dir || (dir !== "." && dir.startsWith(`${entry}/`));
+}
+
+/** Reduces a file list to its top-most module directories. */
+type ReduceDirectories = (input: { files: string[] }) => string[];
+
+/** Whether every module file's directory is named or covered by a result entry. */
+function isEveryModuleCovered({
+    reduce,
+    files,
+}: {
+    reduce: ReduceDirectories;
+    files: string[];
+}): boolean {
+    const dirs = reduce({ files });
+    return files.every((file) =>
+        dirs.some((entry) => isCoveredBy({ entry, dir: dirname(file) })),
+    );
+}
+
+/** Whether the result is an antichain: no entry contains another. */
+function hasNoNestedDirectories({
+    reduce,
+    files,
+}: {
+    reduce: ReduceDirectories;
+    files: string[];
+}): boolean {
+    const dirs = reduce({ files });
+    return dirs.every((outer) =>
+        dirs.every(
+            (inner) =>
+                !isCoveredBy({ entry: outer, dir: inner }) || outer === inner,
+        ),
+    );
+}
+
+/** Whether the result is in strict ascending codepoint order. */
+function isAscending({
+    reduce,
+    files,
+}: {
+    reduce: ReduceDirectories;
+    files: string[];
+}): boolean {
+    const dirs = reduce({ files });
+    return dirs.every((dir, index) => index === 0 || dirs[index - 1]! < dir);
+}
+
+/** Whether the result ignores the input order. */
+function isOrderIndependent({
+    reduce,
+    files,
+}: {
+    reduce: ReduceDirectories;
+    files: string[];
+}): boolean {
+    return (
+        reduce({ files }).join("\n") ===
+        reduce({ files: [...files].reverse() }).join("\n")
+    );
 }
 
 test("tfDirectories covers every module file's directory", () => {
@@ -95,13 +155,13 @@ test("tfDirectories covers every module file's directory", () => {
     fc.assert(
         fc.property(tfFiles, (files) => {
             // Act
-            const dirs = tfDirectories({ files });
+            const covered = isEveryModuleCovered({
+                reduce: tfDirectories,
+                files,
+            });
 
             // Assert
-            return files.every((file) => {
-                const dir = dirname(file);
-                return dirs.some((entry) => coversDir(entry, dir));
-            });
+            return covered;
         }),
         { seed: PROPERTY_SEED },
     );
@@ -114,14 +174,13 @@ test("tfDirectories returns no directory that contains another", () => {
     fc.assert(
         fc.property(tfFiles, (files) => {
             // Act
-            const dirs = tfDirectories({ files });
+            const antichain = hasNoNestedDirectories({
+                reduce: tfDirectories,
+                files,
+            });
 
             // Assert
-            return dirs.every((outer) =>
-                dirs.every(
-                    (inner) => !coversDir(outer, inner) || outer === inner,
-                ),
-            );
+            return antichain;
         }),
         { seed: PROPERTY_SEED },
     );
@@ -134,12 +193,10 @@ test("tfDirectories returns its directories in ascending codepoint order", () =>
     fc.assert(
         fc.property(tfFiles, (files) => {
             // Act
-            const dirs = tfDirectories({ files });
+            const ascending = isAscending({ reduce: tfDirectories, files });
 
             // Assert
-            return dirs.every(
-                (dir, index) => index === 0 || dirs[index - 1]! < dir,
-            );
+            return ascending;
         }),
         { seed: PROPERTY_SEED },
     );
@@ -152,16 +209,104 @@ test("tfDirectories is independent of the file list order", () => {
     fc.assert(
         fc.property(tfFiles, (files) => {
             // Act
-            const [forward, backward] = [
-                tfDirectories({ files }),
-                tfDirectories({ files: [...files].reverse() }),
-            ];
+            const orderIndependent = isOrderIndependent({
+                reduce: tfDirectories,
+                files,
+            });
 
             // Assert
-            return forward.join("\n") === backward.join("\n");
+            return orderIndependent;
         }),
         { seed: PROPERTY_SEED },
     );
+});
+
+/** One row of the canary matrix. */
+interface MutationCase {
+    readonly because: string;
+    readonly expected: boolean;
+    readonly judge: () => boolean;
+}
+
+const TOFU_FILES = ["main.tf", "infrastructure/main.tf"];
+const NESTED_FILES = [
+    "infrastructure/main.tf",
+    "infrastructure/modules/vnet/main.tf",
+];
+const ORDERED_FILES = ["a/main.tf", "b/main.tf"];
+
+/** Mutants of the reducer: each violates one documented law. */
+const droppedDirectory: ReduceDirectories = ({ files }) =>
+    tfDirectories({ files }).filter((dir) => dir !== "infrastructure");
+const nestedDirectory: ReduceDirectories = ({ files }) => [
+    ...tfDirectories({ files }),
+    "infrastructure/modules",
+];
+const reversedDirectories: ReduceDirectories = ({ files }) =>
+    [...tfDirectories({ files })].reverse();
+const firstFileOnly: ReduceDirectories = ({ files }) =>
+    files.length === 0 ? [] : [dirname(files[0]!)];
+
+const TOFU_MUTATIONS: MutationCase[] = [
+    {
+        because:
+            "control: the real reducer covers, reduces, orders and ignores input order",
+        expected: true,
+        judge: () =>
+            isEveryModuleCovered({
+                reduce: tfDirectories,
+                files: TOFU_FILES,
+            }) &&
+            hasNoNestedDirectories({
+                reduce: tfDirectories,
+                files: NESTED_FILES,
+            }) &&
+            isAscending({ reduce: tfDirectories, files: ORDERED_FILES }) &&
+            isOrderIndependent({
+                reduce: tfDirectories,
+                files: ORDERED_FILES,
+            }),
+    },
+    {
+        because: "a reducer that drops a module directory must be caught",
+        expected: false,
+        judge: () =>
+            isEveryModuleCovered({
+                reduce: droppedDirectory,
+                files: TOFU_FILES,
+            }),
+    },
+    {
+        because: "a reducer that keeps a nested directory must be caught",
+        expected: false,
+        judge: () =>
+            hasNoNestedDirectories({
+                reduce: nestedDirectory,
+                files: NESTED_FILES,
+            }),
+    },
+    {
+        because: "a reducer that returns descending order must be caught",
+        expected: false,
+        judge: () =>
+            isAscending({ reduce: reversedDirectories, files: ORDERED_FILES }),
+    },
+    {
+        because: "a reducer that depends on input order must be caught",
+        expected: false,
+        judge: () =>
+            isOrderIndependent({ reduce: firstFileOnly, files: ORDERED_FILES }),
+    },
+];
+
+test("tfDirectories_WhenTheImplementationIsMutated_IsFalsified", () => {
+    // Act
+    const failed = TOFU_MUTATIONS.filter(
+        ({ expected, judge }) => judge() !== expected,
+    ).map(({ because }) => because);
+
+    // Assert
+    assert.deepEqual(failed, []);
 });
 
 test("runTofuStep skips when no .tf files tracked", async () => {

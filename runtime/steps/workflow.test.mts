@@ -727,25 +727,109 @@ const escapedPathArbitrary = fc
     .map((chars) => chars.join(""));
 const escapedPathPair = fc.tuple(escapedPathArbitrary, escapedPathArbitrary);
 
-test("an escaped path is a regex matching exactly that literal", () => {
+/** Builds the anchored regex for one escaped path. */
+type PatternFor = (literal: string) => RegExp;
+
+const escapedPathPattern: PatternFor = (literal) =>
+    new RegExp(`^${escapeRegexPath(literal)}$`, "u");
+
+/**
+ * Whether a pattern built by `patternFor` matches the literal itself and no
+ * other candidate. Both halves can fail independently: an over-escaped pattern
+ * still rejects candidates but stops matching its own path.
+ */
+function hasMatchedExactlyItsLiteral({
+    patternFor,
+    expected,
+    candidate,
+}: {
+    patternFor: PatternFor;
+    expected: string;
+    candidate: string;
+}): boolean {
+    const pattern = patternFor(expected);
+    return (
+        pattern.test(expected) &&
+        pattern.test(candidate) === (candidate === expected)
+    );
+}
+
+test("escapeRegexPath_ForAnyEscapedPath_MatchesExactlyItsLiteral", () => {
     // The property walks the metacharacter long tail the three literal cases
     // above cannot enumerate.
     // Act & Assert
     fc.assert(
         fc.property(escapedPathPair, ([expected, candidate]) => {
             // Act
-            const pattern = new RegExp(`^${escapeRegexPath(expected)}$`, "u");
+            const matches = hasMatchedExactlyItsLiteral({
+                patternFor: escapedPathPattern,
+                expected,
+                candidate,
+            });
 
-            // Assert — the pattern matches the literal itself, and nothing
-            // else. Both halves can fail independently: an over-escaped
-            // pattern still rejects candidates but stops matching its own path.
-            return (
-                pattern.test(expected) &&
-                pattern.test(candidate) === (candidate === expected)
-            );
+            // Assert
+            return matches;
         }),
         { seed: PROPERTY_SEED },
     );
+});
+
+/** One row of the canary matrix. */
+interface MutationCase {
+    readonly because: string;
+    readonly expected: boolean;
+    readonly judge: () => boolean;
+}
+
+/** An over-escaped pattern: the literal's `+` becomes a literal backslash run. */
+const overEscapedPattern: PatternFor = (literal) =>
+    new RegExp(`^${escapeRegexPath(literal).replace(/\+/gu, "\\+")}$`, "u");
+
+/** An unescaped pattern: the literal is read as regex source. */
+const unescapedPattern: PatternFor = (literal) =>
+    new RegExp(`^${literal}$`, "u");
+
+const ESCAPE_MUTATIONS: MutationCase[] = [
+    {
+        because: "control: the real escape matches its literal",
+        expected: true,
+        judge: () =>
+            hasMatchedExactlyItsLiteral({
+                patternFor: escapedPathPattern,
+                expected: "a+b",
+                candidate: "a+b",
+            }),
+    },
+    {
+        because: "an over-escaped pattern stops matching its own literal",
+        expected: false,
+        judge: () =>
+            hasMatchedExactlyItsLiteral({
+                patternFor: overEscapedPattern,
+                expected: "a+b",
+                candidate: "a+b",
+            }),
+    },
+    {
+        because: "an under-escaped pattern matches a different candidate",
+        expected: false,
+        judge: () =>
+            hasMatchedExactlyItsLiteral({
+                patternFor: unescapedPattern,
+                expected: "a+b",
+                candidate: "aab",
+            }),
+    },
+];
+
+test("escapeRegexPath_WhenTheImplementationIsMutated_IsFalsified", () => {
+    // Act
+    const failed = ESCAPE_MUTATIONS.filter(
+        ({ expected, judge }) => judge() !== expected,
+    ).map(({ because }) => because);
+
+    // Assert
+    assert.deepEqual(failed, []);
 });
 
 test("buildGitleaksConfig anchors files end-to-end and dirs as prefixes", () => {

@@ -2554,7 +2554,7 @@ test("a why-note above the property call suppresses the unnamed-generator lead",
     assert.deepEqual(findings, []);
 });
 
-test("a JavaScript property does not inherit the C# arbitrary or canary rules", () => {
+test("a JavaScript property gets the TypeScript canary rule, not the C# arbitrary rule", () => {
     // Act
     const findings = reviewTestSources([
         {
@@ -2564,7 +2564,272 @@ test("a JavaScript property does not inherit the C# arbitrary or canary rules", 
     ]);
 
     // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.rule),
+        ["property-canary-missing"],
+    );
+    assert.match(findings[0]?.message ?? "", /in this file/u);
+});
+
+/** One node:test source with the given parts, in order. */
+function nodeSource(...parts: string[]): string {
+    return `import { test } from "node:test";\nimport fc from "fast-check";\n\n${parts.join("\n\n")}`;
+}
+
+/** One named fast-check law over a named generator. */
+function fastCheckLawNamed(name: string): string {
+    return `test("${name}", () => {\n    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });\n});`;
+}
+
+/** One canary with a matrix (or none) and a body. */
+function fastCheckCanary({
+    name = "subject_WhenTheImplementationIsMutated_IsFalsified",
+    matrix = [
+        "const MUTATIONS = [",
+        '    { because: "control", expected: true, judge: () => true },',
+        '    { because: "mutant", expected: false, judge: () => false },',
+        "];",
+    ].join("\n"),
+    body = "    const failed = MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(({ because }) => because);",
+}: {
+    name?: string;
+    matrix?: string;
+    body?: string;
+} = {}): string {
+    return `${matrix}\n\ntest("${name}", () => {\n${body}\n    assert.deepEqual(failed, []);\n});`;
+}
+
+/** The missing-canary findings in one source. */
+function missingCanaryFindings(
+    content: string,
+): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "property-canary-missing",
+    );
+}
+
+/** The canary-shape findings in one source. */
+function canaryShapeFindingsOf(
+    content: string,
+): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "property-canary-shape",
+    );
+}
+
+/** The control-row findings in one source. */
+function controlRowFindingsOf(
+    content: string,
+): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "property-canary-control-row",
+    );
+}
+
+test("reports a TypeScript property law with no canary", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+    );
+
+    // Act
+    const findings = missingCanaryFindings(content);
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => [finding.rule, finding.line]),
+        [["property-canary-missing", 4]],
+    );
+});
+
+test("a TypeScript canary covers its law family", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = missingCanaryFindings(content);
+
+    // Assert
     assert.deepEqual(findings, []);
+});
+
+test("a canary for another family does not cover the law", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary({
+            name: "other_WhenTheImplementationIsMutated_IsFalsified",
+        }),
+    );
+
+    // Act
+    const findings = missingCanaryFindings(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("one canary covers every law in its family", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_A_Holds"),
+        fastCheckLawNamed("subject_B_Holds"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = missingCanaryFindings(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a missing canary reports once per family", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_A_Holds"),
+        fastCheckLawNamed("subject_B_Holds"),
+    );
+
+    // Act
+    const findings = missingCanaryFindings(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("the canary family ends at whitespace as well as an underscore", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject does work"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = missingCanaryFindings(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note suppresses the missing canary", () => {
+    // Arrange
+    const content = nodeSource(
+        [
+            "// Why not use property-canary-missing here: the generator domain property asserts no SUT law",
+            fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = missingCanaryFindings(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a TypeScript canary with no mutation matrix", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary({ matrix: "", body: "    const failed = [];" }),
+    );
+
+    // Act
+    const findings = canaryShapeFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /mutation matrix/u);
+});
+
+test("a module-scope matrix shapes the canary", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = canaryShapeFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("an inline matrix shapes the canary", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary({
+            matrix: "",
+            body: '    const failed = [{ because: "control", expected: true, judge: () => true }].filter(({ expected, judge }) => judge() !== expected).map(({ because }) => because);',
+        }),
+    );
+
+    // Act
+    const findings = canaryShapeFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a TypeScript canary matrix with no control row", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary({
+            matrix: [
+                "const MUTATIONS = [",
+                '    { because: "mutant", expected: false, judge: () => false },',
+                "];",
+            ].join("\n"),
+        }),
+    );
+
+    // Act
+    const findings = controlRowFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /control row/u);
+});
+
+test("a TypeScript canary matrix with a control row is silent", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = controlRowFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a computed control verdict is not a literal control row", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary({
+            matrix: [
+                "const MUTATIONS = [",
+                '    { because: "control", expected: verdict, judge: () => true },',
+                "];",
+            ].join("\n"),
+        }),
+    );
+
+    // Act
+    const findings = controlRowFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
 });
 
 test("reports a frozen C# replay literal at its line", () => {
@@ -3839,8 +4104,8 @@ test("stays silent for a canary-named fact outside a property class", () => {
     assert.deepEqual(findings, []);
 });
 
-test("stays silent for a canary-named JavaScript test", () => {
-    // Arrange — the rule is .NET-only; TypeScript has no house property standard.
+test("a canary-named JavaScript test with no matrix reports the TypeScript shape", () => {
+    // Arrange — the TypeScript branch judges the canary shape now.
     const content = [
         'import { it } from "node:test";',
         'import assert from "node:assert/strict";',
@@ -3860,7 +4125,7 @@ test("stays silent for a canary-named JavaScript test", () => {
     });
 
     // Assert
-    assert.deepEqual(findings, []);
+    assert.equal(findings.length, 1);
 });
 
 /** A property class whose matrix rows and clauses the coverage rule reads. */
