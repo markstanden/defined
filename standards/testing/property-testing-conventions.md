@@ -11,7 +11,7 @@ already names it.
 | ---- | ----------------------------------------------------------- | ------------ | -------------- | ----------------------------------------------------------------------------------------------- |
 | PT1  | Strongest law the contract supports                         | P1           | TS1            | review                                                                                          |
 | PT2  | Oracle independent of the implementation                    | P4           | TS1            | review                                                                                          |
-| PT3  | One law per test                                            | P2           | TS2            | `compound-assertion` (C#); `property-one-law` (TS, planned)                                     |
+| PT3  | One law per test                                            | P2           | TS2            | `compound-assertion` (C#); `property-one-law` (TS)                                              |
 | PT4  | The law must be able to fail                                | P3           | TS7            | `property-canary-missing`                                                                       |
 | PT5  | Valid inputs by construction                                | P5           | TS3            | `unregistered-property-arbitrary` / `unnamed-property-generator` (naming only; validity review) |
 | PT6  | Name the generator and state its domain                     | —            | TS5            | same as PT5                                                                                     |
@@ -50,15 +50,15 @@ already names it.
 
 ## Enforcement status
 
-- **Shipped gate rules**: `compound-assertion` (C#), `property-canary-missing`,
-  `property-canary-shape`, `property-canary-control-row`,
-  `property-canary-clause-coverage`, `property-clause-name`,
-  `property-trigger-unmet`, `misplaced-property`,
+- **Shipped gate rules**: `compound-assertion` (C#), `property-one-law` (TS),
+  `property-canary-missing`, `property-canary-shape`,
+  `property-canary-control-row`, `property-canary-clause-coverage`,
+  `property-clause-name`, `property-trigger-unmet`, `misplaced-property`,
   `unregistered-property-arbitrary`, `unnamed-property-generator` and
   `unrouted-property-seed`.
-- **Planned, TypeScript first**: `property-one-law`,
-  `property-sampling-missing` and `property-docblock`. C# docblocks stay
-  review-only until the d365i suite is swept, so its next pin bump stays green.
+- **Planned, TypeScript first**: `property-sampling-missing` and
+  `property-docblock`. C# docblocks stay review-only until the d365i suite is
+  swept, so its next pin bump stays green.
 - **Review-only**: law strength and oracle independence (PT1–PT2), the promoted
   example (PT9), the performance half of PT13, the validity half of PT5–PT6, and
   PT16–PT17. No gate rule can see whether a law is the strongest one or whether

@@ -241,6 +241,7 @@ export const SUPPRESSIBLE_RULES = [
     "misplaced-property",
     "unregistered-property-arbitrary",
     "unnamed-property-generator",
+    "property-one-law",
     "property-trigger-unmet",
 ] as const;
 
@@ -1540,6 +1541,42 @@ function unnamedGeneratorFindings({
                     ];
                 },
             );
+        },
+    );
+}
+
+/**
+ * Property tests that state more than one law. Two `fc.assert` calls in one
+ * declaration share a test name, so a failure cannot say which contract broke;
+ * each law belongs in its own test. One finding per declaration, at the
+ * declaration's line, with a why-note above it as the escape.
+ */
+function oneLawFindings({
+    source,
+    entries,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-one-law";
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            if (declaration.property !== true || suppressed.has(rule)) {
+                return [];
+            }
+            const body = declaration.maskedBody ?? "";
+            const count = [...body.matchAll(FAST_CHECK_ASSERT)].length;
+            if (count <= 1) {
+                return [];
+            }
+            return [
+                {
+                    rule,
+                    file: source.path,
+                    line: declaration.line,
+                    message: `test "${declaration.name}" holds ${count} fast-check laws: split it so one test states one law, or add a why-note`,
+                },
+            ];
         },
     );
 }
@@ -3247,6 +3284,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...misplacedPropertyFindings({ source, entries }),
         ...unregisteredArbitraryFindings({ source, masked, entries }),
         ...unnamedGeneratorFindings({ source, entries }),
+        ...oneLawFindings({ source, entries }),
         ...clauseNameFindings({ source, masked, entries }),
         ...typeScriptClauseNameFindings({ source, masked, entries }),
         ...canaryClauseCoverageFindings({ source, masked, entries }),

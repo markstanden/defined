@@ -104,6 +104,7 @@ why-note (see Suppression).
 | `misplaced-property`              | a property law outside its law file: a C# `[Property]` in a class not named `<Subject>PropertyTests`, or a TypeScript/JavaScript fast-check law in a file not named `<module>.property.test.<ext>`. Laws and named examples are the pair, so the law belongs beside the examples.                                                                                                                                                                                  |
 | `unregistered-property-arbitrary` | a law that registers no `Arbitrary` at the method or its class, builds its generator in the body (`Prop.ForAll`), or inherits an assembly-level `Properties` registration: FsCheck's invented inputs are not the documented domain.                                                                                                                                                                                                                                |
 | `unnamed-property-generator`      | a fast-check law's `fc.property`/`fc.asyncProperty` takes an inline `fc.*` generator as its first argument instead of a named generator: the documented domain is hidden in the law. A generator wrapped in another call or a non-literal generator is unread; a why-note records a deliberate one-primitive case.                                                                                                                                                 |
+| `property-one-law`                | more than one `fc.assert` in one TypeScript test declaration: two laws share a test name, so a failure cannot say which contract broke. Split the declaration, or put a why-note above it recording a test whose asserts are one contract.                                                                                                                                                                                                                         |
 | `property-trigger-unmet`          | a parameterised declaration has four or more static data rows, no `fc.assert`/`fast-check`/`[Property]` marker anywhere in the file, and no why-note beside the table: convert the rows to a property, or record why they are distinct cases. A computed or dynamic table is unread; a loop table reports at its loop line.                                                                                                                                        |
 
 A determinism rule is legitimate when the effect is the subject: a clock
@@ -222,6 +223,10 @@ grammar. A defect has no escape even though the note parses.
   `fc.property`/`fc.asyncProperty`. A generator wrapped in another call
   (`resolve(fc.integer())`) or a non-literal generator is unread; a named
   generator, including a local one, is silent.
+- `property-one-law` counts `fc.assert` calls in a property declaration's
+  masked body. An alias, a bare `fc.assert` outside a property declaration, or
+  a law in a module-scope helper is unread; a why-note above the declaration
+  records a deliberate multi-assert test.
 - The property rules read one file at a time: a class split across files
   (`partial`), a twin example file in another folder and a ledger replayed
   elsewhere are judged only from the file named. A class head the lexical

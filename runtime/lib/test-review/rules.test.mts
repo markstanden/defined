@@ -2554,6 +2554,100 @@ test("a why-note above the property call suppresses the unnamed-generator lead",
     assert.deepEqual(findings, []);
 });
 
+/** `count` fast-check laws inside one node:test declaration. */
+function oneLawBody(count: number): string {
+    const law =
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });";
+    return declaredBody(Array.from({ length: count }, () => law).join("\n"));
+}
+
+/** The one-law findings one source reports. */
+function oneLawFindingsOf({
+    path,
+    content,
+}: {
+    path: string;
+    content: string;
+}): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path, content }]).filter(
+        (finding) => finding.rule === "property-one-law",
+    );
+}
+
+test("reports two fast-check laws in one test declaration", () => {
+    // Act
+    const [finding] = oneLawFindingsOf({
+        path: "a.test.ts",
+        content: oneLawBody(2),
+    });
+
+    // Assert
+    assert.equal(finding?.rule, "property-one-law");
+    assert.equal(finding?.line, 2);
+    assert.match(finding?.message ?? "", /2 fast-check laws/u);
+});
+
+test("reports one finding for three fast-check laws, not one per extra law", () => {
+    // Act
+    const findings = oneLawFindingsOf({
+        path: "a.test.ts",
+        content: oneLawBody(3),
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("stays silent at the one-law boundary", () => {
+    // Act
+    const findings = oneLawFindingsOf({
+        path: "a.test.ts",
+        content: oneLawBody(1),
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent when separate tests each state one law", () => {
+    // Arrange
+    const law =
+        "    fc.assert(fc.property(fc.integer(), (value) => value >= 0), { seed: PROPERTY_SEED });";
+    const content = [
+        'import { test } from "node:test";',
+        'test("first", () => {',
+        law,
+        "});",
+        'test("second", () => {',
+        law,
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = oneLawFindingsOf({ path: "a.test.ts", content });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note above the declaration suppresses the one-law finding", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "// Why use property-one-law here: the precondition and the law are one contract",
+        'test("case", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value >= 0), { seed: PROPERTY_SEED });",
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = oneLawFindingsOf({ path: "a.test.ts", content });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("a JavaScript property gets the TypeScript canary rule, not the C# arbitrary rule", () => {
     // Act
     const findings = reviewTestSources([
