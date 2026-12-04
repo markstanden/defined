@@ -132,7 +132,7 @@ test("identityHash ignores the order its parts were inserted", () => {
     const parts = fc.dictionary(
         fc.constantFrom("tool", "config", "ignore", "env", "plugin", "engine"),
         fc.string({ maxLength: 12 }),
-        { minKeys: 2, maxKeys: 6 },
+        { minKeys: 0, maxKeys: 6 },
     );
 
     // Act & Assert

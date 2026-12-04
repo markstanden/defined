@@ -721,6 +721,10 @@ const METACHARS = [
     "B",
     "0",
     "é",
+    "\n",
+    "\t",
+    "\u0000",
+    "\u00a0",
 ];
 const escapedPathArbitrary = fc
     .array(fc.constantFrom(...METACHARS), { maxLength: 40 })
