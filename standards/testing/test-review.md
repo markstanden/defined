@@ -132,8 +132,8 @@ oracle independence, boundary and null/whitespace coverage, parameterisation and
 shared-setup decisions, test naming, AND/WITH reading, property-test
 judgement, coverage interpretation and the report shape. Those belong to the
 review skills and `UNIT_TESTS.md`. The creation shape for a property — law,
-generator, shrinker, fresh seed, per-class ledger, canary and promoted example
-— is [`property-testing.md`](property-testing.md) for C#/FsCheck and
+generator, shrinker, seed, canary and promoted example — is
+[`property-testing.md`](property-testing.md) for C#/FsCheck and
 [`property-testing-typescript.md`](property-testing-typescript.md) for
 TypeScript/fast-check. A missing shrinker and an
 unrecorded failing seed are review-only: no gate rule can see them. The gate

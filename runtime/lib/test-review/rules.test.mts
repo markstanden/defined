@@ -2380,6 +2380,8 @@ test("stays silent when the property seed is not a literal", () => {
         integerProperty(", { seed: PROPERTY_SEED }"),
         integerProperty(", options"),
         integerProperty(", { numRuns: 20, ...options }"),
+        integerProperty(', { "seed": 20261129 }'),
+        integerProperty(", { [key]: 20 }"),
         declaredBody("    fc.sample(fc.integer(), { seed: 42 });"),
         declaredBody("    const options = { seed: 42 };"),
     ];
@@ -2435,6 +2437,20 @@ test("the missing-seed finding names the test and the route", () => {
     // Assert
     assert.match(finding?.message ?? "", /test "case"/u);
     assert.match(finding?.message ?? "", /seed: PROPERTY_SEED/u);
+});
+
+test("stays silent for a bare fc.assert outside a property declaration", () => {
+    // Arrange — no fc.property in the body, so the declaration is not a law.
+    const content = declaredBody("    fc.assert(property);");
+
+    // Act
+    const findings = propertySeedFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
 });
 
 /** One fast-check law over the given generator expression. */
