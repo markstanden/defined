@@ -502,6 +502,9 @@ property. Surface it to the owner; do not let a generated test settle it.
   `{ seed: PROPERTY_SEED }` and the channel helper are silent.
 - `unnamed-property-generator` reports an inline `fc.*` generator in the first
   argument of `fc.property`/`fc.asyncProperty`; a named generator is silent.
+- `property-one-law` reports a TypeScript law declaration with more than one
+  `fc.assert`; a why-note above the declaration records a deliberate
+  multi-assert test.
 - `property-canary-missing` reports a TypeScript law family with no canary in
   the same file; `property-canary-shape` reports a TypeScript canary with no
   mutation matrix; `property-canary-control-row` reports a matrix with no
