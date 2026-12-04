@@ -2832,6 +2832,66 @@ test("a computed control verdict is not a literal control row", () => {
     assert.equal(findings.length, 1);
 });
 
+test("a canary naming a computed const does not borrow a later matrix", () => {
+    // Arrange — `failed` is computed; the later `OTHER` array is not its matrix.
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary({
+            matrix: "",
+            body: "    const failed = buildMutations();",
+        }),
+        'const OTHER = [{ because: "control", expected: true, judge: () => true }];',
+    );
+
+    // Act
+    const findings = canaryShapeFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("a why-note suppresses the TypeScript canary shape", () => {
+    // Arrange
+    const canary = fastCheckCanary({
+        matrix: "",
+        body: "    const failed = [];",
+    });
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        `// Why not use property-canary-shape here: the canary is a single-case probe\n${canary.trimStart()}`,
+    );
+
+    // Act
+    const findings = canaryShapeFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note suppresses the TypeScript control-row lead", () => {
+    // Arrange
+    const canary = fastCheckCanary({
+        matrix: [
+            "const MUTATIONS = [",
+            '    { because: "mutant", expected: false, judge: () => false },',
+            "];",
+        ].join("\n"),
+    });
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        canary.replace(
+            '\ntest("subject_When',
+            '\n// Why not use property-canary-control-row here: the matrix deliberately has no control\ntest("subject_When',
+        ),
+    );
+
+    // Act
+    const findings = controlRowFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("reports a frozen C# replay literal at its line", () => {
     // Arrange
     const path = "MathTests.cs";

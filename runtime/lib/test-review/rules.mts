@@ -1146,8 +1146,8 @@ function typeScriptMatrix({
             continue;
         }
         const after = (match.index ?? 0) + match[0].length;
-        const open = masked.indexOf("[", after);
-        if (open === -1) {
+        const open = skipSpaces({ raw: masked, from: after });
+        if (masked[open] !== "[") {
             continue;
         }
         const close = matchingSquare(masked, open);
