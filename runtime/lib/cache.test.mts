@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import fc from "fast-check";
 
+import { PROPERTY_SEED } from "./property-seed.mts";
 import {
     createFileCache,
     hashFile,
@@ -98,6 +99,7 @@ test("identityHash ignores the order its parts were inserted", () => {
             // Assert
             return forward === reversed;
         }),
+        { seed: PROPERTY_SEED },
     );
 });
 

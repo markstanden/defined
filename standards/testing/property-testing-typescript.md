@@ -50,21 +50,21 @@ The generated value is the arrangement. That is why the readable law has no
 
 ## The rules
 
-| Rule | What it asks                                                                                   |
-| ---- | ---------------------------------------------------------------------------------------------- |
-| TS1  | State a law the documented contract makes, not one inferred from the implementation.           |
-| TS2  | One law per test, and one `fc.assert` per test.                                                |
-| TS3  | Build the valid generator from the documented viable set; keep an invalid generator separate.  |
-| TS4  | Prove the generator reaches the documented boundaries with a sampling test.                    |
-| TS5  | Name the generator at module scope so the domain is visible.                                   |
-| TS6  | Name a shared clause `is*`, `has*` or `composesToIdentity*`, qualified by the recovering step. |
-| TS7  | Write a canary matrix with the control row first, one mutant per clause.                       |
-| TS8  | Route every assert through the package seed channel; a numeric seed literal is a finding.      |
-| TS9  | Promote the shrunk counterexample to a named example and record the seed in the ledger.        |
-| TS10 | Keep the readable examples beside the law for the cases a reader scans.                        |
-| TS11 | Leave a why-not note when a trigger fires and a property is not the instrument.                |
-| TS12 | Keep the law pure and fast; inject effects and never sleep or touch the network.               |
-| TS13 | Docblock the law, the clause, the generator and each canary mutant.                            |
+| Rule | What it asks                                                                                           |
+| ---- | ------------------------------------------------------------------------------------------------------ |
+| TS1  | State a law the documented contract makes, not one inferred from the implementation.                   |
+| TS2  | One law per test, and one `fc.assert` per test.                                                        |
+| TS3  | Build the valid generator from the documented viable set; keep an invalid generator separate.          |
+| TS4  | Prove the generator reaches the documented boundaries with a sampling test.                            |
+| TS5  | Name the generator at module scope so the domain is visible.                                           |
+| TS6  | Name a shared clause `is*`, `has*` or `composesToIdentity*`, qualified by the recovering step.         |
+| TS7  | Write a canary matrix with the control row first, one mutant per clause.                               |
+| TS8  | Route every assert through the package seed channel; a missing seed or a numeric literal is a finding. |
+| TS9  | Promote the shrunk counterexample to a named example and record the seed in the ledger.                |
+| TS10 | Keep the readable examples beside the law for the cases a reader scans.                                |
+| TS11 | Leave a why-not note when a trigger fires and a property is not the instrument.                        |
+| TS12 | Keep the law pure and fast; inject effects and never sleep or touch the network.                       |
+| TS13 | Docblock the law, the clause, the generator and each canary mutant.                                    |
 
 ## The law
 
@@ -241,9 +241,10 @@ fc.configureGlobal({ seed: PROPERTY_SEED });
   `1.5`. Only a non-negative integer is an override.
 - Log the seed with `console.error`, never stdout: the gate's stdout contract
   stays clean, and the seed is still in the job log.
-- A numeric seed literal is `unrouted-property-seed`'s finding. Replay the
-  printed seed locally with `PROPERTY_SEED=<seed>` instead of freezing the
-  file.
+- `unrouted-property-seed` reports an `fc.assert` with no readable `seed`
+  option, and a numeric seed literal. Route it with
+  `{ seed: PROPERTY_SEED }`; a non-literal options value, a spread or a
+  computed key is unread.
 - The channel is not a deliverable of its own. A seed channel with no property
   is not a test; when the contract is a list of cases, leave the why-not note
   instead of building one.
@@ -440,10 +441,12 @@ property. Surface it to the owner; do not let a generated test settle it.
 - The marked snippets above are guarded by
   `runtime/lib/property-testing-typescript-snippets.test.mts`: a marked block
   that drifts from its shipping test fails the gate.
-- `unrouted-property-seed` reports a numeric fast-check seed literal on every
-  gate surface (`verify`, `comply` and `scan`); `{ seed: PROPERTY_SEED }` and
-  the channel helper are silent. The missing-option half and the canary,
-  clause and trigger rules are landing rule by rule; until a rule lists
-  TypeScript here, the reviewer holds the whole shape.
+- `unrouted-property-seed` reports a missing seed or a numeric fast-check seed
+  literal on every gate surface (`verify`, `comply` and `scan`);
+  `{ seed: PROPERTY_SEED }` and the channel helper are silent.
+- `unnamed-property-generator` reports an inline `fc.*` generator in the first
+  argument of `fc.property`/`fc.asyncProperty`; a named generator is silent.
+- The canary, clause and trigger rules are landing rule by rule; until a rule
+  lists TypeScript here, the reviewer holds the whole shape.
 - `fc.assert` contains `assert(`, so it counts as an assertion for
   `no-assertions`; no exemption is needed for a property test.

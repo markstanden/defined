@@ -8,6 +8,7 @@ import { dirname } from "node:path";
 import { afterEach, test } from "node:test";
 import fc from "fast-check";
 
+import { PROPERTY_SEED } from "../lib/property-seed.mts";
 import { filterTofuFiles, runTofuStep, tfDirectories } from "./tofu.mts";
 import { cleanupTempDirs, fakeRunner, makeTempDir } from "../test-helpers.mts";
 
@@ -102,6 +103,7 @@ test("tfDirectories covers every module file's directory", () => {
                 return dirs.some((entry) => coversDir(entry, dir));
             });
         }),
+        { seed: PROPERTY_SEED },
     );
 });
 
@@ -121,6 +123,7 @@ test("tfDirectories returns no directory that contains another", () => {
                 ),
             );
         }),
+        { seed: PROPERTY_SEED },
     );
 });
 
@@ -138,6 +141,7 @@ test("tfDirectories returns its directories in ascending codepoint order", () =>
                 (dir, index) => index === 0 || dirs[index - 1]! < dir,
             );
         }),
+        { seed: PROPERTY_SEED },
     );
 });
 
@@ -156,6 +160,7 @@ test("tfDirectories is independent of the file list order", () => {
             // Assert
             return forward.join("\n") === backward.join("\n");
         }),
+        { seed: PROPERTY_SEED },
     );
 });
 

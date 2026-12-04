@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import fc from "fast-check";
 
+import { PROPERTY_SEED } from "./property-seed.mts";
 import {
     BLOCK_END,
     BLOCK_START,
@@ -225,6 +226,7 @@ test("a rewrite replaces only the marked span and stays idempotent", async () =>
                 await rm(root, { recursive: true, force: true });
             }
         }),
+        { seed: PROPERTY_SEED },
     );
 });
 

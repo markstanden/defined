@@ -497,6 +497,36 @@ function argumentList(
 /** An `it.each` table with no rows: the runner executes zero cases. */
 const EMPTY_TABLE = /^\(\s*\[\s*\]\s*\)$/u;
 
+/** A fast-check assertion whose argument is a fast-check property. */
+const FAST_CHECK_ASSERT_CALL = /\bfc\.assert\s*\(/gu;
+const FAST_CHECK_PROPERTY_CALL = /\bfc\.(?:property|asyncProperty)\s*\(/u;
+
+/**
+ * Whether a masked body asserts a fast-check property: `fc.assert(` wrapping
+ * `fc.property(` or `fc.asyncProperty(`. A literal quoted in a string or a
+ * comment is blank in the mask, so data cannot mark a test as a property.
+ */
+function isFastCheckProperty(body: string | null): boolean {
+    if (body === null) {
+        return false;
+    }
+    return [...body.matchAll(FAST_CHECK_ASSERT_CALL)].some((call) => {
+        const open = (call.index ?? 0) + call[0].length - 1;
+        const close = bracketEnd(body, open);
+        return (
+            close !== null &&
+            FAST_CHECK_PROPERTY_CALL.test(body.slice(open + 1, close - 1))
+        );
+    });
+}
+
+/** The `property` marker for a fast-check law, or an empty spread. */
+function fastCheckPropertyFlag(
+    body: string | null,
+): Pick<TestDeclaration, "property"> {
+    return isFastCheckProperty(body) ? { property: true } : {};
+}
+
 /**
  * Read every JavaScript/TypeScript test declaration in one source.
  *
@@ -554,6 +584,7 @@ function scanJavaScriptDeclarations({
             ...(list.table !== null && EMPTY_TABLE.test(list.table)
                 ? { dataSourceMissing: true }
                 : {}),
+            ...fastCheckPropertyFlag(maskedBody),
             body,
             maskedBody,
             bodyLine,

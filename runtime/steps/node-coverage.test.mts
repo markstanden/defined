@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import fc from "fast-check";
 
+import { PROPERTY_SEED } from "../lib/property-seed.mts";
 import type { CommandResult } from "../../lib/proc.mts";
 import {
     checkMinimums,
@@ -490,7 +491,7 @@ test("checkMinimums agrees with the exact ratio at every boundary", () => {
             // Assert
             return result.pass === hit * 100 >= minimum * found;
         }),
-        { numRuns: 500 },
+        { seed: PROPERTY_SEED, numRuns: 500 },
     );
 });
 
@@ -530,6 +531,7 @@ test("a failure message never displays the minimum it failed", () => {
             );
             return result.pass === false && shown < minimum;
         }),
+        { seed: PROPERTY_SEED },
     );
 });
 

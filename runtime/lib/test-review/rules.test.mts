@@ -2377,7 +2377,9 @@ test("stays silent when the property seed is not a literal", () => {
     const contents = [
         integerProperty(", { seed: runnerSeed }"),
         integerProperty(", { seed: resolveSeed() }"),
-        integerProperty(""),
+        integerProperty(", { seed: PROPERTY_SEED }"),
+        integerProperty(", options"),
+        integerProperty(", { numRuns: 20, ...options }"),
         declaredBody("    fc.sample(fc.integer(), { seed: 42 });"),
         declaredBody("    const options = { seed: 42 };"),
     ];
@@ -2392,6 +2394,161 @@ test("stays silent when the property seed is not a literal", () => {
         found,
         contents.map(() => []),
     );
+});
+
+test("reports an fc.assert with no seed option", () => {
+    // Arrange
+    const contents = [
+        integerProperty(""),
+        integerProperty(", { numRuns: 20 }"),
+        integerProperty(", {}"),
+        declaredBody(
+            [
+                "    fc.assert(",
+                "        fc.property(fc.integer(), (value) => value === value),",
+                "    );",
+            ].join("\n"),
+        ),
+    ];
+
+    // Act
+    const found = contents.map((content) =>
+        propertySeedFindingsOf({ path: "a.test.ts", content }).map(
+            (finding) => [finding.rule, finding.line],
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => [["unrouted-property-seed", 3]]),
+    );
+});
+
+test("the missing-seed finding names the test and the route", () => {
+    // Act
+    const [finding] = propertySeedFindingsOf({
+        path: "a.test.ts",
+        content: integerProperty(""),
+    });
+
+    // Assert
+    assert.match(finding?.message ?? "", /test "case"/u);
+    assert.match(finding?.message ?? "", /seed: PROPERTY_SEED/u);
+});
+
+/** One fast-check law over the given generator expression. */
+function fastCheckLaw({
+    factory = "fc.property",
+    generator = "fc.integer()",
+}: {
+    factory?: string;
+    generator?: string;
+} = {}): string {
+    return declaredBody(
+        `    fc.assert(${factory}(${generator}, (value) => value === value), { seed: PROPERTY_SEED });`,
+    );
+}
+
+/** The unnamed-generator findings one source reports. */
+function unnamedGeneratorFindingsOf({
+    path,
+    content,
+}: {
+    path: string;
+    content: string;
+}): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path, content }]).filter(
+        (finding) => finding.rule === "unnamed-property-generator",
+    );
+}
+
+test("reports an inline fast-check generator in a property law", () => {
+    // Arrange
+    const contents = [
+        fastCheckLaw(),
+        fastCheckLaw({ factory: "fc.asyncProperty", generator: "fc.string()" }),
+        fastCheckLaw({
+            generator: 'fc.oneof(sourceArbitrary, fc.constant(""))',
+        }),
+    ];
+
+    // Act
+    const found = contents.map((content) =>
+        unnamedGeneratorFindingsOf({ path: "a.test.ts", content }).map(
+            (finding) => [finding.rule, finding.line],
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => [["unnamed-property-generator", 3]]),
+    );
+});
+
+test("stays silent for a named fast-check generator", () => {
+    // Arrange
+    const contents = [
+        fastCheckLaw({ generator: "sourceArbitrary" }),
+        fastCheckLaw({ generator: "sourceArbitrary()" }),
+        fastCheckLaw({ generator: "resolveArbitrary(fc.integer())" }),
+        declaredBody("    fc.sample(fc.integer(), { seed: PROPERTY_SEED });"),
+    ];
+
+    // Act
+    const found = contents.map((content) =>
+        unnamedGeneratorFindingsOf({ path: "a.test.ts", content }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("the inline-generator finding names the generator", () => {
+    // Act
+    const [finding] = unnamedGeneratorFindingsOf({
+        path: "a.test.ts",
+        content: fastCheckLaw({ generator: "fc.integer()" }),
+    });
+
+    // Assert
+    assert.match(finding?.message ?? "", /fc\.integer/u);
+});
+
+test("a why-note above the property call suppresses the unnamed-generator lead", () => {
+    // Arrange
+    const content = declaredBody(
+        [
+            "    // Why use unnamed-property-generator here: the one-primitive domain is the contract",
+            "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = unnamedGeneratorFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a JavaScript property does not inherit the C# arbitrary or canary rules", () => {
+    // Act
+    const findings = reviewTestSources([
+        {
+            path: "a.test.ts",
+            content: fastCheckLaw({ generator: "sourceArbitrary" }),
+        },
+    ]);
+
+    // Assert
+    assert.deepEqual(findings, []);
 });
 
 test("reports a frozen C# replay literal at its line", () => {
@@ -2486,6 +2643,13 @@ test("a why-note suppresses the property-seed lead above its declaration", () =>
             content: notedTest(
                 "// Why use unrouted-property-seed here: the replay pins the reported counterexample",
                 "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: 20261129 });",
+            ),
+        },
+        {
+            path: "a.test.ts",
+            content: notedTest(
+                "// Why use unrouted-property-seed here: the framework's own smoke property is not a law",
+                "    fc.assert(fc.property(fc.integer(), (value) => value === value));",
             ),
         },
         {

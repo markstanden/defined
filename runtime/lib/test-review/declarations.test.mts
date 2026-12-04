@@ -166,6 +166,89 @@ test("scanTestDeclarations leaves the body null when a semicolon precedes the br
     assert.equal(declaration?.bodyLine, 2);
 });
 
+test("scanTestDeclarations marks a fast-check property law", () => {
+    // Arrange
+    const content = `import { test } from "node:test";
+test("law", () => {
+    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });
+});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.property, true);
+});
+
+test("scanTestDeclarations marks an async fast-check property law", () => {
+    // Arrange
+    const content = `import { test } from "node:test";
+test("law", () => {
+    fc.assert(fc.asyncProperty(sourceArbitrary, async (value) => value === value), { seed: PROPERTY_SEED });
+});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.property, true);
+});
+
+test("scanTestDeclarations leaves an example test unmarked", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it("works", () => {\n    expect(1).toBe(1);\n});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.property, undefined);
+});
+
+test("scanTestDeclarations does not mark a bare fc.assert", () => {
+    // Arrange
+    const content = `import { test } from "node:test";
+test("asserts a prepared property", () => {
+    fc.assert(property, { seed: PROPERTY_SEED });
+});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.property, undefined);
+});
+
+test("scanTestDeclarations ignores a quoted fast-check property", () => {
+    // Arrange
+    const content = `import { test } from "node:test";
+test("quotes its shape", () => {
+    const quoted = "fc.assert(fc.property(sourceArbitrary, () => true));";
+    expect(quoted).toBeTruthy();
+});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.property, undefined);
+});
+
 test("scanTestDeclarations skips declarations with no title", () => {
     // Arrange
     const heads = [

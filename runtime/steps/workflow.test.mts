@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import fc from "fast-check";
 
+import { PROPERTY_SEED } from "../lib/property-seed.mts";
 import {
     buildGitleaksConfig,
     escapeRegexPath,
@@ -700,38 +701,38 @@ test("escapeRegexPath escapes regex metacharacters", () => {
     assert.deepEqual(escaped, ["src/App\\.Core/bin/", "\\.env", "a\\+b"]);
 });
 
-test("an escaped path is a regex matching exactly that literal", () => {
-    // Metacharacter-heavy strings: the property walks the long tail the three
-    // literal cases above cannot enumerate.
-    // Arrange
-    const METACHARS = [
-        ".",
-        "*",
-        "+",
-        "?",
-        "^",
-        "$",
-        "{",
-        "}",
-        "(",
-        ")",
-        "|",
-        "[",
-        "]",
-        "\\",
-        "/",
-        "a",
-        "B",
-        "0",
-        "é",
-    ];
-    const path = fc
-        .array(fc.constantFrom(...METACHARS), { maxLength: 40 })
-        .map((chars) => chars.join(""));
+const METACHARS = [
+    ".",
+    "*",
+    "+",
+    "?",
+    "^",
+    "$",
+    "{",
+    "}",
+    "(",
+    ")",
+    "|",
+    "[",
+    "]",
+    "\\",
+    "/",
+    "a",
+    "B",
+    "0",
+    "é",
+];
+const escapedPathArbitrary = fc
+    .array(fc.constantFrom(...METACHARS), { maxLength: 40 })
+    .map((chars) => chars.join(""));
+const escapedPathPair = fc.tuple(escapedPathArbitrary, escapedPathArbitrary);
 
+test("an escaped path is a regex matching exactly that literal", () => {
+    // The property walks the metacharacter long tail the three literal cases
+    // above cannot enumerate.
     // Act & Assert
     fc.assert(
-        fc.property(fc.tuple(path, path), ([expected, candidate]) => {
+        fc.property(escapedPathPair, ([expected, candidate]) => {
             // Act
             const pattern = new RegExp(`^${escapeRegexPath(expected)}$`, "u");
 
@@ -743,6 +744,7 @@ test("an escaped path is a regex matching exactly that literal", () => {
                 pattern.test(candidate) === (candidate === expected)
             );
         }),
+        { seed: PROPERTY_SEED },
     );
 });
 

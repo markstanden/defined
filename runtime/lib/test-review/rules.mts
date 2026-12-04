@@ -240,6 +240,7 @@ export const SUPPRESSIBLE_RULES = [
     "property-clause-name",
     "misplaced-property",
     "unregistered-property-arbitrary",
+    "unnamed-property-generator",
 ] as const;
 
 /** The Bucket C intent lead ids the engine never emits; a note naming one is inert. */
@@ -597,7 +598,7 @@ const REPLAY_ASSIGNMENT = /\bReplay\s*=/gu;
 interface PropertySeedMatch {
     /** Offset of the seed, replay value or assignment in the masked source. */
     readonly index: number;
-    readonly kind: "seed" | "frozen-replay" | "even-gamma";
+    readonly kind: "seed" | "missing" | "frozen-replay" | "even-gamma";
     /** The matched text as written. */
     readonly evidence: string;
     /** The even gamma, when the match is a gamma fault. */
@@ -661,6 +662,47 @@ function fastCheckSeedMatches({
                 };
             });
         });
+    });
+}
+
+/**
+ * An `fc.assert` whose options argument is readable and carries no `seed` key.
+ * A missing options argument is a missing seed. A non-literal options value, a
+ * spread or a computed key is unread, so the rule stays silent rather than
+ * guess; a quoted or shorthand `seed` key is read from the raw slice because
+ * the mask blanks string keys.
+ */
+function fastCheckMissingSeedMatches({
+    masked,
+    raw,
+}: {
+    masked: string;
+    raw: string;
+}): PropertySeedMatch[] {
+    return [...masked.matchAll(FAST_CHECK_ASSERT)].flatMap((call) => {
+        const index = call.index ?? 0;
+        const open = index + call[0].length - 1;
+        const close = matchingClose(masked, open);
+        const slices = argumentSlices(masked.slice(open + 1, close));
+        const used = slices.filter(({ text }) => text.trim() !== "");
+        const evidence = raw.slice(index, index + call[0].length);
+        const options = used[1];
+        if (options === undefined) {
+            return [{ index, kind: "missing" as const, evidence }];
+        }
+        const text = options.text.trim();
+        if (!text.startsWith("{")) {
+            return [];
+        }
+        if (/\.\.\.|\[/u.test(text)) {
+            return [];
+        }
+        const start = open + 1 + options.start;
+        const rawOptions = raw.slice(start, start + options.text.length);
+        if (/\bseed\b/u.test(text) || /\bseed\b/u.test(rawOptions)) {
+            return [];
+        }
+        return [{ index, kind: "missing" as const, evidence }];
     });
 }
 
@@ -885,6 +927,10 @@ function propertySeedMessage(
         const test = testName === null ? "" : ` in test "${testName}"`;
         return `literal fast-check seed "${match.evidence}"${test}: a pinned seed freezes the run; replay the printed seed locally and promote the counterexample`;
     }
+    if (match.kind === "missing") {
+        const test = testName === null ? "" : ` in test "${testName}"`;
+        return `fast-check assert has no seed option${test}: route it through the property seed channel with { seed: PROPERTY_SEED }`;
+    }
     if (match.kind === "even-gamma") {
         return `FsCheck replay "${match.evidence}" has an even gamma (${match.gamma}): FsCheck requires an odd gamma and crashes the test host`;
     }
@@ -911,7 +957,10 @@ function propertySeedFindings({
     const matches = [
         ...(source.path.endsWith(".cs")
             ? []
-            : fastCheckSeedMatches({ masked, raw })),
+            : [
+                  ...fastCheckSeedMatches({ masked, raw }),
+                  ...fastCheckMissingSeedMatches({ masked, raw }),
+              ]),
         ...(source.path.endsWith(".cs") ? replayMatches({ masked, raw }) : []),
     ];
     return matches.flatMap((match): TestHygieneFinding[] => {
@@ -919,6 +968,9 @@ function propertySeedFindings({
         const owner = entries.find(({ declaration }) =>
             bodyCovers(declaration, line),
         );
+        if (match.kind === "missing" && owner?.declaration.property !== true) {
+            return [];
+        }
         const suppressed =
             owner?.suppressed.has(rule) === true ||
             readSuppressions({
@@ -973,6 +1025,9 @@ function canaryFindings({
     source: TestReviewSource;
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
+    if (!source.path.endsWith(".cs")) {
+        return [];
+    }
     const canaried = new Set<string>();
     for (const { declaration } of entries) {
         if (declaration.name.endsWith(CANARY_SUFFIX)) {
@@ -1106,12 +1161,25 @@ function registersArbitrary(declaration: TestDeclaration): boolean {
 const INLINE_GENERATOR = /\bProp\s*\.\s*ForAll\s*\(/u;
 
 /**
- * Laws that do not register their generator at the method. FsCheck's invented
- * inputs are not the documented domain, and a body-built generator hides the
- * domain from the reader; the classic inline shape reports once, as the
- * unregistered arbitrary, so one root cause is one finding.
+ * Property laws that do not register their generator at the method. This is the
+ * C# FsCheck shape; the TypeScript analogue is `unnamed-property-generator`.
+ * Scoped to .cs until the TypeScript property rules land.
  */
-function unregisteredArbitraryFindings({
+function unregisteredArbitraryFindings(
+    args: Parameters<typeof dotNetArbitraryFindings>[0],
+): TestHygieneFinding[] {
+    return args.source.path.endsWith(".cs")
+        ? dotNetArbitraryFindings(args)
+        : [];
+}
+
+/**
+ * C# laws that do not register their generator at the method. FsCheck's
+ * invented inputs are not the documented domain, and a body-built generator
+ * hides the domain from the reader; the classic inline shape reports once, as
+ * the unregistered arbitrary, so one root cause is one finding.
+ */
+function dotNetArbitraryFindings({
     source,
     masked,
     entries,
@@ -1166,6 +1234,74 @@ function unregisteredArbitraryFindings({
         });
     }
     return findings;
+}
+
+/** A fast-check property call whose first argument is an inline generator. */
+const FAST_CHECK_PROPERTY_CALL = /\bfc\.(?:property|asyncProperty)\s*\(/gu;
+const INLINE_FAST_CHECK_GENERATOR = /^\s*(fc\.[A-Za-z_$][\w$]*)\s*\(/u;
+
+/**
+ * Property laws that pass a fast-check generator inline instead of naming it.
+ * The generator is the documented domain; an inline `fc.integer()` hides it in
+ * the law and makes the boundary invisible. The rule reads the first argument of
+ * `fc.property`/`fc.asyncProperty`; a named generator, a wrapper call or a
+ * non-literal generator is unread. One finding per inline call, at its line; a
+ * why-note above the declaration or the call records a deliberate
+ * one-primitive case.
+ */
+function unnamedGeneratorFindings({
+    source,
+    entries,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "unnamed-property-generator";
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            if (declaration.property !== true || suppressed.has(rule)) {
+                return [];
+            }
+            const body = declaration.maskedBody ?? "";
+            return [...body.matchAll(FAST_CHECK_PROPERTY_CALL)].flatMap(
+                (call): TestHygieneFinding[] => {
+                    const open = (call.index ?? 0) + call[0].length - 1;
+                    const close = matchingClose(body, open);
+                    const [first] = argumentSlices(body.slice(open + 1, close));
+                    if (first === undefined) {
+                        return [];
+                    }
+                    const generator = INLINE_FAST_CHECK_GENERATOR.exec(
+                        first.text,
+                    )?.[1];
+                    if (generator === undefined) {
+                        return [];
+                    }
+                    const line = lineInBody({
+                        body,
+                        bodyLine: declaration.bodyLine,
+                        index: call.index ?? 0,
+                    });
+                    const direct = readSuppressions({
+                        file: source.path,
+                        content: source.content,
+                        line,
+                    }).suppressed;
+                    if (direct.has(rule)) {
+                        return [];
+                    }
+                    return [
+                        {
+                            rule,
+                            file: source.path,
+                            line,
+                            message: `property "${declaration.name}" passes an inline fast-check generator (${generator}): name the generator so the documented domain is visible, or add a why-note`,
+                        },
+                    ];
+                },
+            );
+        },
+    );
 }
 
 /** The house vocabulary for a shared clause predicate. */
@@ -2655,6 +2791,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...canaryShapeFindings({ source, entries }),
         ...misplacedPropertyFindings({ source, entries }),
         ...unregisteredArbitraryFindings({ source, masked, entries }),
+        ...unnamedGeneratorFindings({ source, entries }),
         ...clauseNameFindings({ source, masked, entries }),
         ...canaryClauseCoverageFindings({ source, masked, entries }),
         ...canaryControlRowFindings({ source, masked, entries }),
