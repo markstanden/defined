@@ -419,7 +419,8 @@ The family is one `[Theory]` over a matrix of those rows:
   struct; the fixture uses the `NoWarn`.
 - The control is not optional. An always-false law passes a canary that only
   asserts its mutants fail; the control proves the real implementation satisfies
-  the law before the mutant is judged.
+  the law before the mutant is judged. The gate reports a readable matrix with no
+  `Expected: true` row (`property-canary-control-row`).
 - Mutants are local functions with the production signature, or a corrupted
   output object where the production call cannot be substituted. Use one mutant
   per clause whose bite you want proven; more mutants than clauses adds runtime

@@ -105,12 +105,19 @@
 // law calls is a canary mutant, not a clause, and stays silent.
 //
 // `property-canary-clause-coverage` pairs the clause with the canary: every
-// clause a `[Property]` law calls must be called from the class's canary rows,
-// because a matrix that exercises half the law proves only that half can fail.
-// The rows are read from the canary's attributes, its body and a same-file
-// `[MemberData]` member; a `MemberType`, `ClassData`/`DynamicData` source or a
-// member in another file is not read, and a why-note above the clause records a
-// clause the matrix deliberately leaves alone.
+// clause a `[Property]` law calls must be called from the class's mutation
+// matrix, because a matrix that exercises half the law proves only that half
+// can fail. A readable same-file `[MemberData]` member's `MutationCase` rows are
+// the text read; otherwise the canary's attributes and body are. A `MemberType`,
+// `ClassData`/`DynamicData` source, a member in another file, rows built
+// indirectly or a single-case canary is not read, and a why-note above the
+// clause records a clause the matrix deliberately leaves alone.
+//
+// `property-canary-control-row` reads the same readable rows: the matrix must
+// hold at least one row whose literal `Expected` verdict is `true`, because a
+// matrix of mutants alone proves a law can fail but never that the real
+// implementation passes. A computed verdict leaves the matrix unread, and a
+// why-note above the canary records a matrix that deliberately carries none.
 
 //
 // The tautology patterns cover the Jest/Vitest `expect` shapes and the
@@ -229,6 +236,7 @@ export const SUPPRESSIBLE_RULES = [
     "property-canary-missing",
     "property-canary-shape",
     "property-canary-clause-coverage",
+    "property-canary-control-row",
     "property-clause-name",
     "misplaced-property",
     "unregistered-property-arbitrary",
@@ -1233,29 +1241,56 @@ function isMatrixTheory(attributes: string): boolean {
     );
 }
 
-/**
- * The text a canary's rows occupy: its attribute block and body, plus the body
- * of a same-file `[MemberData(nameof(X))]` member. `null` when the canary is a
- * single-case test, the rows come from another type (`MemberType`, `ClassData`,
- * `DynamicData`), the member is not in this file, the table is empty (a
- * `theory-without-data` defect), or the rows are not built as `MutationCase`
- * values here, so the rows cannot be read.
- */
-function canaryRows(
-    declaration: TestDeclaration,
-    masked: string,
-): string | null {
-    const attributes = declaration.attributes ?? "";
-    if (!isMatrixTheory(attributes)) {
-        return null;
+/** One `MutationCase` row: the call text and its literal expected verdict. */
+interface MutationRow {
+    readonly text: string;
+    readonly expected: boolean | null;
+}
+
+/** A canary's readable matrix rows, or the text coverage falls back to. */
+interface CanaryRows {
+    /** Text a clause call is read from: the rows, or the attributes and body. */
+    readonly text: string;
+    /** Parsed rows, or `null` when the data is not a readable member. */
+    readonly rows: readonly MutationRow[] | null;
+    /** The same-file member's name, or empty when the data is not a member. */
+    readonly memberName: string;
+}
+
+/** A `MutationCase` row constructor, with or without a generic subject. */
+const MUTATION_ROW = /\bnew\s+MutationCase(?:\s*<[^<>]*>)?\s*\(/gu;
+
+/** The verdict one row's argument text states, or `null` when it is computed. */
+function rowVerdict(
+    args: ReadonlyArray<{ readonly text: string }>,
+): boolean | null {
+    const named = args.find((argument) =>
+        /^\s*Expected\s*:/u.test(argument.text),
+    );
+    const value = (named ?? args[1])?.text
+        .replace(/^\s*Expected\s*:\s*/u, "")
+        .trim();
+    if (value === "true") {
+        return true;
     }
-    if (!/\bMemberData\b/u.test(attributes)) {
-        return `${attributes}\n${declaration.maskedBody ?? ""}`;
-    }
-    if (!NAMED_MEMBER_DATA.test(attributes)) {
-        return null;
-    }
-    const body = memberDataBody({ masked, annotations: attributes });
+    return value === "false" ? false : null;
+}
+
+/** The `MutationCase` rows in a readable member body, in source order. */
+function mutationRows(body: string): MutationRow[] {
+    return [...body.matchAll(MUTATION_ROW)].map((match) => {
+        const start = match.index ?? 0;
+        const open = start + match[0].length - 1;
+        const close = matchingClose(body, open);
+        return {
+            text: body.slice(start, close + 1),
+            expected: rowVerdict(argumentSlices(body.slice(open + 1, close))),
+        };
+    });
+}
+
+/** The readable `MutationCase` rows of a member expression, or `null`. */
+function readableMutationRows(body: string | null): MutationRow[] | null {
     if (
         body === null ||
         isEmptyTheoryData(body) ||
@@ -1263,7 +1298,52 @@ function canaryRows(
     ) {
         return null;
     }
-    return `${attributes}\n${declaration.maskedBody ?? ""}\n${body}`;
+    const rows = mutationRows(body);
+    return rows.length === 0 ? null : rows;
+}
+
+/** The member a `[MemberData(nameof(X))]` attribute names. */
+function memberDataName(attributes: string): string {
+    return NAMED_MEMBER_DATA.exec(attributes)?.[1] ?? "";
+}
+
+/**
+ * A canary's readable rows. A same-file `[MemberData(nameof(X))]` member whose
+ * values are `new MutationCase(...)` rows gives coverage the row text and the
+ * parsed verdicts. `null` when the canary is a single-case test, the rows come
+ * from another type (`MemberType`, `ClassData`, `DynamicData`), the member is
+ * not in this file, the table is empty (a `theory-without-data` defect), or the
+ * rows are not built as `MutationCase` values here, so the rows cannot be read.
+ */
+function canaryRows(
+    declaration: TestDeclaration,
+    masked: string,
+): CanaryRows | null {
+    const attributes = declaration.attributes ?? "";
+    if (!isMatrixTheory(attributes)) {
+        return null;
+    }
+    if (!/\bMemberData\b/u.test(attributes)) {
+        return {
+            text: `${attributes}\n${declaration.maskedBody ?? ""}`,
+            rows: null,
+            memberName: "",
+        };
+    }
+    if (!NAMED_MEMBER_DATA.test(attributes)) {
+        return null;
+    }
+    const rows = readableMutationRows(
+        memberDataBody({ masked, annotations: attributes }),
+    );
+    if (rows === null) {
+        return null;
+    }
+    return {
+        text: rows.map((row) => row.text).join("\n"),
+        rows,
+        memberName: memberDataName(attributes),
+    };
 }
 
 /** The canary rows a class offers, joined, or `null` when unreadable. */
@@ -1284,15 +1364,15 @@ function canaryRowsFor({
     if (canaries.length === 0) {
         return null;
     }
-    const rows: string[] = [];
+    const texts: string[] = [];
     for (const { declaration } of canaries) {
-        const text = canaryRows(declaration, masked);
-        if (text === null) {
+        const canary = canaryRows(declaration, masked);
+        if (canary === null) {
             return null;
         }
-        rows.push(text);
+        texts.push(canary.text);
     }
-    return rows.join("\n");
+    return texts.join("\n");
 }
 
 /** The shared clause predicates declared in one masked source. */
@@ -1428,6 +1508,68 @@ function canaryClauseCoverageFindings({
                 reported,
             }),
         );
+    }
+    return findings;
+}
+
+/** Whether a declaration is a canary in a property class. */
+function canaryDeclaration(declaration: TestDeclaration): boolean {
+    return (
+        declaration.name.endsWith(CANARY_SUFFIX) &&
+        (declaration.container?.name ?? "").endsWith("PropertyTests")
+    );
+}
+
+/** Whether the rows carry a control: `null` when any verdict is unread. */
+function controlRowState(rows: readonly MutationRow[]): boolean | null {
+    if (rows.some((row) => row.expected === null)) {
+        return null;
+    }
+    return rows.some((row) => row.expected === true);
+}
+
+/**
+ * A readable mutation matrix with no control row. A matrix of mutants alone
+ * proves the law can fail but never that the real implementation passes, so the
+ * control is the row that keeps an always-false law from passing. One finding
+ * per matrix member, at its canary; a why-note above the canary records a matrix
+ * that deliberately carries none. A computed verdict leaves the matrix to
+ * review, and a matrix in another type or file is not read.
+ */
+function canaryControlRowFindings({
+    source,
+    masked,
+    entries,
+}: {
+    source: TestReviewSource;
+    masked: string;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-canary-control-row";
+    const findings: TestHygieneFinding[] = [];
+    const reported = new Set<string>();
+    for (const { declaration, suppressed } of entries) {
+        if (suppressed.has(rule) || !canaryDeclaration(declaration)) {
+            continue;
+        }
+        const matrix = canaryRows(declaration, masked);
+        if (matrix === null || matrix.rows === null) {
+            continue;
+        }
+        if (controlRowState(matrix.rows) !== false) {
+            continue;
+        }
+        const key = `${declaration.container?.name ?? ""}\u0000${matrix.memberName}`;
+        if (reported.has(key)) {
+            continue;
+        }
+        reported.add(key);
+        findings.push({
+            rule,
+            file: source.path,
+            line: declaration.line,
+            message: `canary matrix "${matrix.memberName}" has no control row: add a row whose Expected is true for the real implementation, or put a why-note above the canary`,
+        });
     }
     return findings;
 }
@@ -2504,6 +2646,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...unregisteredArbitraryFindings({ source, masked, entries }),
         ...clauseNameFindings({ source, masked, entries }),
         ...canaryClauseCoverageFindings({ source, masked, entries }),
+        ...canaryControlRowFindings({ source, masked, entries }),
     ];
 }
 
