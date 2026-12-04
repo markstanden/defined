@@ -1876,6 +1876,159 @@ function canaryClauseCoverageFindings({
     return findings;
 }
 
+/** The camelCase house vocabulary for a TypeScript clause predicate. */
+const TS_CLAUSE_VOCABULARY = /^(?:is|has|composesToIdentity)\w*$/u;
+
+/** A module-scope boolean function: the shape a TypeScript clause takes. */
+const TS_BOOL_CLAUSE =
+    /^(?:export\s+)?function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*:\s*boolean\b/gmu;
+
+/** The TypeScript property laws in one source. */
+function typeScriptLaws(
+    entries: readonly ReviewedDeclaration[],
+): ReviewedDeclaration[] {
+    return entries.filter(
+        ({ declaration }) =>
+            declaration.property === true &&
+            isTypeScriptDeclaration(declaration),
+    );
+}
+
+/** The module-scope boolean functions in one masked source. */
+function typeScriptClauseDeclarations({
+    source,
+    masked,
+}: {
+    source: TestReviewSource;
+    masked: string;
+}): ReadonlyArray<{ readonly name: string; readonly line: number }> {
+    return [...masked.matchAll(TS_BOOL_CLAUSE)].flatMap((match) => {
+        const name = match[1] ?? "";
+        return name === ""
+            ? []
+            : [
+                  {
+                      name,
+                      line: lineAt({
+                          content: source.content,
+                          index: match.index ?? 0,
+                      }),
+                  },
+              ];
+    });
+}
+
+/**
+ * TypeScript clauses whose name leaves the camelCase vocabulary. Only a
+ * module-scope boolean function called from a law is a clause; a fixture
+ * builder with another return type, an arrow-function mutant, or an imported
+ * helper is not judged. One finding per function, at its line; a why-note above
+ * the clause silences it.
+ */
+function typeScriptClauseNameFindings({
+    source,
+    masked,
+    entries,
+}: {
+    source: TestReviewSource;
+    masked: string;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-clause-name";
+    const laws = typeScriptLaws(entries);
+    if (laws.length === 0) {
+        return [];
+    }
+    const findings: TestHygieneFinding[] = [];
+    for (const clause of typeScriptClauseDeclarations({ source, masked })) {
+        if (TS_CLAUSE_VOCABULARY.test(clause.name)) {
+            continue;
+        }
+        const called = new RegExp(String.raw`\b${clause.name}\b`, "u");
+        const fromALaw = laws.some(({ declaration }) =>
+            called.test(declaration.maskedBody ?? ""),
+        );
+        if (!fromALaw) {
+            continue;
+        }
+        const { suppressed, faults } = readSuppressions({
+            file: source.path,
+            content: source.content,
+            line: clause.line,
+        });
+        findings.push(...faults);
+        if (suppressed.has(rule)) {
+            continue;
+        }
+        findings.push({
+            rule,
+            file: source.path,
+            line: clause.line,
+            message: `clause "${clause.name}" is called from a TypeScript law: name it is*, has*, or composesToIdentity*, or put a why-note above the clause`,
+        });
+    }
+    return findings;
+}
+
+/**
+ * TypeScript clauses a law family's canary matrix never calls. The matrix is
+ * the canary rows; a clause called only in the runner body is not covered. A
+ * missing canary or an unreadable matrix is left to the missing/shape rules.
+ * One finding per clause, at its line; a why-note above the clause records a
+ * deliberate omission.
+ */
+function typeScriptCanaryClauseCoverageFindings({
+    source,
+    masked,
+    entries,
+}: {
+    source: TestReviewSource;
+    masked: string;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-canary-clause-coverage";
+    const laws = typeScriptLaws(entries);
+    if (laws.length === 0) {
+        return [];
+    }
+    const clauses = typeScriptClauseDeclarations({ source, masked });
+    const findings: TestHygieneFinding[] = [];
+    const reported = new Set<string>();
+    for (const { declaration: law } of laws) {
+        const canaryName = `${typeScriptLawFamily(law.name)}${CANARY_SUFFIX}`;
+        const canary = entries.find(
+            ({ declaration }) =>
+                declaration.name === canaryName &&
+                isTypeScriptCanary(declaration),
+        );
+        if (canary === undefined) {
+            continue;
+        }
+        const matrix = typeScriptMatrix({
+            declaration: canary.declaration,
+            masked,
+        });
+        if (matrix === null) {
+            continue;
+        }
+        for (const clause of clauses) {
+            if (reported.has(clause.name)) {
+                continue;
+            }
+            const called = new RegExp(String.raw`\b${clause.name}\b`, "u");
+            if (
+                !called.test(law.maskedBody ?? "") ||
+                called.test(matrix.text)
+            ) {
+                continue;
+            }
+            reported.add(clause.name);
+            findings.push(...coverageFindings({ source, rule, clause, law }));
+        }
+    }
+    return findings;
+}
+
 /** Whether the rows carry a control: `null` when any verdict is unread. */
 function controlRowState(rows: readonly MutationRow[]): boolean | null {
     if (rows.some((row) => row.expected === null)) {
@@ -3018,7 +3171,13 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...unregisteredArbitraryFindings({ source, masked, entries }),
         ...unnamedGeneratorFindings({ source, entries }),
         ...clauseNameFindings({ source, masked, entries }),
+        ...typeScriptClauseNameFindings({ source, masked, entries }),
         ...canaryClauseCoverageFindings({ source, masked, entries }),
+        ...typeScriptCanaryClauseCoverageFindings({
+            source,
+            masked,
+            entries,
+        }),
         ...canaryControlRowFindings({ source, masked, entries }),
         ...typeScriptCanaryControlRowFindings({
             source,

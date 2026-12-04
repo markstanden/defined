@@ -2892,6 +2892,211 @@ test("a why-note suppresses the TypeScript control-row lead", () => {
     assert.deepEqual(findings, []);
 });
 
+/** One law whose property calls the given expression. */
+function fastCheckLawCalling(call: string): string {
+    return `test("subject_ForAnyValue_HoldsTheLaw", () => {\n    fc.assert(fc.property(sourceArbitrary, (value) => ${call}), { seed: PROPERTY_SEED });\n});`;
+}
+
+/** The clause-name findings in one source. */
+function clauseNameFindingsOf(
+    content: string,
+): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "property-clause-name",
+    );
+}
+
+/** The clause-coverage findings in one source. */
+function clauseCoverageFindingsOf(
+    content: string,
+): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "property-canary-clause-coverage",
+    );
+}
+
+/** One module-scope boolean clause with the given name. */
+function booleanClause(name: string): string {
+    return [
+        `function ${name}(value: number): boolean {`,
+        "    return value === value;",
+        "}",
+    ].join("\n");
+}
+
+test("reports a TypeScript clause outside the vocabulary", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawCalling("roundTrips(value)"),
+        booleanClause("roundTrips"),
+    );
+
+    // Act
+    const findings = clauseNameFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /roundTrips/u);
+    assert.match(findings[0]?.message ?? "", /is\*/u);
+});
+
+test("accepts the camelCase clause vocabulary", () => {
+    // Arrange
+    const names = [
+        "isGoodValue",
+        "hasGoodValue",
+        "composesToIdentityByParsing",
+    ];
+    const contents = names.map((name) =>
+        nodeSource(fastCheckLawCalling(`${name}(value)`), booleanClause(name)),
+    );
+
+    // Act
+    const found = contents.map((content) => clauseNameFindingsOf(content));
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a non-boolean fixture builder is not a clause", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawCalling("summaryOf(value)"),
+        [
+            "function summaryOf(value: number): number {",
+            "    return value;",
+            "}",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = clauseNameFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a boolean helper no law calls is not a clause", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawCalling("value === value"),
+        booleanClause("roundTrips"),
+    );
+
+    // Act
+    const findings = clauseNameFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note above the clause suppresses the clause-name rule", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawCalling("roundTrips(value)"),
+        [
+            "// Why not use property-clause-name here: the contract names the operation, not the property",
+            booleanClause("roundTrips"),
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = clauseNameFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a clause called from a canary row is covered", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawCalling("hasGoodValue(value)"),
+        booleanClause("hasGoodValue"),
+        fastCheckCanary({
+            matrix: [
+                "const MUTATIONS = [",
+                '    { because: "control", expected: true, judge: () => hasGoodValue(1) },',
+                '    { because: "mutant", expected: false, judge: () => hasGoodValue(2) },',
+                "];",
+            ].join("\n"),
+        }),
+    );
+
+    // Act
+    const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a clause the canary matrix never calls", () => {
+    // Arrange — the runner body calls it; the matrix rows do not.
+    const content = nodeSource(
+        fastCheckLawCalling("hasGoodValue(value)"),
+        booleanClause("hasGoodValue"),
+        fastCheckCanary({
+            body: "    const used = hasGoodValue(1);\n    const failed = MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(({ because }) => because);",
+        }),
+    );
+
+    // Act
+    const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /hasGoodValue/u);
+});
+
+test("a missing canary leaves clause coverage to the missing rule", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawCalling("hasGoodValue(value)"),
+        booleanClause("hasGoodValue"),
+    );
+
+    // Act
+    const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("an unreadable matrix leaves clause coverage to the shape rule", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawCalling("hasGoodValue(value)"),
+        booleanClause("hasGoodValue"),
+        fastCheckCanary({ matrix: "", body: "    const failed = [];" }),
+    );
+
+    // Act
+    const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note above the clause suppresses the coverage rule", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawCalling("hasGoodValue(value)"),
+        [
+            "// Why not use property-canary-clause-coverage here: the matrix deliberately leaves this clause alone",
+            booleanClause("hasGoodValue"),
+        ].join("\n"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("reports a frozen C# replay literal at its line", () => {
     // Arrange
     const path = "MathTests.cs";

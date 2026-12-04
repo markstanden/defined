@@ -144,6 +144,9 @@ function hasAlignedOffsets({
   spelling is `is*`, `has*` and `composesToIdentity*`; the intent is identical.
 - Qualify a clause that could name more than one property in the file, as the
   C# page does.
+- A TypeScript clause is a module-scope `function` returning `boolean`. A
+  fixture builder with another return type and a mutant `const` are not
+  clauses, so they stay out of the vocabulary and coverage rules.
 - A service whose call cannot be substituted uses the value the law asserts
   over as the seam: the property passes the real result, the canary passes a
   corrupted copy.
@@ -449,6 +452,9 @@ property. Surface it to the owner; do not let a generated test settle it.
 - `property-canary-missing` reports a TypeScript law family with no canary in
   the same file; `property-canary-shape` reports a TypeScript canary with no
   mutation matrix; `property-canary-control-row` reports a matrix with no
-  literal `expected: true`. The clause and trigger rules are landing next.
+  literal `expected: true`.
+- `property-clause-name` reports a TypeScript clause outside
+  `is*`/`has*`/`composesToIdentity*`; `property-canary-clause-coverage` reports
+  a clause the family canary rows never call. The trigger rule is landing next.
 - `fc.assert` contains `assert(`, so it counts as an assertion for
   `no-assertions`; no exemption is needed for a property test.
