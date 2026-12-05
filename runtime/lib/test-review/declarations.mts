@@ -869,7 +869,7 @@ interface AttributeBlock {
  * opening line is an attribute. Returns null for a stray close or an unclosed
  * block.
  */
-function collectAttribute({
+function attributeBlockAt({
     lines,
     maskedLines,
     start,
@@ -943,7 +943,7 @@ export function precedingAttributes({
             index -= 1;
             continue;
         }
-        const block = collectAttribute({ lines, maskedLines, start: index });
+        const block = attributeBlockAt({ lines, maskedLines, start: index });
         if (block === null) {
             break;
         }
