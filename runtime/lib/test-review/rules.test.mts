@@ -3168,7 +3168,7 @@ test("stays silent for a C# summary directly above the attribute", () => {
     assert.deepEqual(findings, []);
 });
 
-test("stays silent for a C# summary above a multi-line attribute block", () => {
+test("stays silent for a C# summary above multiple attribute lines", () => {
     // Arrange
     const content = [
         "public class MathPropertyTests",
@@ -3293,6 +3293,72 @@ test("reports a C# expression-bodied law with no docblock summary", () => {
     // Assert
     assert.equal(findings.length, 1);
     assert.equal(findings[0]?.line, 4);
+});
+
+test("reports a C# remarks-only docblock, which is not a summary", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    /// <remarks>Not a summary.</remarks>",
+        "    [Property]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /<summary>/u);
+});
+
+test("reports a C# law whose wrapped attribute has no summary", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    [Property(",
+        "        Arbitrary = [typeof(object)])]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 5);
+});
+
+test("stays silent for a C# summary above a wrapped attribute", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    /// <summary>Every value is preserved.</summary>",
+        "    [Property(",
+        "        Arbitrary = [typeof(object)])]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
 });
 
 /** The sampling findings one source reports. */

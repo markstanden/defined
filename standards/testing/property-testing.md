@@ -594,7 +594,8 @@ summary and the `ComposesToIdentityByParsing` summary, the two generator member 
 mutant summary and the populated `SeedCase`. This is PT14 on the
 [shared conventions page](property-testing-conventions.md); `property-docblock`
 gates the TypeScript law and generator, and the C# law's `///` summary above
-its attribute block.
+its attribute block. The C# block must contain `<summary>`; a wrapped
+`[Property(...)]` attribute counts as one block.
 
 ## What a failure looks like
 

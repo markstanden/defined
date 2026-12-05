@@ -181,6 +181,7 @@ import {
     isEmptyTheoryData,
     lineAt,
     memberDataBody,
+    precedingAttributes,
     scanTestDeclarations,
 } from "./declarations.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
@@ -1600,20 +1601,27 @@ function hasDocblockAbove(content: string, line: number): boolean {
 }
 
 /**
- * Whether a C# docblock (`///`) ends on the line directly above a declaration,
- * walking over its attribute block. A blank line or a code line ends the block;
- * a class docblock does not count because the walk starts at the signature.
+ * Whether a C# docblock with a `<summary>` ends on the line directly above an
+ * attribute block. A blank line or a code line ends the block; a class docblock
+ * does not count because the walk starts at the attribute block.
  */
-function hasCsharpDocblockAbove(content: string, line: number): boolean {
+function hasCsharpDocblockAbove(
+    content: string,
+    attributeStartLine: number,
+): boolean {
     const lines = content.split("\n");
-    for (let index = line - 2; index >= 0; index -= 1) {
+    for (let index = attributeStartLine - 2; index >= 0; index -= 1) {
         const trimmed = lines[index]?.trim() ?? "";
         if (trimmed.startsWith("///")) {
-            return true;
+            if (trimmed.includes("<summary>")) {
+                return true;
+            }
+            continue;
         }
-        if (!trimmed.startsWith("[")) {
-            return false;
+        if (trimmed.startsWith("[")) {
+            continue;
         }
+        return false;
     }
     return false;
 }
@@ -1656,18 +1664,20 @@ function docblockFindings({
 }
 
 /**
- * C# property laws with no `///` summary directly above their attribute block.
- * The summary states the law and its domain; the test name alone is not the
- * documentation. One finding per law, at its signature line, with a why-note
- * above the attribute as the escape. The declaration reader already excludes
- * NUnit's metadata `[Property("Category", "Slow")]`, and an expression-bodied
- * law is still a law.
+ * C# property laws with no `<summary>` docblock directly above their attribute
+ * block. The summary states the law and its domain; the test name alone is not
+ * the documentation. One finding per law, at its signature line, with a
+ * why-note above the attribute as the escape. The declaration reader already
+ * excludes NUnit's metadata `[Property("Category", "Slow")]`, and an
+ * expression-bodied law is still a law.
  */
 function csharpDocblockFindings({
     source,
+    masked,
     entries,
 }: {
     source: TestReviewSource;
+    masked: string;
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "property-docblock";
@@ -1677,7 +1687,14 @@ function csharpDocblockFindings({
                 declaration.property !== true ||
                 isTypeScriptDeclaration(declaration) ||
                 suppressed.has(rule) ||
-                hasCsharpDocblockAbove(source.content, declaration.line)
+                hasCsharpDocblockAbove(
+                    source.content,
+                    precedingAttributes({
+                        content: source.content,
+                        masked,
+                        declarationLine: declaration.line,
+                    }).startLine,
+                )
             ) {
                 return [];
             }
@@ -3633,7 +3650,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...unnamedGeneratorFindings({ source, entries }),
         ...oneLawFindings({ source, entries }),
         ...docblockFindings({ source, entries }),
-        ...csharpDocblockFindings({ source, entries }),
+        ...csharpDocblockFindings({ source, masked, entries }),
         ...generatorDocblockFindings({ source, masked }),
         ...filteredGeneratorFindings({ source, masked }),
         ...samplingFindings({ source, masked, entries }),
