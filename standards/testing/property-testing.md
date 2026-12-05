@@ -63,7 +63,7 @@ stacks, and the P id when teaching the C# shape.
 | P5  | Generate valid inputs by construction                                                                 | PT5  | `unregistered-property-arbitrary` (registration); TS `filtered-property-generator`; C# filtering review-only |
 | P6  | Inspect the generator's distribution                                                                  | PT7  | review; `property-sampling-missing` (TS)                                                                     |
 | P7  | Keep properties fast, pure and module-level                                                           | PT13 | determinism family (effects); performance review                                                             |
-| P8  | Write the property as documentation                                                                   | PT14 | `property-docblock` (TS law); C# review until the d365i sweep                                                |
+| P8  | Write the property as documentation                                                                   | PT14 | `property-docblock` (TS law and module-scope generator; C# law)                                              |
 | P9  | Keep decision boundaries as named examples                                                            | PT10 | `property-trigger-unmet`                                                                                     |
 | P10 | Eliminate overlapping and weak properties                                                             | PT16 | review                                                                                                       |
 | P11 | Use a model for multi-step or stateful behaviour                                                      | PT17 | review                                                                                                       |
@@ -592,8 +592,9 @@ the implementation to understand the law, the domain or the canary.
 The worked shapes above show all five categories: the class summary, the law
 summary and the `ComposesToIdentityByParsing` summary, the two generator member summaries, the
 mutant summary and the populated `SeedCase`. This is PT14 on the
-[shared conventions page](property-testing-conventions.md); TypeScript gates it
-first (`property-docblock`), and C# stays review-only until the d365i sweep.
+[shared conventions page](property-testing-conventions.md); `property-docblock`
+gates the TypeScript law and generator, and the C# law's `///` summary above
+its attribute block.
 
 ## What a failure looks like
 

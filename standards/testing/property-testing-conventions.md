@@ -22,7 +22,7 @@ already names it.
 | PT11 | Name a shared clause `is*`/`has*`/`composesToIdentity*`     | clause rule  | TS6            | `property-clause-name`                                                                                                                                          |
 | PT12 | Prove each clause from the canary matrix                    | canary rules | TS7            | `property-canary-shape` / `-control-row` / `-clause-coverage`                                                                                                   |
 | PT13 | Keep properties fast, pure and module-level                 | P7           | TS12           | determinism family (effects); performance review                                                                                                                |
-| PT14 | Docblock the law, clause, generator and mutant              | P8           | TS13           | `property-docblock` (TS law and module-scope generator); C# review until the d365i sweep                                                                        |
+| PT14 | Docblock the law, clause, generator and mutant              | P8           | TS13           | `property-docblock` (TS law and module-scope generator; C# law)                                                                                                 |
 | PT15 | Pair the law file with the examples file                    | layout note  | TS14           | `misplaced-property`                                                                                                                                            |
 | PT16 | Eliminate overlapping and weak properties                   | P10          | — (TS section) | review                                                                                                                                                          |
 | PT17 | Use a model for multi-step or stateful behaviour            | P11          | — (TS section) | review                                                                                                                                                          |
@@ -59,7 +59,7 @@ already names it.
 ## Enforcement status
 
 - **Shipped gate rules**: `compound-assertion` (C#), `property-one-law` (TS),
-  `property-docblock` (TS), `property-sampling-missing` (TS),
+  `property-docblock` (TS and C#), `property-sampling-missing` (TS),
   `property-canary-missing`, `property-canary-shape`,
   `property-canary-control-row`, `property-canary-clause-coverage`,
   `property-clause-name`, `property-trigger-unmet`, `misplaced-property`,
@@ -68,9 +68,8 @@ already names it.
 - **Planned**: none.
 - **Review-only**: law strength and oracle independence (PT1–PT2), the promoted
   example (PT9), the performance half of PT13, the validity half of PT5–PT6,
-  C# sampling (PT7), the C# docblock half of PT14 until the d365i sweep, and
-  PT16–PT17. No gate rule can see whether a law is the strongest one or whether
-  a model matches the contract.
+  C# sampling (PT7), and PT16–PT17. No gate rule can see whether a law is the
+  strongest one or whether a model matches the contract.
 
 Cite the convention, not the implementation: use `PT7` in a review, a commit or
 a suppression note, and name a gate id such as `property-sampling-missing` only

@@ -1600,11 +1600,30 @@ function hasDocblockAbove(content: string, line: number): boolean {
 }
 
 /**
+ * Whether a C# docblock (`///`) ends on the line directly above a declaration,
+ * walking over its attribute block. A blank line or a code line ends the block;
+ * a class docblock does not count because the walk starts at the signature.
+ */
+function hasCsharpDocblockAbove(content: string, line: number): boolean {
+    const lines = content.split("\n");
+    for (let index = line - 2; index >= 0; index -= 1) {
+        const trimmed = lines[index]?.trim() ?? "";
+        if (trimmed.startsWith("///")) {
+            return true;
+        }
+        if (!trimmed.startsWith("[")) {
+            return false;
+        }
+    }
+    return false;
+}
+
+/**
  * TypeScript property laws with no docblock summary directly above them. The
  * reader should not have to open the implementation to learn the law and its
  * domain; the test name alone is not the documentation. One finding per law,
- * at its declaration line, with a why-note as the escape. C# docblocks stay a
- * review lead until the d365i sweep.
+ * at its declaration line, with a why-note as the escape. The C# half is
+ * `csharpDocblockFindings` below.
  */
 function docblockFindings({
     source,
@@ -1630,6 +1649,44 @@ function docblockFindings({
                     file: source.path,
                     line: declaration.line,
                     message: `property "${declaration.name}" has no docblock summary: state the law and its domain above the declaration, or add a why-note`,
+                },
+            ];
+        },
+    );
+}
+
+/**
+ * C# property laws with no `///` summary directly above their attribute block.
+ * The summary states the law and its domain; the test name alone is not the
+ * documentation. One finding per law, at its signature line, with a why-note
+ * above the attribute as the escape. The declaration reader already excludes
+ * NUnit's metadata `[Property("Category", "Slow")]`, and an expression-bodied
+ * law is still a law.
+ */
+function csharpDocblockFindings({
+    source,
+    entries,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-docblock";
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            if (
+                declaration.property !== true ||
+                isTypeScriptDeclaration(declaration) ||
+                suppressed.has(rule) ||
+                hasCsharpDocblockAbove(source.content, declaration.line)
+            ) {
+                return [];
+            }
+            return [
+                {
+                    rule,
+                    file: source.path,
+                    line: declaration.line,
+                    message: `property "${declaration.name}" has no <summary> docblock: state the law and its domain above the [Property] attribute, or add a why-note`,
                 },
             ];
         },
@@ -3576,6 +3633,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...unnamedGeneratorFindings({ source, entries }),
         ...oneLawFindings({ source, entries }),
         ...docblockFindings({ source, entries }),
+        ...csharpDocblockFindings({ source, entries }),
         ...generatorDocblockFindings({ source, masked }),
         ...filteredGeneratorFindings({ source, masked }),
         ...samplingFindings({ source, masked, entries }),
