@@ -35,7 +35,10 @@ already names it.
   tried to falsify is decoration.
 - **PT5–PT7 — the generator.** Generate the documented valid set by
   construction, name the generator so its domain is visible, and sample it to
-  prove it reaches the boundaries the contract cares about.
+  prove it reaches the boundaries the contract cares about. One `fc.sample` per
+  property file is the TypeScript gate's deliberate ceiling — a pair alias and a
+  rejection-only generator are not separate domains; add a second sample for a
+  genuinely separate domain, not to satisfy the rule twice.
 - **PT8–PT9 — the seed and the counterexample.** The seed reproduces a failure;
   it is routing, not evidence. The durable regression is the promoted named
   example, and the recorded seed is what replays the failing run.

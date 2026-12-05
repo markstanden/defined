@@ -161,6 +161,29 @@ test("boundaryCounters_reachesTheDocumentedEdges", () => {
     );
 });
 
+test("failingCounters_reachesTheDocumentedEdges", () => {
+    // Act
+    const samples = fc.sample(failingCounters, {
+        seed: PROPERTY_SEED,
+        numRuns: 300,
+    });
+
+    // Assert
+    const minimums = new Set(samples.map(({ minimum }) => minimum));
+    assert.equal(
+        minimums.has(1),
+        true,
+        "the smallest failing minimum is reached",
+    );
+    assert.equal(minimums.has(100), true, "the maximum minimum is reached");
+    const denominators = new Set(samples.map(({ found }) => found));
+    assert.equal(
+        denominators.size,
+        ROUND_DENOMINATORS.length,
+        "every round denominator is reached",
+    );
+});
+
 /** One row of the canary matrix. */
 interface MutationCase {
     readonly because: string;
