@@ -64,6 +64,12 @@ already names it.
   PT16–PT17. No gate rule can see whether a law is the strongest one or whether
   a model matches the contract.
 
+Cite the convention, not the implementation: use `PT7` in a review, a commit or
+a suppression note, and name a gate id such as `property-sampling-missing` only
+when you mean the TypeScript gate. Rule ids are stack-specific where the
+mechanics differ, so a TypeScript-only id is not a promise about C#; read the
+enforcement status above for the stack in front of you.
+
 ## The seed is one policy in two mechanics
 
 A suite never freezes a property run. The seed is how a failure is reproduced,

@@ -4,7 +4,11 @@ Test-hygiene doctrine for the gate: which test faults are mechanical, which
 need a recorded reason, and how a legitimate exception is written down. One
 rule engine, one rule id, one wording, one gate — `verify`, `comply` and `scan`
 report the same rule set. The review skills read this output instead of
-carrying their own copy of the rules.
+carrying their own copy of the rules. Cite `PT<n>` for the convention behind a
+rule (the canonical ids are in
+[`property-testing-conventions.md`](property-testing-conventions.md)); a
+stack-specific id such as `property-sampling-missing` names only the stack its
+row says it covers.
 
 ## Where the rules run
 
