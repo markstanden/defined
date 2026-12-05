@@ -57,22 +57,22 @@ The canonical ids are PT1–PT17 on the
 are this page's aliases. Cite the PT id when a finding must be read across
 stacks, and the TS id when teaching the TypeScript shape.
 
-| Rule | PT        | What it asks                                                                                                |
-| ---- | --------- | ----------------------------------------------------------------------------------------------------------- |
-| TS1  | PT1, PT2  | State a law the documented contract makes, not one inferred from the implementation.                        |
-| TS2  | PT3       | One law per test, and one `fc.assert` per test.                                                             |
-| TS3  | PT5       | Build the valid generator from the documented viable set; keep an invalid generator separate.               |
-| TS4  | PT7       | Prove the generator reaches the documented boundaries with a sampling test.                                 |
-| TS5  | PT6       | Name the generator at module scope so the domain is visible.                                                |
-| TS6  | PT11      | Name a shared clause `is*`, `has*` or `composesToIdentity*`, qualified by the recovering step.              |
-| TS7  | PT4, PT12 | Write a canary matrix with the control row first, one mutant per clause.                                    |
-| TS8  | PT8       | Route every assert through the package seed channel; a missing seed or a numeric literal is a finding.      |
-| TS9  | PT9       | Promote the shrunk counterexample to a named example and record the seed in the ledger.                     |
-| TS10 | PT10      | Keep the readable examples beside the law for the cases a reader scans.                                     |
-| TS11 | PT10      | Leave a why-not note when a four-plus-row table has no property; the gate reports `property-trigger-unmet`. |
-| TS12 | PT13      | Keep the law pure and fast; inject effects and never sleep or touch the network.                            |
-| TS13 | PT14      | Docblock the law, the clause, the generator and each canary mutant.                                         |
-| TS14 | PT15      | Put a fast-check law in `<module>.property.test.mts`; the gate reports a law in any other file.             |
+| Rule | PT        | What it asks                                                                                                                                                            |
+| ---- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TS1  | PT1, PT2  | State a law the documented contract makes, not one inferred from the implementation.                                                                                    |
+| TS2  | PT3       | One law per test, and one `fc.assert` per test.                                                                                                                         |
+| TS3  | PT5       | Build the valid generator from the documented viable set; don't filter a wider one. Keep an invalid generator separate; the gate reports `filtered-property-generator`. |
+| TS4  | PT7       | Prove the generator reaches the documented boundaries with a sampling test.                                                                                             |
+| TS5  | PT6       | Name the generator at module scope so the domain is visible.                                                                                                            |
+| TS6  | PT11      | Name a shared clause `is*`, `has*` or `composesToIdentity*`, qualified by the recovering step.                                                                          |
+| TS7  | PT4, PT12 | Write a canary matrix with the control row first, one mutant per clause.                                                                                                |
+| TS8  | PT8       | Route every assert through the package seed channel; a missing seed or a numeric literal is a finding.                                                                  |
+| TS9  | PT9       | Promote the shrunk counterexample to a named example and record the seed in the ledger.                                                                                 |
+| TS10 | PT10      | Keep the readable examples beside the law for the cases a reader scans.                                                                                                 |
+| TS11 | PT10      | Leave a why-not note when a four-plus-row table has no property; the gate reports `property-trigger-unmet`.                                                             |
+| TS12 | PT13      | Keep the law pure and fast; inject effects and never sleep or touch the network.                                                                                        |
+| TS13 | PT14      | Docblock the law, the clause, the generator and each canary mutant.                                                                                                     |
+| TS14 | PT15      | Put a fast-check law in `<module>.property.test.mts`; the gate reports a law in any other file.                                                                         |
 
 ## The law
 
@@ -182,6 +182,15 @@ const sourceArbitrary = fc.oneof(
   also documents rejected values, a separate invalid generator sits beside it
   and the test that expects rejection names that domain. Never generate the
   invalid set inside the valid one.
+- Construct the viable set; do not filter a wider one.
+  `fc.integer({ max: 100 }).filter((n) => n > 0)` reports
+  `filtered-property-generator`: `fc.integer({ min: 1, max: 100 })` constructs
+  the domain, while the filter samples past it and discards rejections, so a
+  documented boundary may never be generated. A filter is legitimate only when
+  the contract's domain cannot be expressed by construction, and then a
+  why-note above the call says why. `fc.pre` inside a law is a precondition,
+  not a generator filter, and is not reported; an array `.filter` is silent
+  because the rule keys on an `fc`-rooted chain.
 - A generator with one consumer lives in the law file below the clause. A
   domain shared by more than one test file moves to a domain-named module
   beside the tests, not to a convenience grab-bag.
@@ -506,6 +515,9 @@ property. Surface it to the owner; do not let a generated test settle it.
   `{ seed: PROPERTY_SEED }` and the channel helper are silent.
 - `unnamed-property-generator` reports an inline `fc.*` generator in the first
   argument of `fc.property`/`fc.asyncProperty`; a named generator is silent.
+- `filtered-property-generator` reports a `.filter(` call on an `fc`-rooted
+  generator chain; construct the viable set instead, or put a why-note above
+  the call.
 - `property-one-law` reports a TypeScript law declaration with more than one
   `fc.assert`; a why-note above the declaration records a deliberate
   multi-assert test.

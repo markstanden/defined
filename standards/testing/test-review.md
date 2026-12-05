@@ -108,6 +108,7 @@ why-note (see Suppression).
 | `misplaced-property`              | a property law outside its law file: a C# `[Property]` in a class not named `<Subject>PropertyTests`, or a TypeScript/JavaScript fast-check law in a file not named `<module>.property.test.<ext>`. Laws and named examples are the pair, so the law belongs beside the examples.                                                                                                                                                                                  |
 | `unregistered-property-arbitrary` | a law that registers no `Arbitrary` at the method or its class, builds its generator in the body (`Prop.ForAll`), or inherits an assembly-level `Properties` registration: FsCheck's invented inputs are not the documented domain.                                                                                                                                                                                                                                |
 | `unnamed-property-generator`      | a fast-check law's `fc.property`/`fc.asyncProperty` takes an inline `fc.*` generator as its first argument instead of a named generator: the documented domain is hidden in the law. A generator wrapped in another call or a non-literal generator is unread; a why-note records a deliberate one-primitive case.                                                                                                                                                 |
+| `filtered-property-generator`     | a fast-check generator chain roots at `fc` and calls `.filter(`: a wider domain is sampled and its cases discarded, so a documented boundary may never be generated. Construct the viable set instead (`fc.integer({ min: 1, max: 100 })`), or put a why-note above the call for a domain that cannot be expressed by construction. An array `.filter`, a commented or quoted filter, and `fc.pre` are unread; C# FsCheck filtering stays review-only.             |
 | `property-one-law`                | more than one `fc.assert` in one TypeScript test declaration: two laws share a test name, so a failure cannot say which contract broke. Split the declaration, or put a why-note above it recording a test whose asserts are one contract.                                                                                                                                                                                                                         |
 | `property-docblock`               | a TypeScript property law, or a module-scope named generator passed to a law or sampling test, has no JSDoc block directly above it: state the law and its domain, or the generator's domain and the boundary it reaches, for the reader; or put a why-note above the declaration. C# docblocks stay review-only until the d365i suite is swept.                                                                                                                   |
 | `property-sampling-missing`       | a `.property.test` file holds a fast-check law but no `fc.sample` call: prove the generator reaches its documented edges, or put a why-note above the first law. C# sampling stays review-only.                                                                                                                                                                                                                                                                    |
@@ -229,6 +230,15 @@ grammar. A defect has no escape even though the note parses.
   `fc.property`/`fc.asyncProperty`. A generator wrapped in another call
   (`resolve(fc.integer())`) or a non-literal generator is unread; a named
   generator, including a local one, is silent.
+- `filtered-property-generator` reads a `.filter(` call whose masked member
+  chain roots at `fc`; calls are walked back through their arguments, so
+  `fc.integer(...).map(...).filter(...)` and a multiline chain report at the
+  filter line. An array `.filter`, a commented or quoted filter, and `fc.pre`
+  are silent. A destructured fast-check import (`integer(...).filter`) or a
+  receiver the scan cannot root is unread; a filter on the array `fc.sample`
+  returns shares the `fc` root and reports, and the why-note is the escape. C#
+  filtering is unread: the fluent `.Where` overlaps LINQ `Where`, so it waits
+  for the d365i measurement.
 - `property-one-law` counts `fc.assert` calls in a property declaration's
   masked body. An alias, a bare `fc.assert` outside a property declaration, or
   a law in a module-scope helper is unread; a why-note above the declaration

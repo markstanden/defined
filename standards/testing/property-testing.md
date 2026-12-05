@@ -54,20 +54,20 @@ The canonical ids are PT1–PT17 on the
 are this page's aliases. Cite the PT id when a finding must be read across
 stacks, and the P id when teaching the C# shape.
 
-| #   | Rule                                                                                                  | PT   | Enforced by                                                       |
-| --- | ----------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------- |
-| P1  | Assert the strongest law the contract supports                                                        | PT1  | review                                                            |
-| P2  | One property asserts one law                                                                          | PT3  | `compound-assertion`                                              |
-| P3  | A property must be able to fail                                                                       | PT4  | `property-canary-missing`                                         |
-| P4  | Never copy the implementation into the oracle                                                         | PT2  | review                                                            |
-| P5  | Generate valid inputs by construction                                                                 | PT5  | `unregistered-property-arbitrary` (registration); validity review |
-| P6  | Inspect the generator's distribution                                                                  | PT7  | review; `property-sampling-missing` (TS)                          |
-| P7  | Keep properties fast, pure and module-level                                                           | PT13 | determinism family (effects); performance review                  |
-| P8  | Write the property as documentation                                                                   | PT14 | `property-docblock` (TS law); C# review until the d365i sweep     |
-| P9  | Keep decision boundaries as named examples                                                            | PT10 | `property-trigger-unmet`                                          |
-| P10 | Eliminate overlapping and weak properties                                                             | PT16 | review                                                            |
-| P11 | Use a model for multi-step or stateful behaviour                                                      | PT17 | review                                                            |
-| P12 | Promote the shrunk counterexample to an example test, and record the failing seed in the class ledger | PT9  | review; the seed replay is PT8 (`unrouted-property-seed`)         |
+| #   | Rule                                                                                                  | PT   | Enforced by                                                                                                  |
+| --- | ----------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------ |
+| P1  | Assert the strongest law the contract supports                                                        | PT1  | review                                                                                                       |
+| P2  | One property asserts one law                                                                          | PT3  | `compound-assertion`                                                                                         |
+| P3  | A property must be able to fail                                                                       | PT4  | `property-canary-missing`                                                                                    |
+| P4  | Never copy the implementation into the oracle                                                         | PT2  | review                                                                                                       |
+| P5  | Generate valid inputs by construction                                                                 | PT5  | `unregistered-property-arbitrary` (registration); TS `filtered-property-generator`; C# filtering review-only |
+| P6  | Inspect the generator's distribution                                                                  | PT7  | review; `property-sampling-missing` (TS)                                                                     |
+| P7  | Keep properties fast, pure and module-level                                                           | PT13 | determinism family (effects); performance review                                                             |
+| P8  | Write the property as documentation                                                                   | PT14 | `property-docblock` (TS law); C# review until the d365i sweep                                                |
+| P9  | Keep decision boundaries as named examples                                                            | PT10 | `property-trigger-unmet`                                                                                     |
+| P10 | Eliminate overlapping and weak properties                                                             | PT16 | review                                                                                                       |
+| P11 | Use a model for multi-step or stateful behaviour                                                      | PT17 | review                                                                                                       |
+| P12 | Promote the shrunk counterexample to an example test, and record the failing seed in the class ledger | PT9  | review; the seed replay is PT8 (`unrouted-property-seed`)                                                    |
 
 ## The shape that is hard to read
 
@@ -263,6 +263,14 @@ public static class CustomerArbitraries
   FsCheck registers by return type, so a class per generated type is wrong.
 - The name list is deliberately small to keep the page readable. A real
   generator follows the documented viable set, not a convenient sample.
+- Construct the viable set; do not filter a wider one. `Gen.Choose(0, 100)`
+  narrowed by `.Where(n => n > 0)`, or `Gen.filter(...)`, samples past the
+  domain and discards rejections; `Gen.Choose(1, 100)` builds it. A filter is
+  legitimate only where the contract's domain cannot be expressed by
+  construction, and then a why-note records why. C# filtering stays review-only
+  until the d365i measurement: the unambiguous `Gen.where`/`Gen.filter`/
+  `Arb.filter` forms are counted there, and the fluent `.Where` cannot be told
+  from LINQ `Where` without the receiver type.
 
 Without the attribute's `typeof(...)`, FsCheck would invent a `Customer` from
 its members. That is not the documented domain, so it does not prove the
@@ -701,6 +709,10 @@ property. Surface it to the owner; do not let a generated test settle it.
   domain-named class), never the assembly and never inside the law's body.
 - The sampling test is review-only in C#: `property-sampling-missing` is
   planned for TypeScript first, so a reviewer holds PT7 here.
+- Filtering a wider generator is review-only in C#: the fluent `.Where`
+  overlaps LINQ `Where`, so the gate waits for the d365i measurement before it
+  reads the FsCheck filter forms. The reviewer asks for the viable set by
+  construction.
 - The shrinker and the unrecorded failing seed are review-only: no gate rule can
   see a missing shrinker or an unrecorded seed; reviewers hold that line.
 - The gate reads a `[Property]` as a test declaration, so the hygiene
