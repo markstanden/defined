@@ -2554,6 +2554,150 @@ test("a why-note above the property call suppresses the unnamed-generator lead",
     assert.deepEqual(findings, []);
 });
 
+/** The filtered-generator findings one source reports. */
+function filteredGeneratorFindingsOf({
+    path,
+    content,
+}: {
+    path: string;
+    content: string;
+}): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path, content }]).filter(
+        (finding) => finding.rule === "filtered-property-generator",
+    );
+}
+
+test("reports a fast-check generator filter at the filter line", () => {
+    // Arrange
+    const content = declaredBody(
+        "    const positive = fc.integer({ max: 100 }).filter((n) => n > 0);",
+    );
+
+    // Act
+    const [finding] = filteredGeneratorFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(finding?.rule, "filtered-property-generator");
+    assert.equal(finding?.line, 3);
+    assert.match(finding?.message ?? "", /filters its domain/u);
+});
+
+test("reports a chained or multiline generator filter whose root is fc", () => {
+    // Arrange
+    const contents = [
+        declaredBody(
+            "    const even = fc.integer({ max: 100 }).map((n) => n * 2).filter((n) => n > 0);",
+        ),
+        declaredBody(
+            [
+                "    const positive = fc.integer({ max: 100 })",
+                "        .filter((n) => n > 0);",
+            ].join("\n"),
+        ),
+    ];
+
+    // Act
+    const found = contents.map((content) =>
+        filteredGeneratorFindingsOf({ path: "a.test.ts", content }).map(
+            (finding) => [finding.rule, finding.line],
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(found, [
+        [["filtered-property-generator", 3]],
+        [["filtered-property-generator", 4]],
+    ]);
+});
+
+test("stays silent for an array filter", () => {
+    // Arrange
+    const contents = [
+        declaredBody("    const positives = items.filter((n) => n > 0);"),
+        declaredBody(
+            "    const expected = MUTATIONS.filter(({ expected }) => expected);",
+        ),
+        declaredBody("    const named = values.filter(Boolean);"),
+    ];
+
+    // Act
+    const found = contents.map((content) =>
+        filteredGeneratorFindingsOf({ path: "a.test.ts", content }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("stays silent for an fc.pre precondition in a law", () => {
+    // Arrange
+    const content = declaredBody(
+        [
+            "    fc.assert(",
+            "        fc.property(fc.integer(), (n) => {",
+            "            fc.pre(n > 0);",
+            "            return n === n;",
+            "        }),",
+            "        { seed: PROPERTY_SEED },",
+            "    );",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = filteredGeneratorFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a filter inside a comment or a string", () => {
+    // Arrange
+    const content = declaredBody(
+        [
+            "    // fc.integer({ max: 100 }).filter((n) => n > 0)",
+            '    const label = "fc.integer({ max: 100 }).filter((n) => n > 0)";',
+            '    assert.ok(label !== "");',
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = filteredGeneratorFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note above the filter call suppresses the finding", () => {
+    // Arrange
+    const content = declaredBody(
+        [
+            "    // Why use filtered-property-generator here: the domain cannot be expressed by construction",
+            "    const positive = fc.integer({ max: 100 }).filter((n) => n > 0);",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = filteredGeneratorFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 /** `count` fast-check laws inside one node:test declaration. */
 function oneLawBody(count: number): string {
     const law =

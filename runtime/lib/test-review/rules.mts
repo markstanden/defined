@@ -241,6 +241,7 @@ export const SUPPRESSIBLE_RULES = [
     "misplaced-property",
     "unregistered-property-arbitrary",
     "unnamed-property-generator",
+    "filtered-property-generator",
     "property-one-law",
     "property-docblock",
     "property-sampling-missing",
@@ -1697,6 +1698,132 @@ function generatorDocblockFindings({
             file: source.path,
             line,
             message: `generator "${name}" has no docblock summary: state its domain and the boundary it reaches above the declaration, or add a why-note`,
+        });
+    }
+    return findings;
+}
+
+/** A `.filter` call; the receiver chain decides whether it is a generator. */
+const FILTER_CALL = /\.filter\s*\(/gu;
+
+/** Whether `character` continues a JavaScript identifier. */
+function isIdentifierCharacter(character: string | undefined): boolean {
+    return character !== undefined && /[A-Za-z0-9_$]/u.test(character);
+}
+
+/** The index before the run of whitespace ending at `index`. */
+function skipWhitespaceBackward(masked: string, index: number): number {
+    while (index >= 0 && /\s/u.test(masked[index] ?? "")) {
+        index--;
+    }
+    return index;
+}
+
+/** The `(` matching the `)` at `closeIndex`, or -1 when it has no match. */
+function matchingOpenParen(masked: string, closeIndex: number): number {
+    let depth = 0;
+    for (let index = closeIndex; index >= 0; index--) {
+        if (masked[index] === ")") {
+            depth++;
+        } else if (masked[index] === "(") {
+            depth--;
+            if (depth === 0) {
+                return index;
+            }
+        }
+    }
+    return -1;
+}
+
+/** The identifier ending just before `endIndex`, or `null` when none does. */
+function identifierEndingAt(
+    masked: string,
+    endIndex: number,
+): { name: string; start: number } | null {
+    let cursor = endIndex;
+    while (cursor > 0 && isIdentifierCharacter(masked[cursor - 1])) {
+        cursor--;
+    }
+    if (cursor === endIndex) {
+        return null;
+    }
+    return { name: masked.slice(cursor, endIndex), start: cursor };
+}
+
+/**
+ * The identifier that roots the member chain ending at the dot at `dotIndex`,
+ * or `null` when the chain has no readable root. Calls are walked back through
+ * their arguments: `fc.integer({ max: 5 }).map(fn)` roots at `fc`.
+ */
+function memberChainRoot(masked: string, dotIndex: number): string | null {
+    let index = dotIndex - 1;
+    for (;;) {
+        index = skipWhitespaceBackward(masked, index);
+        if (masked[index] === ")") {
+            const open = matchingOpenParen(masked, index);
+            if (open < 0) {
+                return null;
+            }
+            index = open - 1;
+            continue;
+        }
+        const identifier = identifierEndingAt(masked, index + 1);
+        if (identifier === null) {
+            return null;
+        }
+        index = skipWhitespaceBackward(masked, identifier.start - 1);
+        if (masked[index] !== ".") {
+            return identifier.name;
+        }
+        index--;
+    }
+}
+
+/**
+ * TypeScript property generators that filter a wider domain instead of
+ * constructing the viable one. PT5 asks the generator to reach the boundary by
+ * construction; a filter after the factory samples the domain and throws cases
+ * away, so a documented edge may never be generated. The trigger is the member
+ * chain's root: only `fc.*` chains report, so `items.filter(...)`,
+ * `MUTATIONS.filter(...)` and `values.filter(Boolean)` stay silent. One finding
+ * per filter call at its line, with a why-note above the call as the escape. A
+ * filter in a comment or string is masked out; `fc.pre` is a law precondition,
+ * not a generator filter.
+ *
+ * Deliberate ceiling (ponytail): the read is lexical, so a filter on the array
+ * `fc.sample` returns shares the `fc` root and reports, and a destructured
+ * fast-check import (`integer(...).filter`) is unread. Upgrade to a type-aware
+ * read if either turns up in a real corpus.
+ */
+function filteredGeneratorFindings({
+    source,
+    masked,
+}: {
+    source: TestReviewSource;
+    masked: string;
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "filtered-property-generator";
+    const findings: TestHygieneFinding[] = [];
+    for (const match of masked.matchAll(FILTER_CALL)) {
+        if (memberChainRoot(masked, match.index) !== "fc") {
+            continue;
+        }
+        const line = lineAt({ content: source.content, index: match.index });
+        const { suppressed, faults } = readSuppressions({
+            file: source.path,
+            content: source.content,
+            line,
+        });
+        findings.push(...faults);
+        if (suppressed.has(rule)) {
+            continue;
+        }
+        findings.push({
+            rule,
+            file: source.path,
+            line,
+            message:
+                "generator filters its domain: construct the viable set instead (fc.integer({ min: 1, max: 100 })), or add a why-note",
         });
     }
     return findings;
@@ -3450,6 +3577,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...oneLawFindings({ source, entries }),
         ...docblockFindings({ source, entries }),
         ...generatorDocblockFindings({ source, masked }),
+        ...filteredGeneratorFindings({ source, masked }),
         ...samplingFindings({ source, masked, entries }),
         ...clauseNameFindings({ source, masked, entries }),
         ...typeScriptClauseNameFindings({ source, masked, entries }),
