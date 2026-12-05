@@ -4,7 +4,11 @@ Test-hygiene doctrine for the gate: which test faults are mechanical, which
 need a recorded reason, and how a legitimate exception is written down. One
 rule engine, one rule id, one wording, one gate — `verify`, `comply` and `scan`
 report the same rule set. The review skills read this output instead of
-carrying their own copy of the rules.
+carrying their own copy of the rules. Cite `PT<n>` for the convention behind a
+rule (the canonical ids are in
+[`property-testing-conventions.md`](property-testing-conventions.md)); a
+stack-specific id such as `property-sampling-missing` names only the stack its
+row says it covers.
 
 ## Where the rules run
 
@@ -105,7 +109,7 @@ why-note (see Suppression).
 | `unregistered-property-arbitrary` | a law that registers no `Arbitrary` at the method or its class, builds its generator in the body (`Prop.ForAll`), or inherits an assembly-level `Properties` registration: FsCheck's invented inputs are not the documented domain.                                                                                                                                                                                                                                |
 | `unnamed-property-generator`      | a fast-check law's `fc.property`/`fc.asyncProperty` takes an inline `fc.*` generator as its first argument instead of a named generator: the documented domain is hidden in the law. A generator wrapped in another call or a non-literal generator is unread; a why-note records a deliberate one-primitive case.                                                                                                                                                 |
 | `property-one-law`                | more than one `fc.assert` in one TypeScript test declaration: two laws share a test name, so a failure cannot say which contract broke. Split the declaration, or put a why-note above it recording a test whose asserts are one contract.                                                                                                                                                                                                                         |
-| `property-docblock`               | a TypeScript property law has no JSDoc block directly above it: state the law and its domain for the reader, or put a why-note above the declaration. C# docblocks stay review-only until the d365i suite is swept.                                                                                                                                                                                                                                                |
+| `property-docblock`               | a TypeScript property law, or a module-scope named generator passed to a law or sampling test, has no JSDoc block directly above it: state the law and its domain, or the generator's domain and the boundary it reaches, for the reader; or put a why-note above the declaration. C# docblocks stay review-only until the d365i suite is swept.                                                                                                                   |
 | `property-sampling-missing`       | a `.property.test` file holds a fast-check law but no `fc.sample` call: prove the generator reaches its documented edges, or put a why-note above the first law. C# sampling stays review-only.                                                                                                                                                                                                                                                                    |
 | `property-trigger-unmet`          | a parameterised declaration has four or more static data rows, no `fc.assert`/`fast-check`/`[Property]` marker anywhere in the file, and no why-note beside the table: convert the rows to a property, or record why they are distinct cases. A computed or dynamic table is unread; a loop table reports at its loop line.                                                                                                                                        |
 
@@ -231,7 +235,12 @@ grammar. A defect has no escape even though the note parses.
   records a deliberate multi-assert test.
 - `property-docblock` reads a contiguous JSDoc block ending directly above the
   declaration. A line comment, a blank-separated block, a non-JSDoc block, or a
-  docblock on a helper is unread. TypeScript only: C# docblocks wait for the
+  docblock on a helper is unread. The generator branch reads a module-scope
+  `const` (optionally `export`) passed as the first argument of
+  `fc.property`/`fc.asyncProperty`/`fc.sample`; a generator declared inside a
+  test body, an imported or destructured generator, and an inline `fc.*`
+  expression are unread (the inline shape belongs to
+  `unnamed-property-generator`). TypeScript only: C# docblocks wait for the
   d365i sweep.
 - `property-sampling-missing` is file-level: one `fc.sample` satisfies every law
   in the file, a sample in a comment or string is unread, and a why-note above

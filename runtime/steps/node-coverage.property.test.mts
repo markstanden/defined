@@ -70,6 +70,7 @@ const boundaryMinimum = fc.oneof(
     fc.constant(100),
     fc.integer({ min: 1, max: 99 }),
 );
+/** The documented boundary domain: 0, 100 and an interior minimum, crossed with the round coverage totals, so `hit` lands exactly on the threshold. */
 const boundaryCounters = boundaryMinimum.chain((minimum) =>
     fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
         found,
@@ -84,6 +85,7 @@ const failingMinimum = fc.oneof(
     fc.constant(100),
     fc.integer({ min: 2, max: 99 }),
 );
+/** The documented failing domain: 1, 100 and an interior minimum, crossed with the round coverage totals, with `hit` one below the threshold. */
 const failingCounters = failingMinimum.chain((minimum) =>
     fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
         found,
@@ -150,6 +152,29 @@ test("boundaryCounters_reachesTheDocumentedEdges", () => {
     // Assert
     const minimums = new Set(samples.map(({ minimum }) => minimum));
     assert.equal(minimums.has(0), true, "the zero minimum is reached");
+    assert.equal(minimums.has(100), true, "the maximum minimum is reached");
+    const denominators = new Set(samples.map(({ found }) => found));
+    assert.equal(
+        denominators.size,
+        ROUND_DENOMINATORS.length,
+        "every round denominator is reached",
+    );
+});
+
+test("failingCounters_reachesTheDocumentedEdges", () => {
+    // Act
+    const samples = fc.sample(failingCounters, {
+        seed: PROPERTY_SEED,
+        numRuns: 300,
+    });
+
+    // Assert
+    const minimums = new Set(samples.map(({ minimum }) => minimum));
+    assert.equal(
+        minimums.has(1),
+        true,
+        "the smallest failing minimum is reached",
+    );
     assert.equal(minimums.has(100), true, "the maximum minimum is reached");
     const denominators = new Set(samples.map(({ found }) => found));
     assert.equal(

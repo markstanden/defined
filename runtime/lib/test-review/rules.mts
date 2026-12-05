@@ -1638,6 +1638,70 @@ function docblockFindings({
 /** A fast-check sample call: the distribution proof. */
 const FAST_CHECK_SAMPLE = /\bfc\.sample\s*\(/u;
 
+/** A generator passed directly to a fast-check factory: a law or a sample. */
+const FAST_CHECK_GENERATOR_ARG =
+    /\bfc\.(?:property|asyncProperty|sample)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)/gu;
+
+/**
+ * TypeScript property generators with no docblock summary directly above their
+ * module-scope declaration. PT14 names the generator beside the law: the law
+ * states what it proves, the generator states its domain and the boundary it
+ * reaches. One finding per generator, at its declaration line, so a generator
+ * shared by two laws reports once; a why-note above the declaration is the
+ * escape. A generator declared inside a test body belongs to that law's own
+ * body and is not judged.
+ */
+function generatorDocblockFindings({
+    source,
+    masked,
+}: {
+    source: TestReviewSource;
+    masked: string;
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-docblock";
+    const names = new Set<string>();
+    for (const match of masked.matchAll(FAST_CHECK_GENERATOR_ARG)) {
+        const name = match[1];
+        if (name !== undefined) {
+            names.add(name);
+        }
+    }
+    const findings: TestHygieneFinding[] = [];
+    for (const name of names) {
+        const pattern = new RegExp(
+            `^(?:export\\s+)?const\\s+${name.replaceAll("$", "\\$")}\\s*=`,
+            "mu",
+        );
+        const declaration = pattern.exec(masked);
+        if (declaration === null) {
+            continue;
+        }
+        const line = lineAt({
+            content: source.content,
+            index: declaration.index,
+        });
+        if (hasDocblockAbove(source.content, line)) {
+            continue;
+        }
+        const { suppressed, faults } = readSuppressions({
+            file: source.path,
+            content: source.content,
+            line,
+        });
+        findings.push(...faults);
+        if (suppressed.has(rule)) {
+            continue;
+        }
+        findings.push({
+            rule,
+            file: source.path,
+            line,
+            message: `generator "${name}" has no docblock summary: state its domain and the boundary it reaches above the declaration, or add a why-note`,
+        });
+    }
+    return findings;
+}
+
 /**
  * Property files with laws but no sampling test. PT7 asks the generator to
  * prove it reaches the documented edges, not only the safe middle. One finding
@@ -3385,6 +3449,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...unnamedGeneratorFindings({ source, entries }),
         ...oneLawFindings({ source, entries }),
         ...docblockFindings({ source, entries }),
+        ...generatorDocblockFindings({ source, masked }),
         ...samplingFindings({ source, masked, entries }),
         ...clauseNameFindings({ source, masked, entries }),
         ...typeScriptClauseNameFindings({ source, masked, entries }),

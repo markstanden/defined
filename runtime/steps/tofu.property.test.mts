@@ -16,6 +16,7 @@ const moduleDir = fc
 const tfFile = moduleDir.map((dir) =>
     dir === "" ? "main.tf" : `${dir}/main.tf`,
 );
+/** The documented tofu file domain: zero to twelve `main.tf` files, at the root or one of three nested directories. */
 const tfFiles = fc.array(tfFile, { maxLength: 12 });
 
 /** True when `entry` names `dir` or a strict ancestor of it. */

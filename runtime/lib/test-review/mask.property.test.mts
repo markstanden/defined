@@ -30,8 +30,10 @@ function hasAlignedOffsets({
     return true;
 }
 
-// The documented masking domain: empty input, arbitrary text, and the
-// constructs the module names — strings, comments, regexes and templates.
+/**
+ * The documented masking domain: empty input, arbitrary text, and the
+ * constructs the module names — strings, comments, regexes and templates.
+ */
 const sourceArbitrary = fc.oneof(
     fc.constant(""),
     fc.string({ maxLength: 80 }),

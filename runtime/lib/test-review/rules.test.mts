@@ -2807,6 +2807,179 @@ test("stays silent for a non-property test", () => {
     assert.deepEqual(findings, []);
 });
 
+/** The generator-docblock findings one source reports. */
+function generatorDocblockFindingsOf({
+    path,
+    content,
+}: {
+    path: string;
+    content: string;
+}): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path, content }]).filter(
+        (finding) =>
+            finding.rule === "property-docblock" &&
+            finding.message.startsWith("generator "),
+    );
+}
+
+test("reports a law's generator with no docblock at its declaration", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "const sourceArbitrary = fc.oneof(fc.integer());",
+        "/** The documented law: every integer is preserved. */",
+        'test("case", () => {',
+        "    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const [finding] = generatorDocblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(finding?.line, 2);
+    assert.match(finding?.message ?? "", /generator "sourceArbitrary"/u);
+});
+
+test("stays silent for a generator with a contiguous JSDoc summary", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "/** The documented generator: one integer. */",
+        "const sourceArbitrary = fc.oneof(fc.integer());",
+        "/** The documented law: every integer is preserved. */",
+        'test("case", () => {',
+        "    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = generatorDocblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("does not accept a line comment as the generator docblock", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "// The documented generator: one integer.",
+        "const sourceArbitrary = fc.oneof(fc.integer());",
+        "/** The documented law: every integer is preserved. */",
+        'test("case", () => {',
+        "    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = generatorDocblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("a why-note above the generator suppresses its docblock finding", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "// Why use property-docblock here: the generator's domain is one integer and the law states it",
+        "const sourceArbitrary = fc.oneof(fc.integer());",
+        "/** The documented law: every integer is preserved. */",
+        'test("case", () => {',
+        "    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = generatorDocblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a generator once when two laws use it", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "const sourceArbitrary = fc.oneof(fc.integer());",
+        "/** The first documented law: every integer is preserved. */",
+        'test("first", () => {',
+        "    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+        "/** The second documented law: every integer is preserved. */",
+        'test("second", () => {',
+        "    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = generatorDocblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 2);
+});
+
+test("reports a generator used only by a sampling test", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "const sourceArbitrary = fc.oneof(fc.integer());",
+        "/** The sampling test: one integer. */",
+        'test("sample", () => {',
+        "    fc.sample(sourceArbitrary, { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = generatorDocblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 2);
+});
+
+test("stays silent for a generator declared inside a test body", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "/** The documented law: every integer is preserved. */",
+        'test("case", () => {',
+        "    // Arrange",
+        "    const localArbitrary = fc.oneof(fc.integer());",
+        "    fc.assert(fc.property(localArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = generatorDocblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 /** The sampling findings one source reports. */
 function samplingFindingsOf({
     path,

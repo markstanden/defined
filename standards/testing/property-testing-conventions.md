@@ -22,7 +22,7 @@ already names it.
 | PT11 | Name a shared clause `is*`/`has*`/`composesToIdentity*`     | clause rule  | TS6            | `property-clause-name`                                                                          |
 | PT12 | Prove each clause from the canary matrix                    | canary rules | TS7            | `property-canary-shape` / `-control-row` / `-clause-coverage`                                   |
 | PT13 | Keep properties fast, pure and module-level                 | P7           | TS12           | determinism family (effects); performance review                                                |
-| PT14 | Docblock the law, clause, generator and mutant              | P8           | TS13           | `property-docblock` (TS law); C# review until the d365i sweep                                   |
+| PT14 | Docblock the law, clause, generator and mutant              | P8           | TS13           | `property-docblock` (TS law and module-scope generator); C# review until the d365i sweep        |
 | PT15 | Pair the law file with the examples file                    | layout note  | TS14           | `misplaced-property`                                                                            |
 | PT16 | Eliminate overlapping and weak properties                   | P10          | — (TS section) | review                                                                                          |
 | PT17 | Use a model for multi-step or stateful behaviour            | P11          | — (TS section) | review                                                                                          |
@@ -35,7 +35,10 @@ already names it.
   tried to falsify is decoration.
 - **PT5–PT7 — the generator.** Generate the documented valid set by
   construction, name the generator so its domain is visible, and sample it to
-  prove it reaches the boundaries the contract cares about.
+  prove it reaches the boundaries the contract cares about. One `fc.sample` per
+  property file is the TypeScript gate's deliberate ceiling — a pair alias and a
+  rejection-only generator are not separate domains; add a second sample for a
+  genuinely separate domain, not to satisfy the rule twice.
 - **PT8–PT9 — the seed and the counterexample.** The seed reproduces a failure;
   it is routing, not evidence. The durable regression is the promoted named
   example, and the recorded seed is what replays the failing run.
@@ -63,6 +66,12 @@ already names it.
   C# sampling (PT7), the C# docblock half of PT14 until the d365i sweep, and
   PT16–PT17. No gate rule can see whether a law is the strongest one or whether
   a model matches the contract.
+
+Cite the convention, not the implementation: use `PT7` in a review, a commit or
+a suppression note, and name a gate id such as `property-sampling-missing` only
+when you mean the TypeScript gate. Rule ids are stack-specific where the
+mechanics differ, so a TypeScript-only id is not a promise about C#; read the
+enforcement status above for the stack in front of you.
 
 ## The seed is one policy in two mechanics
 
