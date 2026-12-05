@@ -181,6 +181,7 @@ import {
     isEmptyTheoryData,
     lineAt,
     memberDataBody,
+    precedingAttributes,
     scanTestDeclarations,
 } from "./declarations.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
@@ -377,6 +378,20 @@ function readSuppressions({
     return { suppressed, faults };
 }
 
+/**
+ * The line the comment block above a declaration must touch for a why-note or
+ * a parked-skip ticket. A wrapped attribute block is skipped whole, because
+ * `commentBlockAbove` stops at its continuation line; a one-line attribute
+ * block keeps the declaration line, so a note between the attribute and the
+ * signature still reads.
+ */
+function commentAnchor(declaration: TestDeclaration): number {
+    const wrapped = (declaration.attributes ?? "").includes("\n");
+    return wrapped && declaration.attributeLine !== undefined
+        ? declaration.attributeLine
+        : declaration.line;
+}
+
 /** A focused test call: every other test in the suite is skipped. */
 const FOCUSED_TEST = /\b(it|test|specify)\.only\b/g;
 
@@ -444,7 +459,10 @@ function skippedFindings({
         if (
             !declaration.skipped ||
             (declaration.skipReason ?? "").trim() !== "" ||
-            parkedSkip({ content: source.content, line: declaration.line })
+            parkedSkip({
+                content: source.content,
+                line: commentAnchor(declaration),
+            })
         ) {
             return [];
         }
@@ -1600,11 +1618,37 @@ function hasDocblockAbove(content: string, line: number): boolean {
 }
 
 /**
+ * Whether a C# docblock with a `<summary>` ends on the line directly above an
+ * attribute block. A blank line or a code line ends the block; a class docblock
+ * does not count because the walk starts at the attribute block.
+ */
+function hasCsharpDocblockAbove(
+    content: string,
+    attributeStartLine: number,
+): boolean {
+    const lines = content.split("\n");
+    for (let index = attributeStartLine - 2; index >= 0; index -= 1) {
+        const trimmed = lines[index]?.trim() ?? "";
+        if (trimmed.startsWith("///")) {
+            if (trimmed.includes("<summary>")) {
+                return true;
+            }
+            continue;
+        }
+        if (trimmed.startsWith("[")) {
+            continue;
+        }
+        return false;
+    }
+    return false;
+}
+
+/**
  * TypeScript property laws with no docblock summary directly above them. The
  * reader should not have to open the implementation to learn the law and its
  * domain; the test name alone is not the documentation. One finding per law,
- * at its declaration line, with a why-note as the escape. C# docblocks stay a
- * review lead until the d365i sweep.
+ * at its declaration line, with a why-note as the escape. The C# half is
+ * `csharpDocblockFindings` below.
  */
 function docblockFindings({
     source,
@@ -1630,6 +1674,53 @@ function docblockFindings({
                     file: source.path,
                     line: declaration.line,
                     message: `property "${declaration.name}" has no docblock summary: state the law and its domain above the declaration, or add a why-note`,
+                },
+            ];
+        },
+    );
+}
+
+/**
+ * C# property laws with no `<summary>` docblock directly above their attribute
+ * block. The summary states the law and its domain; the test name alone is not
+ * the documentation. One finding per law, at its signature line, with a
+ * why-note above the attribute as the escape. The declaration reader already
+ * excludes NUnit's metadata `[Property("Category", "Slow")]`, and an
+ * expression-bodied law is still a law.
+ */
+function csharpDocblockFindings({
+    source,
+    masked,
+    entries,
+}: {
+    source: TestReviewSource;
+    masked: string;
+    entries: readonly ReviewedDeclaration[];
+}): TestHygieneFinding[] {
+    const rule: SuppressibleRule = "property-docblock";
+    return entries.flatMap(
+        ({ declaration, suppressed }): TestHygieneFinding[] => {
+            if (
+                declaration.property !== true ||
+                isTypeScriptDeclaration(declaration) ||
+                suppressed.has(rule) ||
+                hasCsharpDocblockAbove(
+                    source.content,
+                    precedingAttributes({
+                        content: source.content,
+                        masked,
+                        declarationLine: declaration.line,
+                    }).startLine,
+                )
+            ) {
+                return [];
+            }
+            return [
+                {
+                    rule,
+                    file: source.path,
+                    line: declaration.line,
+                    message: `property "${declaration.name}" has no <summary> docblock: state the law and its domain above the [Property] attribute, or add a why-note`,
                 },
             ];
         },
@@ -3524,7 +3615,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         readSuppressions({
             file: source.path,
             content: source.content,
-            line: declaration.line,
+            line: commentAnchor(declaration),
         }),
     );
     const entries: ReviewedDeclaration[] = declarations.map(
@@ -3576,6 +3667,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         ...unnamedGeneratorFindings({ source, entries }),
         ...oneLawFindings({ source, entries }),
         ...docblockFindings({ source, entries }),
+        ...csharpDocblockFindings({ source, masked, entries }),
         ...generatorDocblockFindings({ source, masked }),
         ...filteredGeneratorFindings({ source, masked }),
         ...samplingFindings({ source, masked, entries }),

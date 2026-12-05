@@ -80,6 +80,8 @@ export interface TestDeclaration {
     readonly returnType?: string;
     /** The declaration's own attribute lines, joined; .NET only. */
     readonly attributes?: string;
+    /** 1-based line the attribute block starts on, or the signature line; .NET only. */
+    readonly attributeLine?: number;
     /** The enclosing class; .NET only, absent outside any class. */
     readonly container?: TestContainer;
     /** Raw body text, or `null` when the declaration has no delimited body. */
@@ -814,42 +816,146 @@ function isFsCheckProperty(annotations: string): boolean {
     );
 }
 
-/** A line the attribute block above a C# method can span. */
-const DOTNET_ANNOTATION_LINE = /^(?:\[|#\[|\/\*\*|\*|\*\/|\/\/)/u;
+/** The attribute block above a declaration: its text and first line. */
+export interface PrecedingAttributes {
+    /** The attribute lines, joined in source order. */
+    readonly text: string;
+    /** The 1-based line the block starts on. */
+    readonly startLine: number;
+}
+
+/** The trimmed text of one line, or an empty string past the source. */
+function trimmedAt(lines: readonly string[], index: number): string {
+    return (lines[index] ?? "").trim();
+}
+
+/** Whether a line is a comment or doc line, not attribute code. */
+function isCommentLine(trimmed: string): boolean {
+    return /^(?:\/\/|\/\*|\*|\*\/)/u.test(trimmed);
+}
+
 /**
- * The contiguous attribute lines immediately above a method. Comment and doc
- * lines are walked over but not returned, so a commented-out `[Fact]` cannot
- * make the method below it a test. Stops at the first line that is neither an
- * attribute nor a comment, or at a blank line once the block has started;
- * capped at 16 lines.
+ * Whether a line's `[` opens an attribute list rather than an expression: an
+ * attribute names itself, optionally after a target, so a bare `[` or a
+ * collection row is not one.
  */
-function precedingAttributes({
+function isAttributeHead(trimmed: string): boolean {
+    return /^\[\s*(?:[A-Za-z_]\w*\s*:\s*)?[A-Za-z_]/u.test(trimmed);
+}
+
+/** The bracket balance of one masked source line. */
+function bracketDelta(line: string): number {
+    let delta = 0;
+    for (const character of line) {
+        if (character === "[") {
+            delta += 1;
+        } else if (character === "]") {
+            delta -= 1;
+        }
+    }
+    return delta;
+}
+
+/** One attribute block: its lines and the line it opens on. */
+interface AttributeBlock {
+    readonly lines: string[];
+    readonly startIndex: number;
+}
+
+/**
+ * One attribute block, starting at `start` and walking upward to its opening
+ * line. A wrapped attribute starts with a closing continuation, so bracket
+ * depth is read from the masked source and the block is accepted only when the
+ * opening line is an attribute. Returns null for a stray close or an unclosed
+ * block.
+ */
+function attributeBlockAt({
+    lines,
+    maskedLines,
+    start,
+}: {
+    lines: readonly string[];
+    maskedLines: readonly string[];
+    start: number;
+}): AttributeBlock | null {
+    const first = trimmedAt(lines, start);
+    if (isAttributeHead(first)) {
+        return { lines: [first], startIndex: start };
+    }
+    const firstDelta = bracketDelta(trimmedAt(maskedLines, start));
+    if (firstDelta >= 0) {
+        return null;
+    }
+    let pendingOpen = -firstDelta;
+    const collected = [first];
+    for (let index = start - 1; index >= 0; index -= 1) {
+        const trimmed = trimmedAt(lines, index);
+        if (trimmed === "" || isCommentLine(trimmed)) {
+            continue;
+        }
+        const delta = bracketDelta(trimmedAt(maskedLines, index));
+        collected.unshift(trimmed);
+        pendingOpen -= delta;
+        if (pendingOpen <= 0) {
+            return isAttributeHead(trimmed)
+                ? { lines: collected, startIndex: index }
+                : null;
+        }
+    }
+    return null;
+}
+
+/**
+ * The contiguous attribute block immediately above a method or class head.
+ * Comment and doc lines are walked over but not returned, so a commented-out
+ * `[Fact]` cannot make the method below it a test. An attribute may wrap across
+ * several lines; bracket depth is read from the masked source, so strings and
+ * comments cannot close it early. Stops at the first line that is neither an
+ * attribute nor a comment, or at a blank line once the block has started;
+ * capped at 16 attribute lines.
+ */
+export function precedingAttributes({
     content,
+    masked,
     declarationLine,
 }: {
     content: string;
+    masked: string;
     declarationLine: number;
-}): string {
+}): PrecedingAttributes {
     const lines = content.split("\n");
-    const collected: string[] = [];
-    for (
-        let index = declarationLine - 2;
-        index >= 0 && collected.length < 16;
-        index--
-    ) {
-        const trimmed = (lines[index] ?? "").trim();
+    const maskedLines = masked.split("\n");
+    const attributeLines: string[] = [];
+    let startLine = declarationLine;
+    let sawAnnotation = false;
+    let index = declarationLine - 2;
+    while (index >= 0 && attributeLines.length < 16) {
+        const trimmed = trimmedAt(lines, index);
         if (trimmed === "") {
-            if (collected.length > 0) {
+            if (sawAnnotation) {
                 break;
             }
+            index -= 1;
             continue;
         }
-        if (!DOTNET_ANNOTATION_LINE.test(trimmed)) {
+        if (isCommentLine(trimmed)) {
+            sawAnnotation = true;
+            index -= 1;
+            continue;
+        }
+        const block = attributeBlockAt({ lines, maskedLines, start: index });
+        if (block === null) {
             break;
         }
-        collected.unshift(trimmed);
+        if (attributeLines.length + block.lines.length > 16) {
+            break;
+        }
+        attributeLines.unshift(...block.lines);
+        startLine = block.startIndex + 1;
+        sawAnnotation = true;
+        index = block.startIndex - 1;
     }
-    return collected.filter((line) => line.startsWith("[")).join("\n");
+    return { text: attributeLines.join("\n"), startLine };
 }
 
 /** One class and the brace span its body covers. */
@@ -877,8 +983,9 @@ function dotNetContainers({
             name: match[1] ?? "",
             attributes: precedingAttributes({
                 content,
+                masked,
                 declarationLine: lineAt({ content, index }),
-            }),
+            }).text,
             start: span[0],
             end: span[1],
         });
@@ -1113,10 +1220,12 @@ function dotNetDeclaration({
         return null;
     }
     const line = lineAt({ content, index });
-    const annotations = precedingAttributes({
+    const attributes = precedingAttributes({
         content,
+        masked,
         declarationLine: line,
     });
+    const annotations = attributes.text;
     const property = isFsCheckProperty(annotations);
     if (!property && !DOTNET_TEST_ATTRIBUTE.test(annotations)) {
         return null;
@@ -1137,6 +1246,7 @@ function dotNetDeclaration({
         property,
         returnType: match[1] ?? "",
         attributes: annotations,
+        attributeLine: attributes.startLine,
         ...(container === undefined
             ? {}
             : {

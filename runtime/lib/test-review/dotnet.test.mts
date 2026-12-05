@@ -266,6 +266,153 @@ test("reads an FsCheck property as an xunit declaration", () => {
     assert.match(declaration?.maskedBody ?? "", /ShouldNotBeNull/u);
 });
 
+test("reads an FsCheck property whose attribute wraps across lines", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(",
+        "        Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void Law(Customer customer)",
+        "    {",
+        "        customer.ShouldNotBeNull();",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scan(content);
+
+    // Assert
+    assert.equal(declaration?.name, "Law");
+    assert.equal(declaration?.property, true);
+    assert.equal(declaration?.line, 5);
+});
+
+test("does not read wrapped NUnit property metadata as an FsCheck property", () => {
+    // Arrange
+    const content = [
+        "public class MathTests",
+        "{",
+        "    [Test]",
+        "    [Property(",
+        '        "Category",',
+        '        "Slow")]',
+        "    public void LabelledByMetadata()",
+        "    {",
+        "        Assert.Equal(1, 1);",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scan(content);
+
+    // Assert
+    assert.equal(declaration?.property, false);
+    assert.equal(declaration?.framework, "nunit");
+});
+
+test("records a wrapped class attribute block", () => {
+    // Arrange
+    const content = [
+        "[Properties(",
+        "    Arbitrary = [typeof(CustomerArbitraries)])]",
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property]",
+        "    public void Law(Customer customer)",
+        "    {",
+        "        customer.ShouldNotBeNull();",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scan(content);
+
+    // Assert
+    assert.equal(declaration?.container?.name, "CustomerXmlPropertyTests");
+    assert.match(
+        declaration?.container?.attributes ?? "",
+        /Properties\(\s*Arbitrary/u,
+    );
+});
+
+test("does not absorb a collection expression above a property", () => {
+    // Arrange
+    const content = [
+        "public sealed class MathPropertyTests",
+        "{",
+        "    private static readonly int[] Values = [",
+        "        1,",
+        "        2,",
+        "    ];",
+        "    [Property]",
+        "    public void Law(int value)",
+        "    {",
+        "        value.ShouldBe(value);",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scan(content);
+
+    // Assert
+    assert.equal(declaration?.name, "Law");
+    assert.equal(declaration?.attributes, "[Property]");
+    assert.equal(declaration?.line, 8);
+});
+
+test("does not absorb a collection expression whose bracket sits alone", () => {
+    // Arrange
+    const content = [
+        "public sealed class MathPropertyTests",
+        "{",
+        "    private static readonly object[] Cases =",
+        "    [",
+        '        new { Skip = "flaky on CI" },',
+        "    ];",
+        "    [Property]",
+        "    public void Law(int value)",
+        "    {",
+        "        value.ShouldBe(value);",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scan(content);
+
+    // Assert
+    assert.equal(declaration?.name, "Law");
+    assert.equal(declaration?.attributes, "[Property]");
+    assert.equal(declaration?.skipped, false);
+});
+
+test("does not read a plain method after a collection expression as a test", () => {
+    // Arrange
+    const content = [
+        "public sealed class ScannerTests",
+        "{",
+        "    private static readonly string[] TestAttributes =",
+        "    [",
+        '        "[Fact]",',
+        '        "[Theory]",',
+        "    ];",
+        "",
+        "    public void ReadsFactAsTest() { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const declarations = scan(content);
+
+    // Assert
+    assert.deepEqual(declarations, []);
+});
+
 test("records the enclosing class and its attribute block", () => {
     // Arrange
     const content = [

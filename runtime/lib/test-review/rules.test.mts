@@ -2912,26 +2912,6 @@ test("a why-note above the declaration suppresses the docblock finding", () => {
     assert.deepEqual(findings, []);
 });
 
-test("stays silent for a C# property law, which the sweep will cover", () => {
-    // Arrange
-    const content = [
-        "public class MathTests",
-        "{",
-        "    [Property]",
-        "    public bool Roundtrips(int value) => value == value;",
-        "}",
-    ].join("\n");
-
-    // Act
-    const findings = docblockFindingsOf({
-        path: "MathTests.cs",
-        content,
-    });
-
-    // Assert
-    assert.deepEqual(findings, []);
-});
-
 test("stays silent for a non-property test", () => {
     // Arrange
     const content = [
@@ -3117,6 +3097,306 @@ test("stays silent for a generator declared inside a test body", () => {
     // Act
     const findings = generatorDocblockFindingsOf({
         path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+/** The C# docblock findings one source reports. */
+function csharpDocblockFindingsOf({
+    path,
+    content,
+}: {
+    path: string;
+    content: string;
+}): ReturnType<typeof reviewTestSources> {
+    return reviewTestSources([{ path, content }]).filter(
+        (finding) =>
+            finding.rule === "property-docblock" &&
+            finding.message.includes("<summary>"),
+    );
+}
+
+test("reports a C# law with no docblock summary above the attribute", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    [Property]",
+        "    public void Law(int value)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [finding] = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(finding?.line, 4);
+    assert.match(finding?.message ?? "", /property "Law"/u);
+    assert.match(finding?.message ?? "", /<summary>/u);
+});
+
+test("stays silent for a C# summary directly above the attribute", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    /// <summary>",
+        "    /// Every value is preserved.",
+        "    /// </summary>",
+        "    [Property]",
+        "    public void Law(int value)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a C# summary above multiple attribute lines", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    /// <summary>Every value is preserved.</summary>",
+        "    [Property]",
+        "    [SomeMarker]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("does not accept a blank-separated C# summary", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    /// <summary>Every value is preserved.</summary>",
+        "",
+        "    [Property]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("does not accept a C# class summary as the law summary", () => {
+    // Arrange
+    const content = [
+        "/// <summary>The subject.</summary>",
+        "public class MathPropertyTests",
+        "{",
+        "    [Property]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("a why-note above the C# attribute suppresses the docblock finding", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    // Why use property-docblock here: the law name states the domain and the boundary",
+        "    [Property]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note above a wrapped C# attribute suppresses the docblock finding", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    // Why use property-docblock here: the law name states the domain and the boundary",
+        "    [Property(",
+        "        Arbitrary = [typeof(object)])]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note between a single-line C# attribute and the signature suppresses", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    [Property]",
+        "    // Why use property-docblock here: the law name states the domain and the boundary",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for NUnit metadata Property", () => {
+    // Arrange
+    const content = [
+        "public class MathTests",
+        "{",
+        '    [Property("Category", "Slow")]',
+        "    public void LabelledByMetadata() { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a C# expression-bodied law with no docblock summary", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    [Property]",
+        "    public bool Law(int value) => value == value;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 4);
+});
+
+test("reports a C# remarks-only docblock, which is not a summary", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    /// <remarks>Not a summary.</remarks>",
+        "    [Property]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /<summary>/u);
+});
+
+test("reports a C# law whose wrapped attribute has no summary", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    [Property(",
+        "        Arbitrary = [typeof(object)])]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 5);
+});
+
+test("stays silent for a C# summary above a wrapped attribute", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    /// <summary>Every value is preserved.</summary>",
+        "    [Property(",
+        "        Arbitrary = [typeof(object)])]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
         content,
     });
 
