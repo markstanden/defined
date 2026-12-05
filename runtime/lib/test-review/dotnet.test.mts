@@ -365,6 +365,54 @@ test("does not absorb a collection expression above a property", () => {
     assert.equal(declaration?.line, 8);
 });
 
+test("does not absorb a collection expression whose bracket sits alone", () => {
+    // Arrange
+    const content = [
+        "public sealed class MathPropertyTests",
+        "{",
+        "    private static readonly object[] Cases =",
+        "    [",
+        '        new { Skip = "flaky on CI" },',
+        "    ];",
+        "    [Property]",
+        "    public void Law(int value)",
+        "    {",
+        "        value.ShouldBe(value);",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scan(content);
+
+    // Assert
+    assert.equal(declaration?.name, "Law");
+    assert.equal(declaration?.attributes, "[Property]");
+    assert.equal(declaration?.skipped, false);
+});
+
+test("does not read a plain method after a collection expression as a test", () => {
+    // Arrange
+    const content = [
+        "public sealed class ScannerTests",
+        "{",
+        "    private static readonly string[] TestAttributes =",
+        "    [",
+        '        "[Fact]",',
+        '        "[Theory]",',
+        "    ];",
+        "",
+        "    public void ReadsFactAsTest() { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const declarations = scan(content);
+
+    // Assert
+    assert.deepEqual(declarations, []);
+});
+
 test("records the enclosing class and its attribute block", () => {
     // Arrange
     const content = [

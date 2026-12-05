@@ -834,9 +834,13 @@ function isCommentLine(trimmed: string): boolean {
     return /^(?:\/\/|\/\*|\*|\*\/)/u.test(trimmed);
 }
 
-/** Whether a line opens an attribute block. */
-function isAttributeLine(trimmed: string): boolean {
-    return trimmed.startsWith("[") || trimmed.startsWith("#[");
+/**
+ * Whether a line's `[` opens an attribute list rather than an expression: an
+ * attribute names itself, optionally after a target, so a bare `[` or a
+ * collection row is not one.
+ */
+function isAttributeHead(trimmed: string): boolean {
+    return /^\[\s*(?:[A-Za-z_]\w*\s*:\s*)?[A-Za-z_]/u.test(trimmed);
 }
 
 /** The bracket balance of one masked source line. */
@@ -875,7 +879,7 @@ function collectAttribute({
     start: number;
 }): AttributeBlock | null {
     const first = trimmedAt(lines, start);
-    if (isAttributeLine(first)) {
+    if (isAttributeHead(first)) {
         return { lines: [first], startIndex: start };
     }
     const firstDelta = bracketDelta(trimmedAt(maskedLines, start));
@@ -893,7 +897,7 @@ function collectAttribute({
         collected.unshift(trimmed);
         pendingOpen -= delta;
         if (pendingOpen <= 0) {
-            return isAttributeLine(trimmed)
+            return isAttributeHead(trimmed)
                 ? { lines: collected, startIndex: index }
                 : null;
         }
