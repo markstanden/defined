@@ -3254,6 +3254,49 @@ test("a why-note above the C# attribute suppresses the docblock finding", () => 
     assert.deepEqual(findings, []);
 });
 
+test("a why-note above a wrapped C# attribute suppresses the docblock finding", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    // Why use property-docblock here: the law name states the domain and the boundary",
+        "    [Property(",
+        "        Arbitrary = [typeof(object)])]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a why-note between a single-line C# attribute and the signature suppresses", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    [Property]",
+        "    // Why use property-docblock here: the law name states the domain and the boundary",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("stays silent for NUnit metadata Property", () => {
     // Arrange
     const content = [

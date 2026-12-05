@@ -378,6 +378,20 @@ function readSuppressions({
     return { suppressed, faults };
 }
 
+/**
+ * The line the comment block above a declaration must touch for a why-note or
+ * a parked-skip ticket. A wrapped attribute block is skipped whole, because
+ * `commentBlockAbove` stops at its continuation line; a one-line attribute
+ * block keeps the declaration line, so a note between the attribute and the
+ * signature still reads.
+ */
+function commentAnchor(declaration: TestDeclaration): number {
+    const wrapped = (declaration.attributes ?? "").includes("\n");
+    return wrapped && declaration.attributeLine !== undefined
+        ? declaration.attributeLine
+        : declaration.line;
+}
+
 /** A focused test call: every other test in the suite is skipped. */
 const FOCUSED_TEST = /\b(it|test|specify)\.only\b/g;
 
@@ -445,7 +459,10 @@ function skippedFindings({
         if (
             !declaration.skipped ||
             (declaration.skipReason ?? "").trim() !== "" ||
-            parkedSkip({ content: source.content, line: declaration.line })
+            parkedSkip({
+                content: source.content,
+                line: commentAnchor(declaration),
+            })
         ) {
             return [];
         }
@@ -3598,7 +3615,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         readSuppressions({
             file: source.path,
             content: source.content,
-            line: declaration.line,
+            line: commentAnchor(declaration),
         }),
     );
     const entries: ReviewedDeclaration[] = declarations.map(

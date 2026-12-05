@@ -80,6 +80,8 @@ export interface TestDeclaration {
     readonly returnType?: string;
     /** The declaration's own attribute lines, joined; .NET only. */
     readonly attributes?: string;
+    /** 1-based line the attribute block starts on, or the signature line; .NET only. */
+    readonly attributeLine?: number;
     /** The enclosing class; .NET only, absent outside any class. */
     readonly container?: TestContainer;
     /** Raw body text, or `null` when the declaration has no delimited body. */
@@ -1214,11 +1216,12 @@ function dotNetDeclaration({
         return null;
     }
     const line = lineAt({ content, index });
-    const annotations = precedingAttributes({
+    const attributes = precedingAttributes({
         content,
         masked,
         declarationLine: line,
-    }).text;
+    });
+    const annotations = attributes.text;
     const property = isFsCheckProperty(annotations);
     if (!property && !DOTNET_TEST_ATTRIBUTE.test(annotations)) {
         return null;
@@ -1239,6 +1242,7 @@ function dotNetDeclaration({
         property,
         returnType: match[1] ?? "",
         attributes: annotations,
+        attributeLine: attributes.startLine,
         ...(container === undefined
             ? {}
             : {
