@@ -22,7 +22,7 @@ already names it.
 | PT11 | Name a shared clause `is*`/`has*`/`composesToIdentity*`     | clause rule  | TS6            | `property-clause-name`                                                                          |
 | PT12 | Prove each clause from the canary matrix                    | canary rules | TS7            | `property-canary-shape` / `-control-row` / `-clause-coverage`                                   |
 | PT13 | Keep properties fast, pure and module-level                 | P7           | TS12           | determinism family (effects); performance review                                                |
-| PT14 | Docblock the law, clause, generator and mutant              | P8           | TS13           | `property-docblock` (TS law); C# review until the d365i sweep                                   |
+| PT14 | Docblock the law, clause, generator and mutant              | P8           | TS13           | `property-docblock` (TS law and module-scope generator); C# review until the d365i sweep        |
 | PT15 | Pair the law file with the examples file                    | layout note  | TS14           | `misplaced-property`                                                                            |
 | PT16 | Eliminate overlapping and weak properties                   | P10          | — (TS section) | review                                                                                          |
 | PT17 | Use a model for multi-step or stateful behaviour            | P11          | — (TS section) | review                                                                                          |

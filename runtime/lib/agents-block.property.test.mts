@@ -42,6 +42,7 @@ const neighbourLine = fc.constantFrom(
     "```",
     "trailing  ",
 );
+/** The documented neighbour domain: text, a heading, blank, a list item, a fence and trailing spaces, up to six lines. */
 const neighbourLines = fc.array(neighbourLine, { maxLength: 6 });
 
 /** Writes a stale block between neighbours, then installs the fresh block twice. */

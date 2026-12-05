@@ -411,15 +411,17 @@ lib/
 ## Docblocks
 
 The smallest addition with the biggest read: a reviewer should not have to open
-the implementation to understand the law, the domain or the canary. Tests are
-exempt from the gate's JSDoc floor, so this is discipline, not a scanner count.
+the implementation to understand the law, the domain or the canary.
+`property-docblock` gates the law and the module-scope generator passed to a law
+or sampling test; the clause and mutant docblocks remain discipline.
 
 - **Each law**: one short summary stating the law and the domain. Never
   restate the test name.
 - **Each clause**: the property it names, not the journey.
 - **Each generator**: the documented domain and why the boundary sits there. A
   magic spread becomes a named constant, because a reader cannot tell a range
-  from a bug.
+  from a bug. A generator declared inside one test body is documented with that
+  law; the gate reads module-scope declarations only.
 - **Each canary mutant**: the clause it proves. The row's `because` carries the
   same sentence into the runner.
 
@@ -507,8 +509,9 @@ property. Surface it to the owner; do not let a generated test settle it.
 - `property-one-law` reports a TypeScript law declaration with more than one
   `fc.assert`; a why-note above the declaration records a deliberate
   multi-assert test.
-- `property-docblock` reports a TypeScript law with no JSDoc block directly
-  above it; the clause, generator and mutant docblocks stay a review lead.
+- `property-docblock` reports a TypeScript law, or a module-scope generator it
+  passes to `fc.property`/`fc.asyncProperty`/`fc.sample`, with no JSDoc block
+  directly above it; the clause and mutant docblocks stay a review lead.
 - `property-canary-missing` reports a TypeScript law family with no canary in
   the same file; `property-canary-shape` reports a TypeScript canary with no
   mutation matrix; `property-canary-control-row` reports a matrix with no

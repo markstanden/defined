@@ -34,9 +34,11 @@ const METACHARS = [
     "\u0000",
     "\u00a0",
 ];
+/** The documented path domain: zero to forty characters drawn from the regex metacharacter set, so every escaping case is reachable. */
 const escapedPathArbitrary = fc
     .array(fc.constantFrom(...METACHARS), { maxLength: 40 })
     .map((chars) => chars.join(""));
+/** The documented pair domain: two independently escaped paths, so one can be the pattern that must not match the other. */
 const escapedPathPair = fc.tuple(escapedPathArbitrary, escapedPathArbitrary);
 
 /** Builds the anchored regex for one escaped path. */

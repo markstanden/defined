@@ -70,6 +70,7 @@ const boundaryMinimum = fc.oneof(
     fc.constant(100),
     fc.integer({ min: 1, max: 99 }),
 );
+/** The documented boundary domain: 0, 100 and an interior minimum, crossed with the round coverage totals, so `hit` lands exactly on the threshold. */
 const boundaryCounters = boundaryMinimum.chain((minimum) =>
     fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
         found,
@@ -84,6 +85,7 @@ const failingMinimum = fc.oneof(
     fc.constant(100),
     fc.integer({ min: 2, max: 99 }),
 );
+/** The documented failing domain: 1, 100 and an interior minimum, crossed with the round coverage totals, with `hit` one below the threshold. */
 const failingCounters = failingMinimum.chain((minimum) =>
     fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
         found,
