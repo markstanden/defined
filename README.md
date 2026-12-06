@@ -41,8 +41,8 @@ and content caches) and sweeps labelled volumes whose repo path or pin is gone;
 the image and the machine-global npm/nuget stores are shared across pins and
 are never touched. `defined prune` runs the same liveness rule on demand over
 the whole estate, including unlabelled volumes (override the scanned roots with
-`DEFINED_ESTATE_ROOTS`); `--dry-run` lists without removing. It refuses to run
-in the defined source repo itself.
+`DEFINED_ESTATE_ROOTS`); `--dry-run` lists without removing. `defined update`
+refuses to run in the defined source repo itself.
 
 In the defined source repo itself, `comply` and `verify` never use the published
 image: the image is built _from_ this code, so gating against it would test the
