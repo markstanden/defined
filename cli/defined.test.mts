@@ -2108,24 +2108,14 @@ test("prune reaps a legacy repo-scoped cache once its global store exists", asyn
             FAKE_LABELS_FILE: volumes.labels,
         });
 
-        // Assert
+        // Assert — one removal, name for name: the legacy npm cache goes with
+        // its global replacement; the nuget legacy cache and both global
+        // stores stay.
         assert.equal(r.status, 0, r.stderr);
-        assert.ok(
-            r.log.includes(`volume rm -f defined-npm-${liveHash}`),
-            "the legacy npm cache is reclaimed with its global replacement",
-        );
-        assert.ok(
-            !r.log.includes(`volume rm -f defined-nuget-${liveHash}`),
-            "nuget's legacy cache stays warm until its global exists",
-        );
         assert.deepEqual(
-            r.log.filter(
-                (line) =>
-                    line.startsWith("volume rm") &&
-                    / defined-nuget?$/u.test(line),
-            ),
-            [],
-            "the global stores are never removed",
+            r.log.filter((line) => line.startsWith("volume rm")),
+            [`volume rm -f defined-npm-${liveHash}`],
+            "only the legacy npm cache goes; neither global store nor the nuget legacy cache",
         );
     });
 });
