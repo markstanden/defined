@@ -2286,6 +2286,39 @@ test("prune ignores names outside the volume scheme", async () => {
     });
 });
 
+test("prune rejects a malformed invocation with usage and no action", async () => {
+    // Arrange — a refused engine, so a run that slipped through would fail
+    // loudly instead of looking like a clean store.
+    await withFixture(undefined, async (fixture) => {
+        const cases = [
+            ["prune", "bogus"],
+            ["prune", "--dry-run", "extra"],
+        ];
+
+        // Act
+        const seen: Array<[number, string, number, boolean]> = [];
+        for (const args of cases) {
+            const r = await runPrune(
+                fixture,
+                { FAKE_VOLUME_LS_FAIL: "1" },
+                args,
+            );
+            seen.push([
+                r.status,
+                r.stdout,
+                r.log.length,
+                r.stderr.startsWith("usage: defined "),
+            ]);
+        }
+
+        // Assert
+        assert.deepEqual(seen, [
+            [2, "", 0, true],
+            [2, "", 0, true],
+        ]);
+    });
+});
+
 test("update sweeps a labelled stale volume for another live repo", async () => {
     // Arrange — another checkout's superseded pin, labelled with its path.
     const oldPin = "abcdef123456";
