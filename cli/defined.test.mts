@@ -1051,6 +1051,53 @@ test("offline mode runs the container with no network", async () => {
     });
 });
 
+test("DEFINED_NETWORK forwards the engine's network mode", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["comply"],
+            env: { DEFINED_NETWORK: "host" },
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.ok(run, "the gate must still invoke the engine");
+        assert.match(run!, /--network=host /u);
+        assert.doesNotMatch(run!, /--network=none/u);
+    });
+});
+
+test("DEFINED_OFFLINE and DEFINED_NETWORK may not disagree", async () => {
+    // Arrange — `none` is the one mode that agrees with offline.
+    await withFixture("abc12345", async (fixture) => {
+        const cases = ["host", "none"];
+
+        // Act
+        const seen: Array<[number, number, boolean]> = [];
+        for (const mode of cases) {
+            const r = await runLauncher({
+                fixture,
+                args: ["comply"],
+                env: { DEFINED_OFFLINE: "1", DEFINED_NETWORK: mode },
+            });
+            seen.push([
+                r.status,
+                r.log.filter((line) => line.startsWith("run --rm")).length,
+                /DEFINED_OFFLINE and DEFINED_NETWORK/.test(r.stderr),
+            ]);
+        }
+
+        // Assert
+        assert.deepEqual(seen, [
+            [1, 0, true],
+            [0, 1, false],
+        ]);
+    });
+});
+
 test("offline mode never pulls: a missing image fails loudly", async () => {
     // Arrange
     await withFixture("abc12345", async (fixture) => {

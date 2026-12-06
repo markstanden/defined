@@ -267,6 +267,13 @@ those at creation (`defined.repo.path`, `defined.pin`), and `defined prune`
 removes any whose repo path or pin is gone; a versionless checkout (the source
 repo) keeps every pin-keyed volume.
 
+Nothing is migrated from the per-repo caches, so each checkout's first restore
+on a launcher carrying the global stores is cold. An online host needs no
+action. A host that can only run `DEFINED_OFFLINE=1` cannot fetch into an empty
+store, so once per checkout run `DEFINED_NETWORK=host defined comply`; host
+networking lets the repo's own tests reach whatever the host can, so keep it to
+that warm-up run.
+
 ### Concurrency and cancellation
 
 Repair (`comply`'s fix pass) is strictly sequential. Verification (the no-fix
@@ -289,11 +296,14 @@ pinned in the repo's `.defined.json` — so local green = merge green: the
 installed CI workflow reads that same pin and no gate version is duplicated
 anywhere (decision #36).
 
-Set `DEFINED_ENGINE` to force an engine, and `DEFINED_OFFLINE=1` to run the
-container with no network (`--network=none`). The gate's checks need no network,
-and offline mode avoids podman's pasta backend, which fails on hosts without the
-`tun` kernel module; dependency restore then uses the named volumes' cache, so
-the image must already be present locally.
+Set `DEFINED_ENGINE` to force an engine, `DEFINED_OFFLINE=1` to run the
+container with no network (`--network=none`), and `DEFINED_NETWORK=<mode>` to
+set another mode explicitly (`--network=<mode>`; `host` needs no `tun`). The
+gate's checks need no network, and offline mode avoids podman's pasta backend,
+which fails on hosts without the `tun` kernel module; dependency restore then
+uses the named volumes' cache, so the image must already be present locally.
+The two settings may not disagree: the only mode that combines with offline is
+`none`.
 
 The gate detects the stack (steps are named in the order `naming → node-deps →
 node → eslint → purity → node-checks → node-coverage → dotnet →

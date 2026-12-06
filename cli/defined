@@ -38,6 +38,11 @@
 #                    backend, which fails on hosts without the tun module.
 #                    Dependency restore then relies on the named volumes'
 #                    cache; the image must already be present locally.
+#   DEFINED_NETWORK  the container's network mode (--network=<mode>): `host`
+#                    warms the machine-global dependency stores once on a host
+#                    that can only run offline, because host networking needs
+#                    no tun module. Cannot be combined with DEFINED_OFFLINE
+#                    unless it is `none`.
 #   DEFINED_ESTATE_ROOTS  colon-separated roots for `prune`'s estate scan
 #                    (default: $HOME plus the usual mount points). Repos
 #                    outside them cannot be joined to their volumes, so set
@@ -1019,6 +1024,10 @@ main() {
     pin="$(read_pin "${root}")" || return 1
     image="${IMAGE_REPO}:${pin}"
     offline="${DEFINED_OFFLINE:-}"
+    # A refused combination must fail before any image work, not after a pull.
+    if [[ -n "${offline}" && -n "${DEFINED_NETWORK:-}" && "${DEFINED_NETWORK}" != "none" ]]; then
+        die "DEFINED_OFFLINE and DEFINED_NETWORK=${DEFINED_NETWORK} disagree — set one"
+    fi
     ensure_image "${engine}" "${image}" "${offline}" || return 1
 
     # Decision #3: project deps restore inside the container onto named
@@ -1067,11 +1076,15 @@ main() {
         user_args=(--user "$(id -u):$(id -g)")
     fi
 
-    # Offline mode (DEFINED_OFFLINE=1): no container network. The gate's checks
-    # need none, and --network=none sidesteps podman's pasta backend on hosts
-    # without the tun module.
+    # Network mode: DEFINED_OFFLINE=1 is the `--network=none` shortcut. The
+    # gate's checks need no network, and `none` sidesteps podman's pasta
+    # backend on hosts without the tun module. DEFINED_NETWORK=<mode> is the
+    # escape hatch that lets such a host warm the machine-global stores once
+    # (host networking needs no tun).
     local -a net_args
-    if [[ -n "${offline}" ]]; then
+    if [[ -n "${DEFINED_NETWORK:-}" ]]; then
+        net_args=(--network="${DEFINED_NETWORK}")
+    elif [[ -n "${offline}" ]]; then
         net_args=(--network=none)
     else
         net_args=()
