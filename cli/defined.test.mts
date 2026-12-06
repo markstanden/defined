@@ -8,6 +8,8 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import {
     chmod,
     mkdtemp,
@@ -1761,4 +1763,189 @@ test("is_windows_mounted flags only Windows-drive (/mnt) launcher paths", () => 
         r.stdout.trim().split("\n"),
         paths.map((p, i) => `${i === 0 ? "yes" : "no"} ${p}`),
     );
+});
+
+/**
+ * Run a shell snippet after sourcing the launcher. `main` is guarded at the
+ * bottom of cli/defined, so sourcing exposes the predicates without executing
+ * a verb. `$1` carries the launcher path so quoting never reaches the script.
+ */
+function runSourced(script: string, env: Record<string, string> = {}): string {
+    const r = spawnSync(
+        "bash",
+        ["-c", `source "$1"; shift; ${script}`, "_", LAUNCHER, ...[]],
+        { encoding: "utf8", env: { ...process.env, ...env } },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+}
+
+/** The launcher's repo key: sha256 of the resolved toplevel, first 12 chars. */
+function estateHash(path: string): string {
+    return createHash("sha256")
+        .update(realpathSync(path))
+        .digest("hex")
+        .slice(0, 12);
+}
+
+test("volume_class classifies the liveness matrix", () => {
+    // Why use assertion-in-loop here: one behaviour (the class matrix), with
+    // each row a boundary the rule must keep straight; a failure names the row.
+    const cases: Array<{
+        name: string;
+        args: [string, string, string, string, string];
+        expected: string;
+    }> = [
+        {
+            name: "live path on its current pin",
+            args: ["node", "abc123def456", "/alive", "abc123def456", "0"],
+            expected: "LIVE",
+        },
+        {
+            name: "live path on a superseded pin",
+            args: ["cache", "abc123def456", "/alive", "deadbeef1234", "0"],
+            expected: "ORPHAN-PIN",
+        },
+        {
+            name: "repo path gone",
+            args: ["node", "abc123def456", "", "", "0"],
+            expected: "DEAD-PATH",
+        },
+        {
+            name: "versionless path keeps every pin (the shim's tool-versions key)",
+            args: ["node", "4792f94b4ef0", "/alive", "latest", "0"],
+            expected: "LIVE",
+        },
+        {
+            name: "versionless path keeps a latest-keyed volume",
+            args: ["node", "latest", "/alive", "latest", "0"],
+            expected: "LIVE",
+        },
+        {
+            name: "unreadable pin is kept",
+            args: ["node", "abc123def456", "/alive", "", "0"],
+            expected: "LIVE",
+        },
+        {
+            name: "invalid pin is kept",
+            args: ["node", "abc123def456", "/alive", "invalid:latest", "0"],
+            expected: "LIVE",
+        },
+        {
+            name: "legacy repo-scoped cache with the global store present",
+            args: ["npm", "", "/alive", "latest", "1"],
+            expected: "LEGACY",
+        },
+        {
+            name: "legacy nuget cache before the global store exists",
+            args: ["nuget", "", "/alive", "latest", "0"],
+            expected: "LIVE",
+        },
+        {
+            name: "legacy cache on a dead path",
+            args: ["npm", "", "", "", "1"],
+            expected: "DEAD-PATH",
+        },
+    ];
+    for (const c of cases) {
+        // Act
+        const r = spawnSync(
+            "bash",
+            [
+                "-c",
+                'source "$1"; shift; volume_class "$@"',
+                "_",
+                LAUNCHER,
+                ...c.args,
+            ],
+            { encoding: "utf8" },
+        );
+
+        // Assert
+        assert.equal(r.status, 0, `${c.name}: ${r.stderr}`);
+        assert.equal(r.stdout.trim(), c.expected, c.name);
+    }
+});
+
+test("current_pin reads a concrete pin and keeps versionless as latest", async () => {
+    // Arrange
+    const root = await mkdtemp(join(tmpdir(), "quality-pin-"));
+    try {
+        await mkdir(join(root, "pinned"));
+        await writeFile(
+            join(root, "pinned", ".defined.json"),
+            JSON.stringify({ version: "abc123def456" }),
+        );
+        await mkdir(join(root, "versionless"));
+        await writeFile(
+            join(root, "versionless", ".defined.json"),
+            JSON.stringify({ coverage: {} }),
+        );
+        await mkdir(join(root, "invalid"));
+        await writeFile(
+            join(root, "invalid", ".defined.json"),
+            JSON.stringify({ version: "latest" }),
+        );
+        const cases: Array<[string, string]> = [
+            ["pinned", "abc123def456"],
+            ["versionless", "latest"],
+            ["invalid", "invalid:latest"],
+        ];
+
+        // Act & Assert
+        for (const [dir, expected] of cases) {
+            const r = spawnSync(
+                "bash",
+                [
+                    "-c",
+                    'source "$1"; shift; current_pin "$@"',
+                    "_",
+                    LAUNCHER,
+                    join(root, dir),
+                ],
+                { encoding: "utf8" },
+            );
+            assert.equal(r.status, 0, r.stderr);
+            assert.equal(r.stdout.trim(), expected, dir);
+        }
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("estate_hashes hashes every git entry's realpath under the roots", async () => {
+    // Arrange — a checkout, a symlink to it, and a worktree (.git is a file).
+    const root = await mkdtemp(join(tmpdir(), "quality-estate-"));
+    try {
+        const checkout = join(root, "checkout");
+        await mkdir(join(checkout, ".git"), { recursive: true });
+        const worktree = join(root, "worktree");
+        await mkdir(worktree);
+        await writeFile(join(worktree, ".git"), "gitdir: /elsewhere\n");
+        await symlink(checkout, join(root, "alias"));
+        const notARepo = join(root, "not-a-repo");
+        await mkdir(notARepo);
+
+        // Act
+        const out = runSourced("estate_hashes", {
+            DEFINED_ESTATE_ROOTS: root,
+        });
+
+        // Assert
+        const hashes = out
+            .split("\n")
+            .map((line) => line.split("\t")[0])
+            .sort();
+        assert.deepEqual(
+            hashes,
+            [estateHash(checkout), estateHash(worktree)].sort(),
+            "only .git entries are hashed; the symlink resolves to its target",
+        );
+        assert.ok(
+            !hashes.includes(estateHash(notARepo)),
+            "a directory without .git is not an estate member",
+        );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
 });

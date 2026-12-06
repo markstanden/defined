@@ -476,6 +476,113 @@ install_launcher_at() {
     return 0
 }
 
+# --- Volume lifecycle -------------------------------------------------------
+#
+# Every gate cache volume is a named key on disk: rebuildable, and worthless
+# once its repo path or image pin is gone. One rule classifies them, and both
+# `defined prune` and `update`'s estate sweep use it. The estate is every git
+# checkout and worktree on the machine; a volume is keyed by sha256 of the
+# resolved toplevel (run_gate), so the join hashes each `.git` entry's parent.
+# `readlink -f` resolves symlinks exactly as `git rev-parse --show-toplevel`
+# does (verified on a symlinked checkout) without a git call per entry: 2s
+# instead of 1m45 for 1832 entries on the home machine.
+#
+# ESTATE_ROOTS mirrors `projects/defined/scripts/volume-audit.sh` in the
+# megacortex lake (the oracle for this rule). DEFINED_ESTATE_ROOTS overrides
+# the list, colon-separated, for a machine whose repos live elsewhere (and in
+# tests). The defaults are built at call time: a bare-PATH invocation has no
+# HOME, and the launcher must not depend on one to parse.
+#
+# The repo key the launcher mounts volumes under: sha256 of the resolved
+# toplevel, first twelve hex characters.
+repo_hash_of() {
+    printf '%s' "$1" | sha256sum | cut -c1-12
+}
+
+# Print `<hash>\t<path>` for every git checkout and worktree in the estate.
+estate_hashes() {
+    local -a roots
+    if [[ -n "${DEFINED_ESTATE_ROOTS:-}" ]]; then
+        IFS=: read -r -a roots <<<"${DEFINED_ESTATE_ROOTS}"
+    else
+        roots=(/mnt /media /srv /opt /run/media /var/tmp)
+        if [[ -n "${HOME:-}" ]]; then
+            roots=("${HOME}" "${roots[@]}")
+        fi
+    fi
+    # The container store never holds a checkout; a package cache or trash
+    # directory can be large and deep, so the walk prunes it unentered.
+    local -a prune=(
+        -name node_modules -o -name .nvm -o -name .cache -o -name .m2
+        -o -name .nuget -o -name .Trash -o -name .cargo -o -name .terraform.d
+        -o -name .venv
+    )
+    if [[ -n "${HOME:-}" ]]; then
+        prune+=(-o -path "${HOME}/.local/share/containers")
+    fi
+    local entries
+    entries="$(find "${roots[@]}" -maxdepth 9 \
+        \( "${prune[@]}" \) -prune -o \
+        -name .git -print 2>/dev/null || true)"
+    local entry root
+    {
+        while IFS= read -r entry; do
+            [[ -n "${entry}" ]] || continue
+            root="$(readlink -f "${entry%/.git}" 2>/dev/null)" || continue
+            [[ -d "${root}" ]] || continue
+            printf '%s\t%s\n' "$(repo_hash_of "${root}")" "${root}"
+        done <<<"${entries}"
+    } | sort -u
+}
+
+# The pin a live checkout would key its next run by: its config's pin, the
+# default `latest` for a missing or versionless config, or `invalid:…` for a
+# written pin the launcher would reject (read_pin … soft).
+current_pin() {
+    read_pin "$1" soft || true
+}
+
+# One liveness rule for every `defined-*` volume. The caller resolves the repo
+# path the volume was created for (empty when it is gone) and that path's
+# current pin; `global_store` is 1 when the family's machine-global volume
+# exists. Prints LIVE, ORPHAN-PIN, DEAD-PATH or LEGACY.
+volume_class() {
+    local family="$1" pin="$2" repo_dir="$3" repo_pin="$4"
+    local global_store="$5"
+    if [[ -z "${repo_dir}" ]]; then
+        echo DEAD-PATH
+        return 0
+    fi
+    case "${family}" in
+        npm | nuget)
+            if [[ "${global_store}" == "1" ]]; then
+                echo LEGACY
+            else
+                echo LIVE
+            fi
+            ;;
+        *)
+            case "${repo_pin}" in
+                "" | latest | invalid:*)
+                    # ponytail: a versionless checkout has no concrete pin to
+                    # call anyone's cache stale, so every pin-keyed volume for
+                    # it is kept. Bounded by one path per checkout; the
+                    # alternative deletes the source shim's tool-versions
+                    # volume on every prune.
+                    echo LIVE
+                    ;;
+                *)
+                    if [[ "${pin}" == "${repo_pin}" ]]; then
+                        echo LIVE
+                    else
+                        echo ORPHAN-PIN
+                    fi
+                    ;;
+            esac
+            ;;
+    esac
+}
+
 # Remove the two volumes a pin bump orphans for this repo:
 # `defined-node-<pin>-<repo>` and `defined-cache-<pin>-<repo>` (the run path's
 # keys). The repo-scoped npm/nuget caches and the image are shared across pins,
@@ -484,7 +591,7 @@ install_launcher_at() {
 prune_old_pin_volumes() {
     local engine="$1" root="$2" old_pin="$3"
     local repo_hash
-    repo_hash="$(printf '%s' "${root}" | sha256sum | cut -c1-12)"
+    repo_hash="$(repo_hash_of "${root}")"
     local kind status=0
     for kind in node cache; do
         "${engine}" volume rm -f "defined-${kind}-${old_pin}-${repo_hash}" \
@@ -662,7 +769,7 @@ main() {
     # volumes keyed by pin + repo, so host↔image ABI mismatches never leak in
     # and a pin change gets a fresh dependency cache.
     local repo_hash mount_arg
-    repo_hash="$(printf '%s' "${root}" | sha256sum | cut -c1-12)"
+    repo_hash="$(repo_hash_of "${root}")"
     # `explain` only reads the pinned image and the repo's .defined.json, so it
     # mounts read-only and needs no dependency caches (unlike comply/verify/scan).
     mount_arg="-v ${root}:/repo"
