@@ -66,8 +66,8 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
 - The npm and nuget package stores are machine-global (`defined-npm`,
   `defined-nuget`) since 2026-12-06: content-addressed, concurrency-safe, and
   shared by every checkout and pin, so a new worktree starts warm. The launcher
-  labels the pin-keyed volumes at creation (`defined.repo.path`,
-  `defined.pin`), and its one liveness rule (`volume_class`) removes a volume
+  labels the pin-keyed volumes at creation (`defined.repo.path`), and its one
+  liveness rule (`volume_class`) removes a volume
   whose repo path or pin is gone, via `defined prune` or `update`'s labelled
   sweep; a versionless checkout keeps every pin-keyed volume.
 - The manifest is written atomically (temp file + rename) and any read,

@@ -182,15 +182,14 @@ if [[ "$1" == "volume" ]]; then
             [[ "\${FAKE_VOLUME_INSPECT_FAIL:-0}" == "1" ]] && exit 1
             shift 2
             [[ "\${1:-}" == "--format" ]] && shift 2
-            declare -A LP=() PP=()
+            declare -A LP=()
             if [[ -n "\${FAKE_LABELS_FILE:-}" && -f "\${FAKE_LABELS_FILE}" ]]; then
-                while IFS="$(printf '\\t')" read -r n p pin; do
+                while IFS="$(printf '\\t')" read -r n p; do
                     LP["$n"]="$p"
-                    PP["$n"]="$pin"
                 done < "\${FAKE_LABELS_FILE}"
             fi
             for name in "$@"; do
-                printf '%s\\t%s\\t%s\\n' "$name" "\${LP[$name]:-}" "\${PP[$name]:-}"
+                printf '%s\\t%s\\n' "$name" "\${LP[$name]:-}"
             done
             exit 0
             ;;
@@ -2049,20 +2048,18 @@ test("DEFINED_ESTATE_ROOTS reaches the checkout when its real root is named", as
     }
 });
 
-/** Script the fake engine's volume list and its name → (path, pin) labels. */
+/** Script the fake engine's volume list and its name → path labels. */
 async function writeVolumes(
     fixture: Fixture,
     names: string[],
-    labels: Array<[string, string, string]> = [],
+    labels: Array<[string, string]> = [],
 ): Promise<{ volumes: string; labels: string }> {
     const volumes = join(fixture.bin, "volumes.txt");
     const labelFile = join(fixture.bin, "labels.tsv");
     await writeFile(volumes, names.map((name) => `${name}\n`).join(""));
     await writeFile(
         labelFile,
-        labels
-            .map(([name, path, pin]) => `${name}\t${path}\t${pin}\n`)
-            .join(""),
+        labels.map(([name, path]) => `${name}\t${path}\n`).join(""),
     );
     return { volumes, labels: labelFile };
 }
@@ -2229,16 +2226,8 @@ test("prune trusts a path label over the estate hash", async () => {
                 "defined-cache-abc123def456-ffffffffffff",
             ],
             [
-                [
-                    `defined-node-abc123def456-${liveHash}`,
-                    elsewhere,
-                    "abc123def456",
-                ],
-                [
-                    "defined-cache-abc123def456-ffffffffffff",
-                    live,
-                    "abc123def456",
-                ],
+                [`defined-node-abc123def456-${liveHash}`, elsewhere],
+                ["defined-cache-abc123def456-ffffffffffff", live],
             ],
         );
 
@@ -2281,8 +2270,8 @@ test("prune joins labelled volumes by estate hash when labels cannot be read", a
             fixture,
             [liveVolume, deadVolume],
             [
-                [liveVolume, elsewhere, "abc123def456"],
-                [deadVolume, elsewhere, "abc123def456"],
+                [liveVolume, elsewhere],
+                [deadVolume, elsewhere],
             ],
         );
 
@@ -2461,7 +2450,7 @@ test("update sweeps a labelled stale volume for another live repo", async () => 
         const volumes = await writeVolumes(
             fixture,
             [stale],
-            [[stale, other, "deadbeef1234"]],
+            [[stale, other]],
         );
 
         // Act
@@ -2534,7 +2523,7 @@ test("update's sweep removes nothing when labels cannot be read", async () => {
         const volumes = await writeVolumes(
             fixture,
             [stale],
-            [[stale, other, "deadbeef1234"]],
+            [[stale, other]],
         );
 
         // Act
@@ -2572,7 +2561,7 @@ test("update reports a refused sweep without failing", async () => {
         const volumes = await writeVolumes(
             fixture,
             [stale],
-            [[stale, other, "deadbeef1234"]],
+            [[stale, other]],
         );
 
         // Act
@@ -2615,11 +2604,11 @@ test("comply labels the pin-keyed volumes before the run", async () => {
         const cache = r.log.find((line) => line.includes(cacheCreate));
         assert.equal(
             node,
-            `volume create --label defined.repo.path=${fixture.repo} --label defined.pin=abc12345 ${nodeCreate}`,
+            `volume create --label defined.repo.path=${fixture.repo} ${nodeCreate}`,
         );
         assert.equal(
             cache,
-            `volume create --label defined.repo.path=${fixture.repo} --label defined.pin=abc12345 ${cacheCreate}`,
+            `volume create --label defined.repo.path=${fixture.repo} ${cacheCreate}`,
         );
         assert.ok(
             r.log.indexOf(node!) < runIndex,

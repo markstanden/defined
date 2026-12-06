@@ -263,7 +263,7 @@ concurrency-safe, content-addressed stores, so every checkout and worktree on
 the machine shares one warm store and a pin bump re-downloads nothing. The
 `node` (prettier/eslint) and content-cache volumes remain keyed by pin + repo,
 because a dependency tree must match the gate image's ABI. The launcher labels
-those at creation (`defined.repo.path`, `defined.pin`), and `defined prune`
+those at creation (`defined.repo.path`), and `defined prune`
 removes any whose repo path or pin is gone; a versionless checkout (the source
 repo) keeps every pin-keyed volume.
 

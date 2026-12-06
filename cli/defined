@@ -1053,15 +1053,14 @@ main() {
             -e "NUGET_PACKAGES=/home/node/.nuget/packages"
         )
 
-        # Label the pin-keyed volumes so `defined prune` can attribute them
-        # without scanning the estate. An existing volume makes `volume
-        # create` fail ("already exists"), and an unlabelled legacy volume
-        # stays unlabelled, so this is best effort: the run's own `-v` mount
-        # still auto-creates the volume when it fails.
+        # Label the pin-keyed volumes with their repo path so `defined prune`
+        # can attribute them without scanning the estate. An existing volume
+        # makes `volume create` fail ("already exists"), and an unlabelled
+        # legacy volume stays unlabelled, so this is best effort: the run's own
+        # `-v` mount still auto-creates the volume when it fails.
         for kind in node cache; do
             "${engine}" volume create \
                 --label "defined.repo.path=${root}" \
-                --label "defined.pin=${pin}" \
                 "defined-${kind}-${pin}-${repo_hash}" >/dev/null 2>&1 || true
         done
     fi
