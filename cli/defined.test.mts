@@ -2271,6 +2271,8 @@ test("prune ignores names outside the volume scheme", async () => {
             "defined-node-nothex-0123456789ab",
             "defined-node-abc123def456-0123456789ab0",
             "defined-nugetx-0123456789ab",
+            "defined-cache-abcdef-0123456789ab",
+            "defined-cache-abcdef0-0123456789ab",
             "defined-npm-0123456789ab",
         ]);
 
@@ -2285,8 +2287,11 @@ test("prune ignores names outside the volume scheme", async () => {
         assert.equal(r.status, 0, r.stderr);
         assert.deepEqual(
             r.log.filter((line) => line.startsWith("volume rm")),
-            ["volume rm -f defined-npm-0123456789ab"],
-            "only parsed names are classified and removed",
+            [
+                "volume rm -f defined-cache-abcdef0-0123456789ab",
+                "volume rm -f defined-npm-0123456789ab",
+            ],
+            "only parsed names are classified and removed; a 7-hex pin is the boundary",
         );
     });
 });
