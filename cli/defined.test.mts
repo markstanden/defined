@@ -2301,3 +2301,112 @@ test("prune ignores names outside the volume scheme", async () => {
         );
     });
 });
+
+test("update sweeps a labelled stale volume for another live repo", async () => {
+    // Arrange — another checkout's superseded pin, labelled with its path.
+    const oldPin = "abcdef123456";
+    await withFixture(oldPin, async (fixture) => {
+        const estate = join(fixture.root, "estate");
+        const other = join(estate, "other");
+        await makeCheckout(other, "abc123def456");
+        const stale = `defined-node-deadbeef1234-${estateHash(other)}`;
+        const volumes = await writeVolumes(
+            fixture,
+            [stale],
+            [[stale, other, "deadbeef1234"]],
+        );
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                FAKE_VOLUMES_FILE: volumes.volumes,
+                FAKE_LABELS_FILE: volumes.labels,
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(
+            r.log.includes(`volume rm -f ${stale}`),
+            "a labelled superseded pin is reclaimed estate-wide",
+        );
+        assert.ok(
+            hasLine(r.stdout, "pruned 1 estate volume(s)"),
+            "the sweep reports what it removed",
+        );
+    });
+});
+
+test("update's sweep leaves unlabelled volumes to prune", async () => {
+    // Arrange — an unlabelled dead volume; only `prune` may join it to the
+    // estate, and the sweep must not spend that scan on every update.
+    const oldPin = "abcdef123456";
+    await withFixture(oldPin, async (fixture) => {
+        const volumes = await writeVolumes(fixture, [
+            "defined-npm-0123456789ab",
+        ]);
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                FAKE_VOLUMES_FILE: volumes.volumes,
+                FAKE_LABELS_FILE: volumes.labels,
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(
+            !r.log.includes("volume rm -f defined-npm-0123456789ab"),
+            "an unlabelled volume is not swept",
+        );
+        assert.ok(!hasLine(r.stdout, "estate volume(s)"));
+    });
+});
+
+test("update reports a refused sweep without failing", async () => {
+    // Arrange
+    const oldPin = "abcdef123456";
+    await withFixture(oldPin, async (fixture) => {
+        const estate = join(fixture.root, "estate");
+        const other = join(estate, "other");
+        await makeCheckout(other, "abc123def456");
+        const stale = `defined-node-deadbeef1234-${estateHash(other)}`;
+        const volumes = await writeVolumes(
+            fixture,
+            [stale],
+            [[stale, other, "deadbeef1234"]],
+        );
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                FAKE_VOLUMES_FILE: volumes.volumes,
+                FAKE_LABELS_FILE: volumes.labels,
+                FAKE_VOLUME_FAIL: "1",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0, "a refused sweep must not fail the update");
+        assert.match(
+            r.stderr,
+            /could not prune defined-node-deadbeef1234-[0-9a-f]{12} — continuing/u,
+        );
+    });
+});

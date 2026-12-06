@@ -679,6 +679,16 @@ run_update() {
         fi
     fi
 
+    # Estate-wide best effort over labelled volumes: another repo's superseded
+    # pin, or a checkout that no longer exists, is reclaimable now. An
+    # unlabelled volume is left to `defined prune`'s estate join. A refusal is
+    # reported and never fails the update.
+    local swept
+    swept="$(sweep_labelled_volumes "${engine}")" || swept=0
+    if [[ "${swept}" =~ ^[0-9]+$ ]] && [[ "${swept}" -gt 0 ]]; then
+        echo "update: pruned ${swept} estate volume(s)"
+    fi
+
     echo "update: ${CONFIG_FILE} -> ${pin} (working-tree change — commit it)"
     echo "update: launcher and image ${image} up to date"
     return 0
@@ -721,6 +731,47 @@ json_names() {
     printf '%s]' "${out}"
 }
 
+# Print the gate's volumes as `V|<name>|<family>|<pin>|<hash>|<label path>`
+# and each exact machine-global store as `G|<name>`. One `volume ls` and one
+# `volume inspect` call: inspect is the only reader that can template Labels,
+# and it takes every name at once (tab-separated, so a path with a comma is
+# safe; a path with a pipe lands whole in the last field). An unlabelled
+# volume carries an empty path field.
+volume_inventory() {
+    local engine="$1"
+    local names
+    names="$("${engine}" volume ls --format '{{.Name}}' 2>/dev/null || true)"
+    local -a rows=() candidates=()
+    local name fields
+    while IFS= read -r name; do
+        [[ -n "${name}" ]] || continue
+        case "${name}" in
+            defined-npm | defined-nuget)
+                printf 'G|%s\n' "${name}"
+                continue
+                ;;
+        esac
+        fields="$(volume_name_fields "${name}")"
+        [[ -n "${fields}" ]] || continue
+        rows+=("${name}|${fields}")
+        candidates+=("${name}")
+    done <<<"${names}"
+
+    local -A label_path=()
+    if [[ ${#candidates[@]} -gt 0 ]]; then
+        while IFS=$'\t' read -r name path _; do
+            label_path["${name}"]="${path}"
+        done < <("${engine}" volume inspect --format \
+            '{{.Name}}{{"\t"}}{{index .Labels "defined.repo.path"}}' \
+            "${candidates[@]}" 2>/dev/null || true)
+    fi
+
+    local row
+    for row in "${rows[@]}"; do
+        printf 'V|%s|%s\n' "${row}" "${label_path[${row%%|*}]:-}"
+    done
+}
+
 # `defined prune [--dry-run]`: remove every cache volume whose repo path or pin
 # is gone. One liveness rule (volume_class); one compact JSON line; a refused
 # removal is named in `failed` and never fatal. No repo, image or network.
@@ -737,38 +788,27 @@ run_prune() {
     local engine
     engine="$(pick_engine)" || return 1
 
-    local names
-    names="$("${engine}" volume ls --format '{{.Name}}' 2>/dev/null || true)"
-
-    local -a rows=() candidates=()
-    local name fields family pin hash has_npm="" has_nuget=""
-    while IFS= read -r name; do
-        [[ -n "${name}" ]] || continue
-        case "${name}" in
-            defined-npm) has_npm=1; continue ;;
-            defined-nuget) has_nuget=1; continue ;;
+    local -a rows=()
+    local has_npm="" has_nuget=""
+    local kind rest
+    while IFS='|' read -r kind rest; do
+        case "${kind}" in
+            G)
+                if [[ "${rest}" == "defined-npm" ]]; then
+                    has_npm=1
+                elif [[ "${rest}" == "defined-nuget" ]]; then
+                    has_nuget=1
+                fi
+                ;;
+            V) rows+=("${rest}") ;;
         esac
-        fields="$(volume_name_fields "${name}")"
-        [[ -n "${fields}" ]] || continue
-        rows+=("${name}|${fields}")
-        candidates+=("${name}")
-    done <<<"${names}"
-
-    # One inspect call: the only reader that can template Labels, and it takes
-    # every name at once. Tab-separated, so a path containing a comma is safe.
-    local -A label_path=()
-    if [[ ${#candidates[@]} -gt 0 ]]; then
-        while IFS=$'\t' read -r name path _; do
-            label_path["${name}"]="${path}"
-        done < <("${engine}" volume inspect --format \
-            '{{.Name}}{{"\t"}}{{index .Labels "defined.repo.path"}}' \
-            "${candidates[@]}" 2>/dev/null || true)
-    fi
+    done < <(volume_inventory "${engine}")
 
     # The estate join is only needed for volumes with no path label.
-    local need_estate=""
-    for name in "${candidates[@]}"; do
-        if [[ -z "${label_path[${name}]:-}" ]]; then
+    local need_estate="" row name family pin hash path
+    for row in "${rows[@]}"; do
+        IFS='|' read -r name family pin hash path <<<"${row}"
+        if [[ -z "${path}" ]]; then
             need_estate=1
             break
         fi
@@ -782,28 +822,30 @@ run_prune() {
     fi
 
     local -a remove=() failed=()
-    local path repo_pin global_store class
-    if [[ ${#rows[@]} -gt 0 ]]; then
-        while IFS='|' read -r name family pin hash; do
-            path="${label_path[${name}]:-}"
-            if [[ -z "${path}" ]]; then
-                path="${estate[${hash}]:-}"
-            fi
-            [[ -z "${path}" || -d "${path}" ]] || path=""
-            repo_pin=""
-            if [[ -n "${path}" ]]; then
-                repo_pin="$(current_pin "${path}")"
-            fi
-            global_store=0
-            case "${family}" in
-                npm) [[ -n "${has_npm}" ]] && global_store=1 ;;
-                nuget) [[ -n "${has_nuget}" ]] && global_store=1 ;;
-            esac
-            class="$(volume_class "${family}" "${pin}" "${path}" \
-                "${repo_pin}" "${global_store}")"
-            [[ "${class}" == "LIVE" ]] || remove+=("${name}")
-        done < <(printf '%s\n' "${rows[@]}")
-    fi
+    local repo_pin global_store class
+    for row in "${rows[@]}"; do
+        IFS='|' read -r name family pin hash path <<<"${row}"
+        if [[ -z "${path}" ]]; then
+            path="${estate[${hash}]:-}"
+        fi
+        if [[ -n "${path}" && ! -d "${path}" ]]; then
+            path=""
+        fi
+        repo_pin=""
+        if [[ -n "${path}" ]]; then
+            repo_pin="$(current_pin "${path}")"
+        fi
+        global_store=0
+        case "${family}" in
+            npm) [[ -n "${has_npm}" ]] && global_store=1 ;;
+            nuget) [[ -n "${has_nuget}" ]] && global_store=1 ;;
+        esac
+        class="$(volume_class "${family}" "${pin}" "${path}" \
+            "${repo_pin}" "${global_store}")"
+        if [[ "${class}" != "LIVE" ]]; then
+            remove+=("${name}")
+        fi
+    done
 
     local removed=0
     if [[ -z "${dry_run}" ]]; then
@@ -826,6 +868,56 @@ run_prune() {
         printf '{"status":"compliant","wouldRemove":%s}\n' \
             "$(json_names "${remove[@]}")"
     fi
+}
+
+# Remove labelled cache volumes whose path or pin is gone, across the estate.
+# Called by `update` after the targeted pin prune: best effort, no estate scan
+# (an unlabelled volume is left to `defined prune`), prints how many went.
+sweep_labelled_volumes() {
+    local engine="$1"
+    local -a rows=()
+    local has_npm="" has_nuget=""
+    local kind rest
+    while IFS='|' read -r kind rest; do
+        case "${kind}" in
+            G)
+                if [[ "${rest}" == "defined-npm" ]]; then
+                    has_npm=1
+                elif [[ "${rest}" == "defined-nuget" ]]; then
+                    has_nuget=1
+                fi
+                ;;
+            V) rows+=("${rest}") ;;
+        esac
+    done < <(volume_inventory "${engine}")
+
+    local removed=0
+    local row name family pin hash path repo_pin global_store class
+    for row in "${rows[@]}"; do
+        IFS='|' read -r name family pin hash path <<<"${row}"
+        [[ -n "${path}" ]] || continue
+        [[ -d "${path}" ]] || path=""
+        repo_pin=""
+        if [[ -n "${path}" ]]; then
+            repo_pin="$(current_pin "${path}")"
+        fi
+        global_store=0
+        case "${family}" in
+            npm) [[ -n "${has_npm}" ]] && global_store=1 ;;
+            nuget) [[ -n "${has_nuget}" ]] && global_store=1 ;;
+        esac
+        class="$(volume_class "${family}" "${pin}" "${path}" \
+            "${repo_pin}" "${global_store}")"
+        if [[ "${class}" == "LIVE" ]]; then
+            continue
+        fi
+        if "${engine}" volume rm -f "${name}" >/dev/null 2>&1; then
+            removed=$((removed + 1))
+        else
+            echo "update: could not prune ${name} — continuing" >&2
+        fi
+    done
+    printf '%s\n' "${removed}"
 }
 
 # Terse one-line identity for scripts and shell prompts: `defined 3f9c1a2`.
