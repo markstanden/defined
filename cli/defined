@@ -775,29 +775,18 @@ volume_inventory() {
     done
 }
 
-# `defined prune [--dry-run]`: remove every cache volume whose repo path or pin
-# is gone. One liveness rule (volume_class); one compact JSON line; a refused
-# removal is named in `failed` and never fatal. No repo, image or network.
-run_prune() {
-    local dry_run=""
-    case "${1:-}" in
-        "") ;;
-        --dry-run) dry_run=1 ;;
-        *)
-            usage
-            return 2
-            ;;
-    esac
-    local engine
-    engine="$(pick_engine)" || return 1
-
-    # A refused enumeration must not look like a clean store.
+# Print `<name>|<class>` for every parsed gate volume: labelled volumes only
+# when `labelled_only` is 1, otherwise all of them, an unlabelled one joined to
+# the estate by hash (scanned only when such a row is in scope). This is the
+# one place the liveness rule's inputs are resolved; `defined prune` and
+# `update`'s sweep differ only in whom they are told to judge. Returns non-zero
+# only when the engine cannot list volumes.
+volume_classes() {
+    local engine="$1" labelled_only="$2"
     local inventory
-    if ! inventory="$(volume_inventory "${engine}")"; then
-        die "cannot list ${engine} volumes — is the engine service running?"
-    fi
+    inventory="$(volume_inventory "${engine}")" || return 1
 
-    local -a rows=()
+    local -a rows=() in_scope=()
     local has_npm="" has_nuget=""
     local kind rest
     while IFS='|' read -r kind rest; do
@@ -813,13 +802,15 @@ run_prune() {
         esac
     done <<<"${inventory}"
 
-    # The estate join is only needed for volumes with no path label.
+    # The estate join is only needed for an unlabelled row in scope.
     local need_estate="" row name family pin hash path
     for row in "${rows[@]}"; do
         IFS='|' read -r name family pin hash path <<<"${row}"
-        if [[ -z "${path}" ]]; then
+        if [[ -n "${path}" ]]; then
+            in_scope+=("${row}")
+        elif [[ "${labelled_only}" != "1" ]]; then
+            in_scope+=("${row}")
             need_estate=1
-            break
         fi
     done
     local -A estate=()
@@ -830,9 +821,8 @@ run_prune() {
         done < <(estate_hashes)
     fi
 
-    local -a remove=() failed=()
     local repo_pin global_store class
-    for row in "${rows[@]}"; do
+    for row in "${in_scope[@]}"; do
         IFS='|' read -r name family pin hash path <<<"${row}"
         if [[ -z "${path}" ]]; then
             path="${estate[${hash}]:-}"
@@ -851,10 +841,40 @@ run_prune() {
         esac
         class="$(volume_class "${family}" "${pin}" "${path}" \
             "${repo_pin}" "${global_store}")"
+        printf '%s|%s\n' "${name}" "${class}"
+    done
+}
+
+# `defined prune [--dry-run]`: remove every cache volume whose repo path or pin
+# is gone. One liveness rule (volume_class); one compact JSON line; a refused
+# removal is named in `failed` and never fatal. No repo, image or network.
+run_prune() {
+    local dry_run=""
+    case "${1:-}" in
+        "") ;;
+        --dry-run) dry_run=1 ;;
+        *)
+            usage
+            return 2
+            ;;
+    esac
+    local engine
+    engine="$(pick_engine)" || return 1
+
+    # A refused enumeration must not look like a clean store.
+    local classes
+    if ! classes="$(volume_classes "${engine}" 0)"; then
+        die "cannot list ${engine} volumes — is the engine service running?"
+    fi
+
+    local -a remove=() failed=()
+    local name class
+    while IFS='|' read -r name class; do
+        [[ -n "${name}" ]] || continue
         if [[ "${class}" != "LIVE" ]]; then
             remove+=("${name}")
         fi
-    done
+    done <<<"${classes}"
 
     local removed=0
     if [[ -z "${dry_run}" ]]; then
@@ -884,39 +904,13 @@ run_prune() {
 # (an unlabelled volume is left to `defined prune`), prints how many went.
 sweep_labelled_volumes() {
     local engine="$1"
-    local -a rows=()
-    local has_npm="" has_nuget=""
-    local kind rest
-    while IFS='|' read -r kind rest; do
-        case "${kind}" in
-            G)
-                if [[ "${rest}" == "defined-npm" ]]; then
-                    has_npm=1
-                elif [[ "${rest}" == "defined-nuget" ]]; then
-                    has_nuget=1
-                fi
-                ;;
-            V) rows+=("${rest}") ;;
-        esac
-    done < <(volume_inventory "${engine}")
+    local classes
+    classes="$(volume_classes "${engine}" 1)" || classes=""
 
     local removed=0
-    local row name family pin hash path repo_pin global_store class
-    for row in "${rows[@]}"; do
-        IFS='|' read -r name family pin hash path <<<"${row}"
-        [[ -n "${path}" ]] || continue
-        [[ -d "${path}" ]] || path=""
-        repo_pin=""
-        if [[ -n "${path}" ]]; then
-            repo_pin="$(current_pin "${path}")"
-        fi
-        global_store=0
-        case "${family}" in
-            npm) [[ -n "${has_npm}" ]] && global_store=1 ;;
-            nuget) [[ -n "${has_nuget}" ]] && global_store=1 ;;
-        esac
-        class="$(volume_class "${family}" "${pin}" "${path}" \
-            "${repo_pin}" "${global_store}")"
+    local name class
+    while IFS='|' read -r name class; do
+        [[ -n "${name}" ]] || continue
         if [[ "${class}" == "LIVE" ]]; then
             continue
         fi
@@ -925,7 +919,7 @@ sweep_labelled_volumes() {
         else
             echo "update: could not prune ${name} — continuing" >&2
         fi
-    done
+    done <<<"${classes}"
     printf '%s\n' "${removed}"
 }
 
