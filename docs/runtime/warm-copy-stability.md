@@ -30,6 +30,12 @@ Summary: A read-only verify/scan warm copy of live repo state could race a concu
   a no-op.
 - A symlinked warm tree is never reused (`runtime/lib/node-packages.mts:293`):
   the bracket cannot see through the link, so the package installs fresh.
+- An empty warm tree is never reused either (2026-12-06): a cold named deps
+  volume mounts an empty directory at the mount point, and reusing it skipped
+  the install, so `verify`/`scan` reported missing devDependencies for a repo
+  that `comply` had never warmed. `snapshotTree` always records the root, so
+  the guard is `before.size > 1`; the regression test is
+  "restoreNodePackages reinstalls when the warm tree is empty".
 - `ensureScratch` brackets its tracked-file copy with `snapshotFiles`
   (`runtime/lib/scratch.mts:84`, used in `ensureScratch` at `:140`), retries a
   torn copy — three attempts in total (`SCRATCH_ATTEMPTS`,
