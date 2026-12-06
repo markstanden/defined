@@ -173,6 +173,7 @@ fi
 if [[ "$1" == "volume" ]]; then
     case "\${2:-}" in
         ls)
+            [[ "\${FAKE_VOLUME_LS_FAIL:-0}" == "1" ]] && exit 1
             cat "\${FAKE_VOLUMES_FILE:-/dev/null}"
             exit 0
             ;;
@@ -2467,5 +2468,21 @@ test("mounts the machine-global npm and nuget stores", async () => {
         );
         assert.doesNotMatch(run!, /defined-npm-/u, "no per-repo npm store");
         assert.doesNotMatch(run!, /defined-nuget-/u, "no per-repo nuget store");
+    });
+});
+
+test("prune fails loudly when the engine cannot list volumes", async () => {
+    // Arrange — an engine that answers but cannot enumerate (daemon down).
+    await withFixture(undefined, async (fixture) => {
+        // Act
+        const r = await runPrune(fixture, {
+            FAKE_VOLUME_LS_FAIL: "1",
+            DEFINED_ESTATE_ROOTS: join(fixture.root, "empty-estate"),
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /cannot list .* volumes/u);
+        assert.equal(r.stdout, "", "no result line may claim a clean store");
     });
 });

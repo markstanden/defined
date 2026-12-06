@@ -741,7 +741,9 @@ json_names() {
 volume_inventory() {
     local engine="$1"
     local names
-    names="$("${engine}" volume ls --format '{{.Name}}' 2>/dev/null || true)"
+    if ! names="$("${engine}" volume ls --format '{{.Name}}' 2>/dev/null)"; then
+        return 1
+    fi
     local -a rows=() candidates=()
     local name fields
     while IFS= read -r name; do
@@ -789,6 +791,12 @@ run_prune() {
     local engine
     engine="$(pick_engine)" || return 1
 
+    # A refused enumeration must not look like a clean store.
+    local inventory
+    if ! inventory="$(volume_inventory "${engine}")"; then
+        die "cannot list ${engine} volumes — is the engine service running?"
+    fi
+
     local -a rows=()
     local has_npm="" has_nuget=""
     local kind rest
@@ -803,7 +811,7 @@ run_prune() {
                 ;;
             V) rows+=("${rest}") ;;
         esac
-    done < <(volume_inventory "${engine}")
+    done <<<"${inventory}"
 
     # The estate join is only needed for volumes with no path label.
     local need_estate="" row name family pin hash path
