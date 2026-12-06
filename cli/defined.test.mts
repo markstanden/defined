@@ -1792,14 +1792,18 @@ test("is_windows_mounted flags only Windows-drive (/mnt) launcher paths", () => 
 });
 
 /**
- * Run a shell snippet after sourcing the launcher. `main` is guarded at the
- * bottom of cli/defined, so sourcing exposes the predicates without executing
- * a verb. `$1` carries the launcher path so quoting never reaches the script.
+ * Call one launcher predicate after sourcing it. `main` is guarded at the
+ * bottom of cli/defined, so sourcing exposes the functions without executing a
+ * verb. `$1` carries the launcher path so quoting never reaches the script.
  */
-function runSourced(script: string, env: Record<string, string> = {}): string {
+function sourceCall(
+    command: string,
+    args: string[] = [],
+    env: Record<string, string> = {},
+): string {
     const r = spawnSync(
         "bash",
-        ["-c", `source "$1"; shift; ${script}`, "_", LAUNCHER, ...[]],
+        ["-c", `source "$1"; shift; ${command} "$@"`, "_", LAUNCHER, ...args],
         { encoding: "utf8", env: { ...process.env, ...env } },
     );
     assert.equal(r.status, 0, r.stderr);
@@ -1814,9 +1818,10 @@ function estateHash(path: string): string {
         .slice(0, 12);
 }
 
+// Why use assertion-in-loop here: one behaviour (the class matrix), and each
+// row is a boundary the rule must keep straight; a failure names its row.
 test("volume_class classifies the liveness matrix", () => {
-    // Why use assertion-in-loop here: one behaviour (the class matrix), with
-    // each row a boundary the rule must keep straight; a failure names the row.
+    // Arrange
     const cases: Array<{
         name: string;
         args: [string, string, string, string, string];
@@ -1875,21 +1880,10 @@ test("volume_class classifies the liveness matrix", () => {
     ];
     for (const c of cases) {
         // Act
-        const r = spawnSync(
-            "bash",
-            [
-                "-c",
-                'source "$1"; shift; volume_class "$@"',
-                "_",
-                LAUNCHER,
-                ...c.args,
-            ],
-            { encoding: "utf8" },
-        );
+        const out = sourceCall("volume_class", c.args);
 
         // Assert
-        assert.equal(r.status, 0, `${c.name}: ${r.stderr}`);
-        assert.equal(r.stdout.trim(), c.expected, c.name);
+        assert.equal(out, c.expected, c.name);
     }
 });
 
@@ -1912,28 +1906,13 @@ test("current_pin reads a concrete pin and keeps versionless as latest", async (
             join(root, "invalid", ".defined.json"),
             JSON.stringify({ version: "latest" }),
         );
-        const cases: Array<[string, string]> = [
-            ["pinned", "abc123def456"],
-            ["versionless", "latest"],
-            ["invalid", "invalid:latest"],
-        ];
+        // Act — one call per config shape, in one act statement.
+        const tokens = ["pinned", "versionless", "invalid"].map((dir) =>
+            sourceCall("current_pin", [join(root, dir)]),
+        );
 
-        // Act & Assert
-        for (const [dir, expected] of cases) {
-            const r = spawnSync(
-                "bash",
-                [
-                    "-c",
-                    'source "$1"; shift; current_pin "$@"',
-                    "_",
-                    LAUNCHER,
-                    join(root, dir),
-                ],
-                { encoding: "utf8" },
-            );
-            assert.equal(r.status, 0, r.stderr);
-            assert.equal(r.stdout.trim(), expected, dir);
-        }
+        // Assert
+        assert.deepEqual(tokens, ["abc123def456", "latest", "invalid:latest"]);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -1953,7 +1932,7 @@ test("estate_hashes hashes every git entry's realpath under the roots", async ()
         await mkdir(notARepo);
 
         // Act
-        const out = runSourced("estate_hashes", {
+        const out = sourceCall("estate_hashes", [], {
             DEFINED_ESTATE_ROOTS: root,
         });
 
@@ -1984,13 +1963,12 @@ async function writeVolumes(
 ): Promise<{ volumes: string; labels: string }> {
     const volumes = join(fixture.bin, "volumes.txt");
     const labelFile = join(fixture.bin, "labels.tsv");
-    await writeFile(
-        volumes,
-        names.map((name) => `${name}\n`).join(""),
-    );
+    await writeFile(volumes, names.map((name) => `${name}\n`).join(""));
     await writeFile(
         labelFile,
-        labels.map(([name, path, pin]) => `${name}\t${path}\t${pin}\n`).join(""),
+        labels
+            .map(([name, path, pin]) => `${name}\t${path}\t${pin}\n`)
+            .join(""),
     );
     return { volumes, labels: labelFile };
 }
@@ -2057,7 +2035,9 @@ test("prune removes dead-path and orphan-pin volumes, keeping live ones", async 
             "the dead path's repo-scoped cache is removed",
         );
         assert.ok(
-            !r.log.includes(`volume rm -f defined-node-abc123def456-${liveHash}`),
+            !r.log.includes(
+                `volume rm -f defined-node-abc123def456-${liveHash}`,
+            ),
             "the current pin's dependency cache survives",
         );
         assert.ok(
@@ -2137,11 +2117,13 @@ test("prune reaps a legacy repo-scoped cache once its global store exists", asyn
             !r.log.includes(`volume rm -f defined-nuget-${liveHash}`),
             "nuget's legacy cache stays warm until its global exists",
         );
-        assert.ok(
-            !r.log.some((line) =>
-                line.startsWith("volume rm") &&
-                (line.endsWith(" defined-npm") || line.endsWith(" defined-nuget")),
+        assert.deepEqual(
+            r.log.filter(
+                (line) =>
+                    line.startsWith("volume rm") &&
+                    / defined-nuget?$/u.test(line),
             ),
+            [],
             "the global stores are never removed",
         );
     });
@@ -2163,7 +2145,11 @@ test("prune trusts a path label over the estate hash", async () => {
                 "defined-cache-abc123def456-ffffffffffff",
             ],
             [
-                [`defined-node-abc123def456-${liveHash}`, elsewhere, "abc123def456"],
+                [
+                    `defined-node-abc123def456-${liveHash}`,
+                    elsewhere,
+                    "abc123def456",
+                ],
                 [
                     "defined-cache-abc123def456-ffffffffffff",
                     live,
@@ -2182,7 +2168,9 @@ test("prune trusts a path label over the estate hash", async () => {
         // Assert
         assert.equal(r.status, 0, r.stderr);
         assert.ok(
-            r.log.includes(`volume rm -f defined-node-abc123def456-${liveHash}`),
+            r.log.includes(
+                `volume rm -f defined-node-abc123def456-${liveHash}`,
+            ),
             "a labelled volume whose path is gone is dead despite its hash",
         );
         assert.ok(
@@ -2421,25 +2409,27 @@ test("comply labels the pin-keyed volumes before the run", async () => {
 
         // Assert
         assert.equal(r.status, 0, r.stderr);
-        for (const name of [
-            `defined-node-abc12345-${repoHash}`,
-            `defined-cache-abc12345-${repoHash}`,
-        ]) {
-            const create = r.log.find((line) =>
-                line.includes(`--label defined.pin=abc12345 ${name}`),
-            );
-            assert.ok(
-                create?.startsWith(
-                    `volume create --label defined.repo.path=${fixture.repo} `,
-                ),
-                `the volume is created with its repo path and pin: ${name}`,
-            );
-            assert.ok(
-                r.log.indexOf(create!) <
-                    r.log.findIndex((line) => line.startsWith("run --rm")),
-                "the label is applied before the run mounts the volume",
-            );
-        }
+        const runIndex = r.log.findIndex((line) => line.startsWith("run --rm"));
+        const nodeCreate = `defined-node-abc12345-${repoHash}`;
+        const cacheCreate = `defined-cache-abc12345-${repoHash}`;
+        const node = r.log.find((line) => line.includes(nodeCreate));
+        const cache = r.log.find((line) => line.includes(cacheCreate));
+        assert.equal(
+            node,
+            `volume create --label defined.repo.path=${fixture.repo} --label defined.pin=abc12345 ${nodeCreate}`,
+        );
+        assert.equal(
+            cache,
+            `volume create --label defined.repo.path=${fixture.repo} --label defined.pin=abc12345 ${cacheCreate}`,
+        );
+        assert.ok(
+            r.log.indexOf(node!) < runIndex,
+            "the dependency label is applied before the run mounts the volume",
+        );
+        assert.ok(
+            r.log.indexOf(cache!) < runIndex,
+            "the content label is applied before the run mounts the volume",
+        );
     });
 });
 
