@@ -202,7 +202,8 @@ presentation only, never scope. Parsers should treat a missing `errors` (or
 `defined prune` follows the same one-object contract:
 `{"status":"compliant","removed":N}` with any refused names under `failed`,
 or `{"status":"compliant","wouldRemove":[…]}` under `--dry-run`. A refused
-removal is reported, not fatal: prune exits 0.
+removal is reported, not fatal: prune exits 0. If the engine cannot return
+volume labels, prune joins those volumes by the estate scan instead.
 
 ### Opt-in timings
 

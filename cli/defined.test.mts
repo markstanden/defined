@@ -129,6 +129,7 @@ async function withFixture<T>(
  *   FAKE_MANIFEST_ERROR=… → the failure message (default "manifest unknown")
  *   FAKE_PULL_FAIL=1      → `pull` exits 1 (offline)
  *   FAKE_VOLUME_FAIL=1    → `volume rm` exits 1 (prune is best-effort)
+ *   FAKE_VOLUME_INSPECT_FAIL=1 → `volume inspect` exits 1 (labels unreadable)
  *   FAKE_NO_ENGINE=1      → `--version`/inspect succeed but do nothing
  *   FAKE_RUN_OBSERVE=<p>  → `run` records what is at path <p> as
  *                           present:<uid>:<entries> or absent:0:0
@@ -178,6 +179,7 @@ if [[ "$1" == "volume" ]]; then
             exit 0
             ;;
         inspect)
+            [[ "\${FAKE_VOLUME_INSPECT_FAIL:-0}" == "1" ]] && exit 1
             shift 2
             [[ "\${1:-}" == "--format" ]] && shift 2
             declare -A LP=() PP=()
@@ -2173,6 +2175,44 @@ test("prune trusts a path label over the estate hash", async () => {
     });
 });
 
+test("prune joins labelled volumes by estate hash when labels cannot be read", async () => {
+    // Arrange — both labels are unreadable: one volume's hash is a live
+    // checkout, the other's is gone.
+    await withFixture(undefined, async (fixture) => {
+        const estate = join(fixture.root, "estate");
+        const live = join(estate, "live");
+        await makeCheckout(live, "abc123def456");
+        const liveHash = estateHash(live);
+        const elsewhere = join(fixture.root, "never-existed");
+        const liveVolume = `defined-cache-abc123def456-${liveHash}`;
+        const deadVolume = "defined-cache-abc123def456-ffffffffffff";
+        const volumes = await writeVolumes(
+            fixture,
+            [liveVolume, deadVolume],
+            [
+                [liveVolume, elsewhere, "abc123def456"],
+                [deadVolume, elsewhere, "abc123def456"],
+            ],
+        );
+
+        // Act
+        const r = await runPrune(fixture, {
+            DEFINED_ESTATE_ROOTS: estate,
+            FAKE_VOLUMES_FILE: volumes.volumes,
+            FAKE_LABELS_FILE: volumes.labels,
+            FAKE_VOLUME_INSPECT_FAIL: "1",
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.deepEqual(
+            r.log.filter((line) => line.startsWith("volume rm")),
+            [`volume rm -f ${deadVolume}`],
+            "without labels the estate hash decides: the live checkout's volume stays",
+        );
+    });
+});
+
 test("prune reports an engine refusal without failing", async () => {
     // Arrange
     await withFixture(undefined, async (fixture) => {
@@ -2386,6 +2426,45 @@ test("update's sweep leaves unlabelled volumes to prune", async () => {
         assert.ok(
             !r.log.includes("volume rm -f defined-npm-0123456789ab"),
             "an unlabelled volume is not swept",
+        );
+        assert.ok(!hasLine(r.stdout, "estate volume(s)"));
+    });
+});
+
+test("update's sweep removes nothing when labels cannot be read", async () => {
+    // Arrange — a superseded pin whose label the engine will not return; only
+    // prune's estate join could judge it, and the sweep must not spend that.
+    const oldPin = "abcdef123456";
+    await withFixture(oldPin, async (fixture) => {
+        const estate = join(fixture.root, "estate");
+        const other = join(estate, "other");
+        await makeCheckout(other, "abc123def456");
+        const stale = `defined-node-deadbeef1234-${estateHash(other)}`;
+        const volumes = await writeVolumes(
+            fixture,
+            [stale],
+            [[stale, other, "deadbeef1234"]],
+        );
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                FAKE_VOLUMES_FILE: volumes.volumes,
+                FAKE_LABELS_FILE: volumes.labels,
+                FAKE_VOLUME_INSPECT_FAIL: "1",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(
+            !r.log.includes(`volume rm -f ${stale}`),
+            "an unreadable label leaves the volume to prune",
         );
         assert.ok(!hasLine(r.stdout, "estate volume(s)"));
     });
