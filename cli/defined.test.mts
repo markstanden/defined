@@ -171,7 +171,33 @@ if [[ "$1" == "pull" ]]; then
     [[ "\${FAKE_PULL_FAIL:-0}" == "1" ]] && exit 1 || exit 0
 fi
 if [[ "$1" == "volume" ]]; then
-    [[ "\${FAKE_VOLUME_FAIL:-0}" == "1" ]] && exit 1 || exit 0
+    case "\${2:-}" in
+        ls)
+            cat "\${FAKE_VOLUMES_FILE:-/dev/null}"
+            exit 0
+            ;;
+        inspect)
+            shift 2
+            [[ "\${1:-}" == "--format" ]] && shift 2
+            declare -A LP=() PP=()
+            if [[ -n "\${FAKE_LABELS_FILE:-}" && -f "\${FAKE_LABELS_FILE}" ]]; then
+                while IFS="$(printf '\\t')" read -r n p pin; do
+                    LP["$n"]="$p"
+                    PP["$n"]="$pin"
+                done < "\${FAKE_LABELS_FILE}"
+            fi
+            for name in "$@"; do
+                printf '%s\\t%s\\t%s\\n' "$name" "\${LP[$name]:-}" "\${PP[$name]:-}"
+            done
+            exit 0
+            ;;
+        create)
+            [[ "\${FAKE_VOLUME_CREATE_FAIL:-0}" == "1" ]] && exit 1 || exit 0
+            ;;
+        *)
+            [[ "\${FAKE_VOLUME_FAIL:-0}" == "1" ]] && exit 1 || exit 0
+            ;;
+    esac
 fi
 if [[ "$1" == "run" ]]; then
     if [[ -n "\${FAKE_RUN_OBSERVE:-}" ]]; then
@@ -1948,4 +1974,330 @@ test("estate_hashes hashes every git entry's realpath under the roots", async ()
     } finally {
         await rm(root, { recursive: true, force: true });
     }
+});
+
+/** Script the fake engine's volume list and its name → (path, pin) labels. */
+async function writeVolumes(
+    fixture: Fixture,
+    names: string[],
+    labels: Array<[string, string, string]> = [],
+): Promise<{ volumes: string; labels: string }> {
+    const volumes = join(fixture.bin, "volumes.txt");
+    const labelFile = join(fixture.bin, "labels.tsv");
+    await writeFile(
+        volumes,
+        names.map((name) => `${name}\n`).join(""),
+    );
+    await writeFile(
+        labelFile,
+        labels.map(([name, path, pin]) => `${name}\t${path}\t${pin}\n`).join(""),
+    );
+    return { volumes, labels: labelFile };
+}
+
+/** A checkout under an estate root: `.git` plus an optional config pin. */
+async function makeCheckout(dir: string, pin?: string): Promise<void> {
+    await mkdir(join(dir, ".git"), { recursive: true });
+    if (pin !== undefined) {
+        await writeFile(
+            join(dir, ".defined.json"),
+            `${JSON.stringify({ version: pin })}\n`,
+        );
+    }
+}
+
+/** The `prune` invocation shared by the lifecycle tests. */
+async function runPrune(
+    fixture: Fixture,
+    env: Record<string, string>,
+    args: string[] = ["prune"],
+): Promise<LauncherRun> {
+    return runLauncher({
+        fixture,
+        args,
+        env,
+        cwd: fixture.root,
+    });
+}
+
+test("prune removes dead-path and orphan-pin volumes, keeping live ones", async () => {
+    // Arrange — one live checkout on its current pin; every other class is
+    // represented by a volume name the rule must sort.
+    await withFixture(undefined, async (fixture) => {
+        const estate = join(fixture.root, "estate");
+        const live = join(estate, "live");
+        await makeCheckout(live, "abc123def456");
+        const liveHash = estateHash(live);
+        const deadHash = "0123456789ab";
+        assert.notEqual(deadHash, liveHash, "fixture hashes must differ");
+        const volumes = await writeVolumes(fixture, [
+            `defined-node-abc123def456-${liveHash}`,
+            `defined-cache-deadbeef1234-${liveHash}`,
+            `defined-npm-${deadHash}`,
+            `defined-npm-${liveHash}`,
+        ]);
+
+        // Act
+        const r = await runPrune(fixture, {
+            DEFINED_ESTATE_ROOTS: estate,
+            FAKE_VOLUMES_FILE: volumes.volumes,
+            FAKE_LABELS_FILE: volumes.labels,
+        });
+
+        // Assert — two removals, the two live caches untouched name-for-name.
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(
+            r.log.includes(
+                `volume rm -f defined-cache-deadbeef1234-${liveHash}`,
+            ),
+            "the superseded pin is removed",
+        );
+        assert.ok(
+            r.log.includes(`volume rm -f defined-npm-${deadHash}`),
+            "the dead path's repo-scoped cache is removed",
+        );
+        assert.ok(
+            !r.log.includes(`volume rm -f defined-node-abc123def456-${liveHash}`),
+            "the current pin's dependency cache survives",
+        );
+        assert.ok(
+            !r.log.includes(`volume rm -f defined-npm-${liveHash}`),
+            "a live path's repo-scoped cache survives",
+        );
+        assert.equal(r.stdout.trim().split("\n").length, 1, "one JSON line");
+        assert.deepEqual(JSON.parse(r.stdout), {
+            status: "compliant",
+            removed: 2,
+        });
+    });
+});
+
+test("prune keeps every pin-keyed volume for a versionless checkout", async () => {
+    // Arrange — the source shim keys by tool-versions, not an image pin.
+    await withFixture(undefined, async (fixture) => {
+        const estate = join(fixture.root, "estate");
+        const live = join(estate, "live");
+        await makeCheckout(live);
+        const liveHash = estateHash(live);
+        const volumes = await writeVolumes(fixture, [
+            `defined-node-4792f94b4ef0-${liveHash}`,
+            `defined-node-latest-${liveHash}`,
+            `defined-cache-latest-${liveHash}`,
+        ]);
+
+        // Act
+        const r = await runPrune(fixture, {
+            DEFINED_ESTATE_ROOTS: estate,
+            FAKE_VOLUMES_FILE: volumes.volumes,
+            FAKE_LABELS_FILE: volumes.labels,
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.deepEqual(
+            r.log.filter((line) => line.startsWith("volume rm")),
+            [],
+            "no versionless pin is treated as stale",
+        );
+        assert.deepEqual(JSON.parse(r.stdout), {
+            status: "compliant",
+            removed: 0,
+        });
+    });
+});
+
+test("prune reaps a legacy repo-scoped cache once its global store exists", async () => {
+    // Arrange — npm's global exists, nuget's does not; both have a legacy
+    // repo-scoped cache on a live path.
+    await withFixture(undefined, async (fixture) => {
+        const estate = join(fixture.root, "estate");
+        const live = join(estate, "live");
+        await makeCheckout(live, "abc123def456");
+        const liveHash = estateHash(live);
+        const volumes = await writeVolumes(fixture, [
+            "defined-npm",
+            `defined-npm-${liveHash}`,
+            `defined-nuget-${liveHash}`,
+        ]);
+
+        // Act
+        const r = await runPrune(fixture, {
+            DEFINED_ESTATE_ROOTS: estate,
+            FAKE_VOLUMES_FILE: volumes.volumes,
+            FAKE_LABELS_FILE: volumes.labels,
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(
+            r.log.includes(`volume rm -f defined-npm-${liveHash}`),
+            "the legacy npm cache is reclaimed with its global replacement",
+        );
+        assert.ok(
+            !r.log.includes(`volume rm -f defined-nuget-${liveHash}`),
+            "nuget's legacy cache stays warm until its global exists",
+        );
+        assert.ok(
+            !r.log.some((line) =>
+                line.startsWith("volume rm") &&
+                (line.endsWith(" defined-npm") || line.endsWith(" defined-nuget")),
+            ),
+            "the global stores are never removed",
+        );
+    });
+});
+
+test("prune trusts a path label over the estate hash", async () => {
+    // Arrange — a volume whose label path is gone, and a live labelled volume
+    // whose hash the estate does not contain.
+    await withFixture(undefined, async (fixture) => {
+        const estate = join(fixture.root, "estate");
+        const live = join(estate, "live");
+        await makeCheckout(live, "abc123def456");
+        const liveHash = estateHash(live);
+        const elsewhere = join(fixture.root, "never-existed");
+        const volumes = await writeVolumes(
+            fixture,
+            [
+                `defined-node-abc123def456-${liveHash}`,
+                "defined-cache-abc123def456-ffffffffffff",
+            ],
+            [
+                [`defined-node-abc123def456-${liveHash}`, elsewhere, "abc123def456"],
+                [
+                    "defined-cache-abc123def456-ffffffffffff",
+                    live,
+                    "abc123def456",
+                ],
+            ],
+        );
+
+        // Act
+        const r = await runPrune(fixture, {
+            DEFINED_ESTATE_ROOTS: estate,
+            FAKE_VOLUMES_FILE: volumes.volumes,
+            FAKE_LABELS_FILE: volumes.labels,
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(
+            r.log.includes(`volume rm -f defined-node-abc123def456-${liveHash}`),
+            "a labelled volume whose path is gone is dead despite its hash",
+        );
+        assert.ok(
+            !r.log.includes(
+                "volume rm -f defined-cache-abc123def456-ffffffffffff",
+            ),
+            "a live labelled volume is kept even when the estate cannot see it",
+        );
+    });
+});
+
+test("prune reports an engine refusal without failing", async () => {
+    // Arrange
+    await withFixture(undefined, async (fixture) => {
+        const volumes = await writeVolumes(fixture, [
+            "defined-npm-0123456789ab",
+        ]);
+
+        // Act
+        const r = await runPrune(fixture, {
+            DEFINED_ESTATE_ROOTS: join(fixture.root, "empty-estate"),
+            FAKE_VOLUMES_FILE: volumes.volumes,
+            FAKE_LABELS_FILE: volumes.labels,
+            FAKE_VOLUME_FAIL: "1",
+        });
+
+        // Assert
+        assert.equal(r.status, 0, "a refusal is reported, not fatal");
+        assert.deepEqual(JSON.parse(r.stdout), {
+            status: "compliant",
+            removed: 0,
+            failed: ["defined-npm-0123456789ab"],
+        });
+    });
+});
+
+test("prune fails loudly with no engine", async () => {
+    // Arrange
+    await withFixture(undefined, async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["prune"],
+            engines: [],
+            barePath: true,
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /no container engine found/u);
+        assert.equal(r.stdout, "");
+    });
+});
+
+test("prune --dry-run lists without removing", async () => {
+    // Arrange
+    await withFixture(undefined, async (fixture) => {
+        const estate = join(fixture.root, "estate");
+        const live = join(estate, "live");
+        await makeCheckout(live, "abc123def456");
+        const liveHash = estateHash(live);
+        const dead = "defined-npm-0123456789ab";
+        const orphan = `defined-cache-deadbeef1234-${liveHash}`;
+        const volumes = await writeVolumes(fixture, [dead, orphan]);
+
+        // Act
+        const r = await runPrune(
+            fixture,
+            {
+                DEFINED_ESTATE_ROOTS: estate,
+                FAKE_VOLUMES_FILE: volumes.volumes,
+                FAKE_LABELS_FILE: volumes.labels,
+            },
+            ["prune", "--dry-run"],
+        );
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.deepEqual(
+            r.log.filter((line) => line.startsWith("volume rm")),
+            [],
+            "a dry run removes nothing",
+        );
+        assert.equal(r.stdout.trim().split("\n").length, 1, "one JSON line");
+        const report = JSON.parse(r.stdout);
+        assert.equal(report.status, "compliant");
+        assert.deepEqual(report.wouldRemove.sort(), [dead, orphan].sort());
+        assert.equal(report.removed, undefined);
+    });
+});
+
+test("prune ignores names outside the volume scheme", async () => {
+    // Arrange — one valid dead volume plus names that must not be touched.
+    await withFixture(undefined, async (fixture) => {
+        const volumes = await writeVolumes(fixture, [
+            "some-other-volume",
+            "defined-node-nothex-0123456789ab",
+            "defined-node-abc123def456-0123456789ab0",
+            "defined-nugetx-0123456789ab",
+            "defined-npm-0123456789ab",
+        ]);
+
+        // Act
+        const r = await runPrune(fixture, {
+            DEFINED_ESTATE_ROOTS: join(fixture.root, "empty-estate"),
+            FAKE_VOLUMES_FILE: volumes.volumes,
+            FAKE_LABELS_FILE: volumes.labels,
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.deepEqual(
+            r.log.filter((line) => line.startsWith("volume rm")),
+            ["volume rm -f defined-npm-0123456789ab"],
+            "only parsed names are classified and removed",
+        );
+    });
 });

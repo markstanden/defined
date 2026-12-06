@@ -15,8 +15,9 @@
 #
 # The lifecycle surface: `defined version` (a read-only report of launcher,
 # pin, image, engine and drift) and its terse one-line alias
-# `defined --version`; and `defined update [<sha>|latest]`, which moves the
-# pin, the installed launcher and the local image together.
+# `defined --version`; `defined update [<sha>|latest]`, which moves the pin,
+# the installed launcher and the local image together; and `defined prune
+# [--dry-run]`, which removes cache volumes whose repo path or pin is gone.
 #
 # Needs only git + podman/docker on the host. Install with cli/install.sh
 # (normally ~/.local/bin/defined). In the defined source repo itself both verbs
@@ -37,6 +38,10 @@
 #                    backend, which fails on hosts without the tun module.
 #                    Dependency restore then relies on the named volumes'
 #                    cache; the image must already be present locally.
+#   DEFINED_ESTATE_ROOTS  colon-separated roots for `prune`'s estate scan
+#                    (default: $HOME plus the usual mount points). Repos
+#                    outside them cannot be joined to their volumes, so set
+#                    it when the estate lives elsewhere.
 
 set -euo pipefail
 
@@ -58,7 +63,7 @@ UPDATE_WORK=""
 LAUNCHER_REV=""
 
 usage() {
-    echo "usage: ${PROGRAM} comply [--min|--full] [--timings] | ${PROGRAM} verify [--min|--full] [--timings] | ${PROGRAM} scan [--min|--full] [--timings] | ${PROGRAM} explain <step-or-rule> | ${PROGRAM} version | ${PROGRAM} update [<sha>|latest] | ${PROGRAM} --version" >&2
+    echo "usage: ${PROGRAM} comply [--min|--full] [--timings] | ${PROGRAM} verify [--min|--full] [--timings] | ${PROGRAM} scan [--min|--full] [--timings] | ${PROGRAM} explain <step-or-rule> | ${PROGRAM} version | ${PROGRAM} update [<sha>|latest] | ${PROGRAM} prune [--dry-run] | ${PROGRAM} --version" >&2
     return 0
 }
 
@@ -679,6 +684,150 @@ run_update() {
     return 0
 }
 
+# Parse a volume name into `<family>|<pin>|<hash>`. Prints nothing for a
+# name that is not ours or does not parse, so a foreign volume is never a
+# removal candidate. Pins are 7-40 hex or `latest`; hashes are 12 hex.
+volume_name_fields() {
+    local name="$1" family rest pin hash
+    case "${name}" in
+        defined-node-*) family=node; rest="${name#defined-node-}" ;;
+        defined-cache-*) family=cache; rest="${name#defined-cache-}" ;;
+        defined-npm-*) family=npm; rest="${name#defined-npm-}" ;;
+        defined-nuget-*) family=nuget; rest="${name#defined-nuget-}" ;;
+        *) return 0 ;;
+    esac
+    hash="${rest##*-}"
+    [[ "${hash}" =~ ^[0-9a-f]{12}$ ]] || return 0
+    if [[ "${family}" == "npm" || "${family}" == "nuget" ]]; then
+        [[ "${rest}" == "${hash}" ]] || return 0
+        pin=""
+    else
+        [[ "${rest}" == *-* ]] || return 0
+        pin="${rest%-*}"
+        [[ "${pin}" == "latest" || "${pin}" =~ ^[0-9a-f]{7,40}$ ]] || return 0
+    fi
+    printf '%s|%s|%s\n' "${family}" "${pin}" "${hash}"
+}
+
+# A JSON array of the given names. Only parsed, scheme-valid names reach it,
+# so they are `[a-z0-9-]` and need no escaping.
+json_names() {
+    local first=1 name out="["
+    for name in "$@"; do
+        [[ "${first}" == "1" ]] || out+=","
+        out+="\"${name}\""
+        first=0
+    done
+    printf '%s]' "${out}"
+}
+
+# `defined prune [--dry-run]`: remove every cache volume whose repo path or pin
+# is gone. One liveness rule (volume_class); one compact JSON line; a refused
+# removal is named in `failed` and never fatal. No repo, image or network.
+run_prune() {
+    local dry_run=""
+    case "${1:-}" in
+        "") ;;
+        --dry-run) dry_run=1 ;;
+        *)
+            usage
+            return 2
+            ;;
+    esac
+    local engine
+    engine="$(pick_engine)" || return 1
+
+    local names
+    names="$("${engine}" volume ls --format '{{.Name}}' 2>/dev/null || true)"
+
+    local -a rows=() candidates=()
+    local name fields family pin hash has_npm="" has_nuget=""
+    while IFS= read -r name; do
+        [[ -n "${name}" ]] || continue
+        case "${name}" in
+            defined-npm) has_npm=1; continue ;;
+            defined-nuget) has_nuget=1; continue ;;
+        esac
+        fields="$(volume_name_fields "${name}")"
+        [[ -n "${fields}" ]] || continue
+        rows+=("${name}|${fields}")
+        candidates+=("${name}")
+    done <<<"${names}"
+
+    # One inspect call: the only reader that can template Labels, and it takes
+    # every name at once. Tab-separated, so a path containing a comma is safe.
+    local -A label_path=()
+    if [[ ${#candidates[@]} -gt 0 ]]; then
+        while IFS=$'\t' read -r name path _; do
+            label_path["${name}"]="${path}"
+        done < <("${engine}" volume inspect --format \
+            '{{.Name}}{{"\t"}}{{index .Labels "defined.repo.path"}}' \
+            "${candidates[@]}" 2>/dev/null || true)
+    fi
+
+    # The estate join is only needed for volumes with no path label.
+    local need_estate=""
+    for name in "${candidates[@]}"; do
+        if [[ -z "${label_path[${name}]:-}" ]]; then
+            need_estate=1
+            break
+        fi
+    done
+    local -A estate=()
+    if [[ -n "${need_estate}" ]]; then
+        local ehash epath
+        while IFS=$'\t' read -r ehash epath; do
+            [[ -n "${ehash}" ]] && estate["${ehash}"]="${epath}"
+        done < <(estate_hashes)
+    fi
+
+    local -a remove=() failed=()
+    local path repo_pin global_store class
+    if [[ ${#rows[@]} -gt 0 ]]; then
+        while IFS='|' read -r name family pin hash; do
+            path="${label_path[${name}]:-}"
+            if [[ -z "${path}" ]]; then
+                path="${estate[${hash}]:-}"
+            fi
+            [[ -z "${path}" || -d "${path}" ]] || path=""
+            repo_pin=""
+            if [[ -n "${path}" ]]; then
+                repo_pin="$(current_pin "${path}")"
+            fi
+            global_store=0
+            case "${family}" in
+                npm) [[ -n "${has_npm}" ]] && global_store=1 ;;
+                nuget) [[ -n "${has_nuget}" ]] && global_store=1 ;;
+            esac
+            class="$(volume_class "${family}" "${pin}" "${path}" \
+                "${repo_pin}" "${global_store}")"
+            [[ "${class}" == "LIVE" ]] || remove+=("${name}")
+        done < <(printf '%s\n' "${rows[@]}")
+    fi
+
+    local removed=0
+    if [[ -z "${dry_run}" ]]; then
+        if [[ ${#remove[@]} -gt 0 ]]; then
+            for name in "${remove[@]}"; do
+                if "${engine}" volume rm -f "${name}" >/dev/null 2>&1; then
+                    removed=$((removed + 1))
+                else
+                    failed+=("${name}")
+                fi
+            done
+        fi
+        if [[ ${#failed[@]} -gt 0 ]]; then
+            printf '{"status":"compliant","removed":%d,"failed":%s}\n' \
+                "${removed}" "$(json_names "${failed[@]}")"
+        else
+            printf '{"status":"compliant","removed":%d}\n' "${removed}"
+        fi
+    else
+        printf '{"status":"compliant","wouldRemove":%s}\n' \
+            "$(json_names "${remove[@]}")"
+    fi
+}
+
 # Terse one-line identity for scripts and shell prompts: `defined 3f9c1a2`.
 # Prints `defined unknown` when the launcher carries no baked revision.
 print_version() {
@@ -714,6 +863,14 @@ main() {
             return 2
         fi
         run_update "${2:-latest}"
+        return 0
+    fi
+    if [[ "${verb}" == "prune" ]]; then
+        if [[ $# -gt 2 ]]; then
+            usage
+            return 2
+        fi
+        run_prune "${2:-}"
         return 0
     fi
     if [[ "${verb}" != "comply" && "${verb}" != "verify" && "${verb}" != "scan" && "${verb}" != "explain" ]]; then
