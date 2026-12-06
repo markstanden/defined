@@ -31,7 +31,7 @@ set -euo pipefail
 # must update this constant in the same commit; cli/install.test.mts fails the
 # gate if the two drift apart. The constant is the installed-byte guarantee:
 # only the launcher committed with this installer is ever written.
-LAUNCHER_SHA256="ec301afe264448a87775807414a593f4ccc307f69096fe677831625367625c7c"
+LAUNCHER_SHA256="853ae45314b3e8cf8fe48b8f5833161c91fb0734ee3e03accd835e470a8f9e34"
 
 # The public repository, used for revision resolution and downloads.
 REPO_SLUG="markstanden/defined"

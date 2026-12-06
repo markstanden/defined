@@ -488,9 +488,13 @@ install_launcher_at() {
 # `defined prune` and `update`'s estate sweep use it. The estate is every git
 # checkout and worktree on the machine; a volume is keyed by sha256 of the
 # resolved toplevel (run_gate), so the join hashes each `.git` entry's parent.
-# `readlink -f` resolves symlinks exactly as `git rev-parse --show-toplevel`
-# does (verified on a symlinked checkout) without a git call per entry: 2s
-# instead of 1m45 for 1832 entries on the home machine.
+# `readlink -f` resolves an entry's realpath exactly as
+# `git rev-parse --show-toplevel` does, without a git call per entry: 2s
+# instead of 1m45 for 1832 entries on the home machine. The walk runs without
+# `find -L`, so it never descends a symlinked directory: a checkout reached
+# only that way is invisible, and its unlabelled volumes classify DEAD-PATH.
+# The cost is a cache restore, never data; naming the real root in
+# DEFINED_ESTATE_ROOTS is the fix (the ceiling is pinned by a test).
 #
 # ESTATE_ROOTS mirrors `projects/defined/scripts/volume-audit.sh` in the
 # megacortex lake (the oracle for this rule). DEFINED_ESTATE_ROOTS overrides

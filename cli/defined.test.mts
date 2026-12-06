@@ -1958,6 +1958,50 @@ test("estate_hashes hashes every git entry's realpath under the roots", async ()
     }
 });
 
+test("estate_hashes skips a checkout reachable only through a symlinked directory", async () => {
+    // Arrange — the named root reaches the checkout only through a symlink,
+    // which the walk does not follow: a ruled ceiling, not an accident.
+    const root = await mkdtemp(join(tmpdir(), "quality-estate-link-"));
+    try {
+        await mkdir(join(root, "data", "repos", "checkout", ".git"), {
+            recursive: true,
+        });
+        await mkdir(join(root, "home"));
+        await symlink(join(root, "data", "repos"), join(root, "home", "repos"));
+
+        // Act
+        const out = sourceCall("estate_hashes", [], {
+            DEFINED_ESTATE_ROOTS: join(root, "home"),
+        });
+
+        // Assert
+        assert.equal(out, "", "find never descends a symlinked directory");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("DEFINED_ESTATE_ROOTS reaches the checkout when its real root is named", async () => {
+    // Arrange — the same layout, with the real root added.
+    const root = await mkdtemp(join(tmpdir(), "quality-estate-real-"));
+    try {
+        const checkout = join(root, "data", "repos", "checkout");
+        await mkdir(join(checkout, ".git"), { recursive: true });
+        await mkdir(join(root, "home"));
+        await symlink(join(root, "data", "repos"), join(root, "home", "repos"));
+
+        // Act
+        const out = sourceCall("estate_hashes", [], {
+            DEFINED_ESTATE_ROOTS: `${join(root, "home")}:${join(root, "data")}`,
+        });
+
+        // Assert
+        assert.equal(out, `${estateHash(checkout)}\t${checkout}`);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 /** Script the fake engine's volume list and its name → (path, pin) labels. */
 async function writeVolumes(
     fixture: Fixture,
