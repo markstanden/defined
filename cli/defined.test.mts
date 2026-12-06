@@ -2447,11 +2447,7 @@ test("update sweeps a labelled stale volume for another live repo", async () => 
         const other = join(estate, "other");
         await makeCheckout(other, "abc123def456");
         const stale = `defined-node-deadbeef1234-${estateHash(other)}`;
-        const volumes = await writeVolumes(
-            fixture,
-            [stale],
-            [[stale, other]],
-        );
+        const volumes = await writeVolumes(fixture, [stale], [[stale, other]]);
 
         // Act
         const r = await runLauncher({
@@ -2520,11 +2516,7 @@ test("update's sweep removes nothing when labels cannot be read", async () => {
         const other = join(estate, "other");
         await makeCheckout(other, "abc123def456");
         const stale = `defined-node-deadbeef1234-${estateHash(other)}`;
-        const volumes = await writeVolumes(
-            fixture,
-            [stale],
-            [[stale, other]],
-        );
+        const volumes = await writeVolumes(fixture, [stale], [[stale, other]]);
 
         // Act
         const r = await runLauncher({
@@ -2558,11 +2550,7 @@ test("update reports a refused sweep without failing", async () => {
         const other = join(estate, "other");
         await makeCheckout(other, "abc123def456");
         const stale = `defined-node-deadbeef1234-${estateHash(other)}`;
-        const volumes = await writeVolumes(
-            fixture,
-            [stale],
-            [[stale, other]],
-        );
+        const volumes = await writeVolumes(fixture, [stale], [[stale, other]]);
 
         // Act
         const r = await runLauncher({
