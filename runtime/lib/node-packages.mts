@@ -253,7 +253,9 @@ function manifestsMatch({
  * yarn/pnpm frozen installs trust state files inside node_modules, so a torn
  * tree left in place could make the "fresh" install a no-op. A symlinked warm
  * tree is never reused: lstat records the link, not the content behind it, so
- * the bracket cannot see it.
+ * the bracket cannot see it. An *empty* tree is never reused either: a cold
+ * named deps volume mounts an empty directory at the mount point, which is
+ * what a fresh pin looks like, not a restore (#67).
  */
 function reuseWarmTree({
     warmRoot,
@@ -293,8 +295,10 @@ function reuseWarmTree({
     const source = join(warmRoot, dir, "node_modules");
     const destination = join(workingRoot, dir, "node_modules");
     try {
-        if (!lstatSync(source).isSymbolicLink()) {
-            const before = snapshotTree(source);
+        const before = snapshotTree(source);
+        // `before` always holds the source itself, so one entry is an empty
+        // tree: a cold volume mount, not a warm restore.
+        if (!lstatSync(source).isSymbolicLink() && before.size > 1) {
             copyFn(source, destination, { recursive: true });
             if (!treeChanged(before, snapshotTree(source))) {
                 return true;

@@ -240,7 +240,7 @@ async function warmFixture({
     repoTree = true,
     lockfile = LOCKFILE,
 }: {
-    repoTree?: boolean;
+    repoTree?: boolean | "empty";
     lockfile?: string;
 } = {}): Promise<{ repo: string; scratch: string }> {
     const repo = await makeTempDir("quality-node-packages-");
@@ -249,7 +249,9 @@ async function warmFixture({
         "package.json": MANIFEST,
         "package-lock.json": lockfile,
     };
-    if (repoTree) {
+    if (repoTree === "empty") {
+        await mkdir(join(repo, "node_modules"), { recursive: true });
+    } else if (repoTree) {
         repoFiles["node_modules/.warm"] = "warm tree\n";
     }
     await writeTree(repo, repoFiles);
@@ -304,6 +306,26 @@ test("restoreNodePackages reinstalls when the warm lockfile differs", async () =
 test("restoreNodePackages reinstalls when no warm tree exists", async () => {
     // Arrange
     const { repo, scratch } = await warmFixture({ repoTree: false });
+    const { runner, calls } = fakeRunner({}, true);
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.equal(calls.length, 1);
+});
+
+test("restoreNodePackages reinstalls when the warm tree is empty", async () => {
+    // Arrange — a cold named volume mounts an empty node_modules, not no tree
+    // at all, so an empty tree must never count as warm.
+    const { repo, scratch } = await warmFixture({ repoTree: "empty" });
     const { runner, calls } = fakeRunner({}, true);
 
     // Act
