@@ -2459,3 +2459,23 @@ test("a failed label creation does not fail the gate", async () => {
         assert.ok(r.log.some((line) => line.startsWith("run --rm")));
     });
 });
+
+test("mounts the machine-global npm and nuget stores", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        // Act
+        const r = await runLauncher({ fixture, args: ["comply"] });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.ok(run, "comply must invoke the engine");
+        assert.match(run!, /-v defined-npm:\/home\/node\/\.npm( |$)/u);
+        assert.match(
+            run!,
+            /-v defined-nuget:\/home\/node\/\.nuget\/packages( |$)/u,
+        );
+        assert.doesNotMatch(run!, /defined-npm-/u, "no per-repo npm store");
+        assert.doesNotMatch(run!, /defined-nuget-/u, "no per-repo nuget store");
+    });
+});

@@ -54,7 +54,9 @@ REPO_ROOT="$(git -C "${PWD}" rev-parse --show-toplevel)" || {
 # Repo identity for named shadow volumes (decision #3): dependencies are
 # restored *inside* the container so host↔image ABI mismatches (e.g. Arch-built
 # native modules) never leak in. Volumes are keyed by this hash so two checkouts
-# of the same repo share one restore cache.
+# of the same repo share one restore cache. The npm and nuget stores are
+# machine-global content-addressed caches (`defined-npm`, `defined-nuget`),
+# safe across concurrent runs, so a new worktree starts warm.
 REPO_HASH="$(printf '%s' "${REPO_ROOT}" | sha256sum | cut -c1-12)"
 
 if command -v podman >/dev/null 2>&1; then
@@ -127,8 +129,8 @@ STATUS=0
     -v "${LIB_DIR}:/opt/defined/lib:ro" \
     -v "${STANDARDS_DIR}:/opt/defined/standards:ro" \
     "${DEPS_ARGS[@]}" \
-    -v "defined-npm-${REPO_HASH}:/home/node/.npm" \
-    -v "defined-nuget-${REPO_HASH}:/home/node/.nuget/packages" \
+    -v "defined-npm:/home/node/.npm" \
+    -v "defined-nuget:/home/node/.nuget/packages" \
     -v "defined-cache-${PINHASH}-${REPO_HASH}:/home/node/.cache/defined" \
     -e "NUGET_PACKAGES=/home/node/.nuget/packages" \
     --workdir /repo \

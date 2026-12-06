@@ -206,6 +206,28 @@ test("creates the deps mount point as the host user, then removes it", async () 
     });
 });
 
+test("mounts the machine-global npm and nuget stores", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange — the engine reports the image present, so nothing builds.
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, []);
+
+        // Assert — the shim and the launcher must agree on the store scheme.
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.ok(run, "the shim must invoke the engine");
+        assert.match(run!, /-v defined-npm:\/home\/node\/\.npm( |$)/u);
+        assert.match(
+            run!,
+            /-v defined-nuget:\/home\/node\/\.nuget\/packages( |$)/u,
+        );
+        assert.doesNotMatch(run!, /defined-npm-/u, "no per-repo npm store");
+        assert.doesNotMatch(run!, /defined-nuget-/u, "no per-repo nuget store");
+    });
+});
+
 test("mounts no deps volume and creates no mount point for explain", async () => {
     await withFixture(async (fixture) => {
         // Arrange

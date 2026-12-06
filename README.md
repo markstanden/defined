@@ -27,6 +27,7 @@ The launcher also has a lifecycle surface:
 ```bash
 defined version                  # launcher, pin, image, engine and drift
 defined update [<sha>|latest]    # move the pin, launcher and image together
+defined prune [--dry-run]        # remove cache volumes whose path or pin is gone
 defined --version                # terse one-liner: defined <rev>
 ```
 
@@ -36,9 +37,12 @@ degrades to "unknown" for anything it cannot resolve offline (`DEFINED_OFFLINE=1
 writes the pin into `.defined.json` as a working-tree change for you to commit,
 reinstalls the launcher at that revision, then pulls the exact image. After the
 pull it removes the volumes keyed to the pin it replaced (the repo's dependency
-and content caches); the image and the repo-scoped npm/nuget caches are shared
-across pins and are never touched. It refuses to run in the defined source repo
-itself.
+and content caches) and sweeps labelled volumes whose repo path or pin is gone;
+the image and the machine-global npm/nuget stores are shared across pins and
+are never touched. `defined prune` runs the same liveness rule on demand over
+the whole estate, including unlabelled volumes (override the scanned roots with
+`DEFINED_ESTATE_ROOTS`); `--dry-run` lists without removing. It refuses to run
+in the defined source repo itself.
 
 In the defined source repo itself, `comply` and `verify` never use the published
 image: the image is built _from_ this code, so gating against it would test the
@@ -195,6 +199,11 @@ diagnostics, same advisory notices, same exit code — so the flag changes
 presentation only, never scope. Parsers should treat a missing `errors` (or
 `notices`) key as empty (`jq -r '.errors // []'`).
 
+`defined prune` follows the same one-object contract:
+`{"status":"compliant","removed":N}` with any refused names under `failed`,
+or `{"status":"compliant","wouldRemove":[…]}` under `--dry-run`. A refused
+removal is reported, not fatal: prune exits 0.
+
 ### Opt-in timings
 
 `--timings` is independent of the presentation flags and writes one line per
@@ -242,6 +251,18 @@ under `--timings` (above); the merged report is identical whether or not the
 cache is warm. Ceiling: house v1 rules are file-local, which is what makes
 per-file reuse sound — a future rule that lints one file in the context of
 others would need the unit (or the identity) widened.
+
+### Dependency caches
+
+Dependency restores write to two machine-global named volumes, `defined-npm`
+and `defined-nuget`. npm's cache and NuGet's global package folder are
+concurrency-safe, content-addressed stores, so every checkout and worktree on
+the machine shares one warm store and a pin bump re-downloads nothing. The
+`node` (prettier/eslint) and content-cache volumes remain keyed by pin + repo,
+because a dependency tree must match the gate image's ABI. The launcher labels
+those at creation (`defined.repo.path`, `defined.pin`), and `defined prune`
+removes any whose repo path or pin is gone; a versionless checkout (the source
+repo) keeps every pin-keyed volume.
 
 ### Concurrency and cancellation
 

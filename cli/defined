@@ -590,9 +590,10 @@ volume_class() {
 
 # Remove the two volumes a pin bump orphans for this repo:
 # `defined-node-<pin>-<repo>` and `defined-cache-<pin>-<repo>` (the run path's
-# keys). The repo-scoped npm/nuget caches and the image are shared across pins,
-# so they are never touched here. Returns non-zero when the engine refused, so
-# the caller can report it; `volume rm -f` is idempotent when already gone.
+# keys). The machine-global npm/nuget stores and the image are shared across
+# pins, so they are never touched here. Returns non-zero when the engine
+# refused, so the caller can report it; `volume rm -f` is idempotent when
+# already gone.
 prune_old_pin_volumes() {
     local engine="$1" root="$2" old_pin="$3"
     local repo_hash
@@ -1016,7 +1017,9 @@ main() {
 
     # Decision #3: project deps restore inside the container onto named
     # volumes keyed by pin + repo, so host↔image ABI mismatches never leak in
-    # and a pin change gets a fresh dependency cache.
+    # and a pin change gets a fresh dependency cache. The npm and nuget
+    # stores are machine-global instead: they are content-addressed package
+    # caches, safe across concurrent runs, so a new worktree starts warm.
     local repo_hash mount_arg
     repo_hash="$(repo_hash_of "${root}")"
     # `explain` only reads the pinned image and the repo's .defined.json, so it
@@ -1029,8 +1032,8 @@ main() {
     if [[ "${verb}" != "explain" ]]; then
         cache_args=(
             -v "defined-node-${pin}-${repo_hash}:/repo/node_modules"
-            -v "defined-npm-${repo_hash}:/home/node/.npm"
-            -v "defined-nuget-${repo_hash}:/home/node/.nuget/packages"
+            -v "defined-npm:/home/node/.npm"
+            -v "defined-nuget:/home/node/.nuget/packages"
             -v "defined-cache-${pin}-${repo_hash}:/home/node/.cache/defined"
             -e "NUGET_PACKAGES=/home/node/.nuget/packages"
         )
