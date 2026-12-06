@@ -2410,3 +2410,52 @@ test("update reports a refused sweep without failing", async () => {
         );
     });
 });
+
+test("comply labels the pin-keyed volumes before the run", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        const repoHash = estateHash(fixture.repo);
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["comply"] });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        for (const name of [
+            `defined-node-abc12345-${repoHash}`,
+            `defined-cache-abc12345-${repoHash}`,
+        ]) {
+            const create = r.log.find((line) =>
+                line.includes(`--label defined.pin=abc12345 ${name}`),
+            );
+            assert.ok(
+                create?.startsWith(
+                    `volume create --label defined.repo.path=${fixture.repo} `,
+                ),
+                `the volume is created with its repo path and pin: ${name}`,
+            );
+            assert.ok(
+                r.log.indexOf(create!) <
+                    r.log.findIndex((line) => line.startsWith("run --rm")),
+                "the label is applied before the run mounts the volume",
+            );
+        }
+    });
+});
+
+test("a failed label creation does not fail the gate", async () => {
+    // Arrange — an engine that refuses `volume create` still auto-creates
+    // the volume on the run's `-v` mount.
+    await withFixture("abc12345", async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["comply"],
+            env: { FAKE_VOLUME_CREATE_FAIL: "1" },
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(r.log.some((line) => line.startsWith("run --rm")));
+    });
+});
