@@ -104,3 +104,29 @@ workflow every consumer runs.
 - For this repo that verdict was always a false positive — the skip
   was by design. Two fixes were open: treat `skipped` as neutral in the verdict
   scale, or expect and ignore it here.
+
+## Trap: the double trigger
+
+### Facts
+
+- The managed workflow triggered on both `pull_request` and an unfiltered
+  `push`, so a pushed PR tip ran twice: one `push` run and one `pull_request`
+  run, two `Defined Gate` checks for one commit. Observed on PR #162,
+  2026-12-07. The concurrency group keys on `github.ref`, and
+  `refs/heads/<branch>` differs from `refs/pull/<n>/merge`, so it cannot
+  collapse them.
+- The push trigger is now `push: branches: [main]`; `pull_request` is unchanged
+  (`standards/workflows/defined--verify.yml`). A feature-branch push is gated
+  when its pull request opens.
+
+### Inferred
+
+- Gating a branch push **and** its pull request buys nothing and costs a second
+  full run per tip; the pull-request run is the one a reviewer reads. Post-merge
+  coverage comes from the `main` push, which the release and post-merge verdicts
+  use.
+- Hard-coding `main` is the one trade. `github.event.repository.default_branch`
+  is not usable in `on.push.branches`, and a job-level skip would produce the
+  `skipped` run this doc already records as a false positive (above). A
+  consumer whose default branch is not `main` keeps full PR gating and should
+  raise the name upstream.
