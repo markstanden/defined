@@ -26,8 +26,10 @@ verification is the gate's own suite plus the self-host gate.
 
 - `runtime/steps/<id>.mts` — one module per run-plan step; runners are injected
   so step tests use fakes from `runtime/test-helpers.mts` (test-only module).
-- `runtime/config/` — baked consumer-facing configs (`eslint.config.mjs`,
-  `prettier.config.mjs`); plugins must install under the `/opt/defined` prefix.
+- `runtime/config/` — baked consumer-facing configs (`prettier.config.mjs`,
+  `yamllint.yml`, the purity configs, the AGENTS block); plugins must install
+  under the `/opt/defined` prefix. The house ESLint config lives in `standards/`
+  because it is also a seeded artefact.
 - `runtime/lib/` gate internals, `lib/` shared host modules, `cli/` launcher.
 - `runtime/tool-versions.env` — the single pin source; its sha256 (first 12) IS
   the local image tag and the published tag.

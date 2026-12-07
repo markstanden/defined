@@ -6,18 +6,26 @@ repo.
 
 ## What the gate owns
 
-- The **config** and its **plugins** live in the image
-  (`runtime/config/eslint.config.mjs`); the gate never edits a consumer's
-  `package.json`.
-- With no `eslint.config.*` at the repo root the baked house config runs (via
-  `--config`), and its plugins resolve in-image.
+- The **config** lives in the image (`standards/eslint.config.mjs`); the gate
+  never edits a consumer's `package.json`.
+- Name `eslintConfig` in `.defined.json` `seed` and the same copy installs at
+  the repo root as a gate-owned file: `comply` keeps it at the gate copy,
+  `verify` reports a hand-edit as drift, and a pin bump refreshes it. Your own
+  `eslint .` then runs the same file the gate does — through your restored
+  ESLint and plugins, so the gate's verdict is your toolchain's verdict. That
+  needs the config's imports in your `package.json`; the gate installs a file,
+  never a dependency.
+- With no root config and no token the baked house config runs (via `--config`),
+  and its plugins resolve in-image.
 - A repo-owned `eslint.config.*` at the root runs instead (through the repo's
   restored ESLint), so its own deps and version resolve. The gate writes
   `eslint.config.defined.mjs` beside it as an example of the current default and
-  adds it to `.git/info/exclude`.
+  adds it to `.git/info/exclude`. A second root config beside the seeded
+  `eslint.config.mjs` is a policy error: ESLint would load the other one and
+  leave the gate-owned file inert.
 - `"eslint": { "disable": true }` in `.defined.json` turns the step off;
   `complexityMax`, `requireJsdoc` and `recommended` tune the house floor below
-  (house config only — a repo-owned config governs itself).
+  (house and seeded config — a repo-owned config governs itself).
 
 The step runs after `node` and before `node-checks`; `comply` runs `--fix` then
 always re-checks, `verify` never writes.
@@ -173,7 +181,7 @@ House doctrine lives in [`documentation.md`](documentation.md).
 
 ## Adding a rule
 
-Append to `runtime/config/eslint.config.mjs`, dated, and bring the repos that
+Append to `standards/eslint.config.mjs`, dated, and bring the repos that
 run it into line rather than holding the rule back. Bump the ESLint pins in
 `runtime/tool-versions.env` in the same change that uses them — the image tag is
 the content hash of that file, so a pin change rebuilds. Oracle-verify a new
@@ -184,8 +192,16 @@ Still unadopted: the typed (`recommendedTypeChecked`/`strictTypeChecked`) rules
 — they need type information (`parserOptions.projectService` and every linted
 file inside a tsconfig), which the baked config does not have.
 
-## Why baked, not seeded
+## Baked by default, seeded on opt-in
 
-A config in the repo would resolve its plugins from the repo, forcing them into
-the consumer's `package.json`. Baked keeps the deps in the image; tailoring is
-opt-in by bringing your own config and deps.
+A config in the repo resolves its plugins from the repo, so a consumer must
+carry them in its `package.json`. That is why the floor is baked and runs
+in-image by default: the gate supplies the deps and nobody has to mirror them.
+
+It stops there for a repo that wants the floor to govern its _own_ lint command
+too — a pre-commit hook, `npm run lint`, an IDE. A baked config is invisible to
+those, and the alternative used to be a hand copy that drifts after every pin
+bump. Naming `eslintConfig` in `seed` is the opt-in to that cost: the gate
+installs the same file at the root, keeps it at the gate copy, and runs it
+through the consumer's own toolchain, so the two verdicts agree. Leave the token
+out to keep the baked path (or your own config) exactly as before.
