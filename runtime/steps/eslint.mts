@@ -47,7 +47,10 @@ import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, outcomeLabel, type CommandResult } from "../../lib/proc.mts";
 import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
-import { hasConsumerEslintConfig } from "../lib/eslint-config.mts";
+import {
+    conflictingEslintConfigs,
+    hasConsumerEslintConfig,
+} from "../lib/eslint-config.mts";
 import { removeExample, writeExample } from "../lib/eslint-example.mts";
 import { runWithLocalBin } from "../lib/node-packages.mts";
 import { filterJsTsFiles } from "../lib/js-files.mts";
@@ -387,7 +390,7 @@ function firstErrorLine({
     return outputBlock({ result })
         .split("\n")
         .map((line) => line.trim())
-        .find((line) => /^[A-Za-z]*Error:/u.test(line));
+        .find((line) => /^[A-Za-z]*Error\b/u.test(line));
 }
 
 /**
@@ -591,12 +594,27 @@ export async function runEslintStep({
         return skipped({ notice: "eslint: no tracked JS/TS files" });
     }
 
-    const kind: ConfigKind =
-        config.seed?.includes("eslintConfig") === true
-            ? "seeded"
-            : hasConsumerEslintConfig({ files: scratchFiles })
-              ? "repo"
-              : "house";
+    const seeded = config.seed?.includes("eslintConfig") === true;
+    // ESLint loads the first config name it finds, so a second root config
+    // beside the seeded copy would leave the gate-owned file inert. Choosing
+    // for the consumer is not the gate's call: name both and stop.
+    const conflicts = seeded
+        ? conflictingEslintConfigs({
+              files: scratchFiles,
+              owned: "eslint.config.mjs",
+          })
+        : [];
+    if (conflicts.length > 0) {
+        return errored({
+            message: `eslint: seed names eslintConfig but ${conflicts.join(", ")} also exists — delete the extra config, or drop the token to keep your own`,
+        });
+    }
+
+    const kind: ConfigKind = seeded
+        ? "seeded"
+        : hasConsumerEslintConfig({ files: scratchFiles })
+          ? "repo"
+          : "house";
     const workingRoot = resolveWorkingRoot({
         mode: ctx.mode,
         repoRoot: ctx.repoRoot,

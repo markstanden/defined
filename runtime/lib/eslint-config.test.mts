@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
     CONSUMER_ESLINT_CONFIGS,
     ESLINT_EXAMPLE_NAME,
+    conflictingEslintConfigs,
     hasConsumerEslintConfig,
 } from "./eslint-config.mts";
 
@@ -62,4 +63,31 @@ test("hasConsumerEslintConfig is false with no config", () => {
     // Assert — no config at all, and an empty file list.
     assert.equal(unrelatedFiles, false);
     assert.equal(hasConsumerEslintConfig({ files: [] }), false);
+});
+
+test("conflictingEslintConfigs lists a root config that shadows the owned one", () => {
+    // Act
+    const conflicts = conflictingEslintConfigs({
+        files: [
+            "eslint.config.js",
+            "eslint.config.mjs",
+            "packages/x/eslint.config.cjs",
+            "src/a.ts",
+        ],
+        owned: "eslint.config.mjs",
+    });
+
+    // Assert — a nested config is not a conflict; the owned name is excluded.
+    assert.deepEqual(conflicts, ["eslint.config.js"]);
+});
+
+test("conflictingEslintConfigs is empty when only the owned config exists", () => {
+    // Act & Assert
+    assert.deepEqual(
+        conflictingEslintConfigs({
+            files: ["eslint.config.mjs", "src/a.ts"],
+            owned: "eslint.config.mjs",
+        }),
+        [],
+    );
 });

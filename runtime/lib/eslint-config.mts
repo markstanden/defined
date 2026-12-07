@@ -47,3 +47,21 @@ export function hasConsumerEslintConfig({
             (CONSUMER_ESLINT_CONFIGS as readonly string[]).includes(file),
     );
 }
+
+/**
+ * Root-level config names that would shadow a gate-owned config: ESLint loads
+ * the first name in its fixed order, so a second root config beside a seeded
+ * `eslint.config.mjs` leaves the seeded copy inert. Conservative: any other
+ * root name is a conflict, even where the owned name would win.
+ */
+export function conflictingEslintConfigs({
+    files,
+    owned,
+}: {
+    files: string[];
+    owned: string;
+}): string[] {
+    return CONSUMER_ESLINT_CONFIGS.filter(
+        (name) => name !== owned && files.includes(name),
+    );
+}

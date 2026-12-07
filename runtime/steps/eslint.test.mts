@@ -465,6 +465,36 @@ test("a seeded config removes a stale house example", async () => {
     assert.match(exclude, /other/u);
 });
 
+test("a second root config beside the seeded one is a policy error", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-conflict-");
+    await writeTree(root, {
+        "eslint.config.js": "export default [];\n",
+        "eslint.config.mjs": "export default [];\n",
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, mode: "no-fix" },
+        trackedFiles: [
+            "eslint.config.js",
+            "eslint.config.mjs",
+            ".defined.json",
+            "src/a.ts",
+        ],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.equal(calls.length, 0, "the conflict is decided before any run");
+    assert.match(result.notice ?? "", /seed names eslintConfig/u);
+    assert.match(result.notice ?? "", /eslint\.config\.js/u);
+});
+
 test("check mode reports each finding with its rule (verification pass)", async () => {
     // Arrange
     const dir = await makeTempDir("quality-eslint-findings-");
@@ -791,6 +821,43 @@ test("a multibyte tail is bounded by bytes without splitting a character", async
         assert.ok(Buffer.byteLength(notice) < 500);
         assert.doesNotMatch(notice, /\uFFFD/u);
         assert.match(notice, /字/u);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("a missing config dependency names the package, not a stack tail", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-missing-dep-");
+    await writeTree(root, {
+        "eslint.config.mjs": "export default [];\n",
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const scratch = { dir: null };
+    const stderr = [
+        "Oops! Something went wrong! :(",
+        "",
+        "ESLint: 10.15.0",
+        "",
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@eslint/js' imported from /repo/eslint.config.mjs",
+        ...Array.from({ length: 12 }, (_, i) => `    at frame ${i + 1}`),
+    ].join("\n");
+    const runner = crashRunner({ status: 2, stderr });
+    try {
+        // Act
+        const result = await runEslintStep({
+            ctx: { ...baseCtx, repoRoot: root, scratch },
+            trackedFiles: ["eslint.config.mjs", ".defined.json", "src/a.ts"],
+            runner,
+        });
+
+        // Assert
+        const notice = result.notice ?? "";
+        assert.match(notice, /ERR_MODULE_NOT_FOUND/u);
+        assert.match(notice, /@eslint\/js/u);
+        assert.match(notice, /seed eslintConfig/u);
+        assert.doesNotMatch(notice, /at frame 12/u);
     } finally {
         cleanupScratch(scratch);
     }
