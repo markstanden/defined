@@ -98,16 +98,26 @@ function house(
 }
 
 /**
+ * The consumer config that governs, or undefined when the repo seeded the
+ * gate-owned copy — the root probe must not read the installed file as the
+ * consumer's own.
+ */
+function governingConsumerConfig(ctx: OwnerContext): string | undefined {
+    if (ctx.config.seed?.includes("eslintConfig") === true) {
+        return undefined;
+    }
+    return ctx.consumerEslintConfigName;
+}
+
+/**
  * ESLint ownership: a repo-owned config wins (`consumer`) unless the repo
  * seeded the gate-owned copy; then an explicit disable, then a house config
  * tuned by `complexityMax`/`requireJsdoc` (`mixed`), else the house config.
  */
 function eslintOwner(ctx: OwnerContext): Owner {
-    if (
-        ctx.config.seed?.includes("eslintConfig") !== true &&
-        ctx.consumerEslintConfigName !== undefined
-    ) {
-        return { side: "consumer", detail: ctx.consumerEslintConfigName };
+    const consumerConfig = governingConsumerConfig(ctx);
+    if (consumerConfig !== undefined) {
+        return { side: "consumer", detail: consumerConfig };
     }
     if (ctx.config.eslint?.disable === true) {
         return { side: "consumer", detail: ".defined.json eslint.disable" };

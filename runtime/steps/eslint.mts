@@ -85,11 +85,44 @@ export { JS_TS_EXTENSIONS as ESLINT_EXTENSIONS } from "../lib/js-files.mts";
  * gate-owned copy the consumer seeded at its root. */
 type ConfigKind = "house" | "repo" | "seeded";
 
+/** The chosen config, or the policy error when the seed is shadowed. */
+type ConfigChoice = { kind: ConfigKind } | { error: string };
+
 const KIND_LABEL: Record<ConfigKind, string> = {
     house: "house config",
     repo: "repo config",
     seeded: "seeded config, seed eslintConfig",
 };
+
+/**
+ * Decide which config governs the pass. A seeded copy wins over file
+ * discovery, but a second root config name would shadow it in ESLint's fixed
+ * lookup order — choosing for the consumer is not the gate's call, so that is
+ * a policy error naming both.
+ */
+function chooseConfig({
+    config,
+    files,
+}: {
+    config: DefinedConfig;
+    files: string[];
+}): ConfigChoice {
+    if (config.seed?.includes("eslintConfig") === true) {
+        const conflicts = conflictingEslintConfigs({
+            files,
+            owned: "eslint.config.mjs",
+        });
+        if (conflicts.length > 0) {
+            return {
+                error: `eslint: seed names eslintConfig but ${conflicts.join(", ")} also exists — delete the extra config, or drop the token to keep your own`,
+            };
+        }
+        return { kind: "seeded" };
+    }
+    return {
+        kind: hasConsumerEslintConfig({ files }) ? "repo" : "house",
+    };
+}
 
 /** Keep only the tracked files ESLint can parse (the house config's set). */
 export function filterEslintFiles({ files }: { files: string[] }): string[] {
@@ -594,27 +627,11 @@ export async function runEslintStep({
         return skipped({ notice: "eslint: no tracked JS/TS files" });
     }
 
-    const seeded = config.seed?.includes("eslintConfig") === true;
-    // ESLint loads the first config name it finds, so a second root config
-    // beside the seeded copy would leave the gate-owned file inert. Choosing
-    // for the consumer is not the gate's call: name both and stop.
-    const conflicts = seeded
-        ? conflictingEslintConfigs({
-              files: scratchFiles,
-              owned: "eslint.config.mjs",
-          })
-        : [];
-    if (conflicts.length > 0) {
-        return errored({
-            message: `eslint: seed names eslintConfig but ${conflicts.join(", ")} also exists — delete the extra config, or drop the token to keep your own`,
-        });
+    const choice = chooseConfig({ config, files: scratchFiles });
+    if ("error" in choice) {
+        return errored({ message: choice.error });
     }
-
-    const kind: ConfigKind = seeded
-        ? "seeded"
-        : hasConsumerEslintConfig({ files: scratchFiles })
-          ? "repo"
-          : "house";
+    const kind = choice.kind;
     const workingRoot = resolveWorkingRoot({
         mode: ctx.mode,
         repoRoot: ctx.repoRoot,
