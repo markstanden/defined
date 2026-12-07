@@ -47,6 +47,7 @@ test("runSetup installs nothing unless seed names it", async () => {
         for (const path of [
             ".editorconfig",
             ".gitattributes",
+            "eslint.config.mjs",
             "Directory.Build.props",
             ".github/workflows/defined--verify.yml",
             "AGENTS.md",
@@ -114,6 +115,7 @@ async function hasArtefact(
     const paths: Record<(typeof SEED_TOKENS)[number], string> = {
         editorconfig: ".editorconfig",
         gitattributes: ".gitattributes",
+        eslintConfig: "eslint.config.mjs",
         dotnetProps: "Directory.Build.props",
         agentsBlock: "AGENTS.md",
         workflow: ".github/workflows/defined--verify.yml",
@@ -166,6 +168,38 @@ test("runSetup names each restored file on the advisory sink", async () => {
         assert.deepEqual(lines, [
             "defined: restored gate-owned .editorconfig to the gate copy (review with git diff)",
         ]);
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+test("runSetup restores a hand-edited seeded eslint config", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeFile(
+            join(repo, "eslint.config.mjs"),
+            "export default [];\n",
+        );
+        await writeSeed(repo, ["eslintConfig"]);
+
+        // Act
+        await runSetup({ startDir: repo, notifyFn: () => {} });
+
+        // Assert
+        assert.equal(
+            await readFile(join(repo, "eslint.config.mjs"), "utf8"),
+            await readFile(
+                join(
+                    import.meta.dirname,
+                    "..",
+                    "standards",
+                    "eslint.config.mjs",
+                ),
+                "utf8",
+            ),
+            "the installed file is the gate copy, byte for byte",
+        );
     } finally {
         await rm(repo, { recursive: true, force: true });
     }
@@ -434,7 +468,7 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
         // Assert
         assert.deepEqual(
             before.files.map((c) => c.status),
-            ["absent", "absent", "absent", "absent"],
+            ["absent", "absent", "absent", "absent", "absent"],
         );
         assert.equal(before.agents, "absent");
 
@@ -445,7 +479,7 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
         // Assert
         assert.deepEqual(
             after.files.map((c) => c.status),
-            ["present", "present", "present", "present"],
+            ["present", "present", "present", "present", "present"],
         );
         assert.equal(after.agents, "present");
     } finally {
@@ -475,6 +509,30 @@ test("checkSetup reports drift when the managed workflow differs", async () => {
             check.files.find(
                 (c) => c.name === ".github/workflows/defined--verify.yml",
             )?.status,
+            "drift",
+        );
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+test("checkSetup reports drift when the seeded eslint config differs", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeSeed(repo, ["eslintConfig"]);
+        await runSetup({ startDir: repo });
+        await writeFile(
+            join(repo, "eslint.config.mjs"),
+            "export default [];\n",
+        );
+
+        // Act
+        const check = await checkSetup({ startDir: repo });
+
+        // Assert
+        assert.equal(
+            check.files.find((c) => c.name === "eslint.config.mjs")?.status,
             "drift",
         );
     } finally {

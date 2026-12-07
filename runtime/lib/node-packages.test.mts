@@ -21,8 +21,14 @@ import {
     packagesToRestore,
     resolvePackageDir,
     restoreNodePackages,
+    runWithLocalBin,
 } from "./node-packages.mts";
-import { cleanupTempDirs, fakeRunner, makeTempDir } from "../test-helpers.mts";
+import {
+    cleanupTempDirs,
+    fakeRunner,
+    makeTempDir,
+    recordingRunner,
+} from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -35,6 +41,30 @@ async function writeTree(
         await writeFile(join(root, rel), content);
     }
 }
+
+test("runWithLocalBin merges an env overlay and keeps the local bins ahead of PATH", async () => {
+    // Arrange
+    const pkg = await makeTempDir("quality-node-bin-");
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    await runWithLocalBin({
+        runner,
+        packageDir: pkg,
+        workingRoot: pkg,
+        command: "eslint .",
+        env: { DEFINED_ESLINT_COMPLEXITY_MAX: "12" },
+    });
+
+    // Assert
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.env?.DEFINED_ESLINT_COMPLEXITY_MAX, "12");
+    assert.equal(
+        calls[0]!.env?.PATH?.startsWith(join(pkg, "node_modules", ".bin")),
+        true,
+        "the package's local binaries stay ahead of PATH",
+    );
+});
 
 test("filterPackageJsons finds package.json files at any depth", () => {
     // Act & Assert

@@ -118,11 +118,14 @@ export async function runWithLocalBin({
     packageDir,
     workingRoot,
     command,
+    env,
 }: {
     runner: Runner;
     packageDir: string;
     workingRoot: string;
     command: string;
+    /** Extra variables for the child, below the local-bin PATH edit. */
+    env?: NodeJS.ProcessEnv;
 }): Promise<CommandResult> {
     const binDirs = [
         join(packageDir, "node_modules", ".bin"),
@@ -134,6 +137,7 @@ export async function runWithLocalBin({
         cwd: packageDir,
         env: {
             ...process.env,
+            ...env,
             PATH: [...binDirs, process.env.PATH ?? ""].join(":"),
         },
     });

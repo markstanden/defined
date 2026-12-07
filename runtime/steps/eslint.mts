@@ -2,11 +2,15 @@
 //
 // Tools:    the baked `eslint` for the house config (which must resolve the
 //           baked plugins), or the repo's restored `eslint` for a repo-owned
-//           config (their version and plugins) — never a mix.
-// Config:   runtime/config/eslint.config.mjs, selected with --config when the
+//           config or a seeded gate-owned copy (their version and plugins) —
+//           never a mix.
+// Config:   standards/eslint.config.mjs, selected with --config when the
 //           repo has no config of its own; its plugins resolve in-image. A
 //           repo-owned eslint.config.* runs instead, and the house default is
 //           written beside it as eslint.config.defined.mjs (example sidecar).
+//           A repo that seeds `eslintConfig` gets the same house copy installed
+//           at its root as a gate-owned file: it runs through the repo's ESLint
+//           like its own command would, with no sidecar.
 //           `.defined.json` "eslint": { "disable": true } switches the step off;
 //           "eslint": { "complexityMax": N | false } tunes the house config's
 //           cyclomatic-complexity ceiling; "eslint": { "requireJsdoc": false }
@@ -41,9 +45,12 @@ import {
 } from "../lib/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, outcomeLabel, type CommandResult } from "../../lib/proc.mts";
-import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
+import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
-import { hasConsumerEslintConfig } from "../lib/eslint-config.mts";
+import {
+    conflictingEslintConfigs,
+    hasConsumerEslintConfig,
+} from "../lib/eslint-config.mts";
 import { removeExample, writeExample } from "../lib/eslint-example.mts";
 import { runWithLocalBin } from "../lib/node-packages.mts";
 import { filterJsTsFiles } from "../lib/js-files.mts";
@@ -74,13 +81,48 @@ type Runner = typeof run;
 /** Extensions the house config lints; mirrors LINT_FILES in that config. */
 export { JS_TS_EXTENSIONS as ESLINT_EXTENSIONS } from "../lib/js-files.mts";
 
-/** Which config a pass runs: the baked house default or the repo's own. */
-type ConfigKind = "house" | "repo";
+/** Which config a pass runs: the baked house default, the repo's own, or the
+ * gate-owned copy the consumer seeded at its root. */
+type ConfigKind = "house" | "repo" | "seeded";
+
+/** The chosen config, or the policy error when the seed is shadowed. */
+type ConfigChoice = { kind: ConfigKind } | { error: string };
 
 const KIND_LABEL: Record<ConfigKind, string> = {
     house: "house config",
     repo: "repo config",
+    seeded: "seeded config, seed eslintConfig",
 };
+
+/**
+ * Decide which config governs the pass. A seeded copy wins over file
+ * discovery, but a second root config name would shadow it in ESLint's fixed
+ * lookup order — choosing for the consumer is not the gate's call, so that is
+ * a policy error naming both.
+ */
+function chooseConfig({
+    config,
+    files,
+}: {
+    config: DefinedConfig;
+    files: string[];
+}): ConfigChoice {
+    if (config.seed?.includes("eslintConfig") === true) {
+        const conflicts = conflictingEslintConfigs({
+            files,
+            owned: "eslint.config.mjs",
+        });
+        if (conflicts.length > 0) {
+            return {
+                error: `eslint: seed names eslintConfig but ${conflicts.join(", ")} also exists — delete the extra config, or drop the token to keep your own`,
+            };
+        }
+        return { kind: "seeded" };
+    }
+    return {
+        kind: hasConsumerEslintConfig({ files }) ? "repo" : "house",
+    };
+}
 
 /** Keep only the tracked files ESLint can parse (the house config's set). */
 export function filterEslintFiles({ files }: { files: string[] }): string[] {
@@ -137,8 +179,9 @@ function repoCommand({
 
 /**
  * Run ESLint for one pass. The house config goes through the baked binary (its
- * plugins live in-image); a repo-owned config goes through the repo's restored
- * ESLint, so their version and plugins resolve as they expect.
+ * plugins live in-image); a repo-owned config — or the gate-owned copy a repo
+ * seeded — goes through the repo's restored ESLint, so the consumer's version
+ * and plugins resolve exactly as its own `eslint` command does.
  */
 function invokeEslint({
     kind,
@@ -171,6 +214,7 @@ function invokeEslint({
         packageDir: workingRoot,
         workingRoot,
         command: repoCommand({ files, fix }),
+        env,
     });
 }
 
@@ -379,7 +423,7 @@ function firstErrorLine({
     return outputBlock({ result })
         .split("\n")
         .map((line) => line.trim())
-        .find((line) => /^[A-Za-z]*Error:/u.test(line));
+        .find((line) => /^[A-Za-z]*Error\b/u.test(line));
 }
 
 /**
@@ -424,7 +468,8 @@ function crashDetail({ result }: { result: CommandResult }): string {
 
 /**
  * Fix-mode-only sidecar management: with a repo config, write/refresh the
- * house example beside it; without one, remove a stale example. A read-only
+ * house example beside it; without one, remove a stale example. A seeded
+ * config is the gate's own copy, so it never gets the example. A read-only
  * verify never writes. The sidecar's lifecycle lives in lib/eslint-example.mts,
  * shared with bootstrap (a repair may have deleted the config since — #62).
  */
@@ -444,7 +489,7 @@ async function manageExample({
     }
     if (kind === "repo") {
         const desired = await readFile(
-            gateConfigPath({ name: "eslint.config.mjs" }),
+            standardsPath({ name: "eslint.config.mjs" }),
             "utf8",
         );
         await writeExample({ workingRoot, desired, notify: notifyFn });
@@ -582,9 +627,11 @@ export async function runEslintStep({
         return skipped({ notice: "eslint: no tracked JS/TS files" });
     }
 
-    const kind: ConfigKind = hasConsumerEslintConfig({ files: scratchFiles })
-        ? "repo"
-        : "house";
+    const choice = chooseConfig({ config, files: scratchFiles });
+    if ("error" in choice) {
+        return errored({ message: choice.error });
+    }
+    const kind = choice.kind;
     const workingRoot = resolveWorkingRoot({
         mode: ctx.mode,
         repoRoot: ctx.repoRoot,
@@ -594,8 +641,8 @@ export async function runEslintStep({
 
     await manageExample({ mode: ctx.mode, kind, workingRoot, notifyFn });
 
-    const configPath = gateConfigPath({ name: "eslint.config.mjs" });
-    const env = kind === "house" ? houseConfigEnv(config) : undefined;
+    const configPath = standardsPath({ name: "eslint.config.mjs" });
+    const env = kind === "repo" ? undefined : houseConfigEnv(config);
     // Repair (#65): mutate only — eslint --fix. The lint check is the single
     // authoritative no-fix pass; a fix that leaves findings is caught there.
     if (ctx.mode === "fix") {
@@ -783,7 +830,7 @@ function eslintFileCache({
                 tool: hashFile({ path: toolVersionsPath() }) ?? "unknown",
                 config:
                     hashFile({
-                        path: gateConfigPath({ name: "eslint.config.mjs" }),
+                        path: standardsPath({ name: "eslint.config.mjs" }),
                     }) ?? "unknown",
                 // The only .defined.json inputs the house config reads, as the
                 // same values it forwards: a change is a new identity.

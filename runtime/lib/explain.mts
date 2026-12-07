@@ -98,13 +98,26 @@ function house(
 }
 
 /**
- * ESLint ownership: a repo-owned config wins (`consumer`), then an explicit
- * disable, then a house config tuned by `complexityMax`/`requireJsdoc`
- * (`mixed`), else the baked house config.
+ * The consumer config that governs, or undefined when the repo seeded the
+ * gate-owned copy — the root probe must not read the installed file as the
+ * consumer's own.
+ */
+function governingConsumerConfigName(ctx: OwnerContext): string | undefined {
+    if (ctx.config.seed?.includes("eslintConfig") === true) {
+        return undefined;
+    }
+    return ctx.consumerEslintConfigName;
+}
+
+/**
+ * ESLint ownership: a repo-owned config wins (`consumer`) unless the repo
+ * seeded the gate-owned copy; then an explicit disable, then a house config
+ * tuned by `complexityMax`/`requireJsdoc` (`mixed`), else the house config.
  */
 function eslintOwner(ctx: OwnerContext): Owner {
-    if (ctx.consumerEslintConfigName !== undefined) {
-        return { side: "consumer", detail: ctx.consumerEslintConfigName };
+    const consumerConfig = governingConsumerConfigName(ctx);
+    if (consumerConfig !== undefined) {
+        return { side: "consumer", detail: consumerConfig };
     }
     if (ctx.config.eslint?.disable === true) {
         return { side: "consumer", detail: ".defined.json eslint.disable" };
@@ -123,7 +136,7 @@ function eslintOwner(ctx: OwnerContext): Owner {
             detail: `.defined.json ${tuned.join(", ")}`,
         };
     }
-    return { side: "house", detail: "runtime/config/eslint.config.mjs" };
+    return { side: "house", detail: "standards/eslint.config.mjs" };
 }
 
 /**

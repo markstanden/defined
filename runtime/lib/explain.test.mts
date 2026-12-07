@@ -106,7 +106,7 @@ test("explainTopic_jsdocRule_carriesTheHouseDocAndOwner", async () => {
     assert.equal(e.doc, "standards/node-eslint.md");
     assert.deepEqual(e.owner, {
         side: "house",
-        detail: "runtime/config/eslint.config.mjs",
+        detail: "standards/eslint.config.mjs",
     });
 });
 
@@ -139,6 +139,24 @@ test("explainTopic_repoOwnedEslintConfig_reportsConsumerOwnership", async () => 
     assert.deepEqual(e.owner, {
         side: "consumer",
         detail: "eslint.config.mjs",
+    });
+});
+
+test("explainTopic_seededEslintConfig_reportsHouseOwnership", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "eslint",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: { version: "", seed: ["eslintConfig"] },
+            consumerConfig: "eslint.config.mjs",
+        }),
+    });
+
+    // Assert — the root config exists, but the seed makes it the gate's copy.
+    assert.deepEqual(e.owner, {
+        side: "house",
+        detail: "standards/eslint.config.mjs",
     });
 });
 

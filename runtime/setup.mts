@@ -50,6 +50,7 @@ import { deriveRepoRoot } from "../lib/paths.mts";
 const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile> = {
     editorconfig: { source: ".editorconfig", target: ".editorconfig" },
     gitattributes: { source: ".gitattributes", target: ".gitattributes" },
+    eslintConfig: { source: "eslint.config.mjs", target: "eslint.config.mjs" },
     dotnetProps: {
         source: "Directory.Build.props",
         target: "Directory.Build.props",

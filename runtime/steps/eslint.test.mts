@@ -30,8 +30,14 @@ async function writeTree(
     }
 }
 
-function bakedConfigPath(): string {
-    return join(import.meta.dirname, "..", "config", "eslint.config.mjs");
+function houseConfigPath(): string {
+    return join(
+        import.meta.dirname,
+        "..",
+        "..",
+        "standards",
+        "eslint.config.mjs",
+    );
 }
 
 test("filterEslintFiles keeps lintable extensions and drops the rest", () => {
@@ -124,7 +130,7 @@ test("house config runs the baked config from the scratch root", async () => {
         const call = calls[0]!;
         assert.equal(call.cmd, "eslint");
         assert.equal(call.args[0], "--config");
-        assert.match(call.args[1]!, /runtime\/config\/eslint\.config\.mjs$/u);
+        assert.match(call.args[1]!, /standards\/eslint\.config\.mjs$/u);
         assert.equal(call.args[2], "--format");
         assert.equal(call.args[3], "json");
         assert.equal(call.args[4], "--no-warn-ignored");
@@ -356,7 +362,7 @@ test("a repo config runs through the repo's eslint and writes the house example"
     assert.match(command, /'eslint\.config\.mjs'/u);
     // The sidecar is the baked house config, byte-for-byte.
     const example = await readFile(join(root, ESLINT_EXAMPLE_NAME), "utf8");
-    assert.equal(example, await readFile(bakedConfigPath(), "utf8"));
+    assert.equal(example, await readFile(houseConfigPath(), "utf8"));
     // ...and it is excluded from the gate's git scope.
     const exclude = await readFile(join(root, ".git/info/exclude"), "utf8");
     assert.match(exclude, /eslint\.config\.defined\.mjs/u);
@@ -395,6 +401,98 @@ test("repo config in no-fix writes no sidecar and does not notify", async () => 
     } finally {
         cleanupScratch(scratch);
     }
+});
+
+test("a seeded config runs through the repo's eslint with the env doors", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-");
+    await writeTree(root, {
+        "eslint.config.mjs": "export default [];\n",
+        ".defined.json":
+            '{"version":"deadbeef","seed":["eslintConfig"],"eslint":{"complexityMax":12}}\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const notes: string[] = [];
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
+        trackedFiles: ["eslint.config.mjs", ".defined.json", "src/a.ts"],
+        runner,
+        notifyFn: (line) => notes.push(line),
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.cmd, "sh");
+    const command = calls[0]!.args[1]!;
+    assert.match(command, /'eslint'/u);
+    assert.match(command, /'eslint\.config\.mjs'/u);
+    assert.doesNotMatch(command, /--config/u);
+    // The house doors reach the seeded run, so .defined.json still tunes it.
+    assert.equal(calls[0]!.env?.DEFINED_ESLINT_COMPLEXITY_MAX, "12");
+    // The seeded file is the house copy: no example sidecar is written.
+    assert.equal(existsSync(join(root, ESLINT_EXAMPLE_NAME)), false);
+    assert.deepEqual(notes, []);
+});
+
+test("a seeded config removes a stale house example", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-stale-");
+    await writeTree(root, {
+        "eslint.config.mjs": "export default [];\n",
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "src/a.ts": "export const a = 1;\n",
+        ".git/info/exclude": `other\n${ESLINT_EXAMPLE_NAME}\n`,
+    });
+    await writeFile(join(root, ESLINT_EXAMPLE_NAME), "// stale example\n");
+    const { runner } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
+        trackedFiles: ["eslint.config.mjs", ".defined.json", "src/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(existsSync(join(root, ESLINT_EXAMPLE_NAME)), false);
+    const exclude = await readFile(join(root, ".git/info/exclude"), "utf8");
+    assert.doesNotMatch(exclude, /eslint\.config\.defined\.mjs/u);
+    assert.match(exclude, /other/u);
+});
+
+test("a second root config beside the seeded one is a policy error", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-conflict-");
+    await writeTree(root, {
+        "eslint.config.js": "export default [];\n",
+        "eslint.config.mjs": "export default [];\n",
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, mode: "no-fix" },
+        trackedFiles: [
+            "eslint.config.js",
+            "eslint.config.mjs",
+            ".defined.json",
+            "src/a.ts",
+        ],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.equal(calls.length, 0, "the conflict is decided before any run");
+    assert.match(result.notice ?? "", /seed names eslintConfig/u);
+    assert.match(result.notice ?? "", /eslint\.config\.js/u);
 });
 
 test("check mode reports each finding with its rule (verification pass)", async () => {
@@ -723,6 +821,43 @@ test("a multibyte tail is bounded by bytes without splitting a character", async
         assert.ok(Buffer.byteLength(notice) < 500);
         assert.doesNotMatch(notice, /\uFFFD/u);
         assert.match(notice, /字/u);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("a missing config dependency names the package, not a stack tail", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-missing-dep-");
+    await writeTree(root, {
+        "eslint.config.mjs": "export default [];\n",
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const scratch = { dir: null };
+    const stderr = [
+        "Oops! Something went wrong! :(",
+        "",
+        "ESLint: 10.15.0",
+        "",
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@eslint/js' imported from /repo/eslint.config.mjs",
+        ...Array.from({ length: 12 }, (_, i) => `    at frame ${i + 1}`),
+    ].join("\n");
+    const runner = crashRunner({ status: 2, stderr });
+    try {
+        // Act
+        const result = await runEslintStep({
+            ctx: { ...baseCtx, repoRoot: root, scratch },
+            trackedFiles: ["eslint.config.mjs", ".defined.json", "src/a.ts"],
+            runner,
+        });
+
+        // Assert
+        const notice = result.notice ?? "";
+        assert.match(notice, /ERR_MODULE_NOT_FOUND/u);
+        assert.match(notice, /@eslint\/js/u);
+        assert.match(notice, /seed eslintConfig/u);
+        assert.doesNotMatch(notice, /at frame 12/u);
     } finally {
         cleanupScratch(scratch);
     }
@@ -1275,6 +1410,48 @@ test("a repo config bypasses the eslint cache", async () => {
     assert.equal(second.calls.length, 1, "each run still spawns");
 
     // Assert
+    assert.deepEqual(notes, [], "no cache metric when bypassed");
+});
+
+test("a seeded config bypasses the eslint cache", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-cache-");
+    await writeTree(root, {
+        "eslint.config.mjs": "export default [];\n",
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const cacheDir = await makeTempDir("quality-eslint-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const tracked = ["eslint.config.mjs", ".defined.json", "src/a.ts"];
+    const notes: string[] = [];
+    const first = recordingRunner();
+    const second = recordingRunner();
+
+    // Act
+    await runEslintStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: tracked,
+        runner: first.runner,
+    });
+
+    // Assert
+    assert.equal(first.calls.length, 1, "each run still spawns");
+
+    // Act — second run
+    await runEslintStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: tracked,
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(second.calls.length, 1, "each run still spawns");
     assert.deepEqual(notes, [], "no cache metric when bypassed");
 });
 

@@ -352,7 +352,7 @@ object:
 {
     "topic": "complexity",
     "kind": "rule",
-    "owner": { "side": "house", "detail": "runtime/config/eslint.config.mjs" },
+    "owner": { "side": "house", "detail": "standards/eslint.config.mjs" },
     "doc": "standards/node-eslint.md",
     "guidance": "# House ESLint\n…"
 }
@@ -410,13 +410,14 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     reported.
 
     ```jsonc
-    "seed": ["editorconfig", "gitattributes", "dotnetProps", "agentsBlock", "workflow"]
+    "seed": ["editorconfig", "gitattributes", "eslintConfig", "dotnetProps", "agentsBlock", "workflow"]
     ```
 
     | token           | installs                                              | before you opt in                                                                                                                                                                                                                                    |
     | --------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
     | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                |
     | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                       |
+    | `eslintConfig`  | `eslint.config.mjs`                                   | the house ESLint config at your root, gate-owned; its imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                               |
     | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; a multi-targeting project must also set `<TargetFramework></TargetFramework>` |
     | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                 |
     | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                    |
@@ -537,8 +538,9 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     no rule to break, and config selectors are validated against the whole
     inventory rather than the selection.
 
-    `.editorconfig`, `.gitattributes`, `Directory.Build.props`, the gate
-    workflow and the AGENTS block are installed only when `seed` names them
+    `.editorconfig`, `.gitattributes`, `eslint.config.mjs`,
+    `Directory.Build.props`, the gate workflow and the AGENTS block are
+    installed only when `seed` names them
     (see step 2). Opting in over an existing copy is a conscious decision:
     `comply` replaces it with the house copy (naming each restored file on
     stderr) and `verify` reports a hand-edit as drift. To keep your own rules,
@@ -695,25 +697,30 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     ESLint is the correctness half of the loop. With no `eslint.config.*` at the
     repo root the gate lints the git-scoped JS/TS with its **baked house config**
     (flat config, selected with `--config`, plugins resolved in-image — nothing
-    is installed into or written to the repo). A repo-owned `eslint.config.*` is
-    honoured instead: the gate runs _that_ config through the repo's own restored
-    ESLint, and writes `eslint.config.defined.mjs` beside it as an example of the
-    current house default. v1 of the house config is deliberately narrow — the
-    super-linear-regex floor (`regexp/no-super-linear-move` +
-    `regexp/no-super-linear-backtracking`, the local reproduction of Sonar
-    `typescript:S8786`) with `eslint-config-prettier` last so ESLint never votes
-    on formatting. Switch the step off with `"eslint": { "disable": true }`.
+    is installed into or written to the repo). Name `eslintConfig` in `seed` and
+    that same config installs at the root as a gate-owned file: `comply`
+    refreshes it, `verify` gates its drift, and the step runs it through your
+    restored ESLint, so your own `eslint .` and the gate agree. A repo-owned
+    `eslint.config.*` is honoured instead: the gate runs _that_ config through
+    the repo's own restored ESLint, and writes `eslint.config.defined.mjs`
+    beside it as an example of the current house default. v1 of the house config
+    is deliberately narrow — the super-linear-regex floor
+    (`regexp/no-super-linear-move` + `regexp/no-super-linear-backtracking`, the
+    local reproduction of Sonar `typescript:S8786`) with
+    `eslint-config-prettier` last so ESLint never votes on formatting. Switch
+    the step off with `"eslint": { "disable": true }`.
 
     | tool            | the gate brings                                       | a repo's own copy                  |
     | --------------- | ----------------------------------------------------- | ---------------------------------- |
     | `.editorconfig` | installed when `seed` names `editorconfig`            | gate-owned; `comply` replaces it   |
     | prettier        | baked `prettier.config.mjs`, selected with `--config` | wins by selection; nothing written |
-    | ESLint          | baked `eslint.config.mjs`, selected with `--config`   | runs theirs; house example written |
+    | ESLint          | baked, and installed when `seed` names `eslintConfig` | runs theirs; house example written |
 
     Run the loop through the gate rather than against host tooling: `defined
  comply` applies what ESLint can auto-fix (`--fix`) and the re-check reports
-    the remainder. Neither the house config nor its plugins live in your
-    `package.json`, by design.
+    the remainder. By default neither the house config nor its plugins live in
+    your `package.json`; naming `eslintConfig` is the opt-in to carrying the
+    config's imports yourself.
 
 4. **Gate in CI** — name `workflow` in `seed` and `comply` installs
    `.github/workflows/defined--verify.yml`, which gates every pull request and

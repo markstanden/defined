@@ -15,7 +15,7 @@ flags conforming code is a defect to fix, not a floor to hold back.
 
 ## Facts
 
-- `runtime/config/eslint.config.mjs` spreads `js.configs.recommended` then
+- `standards/eslint.config.mjs` spreads `js.configs.recommended` then
   `tseslint.configs.recommended`, sets `languageOptions.globals` to
   `globals.node`, and adds `@typescript-eslint/naming-convention`;
   `eslint-config-prettier` stays last.
