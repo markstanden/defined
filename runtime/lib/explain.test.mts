@@ -106,7 +106,7 @@ test("explainTopic_jsdocRule_carriesTheHouseDocAndOwner", async () => {
     assert.equal(e.doc, "standards/node-eslint.md");
     assert.deepEqual(e.owner, {
         side: "house",
-        detail: "runtime/config/eslint.config.mjs",
+        detail: "standards/eslint.config.mjs",
     });
 });
 

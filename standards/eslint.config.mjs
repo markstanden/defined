@@ -1,13 +1,17 @@
-// House ESLint config — baked in runtime/config/ and selected with --config, so
-// it resolves its plugins from the image. Node ESM resolves these bare imports
-// relative to THIS file's location, so the plugins must sit in the resolution
-// chain above it (/opt/defined/node_modules — see the Containerfile), never in
+// House ESLint config — the single source of truth in standards/, baked into the
+// image and installed at a repo root when `.defined.json` seed names
+// `eslintConfig`. With no config of its own a repo gets it selected with
+// `--config`, so it resolves its plugins from the image; a repo that seeds the
+// token runs the installed copy through its own ESLint. Node ESM resolves these
+// bare imports relative to THIS file's location, so the plugins must sit in the
+// resolution chain above it — /opt/defined/node_modules for the baked copy
+// (see the Containerfile), the repo's node_modules for a seeded copy — never in
 // the global npm prefix alone. Keep the imports in step with
 // runtime/tool-versions.env.
 //
-// A repo that supplies its own eslint.config.* runs that instead, and is offered
-// eslint.config.defined.mjs beside it as an example of this file. Nothing is
-// installed into, or written to, a repo that has no config.
+// A repo that supplies its own eslint.config.* without the token runs that
+// instead, and is offered eslint.config.defined.mjs beside it as an example of
+// this file. Nothing is written to a repo with neither a config nor the token.
 //
 // The floor grows deliberately over time: the super-linear-regex floor that
 // motivated the step (the local reproduction of Sonar typescript:S8786), the
@@ -21,7 +25,7 @@
 // (see below) for a deliberate, temporary exception.
 //
 // Canonical copy:
-// https://github.com/markstanden/defined/blob/main/runtime/config/eslint.config.mjs
+// https://github.com/markstanden/defined/blob/main/standards/eslint.config.mjs
 import js from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";

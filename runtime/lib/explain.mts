@@ -123,7 +123,7 @@ function eslintOwner(ctx: OwnerContext): Owner {
             detail: `.defined.json ${tuned.join(", ")}`,
         };
     }
-    return { side: "house", detail: "runtime/config/eslint.config.mjs" };
+    return { side: "house", detail: "standards/eslint.config.mjs" };
 }
 
 /**

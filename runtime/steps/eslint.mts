@@ -3,7 +3,7 @@
 // Tools:    the baked `eslint` for the house config (which must resolve the
 //           baked plugins), or the repo's restored `eslint` for a repo-owned
 //           config (their version and plugins) — never a mix.
-// Config:   runtime/config/eslint.config.mjs, selected with --config when the
+// Config:   standards/eslint.config.mjs, selected with --config when the
 //           repo has no config of its own; its plugins resolve in-image. A
 //           repo-owned eslint.config.* runs instead, and the house default is
 //           written beside it as eslint.config.defined.mjs (example sidecar).
@@ -41,7 +41,7 @@ import {
 } from "../lib/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, outcomeLabel, type CommandResult } from "../../lib/proc.mts";
-import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
+import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
 import { hasConsumerEslintConfig } from "../lib/eslint-config.mts";
 import { removeExample, writeExample } from "../lib/eslint-example.mts";
@@ -444,7 +444,7 @@ async function manageExample({
     }
     if (kind === "repo") {
         const desired = await readFile(
-            gateConfigPath({ name: "eslint.config.mjs" }),
+            standardsPath({ name: "eslint.config.mjs" }),
             "utf8",
         );
         await writeExample({ workingRoot, desired, notify: notifyFn });
@@ -594,7 +594,7 @@ export async function runEslintStep({
 
     await manageExample({ mode: ctx.mode, kind, workingRoot, notifyFn });
 
-    const configPath = gateConfigPath({ name: "eslint.config.mjs" });
+    const configPath = standardsPath({ name: "eslint.config.mjs" });
     const env = kind === "house" ? houseConfigEnv(config) : undefined;
     // Repair (#65): mutate only — eslint --fix. The lint check is the single
     // authoritative no-fix pass; a fix that leaves findings is caught there.
@@ -783,7 +783,7 @@ function eslintFileCache({
                 tool: hashFile({ path: toolVersionsPath() }) ?? "unknown",
                 config:
                     hashFile({
-                        path: gateConfigPath({ name: "eslint.config.mjs" }),
+                        path: standardsPath({ name: "eslint.config.mjs" }),
                     }) ?? "unknown",
                 // The only .defined.json inputs the house config reads, as the
                 // same values it forwards: a change is a new identity.

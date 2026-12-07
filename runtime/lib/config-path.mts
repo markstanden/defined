@@ -41,3 +41,12 @@ export function standardsDir(): string {
     const gateRoot = dirname(dirname(fileURLToPath(import.meta.url)));
     return join(dirname(gateRoot), "standards");
 }
+
+/**
+ * Resolve a file under the standards directory by name — the source of truth
+ * for gate-owned artefacts that setup installs and the steps also read (the
+ * house ESLint config is both seeded and run).
+ */
+export function standardsPath({ name }: { name: string }): string {
+    return join(standardsDir(), name);
+}

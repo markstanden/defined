@@ -30,8 +30,14 @@ async function writeTree(
     }
 }
 
-function bakedConfigPath(): string {
-    return join(import.meta.dirname, "..", "config", "eslint.config.mjs");
+function houseConfigPath(): string {
+    return join(
+        import.meta.dirname,
+        "..",
+        "..",
+        "standards",
+        "eslint.config.mjs",
+    );
 }
 
 test("filterEslintFiles keeps lintable extensions and drops the rest", () => {
@@ -124,7 +130,7 @@ test("house config runs the baked config from the scratch root", async () => {
         const call = calls[0]!;
         assert.equal(call.cmd, "eslint");
         assert.equal(call.args[0], "--config");
-        assert.match(call.args[1]!, /runtime\/config\/eslint\.config\.mjs$/u);
+        assert.match(call.args[1]!, /standards\/eslint\.config\.mjs$/u);
         assert.equal(call.args[2], "--format");
         assert.equal(call.args[3], "json");
         assert.equal(call.args[4], "--no-warn-ignored");
@@ -356,7 +362,7 @@ test("a repo config runs through the repo's eslint and writes the house example"
     assert.match(command, /'eslint\.config\.mjs'/u);
     // The sidecar is the baked house config, byte-for-byte.
     const example = await readFile(join(root, ESLINT_EXAMPLE_NAME), "utf8");
-    assert.equal(example, await readFile(bakedConfigPath(), "utf8"));
+    assert.equal(example, await readFile(houseConfigPath(), "utf8"));
     // ...and it is excluded from the gate's git scope.
     const exclude = await readFile(join(root, ".git/info/exclude"), "utf8");
     assert.match(exclude, /eslint\.config\.defined\.mjs/u);
