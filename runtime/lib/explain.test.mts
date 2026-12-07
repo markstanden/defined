@@ -142,6 +142,24 @@ test("explainTopic_repoOwnedEslintConfig_reportsConsumerOwnership", async () => 
     });
 });
 
+test("explainTopic_seededEslintConfig_reportsHouseOwnership", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "eslint",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: { version: "", seed: ["eslintConfig"] },
+            consumerConfig: "eslint.config.mjs",
+        }),
+    });
+
+    // Assert — the root config exists, but the seed makes it the gate's copy.
+    assert.deepEqual(e.owner, {
+        side: "house",
+        detail: "standards/eslint.config.mjs",
+    });
+});
+
 test("explainTopic_stepWithoutAStandardsDoc_carriesANotice", async () => {
     // Act
     const e = await explainTopic({

@@ -98,12 +98,15 @@ function house(
 }
 
 /**
- * ESLint ownership: a repo-owned config wins (`consumer`), then an explicit
- * disable, then a house config tuned by `complexityMax`/`requireJsdoc`
- * (`mixed`), else the baked house config.
+ * ESLint ownership: a repo-owned config wins (`consumer`) unless the repo
+ * seeded the gate-owned copy; then an explicit disable, then a house config
+ * tuned by `complexityMax`/`requireJsdoc` (`mixed`), else the house config.
  */
 function eslintOwner(ctx: OwnerContext): Owner {
-    if (ctx.consumerEslintConfigName !== undefined) {
+    if (
+        ctx.config.seed?.includes("eslintConfig") !== true &&
+        ctx.consumerEslintConfigName !== undefined
+    ) {
         return { side: "consumer", detail: ctx.consumerEslintConfigName };
     }
     if (ctx.config.eslint?.disable === true) {
