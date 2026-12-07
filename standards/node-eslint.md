@@ -27,6 +27,17 @@ repo.
   `complexityMax`, `requireJsdoc` and `recommended` tune the house floor below
   (house and seeded config — a repo-owned config governs itself).
 
+## Dependencies for a seeded config
+
+The config imports `@eslint/js`, `globals`, `typescript-eslint`,
+`eslint-plugin-regexp`, `eslint-plugin-jsdoc` and `eslint-config-prettier`; the
+parser needs a `typescript` its peer range accepts (typescript-eslint 8.x peers
+`<6.1.0`, so a repo typechecking on TS 7 keeps the two apart). Install them at
+the versions pinned for the gate revision you run — `runtime/tool-versions.env`
+is in the image at `/opt/defined/runtime/tool-versions.env`; the
+`ESLINT_*`/`GLOBALS_*`/`ESLINT_TYPESCRIPT_VERSION` lines are the set. The gate
+installs the file, never a dependency.
+
 The step runs after `node` and before `node-checks`; `comply` runs `--fix` then
 always re-checks, `verify` never writes.
 

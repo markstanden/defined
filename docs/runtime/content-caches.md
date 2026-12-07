@@ -27,9 +27,11 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   run produce the same diagnostics.
 - Caching is bypassed for the repair (`fix`) pass, and for a
   consumer-owned prettier or eslint config — `nodeFileCache`
-  (`runtime/steps/node.mts:463`) and `eslintFileCache`
-  (`runtime/steps/eslint.mts:611`) return `undefined` in those cases, which is the
-  whole-scope fallback (one tool invocation, exactly the pre-#68 behaviour).
+  (`runtime/steps/node.mts:463`) and `eslintFileCache` (`runtime/steps/eslint.mts:808`)
+  return `undefined` in those cases, which is the whole-scope fallback (one tool
+  invocation, exactly the pre-#68 behaviour). A seeded gate-owned ESLint config
+  bypasses it too: its verdict belongs to the repo's restored toolchain and
+  plugin versions, not the pinned ones the identity hashes.
 
 ## Identity — what invalidates
 

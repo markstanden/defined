@@ -102,7 +102,7 @@ function house(
  * gate-owned copy — the root probe must not read the installed file as the
  * consumer's own.
  */
-function governingConsumerConfig(ctx: OwnerContext): string | undefined {
+function governingConsumerConfigName(ctx: OwnerContext): string | undefined {
     if (ctx.config.seed?.includes("eslintConfig") === true) {
         return undefined;
     }
@@ -115,7 +115,7 @@ function governingConsumerConfig(ctx: OwnerContext): string | undefined {
  * tuned by `complexityMax`/`requireJsdoc` (`mixed`), else the house config.
  */
 function eslintOwner(ctx: OwnerContext): Owner {
-    const consumerConfig = governingConsumerConfig(ctx);
+    const consumerConfig = governingConsumerConfigName(ctx);
     if (consumerConfig !== undefined) {
         return { side: "consumer", detail: consumerConfig };
     }
