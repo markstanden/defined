@@ -145,6 +145,7 @@ export interface EslintConfig {
 export const SEED_TOKENS = [
     "editorconfig",
     "gitattributes",
+    "eslintConfig",
     "dotnetProps",
     "agentsBlock",
     "workflow",

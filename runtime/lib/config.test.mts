@@ -819,7 +819,7 @@ test("loadConfig rejects an unknown or mis-cased seed token", async () => {
         await assertLoadRejects({
             dir: await makeTempDir("quality-config-"),
             config: { seed },
-            re: /"seed\[0\]" must be one of editorconfig, gitattributes, dotnetProps, agentsBlock, workflow/u,
+            re: /"seed\[0\]" must be one of editorconfig, gitattributes, eslintConfig, dotnetProps, agentsBlock, workflow/u,
             message: `rejects ${JSON.stringify(seed)}`,
         });
     }
