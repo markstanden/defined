@@ -716,10 +716,10 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     `package.json`, by design.
 
 4. **Gate in CI** — name `workflow` in `seed` and `comply` installs
-   `.github/workflows/defined--verify.yml`, which gates every pull request and
-   push on its own (no reusable-workflow ref, so there is no gate SHA in your
-   workflow to keep in step). It reads the same `.defined.json` pin as the local
-   launcher, so local and CI run the same image: a written pin is immutable, an
+   `.github/workflows/defined--verify.yml`, which gates every pull request, and
+   every push to `main`, on its own (no reusable-workflow ref, so there is no
+   gate SHA in your workflow to keep in step). It reads the same `.defined.json`
+   pin as the local launcher, so local and CI run the same image: a written pin is immutable, an
    omitted `version` rides the current published image. Like the AGENTS block it
    is gate-owned — change it upstream, never by hand. A host that cannot run
    GitHub Actions simply does not name `workflow`.
