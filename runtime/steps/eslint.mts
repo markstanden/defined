@@ -2,11 +2,15 @@
 //
 // Tools:    the baked `eslint` for the house config (which must resolve the
 //           baked plugins), or the repo's restored `eslint` for a repo-owned
-//           config (their version and plugins) — never a mix.
+//           config or a seeded gate-owned copy (their version and plugins) —
+//           never a mix.
 // Config:   standards/eslint.config.mjs, selected with --config when the
 //           repo has no config of its own; its plugins resolve in-image. A
 //           repo-owned eslint.config.* runs instead, and the house default is
 //           written beside it as eslint.config.defined.mjs (example sidecar).
+//           A repo that seeds `eslintConfig` gets the same house copy installed
+//           at its root as a gate-owned file: it runs through the repo's ESLint
+//           like its own command would, with no sidecar.
 //           `.defined.json` "eslint": { "disable": true } switches the step off;
 //           "eslint": { "complexityMax": N | false } tunes the house config's
 //           cyclomatic-complexity ceiling; "eslint": { "requireJsdoc": false }
@@ -74,12 +78,14 @@ type Runner = typeof run;
 /** Extensions the house config lints; mirrors LINT_FILES in that config. */
 export { JS_TS_EXTENSIONS as ESLINT_EXTENSIONS } from "../lib/js-files.mts";
 
-/** Which config a pass runs: the baked house default or the repo's own. */
-type ConfigKind = "house" | "repo";
+/** Which config a pass runs: the baked house default, the repo's own, or the
+ * gate-owned copy the consumer seeded at its root. */
+type ConfigKind = "house" | "repo" | "seeded";
 
 const KIND_LABEL: Record<ConfigKind, string> = {
     house: "house config",
     repo: "repo config",
+    seeded: "seeded config, seed eslintConfig",
 };
 
 /** Keep only the tracked files ESLint can parse (the house config's set). */
@@ -137,8 +143,9 @@ function repoCommand({
 
 /**
  * Run ESLint for one pass. The house config goes through the baked binary (its
- * plugins live in-image); a repo-owned config goes through the repo's restored
- * ESLint, so their version and plugins resolve as they expect.
+ * plugins live in-image); a repo-owned config — or the gate-owned copy a repo
+ * seeded — goes through the repo's restored ESLint, so the consumer's version
+ * and plugins resolve exactly as its own `eslint` command does.
  */
 function invokeEslint({
     kind,
@@ -171,6 +178,7 @@ function invokeEslint({
         packageDir: workingRoot,
         workingRoot,
         command: repoCommand({ files, fix }),
+        env,
     });
 }
 
@@ -424,7 +432,8 @@ function crashDetail({ result }: { result: CommandResult }): string {
 
 /**
  * Fix-mode-only sidecar management: with a repo config, write/refresh the
- * house example beside it; without one, remove a stale example. A read-only
+ * house example beside it; without one, remove a stale example. A seeded
+ * config is the gate's own copy, so it never gets the example. A read-only
  * verify never writes. The sidecar's lifecycle lives in lib/eslint-example.mts,
  * shared with bootstrap (a repair may have deleted the config since — #62).
  */
@@ -582,9 +591,12 @@ export async function runEslintStep({
         return skipped({ notice: "eslint: no tracked JS/TS files" });
     }
 
-    const kind: ConfigKind = hasConsumerEslintConfig({ files: scratchFiles })
-        ? "repo"
-        : "house";
+    const kind: ConfigKind =
+        config.seed?.includes("eslintConfig") === true
+            ? "seeded"
+            : hasConsumerEslintConfig({ files: scratchFiles })
+              ? "repo"
+              : "house";
     const workingRoot = resolveWorkingRoot({
         mode: ctx.mode,
         repoRoot: ctx.repoRoot,
@@ -595,7 +607,7 @@ export async function runEslintStep({
     await manageExample({ mode: ctx.mode, kind, workingRoot, notifyFn });
 
     const configPath = standardsPath({ name: "eslint.config.mjs" });
-    const env = kind === "house" ? houseConfigEnv(config) : undefined;
+    const env = kind === "repo" ? undefined : houseConfigEnv(config);
     // Repair (#65): mutate only — eslint --fix. The lint check is the single
     // authoritative no-fix pass; a fix that leaves findings is caught there.
     if (ctx.mode === "fix") {

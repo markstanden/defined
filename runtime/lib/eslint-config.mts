@@ -4,7 +4,9 @@
 // config at the repo root over the gate's baked house config. When a consumer
 // config is present the gate runs *theirs* (from the repo, so their plugins and
 // ESLint version resolve) and writes the house default alongside as
-// `eslint.config.defined.mjs` — the example sidecar. ESLint 10 supports flat
+// `eslint.config.defined.mjs` — the example sidecar. A repo that seeds
+// `eslintConfig` opts out of that discovery: the gate-owned copy at its root is
+// run instead, and no example is written. ESLint 10 supports flat
 // config only, so the list is the flat-config name set; a repo still on
 // `.eslintrc.*` is out of scope (its own declared `eslint .` check, if any, is
 // unaffected).
