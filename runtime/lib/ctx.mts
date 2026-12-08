@@ -94,6 +94,23 @@ function parseHelp({ argv }: { argv: string[] }): ParsedCommand {
     };
 }
 
+/** The presentation argument's flag, its conflict checked against `chosen`. */
+function presentationFlag({
+    arg,
+    chosen,
+}: {
+    arg: string;
+    chosen?: "--min" | "--full";
+}): Presentation | undefined {
+    if (arg !== "--min" && arg !== "--full") {
+        return undefined;
+    }
+    if (chosen !== undefined && chosen !== arg) {
+        throw new Error(`conflicting presentation flags: ${chosen} and ${arg}`);
+    }
+    return arg === "--min" ? "min" : "full";
+}
+
 /**
  * Parse the output flags: `--min` or `--full` (at most one, absent means
  * `--min`), plus the independent `--timings` opt-in for stderr durations.
@@ -106,19 +123,17 @@ function parseOutputFlags({ argv }: { argv: string[] }): {
     let chosen: "--min" | "--full" | undefined;
     let timings = false;
     for (const arg of argv) {
-        if (arg === "--min" || arg === "--full") {
-            if (chosen !== undefined && chosen !== arg) {
-                throw new Error(
-                    `conflicting presentation flags: ${chosen} and ${arg}`,
-                );
-            }
-            chosen = arg;
-            presentation = arg === "--min" ? "min" : "full";
-        } else if (arg === "--timings") {
-            timings = true;
-        } else {
-            throw new Error(`unexpected argument: ${arg}`);
+        const next = presentationFlag({ arg, chosen });
+        if (next !== undefined) {
+            chosen = arg as "--min" | "--full";
+            presentation = next;
+            continue;
         }
+        if (arg === "--timings") {
+            timings = true;
+            continue;
+        }
+        throw new Error(`unexpected argument: ${arg}`);
     }
     return { presentation, timings };
 }

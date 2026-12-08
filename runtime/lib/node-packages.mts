@@ -379,6 +379,51 @@ async function restoreOnePackage({
 }
 
 /**
+ * Resolve and restore one package, or null when it resolves to a directory an
+ * earlier package already restored.
+ */
+async function restorePackage({
+    pkg,
+    trackedFiles,
+    seen,
+    workingRoot,
+    runner,
+    existsSyncFn,
+    warmRoot,
+    copyFn,
+}: {
+    pkg: RestoreTarget;
+    trackedFiles: string[];
+    seen: Set<string>;
+    workingRoot: string;
+    runner: Runner;
+    existsSyncFn: Exists;
+    warmRoot?: string;
+    copyFn: typeof cpSync;
+}): Promise<{
+    failure?: string;
+    verdict?: "restored" | "reused" | "skipped";
+} | null> {
+    const resolved = resolvePackageDir({ files: trackedFiles, dir: pkg.dir });
+    if ("error" in resolved) {
+        return { failure: resolved.error };
+    }
+    if (seen.has(resolved.dir)) {
+        return null;
+    }
+    seen.add(resolved.dir);
+    return restoreOnePackage({
+        pkg,
+        dir: resolved.dir,
+        workingRoot,
+        runner,
+        existsSyncFn,
+        warmRoot,
+        copyFn,
+    });
+}
+
+/**
  * Restore every package's dependencies in `workingRoot`. Each package is
  * resolved from the tracked list, its manifest checked, and its install
  * command (declared, or auto-detected from the lockfile) run with local
@@ -410,38 +455,34 @@ export async function restoreNodePackages({
     let restored = 0;
     let reused = 0;
 
-    for (const pkg of packages) {
-        const resolved = resolvePackageDir({
-            files: trackedFiles,
-            dir: pkg.dir,
-        });
-        if ("error" in resolved) {
-            failures.push(resolved.error);
-            continue;
-        }
-        if (seen.has(resolved.dir)) {
-            continue;
-        }
-        seen.add(resolved.dir);
-        const { verdict, failure } = await restoreOnePackage({
+    // Serial by construction: each install writes a shared node_modules tree,
+    // so parallel restores would race. The reducer keeps that order without an
+    // awaited loop body (Sonar S9382).
+    await packages.reduce<Promise<void>>(async (previous, pkg) => {
+        await previous;
+        const outcome = await restorePackage({
             pkg,
-            dir: resolved.dir,
+            trackedFiles,
+            seen,
             workingRoot,
             runner,
             existsSyncFn,
             warmRoot,
             copyFn,
         });
-        if (failure !== undefined) {
-            failures.push(failure);
+        if (outcome === null) {
+            return;
         }
-        if (verdict === "reused") {
+        if (outcome.failure !== undefined) {
+            failures.push(outcome.failure);
+        }
+        if (outcome.verdict === "reused") {
             reused += 1;
         }
-        if (verdict === "restored") {
+        if (outcome.verdict === "restored") {
             restored += 1;
         }
-    }
+    }, Promise.resolve());
 
     return { failures, restored, reused };
 }

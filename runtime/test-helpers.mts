@@ -5,11 +5,13 @@
 // gate. Single source of truth now: step/config tests import from here.
 // Not a lib/ module — it is test-only and must never be imported by gate code.
 
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
-import type { CommandResult } from "../lib/proc.mts";
+import { run, type CommandResult } from "../lib/proc.mts";
 import { cleanupScratch } from "./lib/scratch.mts";
 
 type RunResult = { status: number; stdout?: string; stderr?: string };
@@ -220,3 +222,92 @@ export const baseCtx = {
     mode: "no-fix" as const,
     repoRoot: "/repo",
 };
+
+/** True when a container engine and the gate shim are usable on this host. */
+export function hasContainerEngine(): boolean {
+    if (process.env.ACT === "true") {
+        return false;
+    }
+    return existsSync("/usr/bin/podman") || existsSync("/usr/bin/docker");
+}
+
+/** The local gate shim every container fixture drives. */
+export function gateShim(): string {
+    return resolve(import.meta.dirname, "comply.sh");
+}
+
+/** One diagnostic line from the gate's JSON result. */
+export interface GateError {
+    /** The step that produced the finding. */
+    check: string;
+    /** The kind of diagnostic (`finding`, `execution`, …). */
+    kind: string;
+    /** Repo-relative file, when the diagnostic is locatable. */
+    file?: string;
+    /** 1-based source line, when known. */
+    line?: number;
+    /** 1-based source column, when known. */
+    column?: number;
+    /** The tool's rule id, when the diagnostic came from one. */
+    rule?: string;
+    /** The human-readable finding. */
+    message: string;
+}
+
+/** The single JSON result line a gate run prints. */
+export interface GateResult {
+    /** The overall verdict (`compliant`, `not_compliant`, …). */
+    status: string;
+    /** Per-step verdicts keyed by step id. */
+    results: Record<string, string>;
+    /** Diagnostics, present when a step found or failed something. */
+    errors?: GateError[];
+}
+
+/** Parse the last non-empty stdout line as the gate result. */
+export function parseGate(stdout: string): GateResult {
+    const line = stdout.trim().split("\n").filter(Boolean).at(-1);
+    assert.ok(line, "the gate must print a JSON result line");
+    return JSON.parse(line!) as GateResult;
+}
+
+/**
+ * Write a fixture tree into a fresh temp dir and commit it, returning the root.
+ * The prefix keeps each fixture's temp dirs identifiable while they run.
+ */
+export async function makeGitRepo({
+    files,
+    prefix,
+}: {
+    files: Record<string, string>;
+    prefix: string;
+}): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), prefix));
+    for (const [path, content] of Object.entries(files)) {
+        const dir = path.split("/").slice(0, -1).join("/");
+        if (dir !== "") {
+            await mkdir(join(root, dir), { recursive: true });
+        }
+        await writeFile(join(root, path), content);
+    }
+    for (const args of [
+        ["init", "-q"],
+        ["config", "user.email", "fixture@test"],
+        ["config", "user.name", "fixture"],
+        // Never inherit the host's signing policy: an expired gpg-agent turns
+        // this commit into a pinentry prompt and a 60s timeout.
+        ["config", "commit.gpgsign", "false"],
+        ["config", "maintenance.auto", "false"],
+        ["config", "gc.auto", "0"],
+        ["add", "-A"],
+        ["commit", "-qm", "fixture"],
+    ]) {
+        const result = await run({ cmd: "git", args, cwd: root });
+        assert.equal(
+            result.status,
+            0,
+            `git ${args.join(" ")}: ${result.stderr}`,
+        );
+    }
+    return root;
+}

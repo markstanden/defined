@@ -19,8 +19,10 @@
 // (2026-10-12) the core @eslint/js and typescript-eslint *recommended* sets
 // plus the naming-convention rule — the latter two ported from
 // opencode-docs-plugin's repo config so that repo (and any repo like it) can
-// drop its own eslint.config.*. Add rules as they earn their place, and date
-// each addition. A repo is expected to be brought into line rather than the
+// drop its own eslint.config.*. The cognitive-complexity floor (2026-12-08)
+// adds Sonar typescript:S3776's metric at 10, owned in-house so the gate needs
+// no third-party package. Add rules as they earn their place, and date each
+// addition. A repo is expected to be brought into line rather than the
 // floor held back; a rule with a per-repo tunable carries an env-door opt-out
 // (see below) for a deliberate, temporary exception.
 //
@@ -33,14 +35,19 @@ import regexp from "eslint-plugin-regexp";
 import jsdoc from "eslint-plugin-jsdoc";
 import prettierConfig from "eslint-config-prettier";
 
+import { cognitiveComplexityRule } from "./cognitive-complexity.mjs";
+
 // The cyclomatic-complexity ceiling (2026-10-01): every function max 10 by
-// default — deliberately tighter than Sonar's cognitive-complexity 15, so a
-// branchy function surfaces at review time with its name and score, not at the
-// next Sonar scan. A baked config cannot read the consumer's .defined.json, so
-// the eslint step forwards an override as DEFINED_ESLINT_COMPLEXITY_MAX:
-// "off" drops the rule, a positive integer is the max, anything else (or an
-// unset variable) is the house default. A repo-owned config never sees this —
-// it governs itself.
+// default, so a branchy function surfaces at review time with its name and
+// score, not at the next Sonar scan. It is one of two independent gates:
+// cyclomatic catches a wide, shallow function and cognitive catches a narrow,
+// deep one, and a function may trip both. Cyclomatic 10 does NOT bound
+// cognitive complexity — the metrics diverge as nesting deepens, which is why
+// the cognitive floor below exists. A baked config cannot read the consumer's
+// .defined.json, so the eslint step forwards an override as
+// DEFINED_ESLINT_COMPLEXITY_MAX: "off" drops the rule, a positive integer is
+// the max, anything else (or an unset variable) is the house default. A
+// repo-owned config never sees this — it governs itself.
 const DEFAULT_COMPLEXITY_MAX = 10;
 
 function complexityMaxFromEnv() {
@@ -58,6 +65,32 @@ function complexityMaxFromEnv() {
 }
 
 const complexityMax = complexityMaxFromEnv();
+
+// The cognitive-complexity floor (2026-12-08): Sonar's typescript:S3776 metric
+// at 10 by default — deliberately tighter than Sonar's 15, because the aim is
+// a lower-complexity codebase rather than merely the absence of today's
+// findings. The rule is ours (standards/cognitive-complexity.mjs) and scores
+// at or above the reference for every function (dominance), so a passing
+// function cannot reach Sonar's threshold. The door mirrors the cyclomatic
+// one: DEFINED_ESLINT_COGNITIVE_MAX, "off" to drop, a positive integer to
+// raise, anything else the house default. A repo-owned config never sees this.
+const DEFAULT_COGNITIVE_MAX = 10;
+
+function cognitiveMaxFromEnv() {
+    const raw = process.env.DEFINED_ESLINT_COGNITIVE_MAX;
+    if (raw === undefined || raw === "") {
+        return DEFAULT_COGNITIVE_MAX;
+    }
+    if (raw === "off") {
+        return null;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isInteger(parsed) && parsed > 0
+        ? parsed
+        : DEFAULT_COGNITIVE_MAX;
+}
+
+const cognitiveMax = cognitiveMaxFromEnv();
 
 // The public-API documentation floor (2026-10-03): exported functions and
 // arrow functions, public class properties and interface members need a JSDoc
@@ -255,7 +288,14 @@ export default [
         // no map — typescript-eslint switches no-undef off for TS and the
         // compiler does the checking (2026-10-12).
         languageOptions: { parser: tseslint.parser, globals: globals.node },
-        plugins: { regexp, jsdoc, "@typescript-eslint": tseslint.plugin },
+        plugins: {
+            regexp,
+            jsdoc,
+            "@typescript-eslint": tseslint.plugin,
+            house: {
+                rules: { "cognitive-complexity": cognitiveComplexityRule },
+            },
+        },
         rules: {
             // 2026-09-26: the regexp floor. no-super-linear-move is the rule
             // that catches the motivating system-config spelling
@@ -267,6 +307,15 @@ export default [
             ...(complexityMax === null
                 ? {}
                 : { complexity: ["error", { max: complexityMax }] }),
+            // 2026-12-08: the cognitive-complexity floor (see the header).
+            ...(cognitiveMax === null
+                ? {}
+                : {
+                      "house/cognitive-complexity": [
+                          "error",
+                          { max: cognitiveMax },
+                      ],
+                  }),
             // 2026-10-03: the public-API documentation floor (see the header
             // and FUNCTION_CONTEXTS above).
             ...(requireJsdoc ? JSDOC_RULES : {}),
@@ -297,7 +346,14 @@ export default [
     // driver) is not a design smell, and undocumented test-only helpers are
     // not surface a future consumer calls into (see TEST_FILES above). Later
     // objects override earlier ones for matching files; prettier stays last.
-    { files: TEST_FILES, rules: { complexity: "off", ...JSDOC_OFF } },
+    {
+        files: TEST_FILES,
+        rules: {
+            complexity: "off",
+            "house/cognitive-complexity": "off",
+            ...JSDOC_OFF,
+        },
+    },
     // eslint-config-prettier must be last: formatting is prettier's job, so
     // switch off every ESLint rule that would fight it.
     { ...prettierConfig, files: LINT_FILES },

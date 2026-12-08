@@ -744,6 +744,41 @@ test("loadConfig rejects a malformed eslint complexityMax", async () => {
     }
 });
 
+// Why use assertion-in-loop here: the loop covers one override's accepted
+// values, and the message names the value.
+test("loadConfig parses the eslint cognitiveComplexityMax override", async () => {
+    for (const cognitiveComplexityMax of [10, 1, false] as const) {
+        // Arrange
+        const dir = await makeTempDir("quality-config-");
+        await writeConfig(
+            dir,
+            JSON.stringify({ eslint: { cognitiveComplexityMax } }),
+        );
+
+        // Act
+        const config = await loadConfig({ repoRoot: dir });
+
+        // Assert
+        assert.equal(
+            config.eslint?.cognitiveComplexityMax,
+            cognitiveComplexityMax,
+            `cognitiveComplexityMax ${String(cognitiveComplexityMax)}`,
+        );
+    }
+});
+
+test("loadConfig rejects a malformed eslint cognitiveComplexityMax", async () => {
+    // Arrange — the loop walks the malformed values.
+    for (const cognitiveComplexityMax of [0, -3, 2.5, "12", true]) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: { eslint: { cognitiveComplexityMax } },
+            re: /"eslint\.cognitiveComplexityMax" must be a positive integer or false/u,
+        });
+    }
+});
+
 // Why use assertion-in-loop here: the loop covers one flag's two values, and
 // the message names the value.
 test("loadConfig parses the eslint recommended override", async () => {

@@ -13,7 +13,9 @@
 //           like its own command would, with no sidecar.
 //           `.defined.json` "eslint": { "disable": true } switches the step off;
 //           "eslint": { "complexityMax": N | false } tunes the house config's
-//           cyclomatic-complexity ceiling; "eslint": { "requireJsdoc": false }
+//           cyclomatic-complexity ceiling; "eslint": { "cognitiveComplexityMax":
+//           N | false } tunes the cognitive floor; "eslint": { "requireJsdoc":
+//           false }
 //           drops the documentation floor; "eslint": { "recommended": false }
 //           drops the typescript-eslint recommended set. Each tunable is
 //           forwarded as an env var.
@@ -204,7 +206,7 @@ function invokeEslint({
     fix: boolean;
     workingRoot: string;
     runner: Runner;
-    /** House-config override channel (complexityMax); undefined inherits. */
+    /** House-config override channel (complexity and docs doors); undefined inherits. */
     env?: NodeJS.ProcessEnv;
 }): Promise<CommandResult> {
     if (kind === "house") {
@@ -475,6 +477,8 @@ function setOverride<T>(
  * The house config's overrides as an env overlay: `.defined.json`
  * "eslint": { "complexityMax": N | false } forwarded as
  * DEFINED_ESLINT_COMPLEXITY_MAX,
+ * "eslint": { "cognitiveComplexityMax": N | false } forwarded as
+ * DEFINED_ESLINT_COGNITIVE_MAX,
  * "eslint": { "requireJsdoc": false } forwarded as
  * DEFINED_ESLINT_REQUIRE_JSDOC, and "eslint": { "recommended": false }
  * forwarded as DEFINED_ESLINT_RECOMMENDED (a baked config cannot read the
@@ -491,6 +495,12 @@ function houseConfigEnv(config: DefinedConfig): NodeJS.ProcessEnv | undefined {
         overrides,
         "DEFINED_ESLINT_COMPLEXITY_MAX",
         eslint.complexityMax,
+        (max) => (max === false ? "off" : String(max)),
+    );
+    setOverride(
+        overrides,
+        "DEFINED_ESLINT_COGNITIVE_MAX",
+        eslint.cognitiveComplexityMax,
         (max) => (max === false ? "off" : String(max)),
     );
     setOverride(
@@ -759,6 +769,39 @@ function collectFindings({
 }
 
 /**
+ * The content-cache identity for a house-config pass: the tool pin, the config
+ * and the rule module it imports, plus the `.defined.json` values the config
+ * reads. Every input that can change a verdict is a part, so a change is a new
+ * identity and no stale verdict survives it.
+ */
+export function eslintCacheIdentity({
+    toolHash,
+    configHash,
+    ruleHash,
+    config,
+}: {
+    toolHash: string;
+    configHash: string;
+    ruleHash: string;
+    config: DefinedConfig;
+}): string {
+    return identityHash({
+        parts: {
+            step: "eslint",
+            tool: toolHash,
+            config: configHash,
+            rule: ruleHash,
+            // The only .defined.json inputs the house config reads, as the
+            // same values it forwards: a change is a new identity.
+            complexity: complexityEnvValue(config),
+            cognitive: cognitiveEnvValue(config),
+            requireJsdoc: jsdocEnvValue(config),
+            recommended: recommendedEnvValue(config),
+        },
+    });
+}
+
+/**
  * The house-config content cache for this pass, or undefined when caching is
  * off (fix pass, or no cache dir) or the repo owns its config — a consumer
  * config bypasses until its invalidation inputs are defined (#68).
@@ -782,20 +825,17 @@ function eslintFileCache({
     return createFileCache<StepDiagnostic[]>({
         dir: ctx.cacheDir,
         step: "eslint",
-        identity: identityHash({
-            parts: {
-                step: "eslint",
-                tool: hashFile({ path: toolVersionsPath() }) ?? "unknown",
-                config:
-                    hashFile({
-                        path: standardsPath({ name: "eslint.config.mjs" }),
-                    }) ?? "unknown",
-                // The only .defined.json inputs the house config reads, as the
-                // same values it forwards: a change is a new identity.
-                complexity: complexityEnvValue(config),
-                requireJsdoc: jsdocEnvValue(config),
-                recommended: recommendedEnvValue(config),
-            },
+        identity: eslintCacheIdentity({
+            toolHash: hashFile({ path: toolVersionsPath() }) ?? "unknown",
+            configHash:
+                hashFile({
+                    path: standardsPath({ name: "eslint.config.mjs" }),
+                }) ?? "unknown",
+            ruleHash:
+                hashFile({
+                    path: standardsPath({ name: "cognitive-complexity.mjs" }),
+                }) ?? "unknown",
+            config,
         }),
     });
 }
@@ -803,6 +843,15 @@ function eslintFileCache({
 /** Effective complexityMax as the house config sees it ("default" when unset). */
 function complexityEnvValue(config: DefinedConfig): string {
     const max = config.eslint?.complexityMax;
+    if (max === undefined) {
+        return "default";
+    }
+    return max === false ? "off" : String(max);
+}
+
+/** Effective cognitiveComplexityMax as the house config sees it. */
+function cognitiveEnvValue(config: DefinedConfig): string {
+    const max = config.eslint?.cognitiveComplexityMax;
     if (max === undefined) {
         return "default";
     }

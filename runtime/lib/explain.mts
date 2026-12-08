@@ -113,7 +113,8 @@ function governingConsumerConfigName(ctx: OwnerContext): string | undefined {
 /**
  * ESLint ownership: a repo-owned config wins (`consumer`) unless the repo
  * seeded the gate-owned copy; then an explicit disable, then a house config
- * tuned by `complexityMax`/`requireJsdoc` (`mixed`), else the house config.
+ * tuned by `complexityMax`/`cognitiveComplexityMax`/`requireJsdoc` (`mixed`),
+ * else the house config.
  */
 function eslintOwner(ctx: OwnerContext): Owner {
     const consumerConfig = governingConsumerConfigName(ctx);
@@ -123,14 +124,7 @@ function eslintOwner(ctx: OwnerContext): Owner {
     if (ctx.config.eslint?.disable === true) {
         return { side: "consumer", detail: ".defined.json eslint.disable" };
     }
-    const tuned = [
-        ...(ctx.config.eslint?.complexityMax !== undefined
-            ? ["eslint.complexityMax"]
-            : []),
-        ...(ctx.config.eslint?.requireJsdoc !== undefined
-            ? ["eslint.requireJsdoc"]
-            : []),
-    ];
+    const tuned = tunedEslintKeys(ctx.config.eslint);
     if (tuned.length > 0) {
         return {
             side: "mixed",
@@ -138,6 +132,22 @@ function eslintOwner(ctx: OwnerContext): Owner {
         };
     }
     return { side: "house", detail: "standards/eslint.config.mjs" };
+}
+
+/** The `.defined.json` keys that tune the house ESLint config, in report order. */
+const ESLINT_TUNABLES = [
+    ["complexityMax", "eslint.complexityMax"],
+    ["cognitiveComplexityMax", "eslint.cognitiveComplexityMax"],
+    ["requireJsdoc", "eslint.requireJsdoc"],
+] as const;
+
+/** The labels of the ESLint tunables the consumer declared. */
+function tunedEslintKeys(
+    eslint: DefinedConfig["eslint"] | undefined,
+): string[] {
+    return ESLINT_TUNABLES.filter(([key]) => eslint?.[key] !== undefined).map(
+        ([, label]) => label,
+    );
 }
 
 /**
@@ -390,6 +400,11 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
         owner: house("runtime/config/yamllint.yml"),
     },
     complexity: { kind: "rule", docRel: "node-eslint.md", owner: eslintOwner },
+    "house/cognitive-complexity": {
+        kind: "rule",
+        docRel: "node-eslint.md",
+        owner: eslintOwner,
+    },
     regexp: { kind: "rule", docRel: "node-eslint.md", owner: eslintOwner },
     jsdoc: { kind: "rule", docRel: "node-eslint.md", owner: eslintOwner },
     "naming-convention": {
@@ -414,40 +429,45 @@ function directEntry(topic: string): TopicEntry | undefined {
     return STEP_ENTRIES[topic] ?? GUIDE_ENTRIES[topic];
 }
 
+/** The rule entry a topic's spelling selects, or undefined. */
+function matchedRuleEntry(topic: string): TopicEntry | undefined {
+    if (SHELLCHECK_RE.test(topic)) {
+        return RULE_ENTRIES.shellcheck;
+    }
+    if (YAMLLINT_RULES.has(topic)) {
+        return RULE_ENTRIES.yamllint;
+    }
+    if (topic === "complexity") {
+        return RULE_ENTRIES.complexity;
+    }
+    if (topic === "house/cognitive-complexity") {
+        return RULE_ENTRIES["house/cognitive-complexity"];
+    }
+    if (REGEXP_RE.test(topic)) {
+        return RULE_ENTRIES.regexp;
+    }
+    if (JSDOC_RE.test(topic)) {
+        return RULE_ENTRIES.jsdoc;
+    }
+    if (PURITY_RULE_RE.test(topic)) {
+        return RULE_ENTRIES.purity;
+    }
+    if (TEST_REVIEW_RULES.has(topic)) {
+        return RULE_ENTRIES["test-review"];
+    }
+    if (topic === "@typescript-eslint/naming-convention") {
+        return RULE_ENTRIES["naming-convention"];
+    }
+    return undefined;
+}
+
 /** Resolve a raw topic to its entry, or null when nothing recognises it. */
 function resolveTopic(
     raw: string,
 ): { topic: string; entry: TopicEntry } | null {
     const topic = raw.trim();
-    const direct = directEntry(topic);
-    if (direct !== undefined) {
-        return { topic, entry: direct };
-    }
-    if (SHELLCHECK_RE.test(topic)) {
-        return { topic, entry: RULE_ENTRIES.shellcheck! };
-    }
-    if (YAMLLINT_RULES.has(topic)) {
-        return { topic, entry: RULE_ENTRIES.yamllint! };
-    }
-    if (topic === "complexity") {
-        return { topic, entry: RULE_ENTRIES.complexity! };
-    }
-    if (REGEXP_RE.test(topic)) {
-        return { topic, entry: RULE_ENTRIES.regexp! };
-    }
-    if (JSDOC_RE.test(topic)) {
-        return { topic, entry: RULE_ENTRIES.jsdoc! };
-    }
-    if (PURITY_RULE_RE.test(topic)) {
-        return { topic, entry: RULE_ENTRIES.purity! };
-    }
-    if (TEST_REVIEW_RULES.has(topic)) {
-        return { topic, entry: RULE_ENTRIES["test-review"]! };
-    }
-    if (topic === "@typescript-eslint/naming-convention") {
-        return { topic, entry: RULE_ENTRIES["naming-convention"]! };
-    }
-    return null;
+    const entry = directEntry(topic) ?? matchedRuleEntry(topic);
+    return entry === undefined ? null : { topic, entry };
 }
 
 /** The concise stderr message an unknown topic produces. */
@@ -458,7 +478,8 @@ function unknownTopic(raw: string): Error {
             "property-testing-conventions; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
             "(line-length, document-start, truthy, comments, …), eslint " +
-            "complexity, regexp/<rule>, jsdoc/<rule>, " +
+            "complexity, house/cognitive-complexity, regexp/<rule>, " +
+            "jsdoc/<rule>, " +
             "@typescript-eslint/naming-convention, defined/pure-module, " +
             "defined/cqs-command, defined/cqs-query, defined/cqs-targets, " +
             "and the test-review rule ids (standards/testing/test-review.md)",

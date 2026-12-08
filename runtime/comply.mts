@@ -691,22 +691,53 @@ async function runSequential({
 }
 
 /**
- * Launch every ready pending step within the bound, blocking a dependent whose
- * prerequisite did not pass. Returns true when it changed any state, so the
- * caller can tell progress from a stuck schedule.
+ * Offer one pending step to the schedule: wait, block it on a failed
+ * prerequisite, hold it while its resources are taken, or start it. Returns
+ * true when the schedule changed, so the caller can tell progress from a stuck
+ * pass.
  */
-function launchReady({
-    steps,
+function launchOne({
+    step,
     pending,
-    running,
     present,
     done,
-    bound,
-    signal,
+    free,
     start,
     finish,
-    free,
 }: {
+    step: Step;
+    pending: Set<string>;
+    present: ReadonlySet<string>;
+    done: ReadonlyMap<string, StepResult>;
+    free: (step: Step) => boolean;
+    start: (step: Step) => void;
+    finish: (step: Step, result: StepResult) => void;
+}): boolean {
+    if (!pending.has(step.id)) {
+        return false;
+    }
+    const needs = needsState({ step, present, done });
+    if (needs.kind === "wait") {
+        return false;
+    }
+    if (needs.kind === "blocked") {
+        finish(
+            step,
+            blocked({
+                message: `${step.id}: blocked — prerequisite '${needs.needId}' ${needs.status}`,
+            }),
+        );
+        return true;
+    }
+    if (!free(step)) {
+        return false;
+    }
+    start(step);
+    return true;
+}
+
+/** The schedule's inputs: the steps to offer and the hooks that mutate state. */
+interface ScheduleInput {
     steps: readonly Step[];
     pending: Set<string>;
     running: ReadonlyMap<string, Promise<void>>;
@@ -717,34 +748,28 @@ function launchReady({
     start: (step: Step) => void;
     finish: (step: Step, result: StepResult) => void;
     free: (step: Step) => boolean;
-}): boolean {
+}
+
+/**
+ * Launch every ready pending step within the bound, blocking a dependent whose
+ * prerequisite did not pass. Returns true when it changed any state, so the
+ * caller can tell progress from a stuck schedule.
+ */
+function launchReady({
+    steps,
+    running,
+    bound,
+    signal,
+    ...hooks
+}: ScheduleInput): boolean {
     let progressed = false;
     for (const step of steps) {
         if (running.size >= bound || signal?.aborted === true) {
             break;
         }
-        if (!pending.has(step.id)) {
-            continue;
-        }
-        const needs = needsState({ step, present, done });
-        if (needs.kind === "wait") {
-            continue;
-        }
-        if (needs.kind === "blocked") {
-            finish(
-                step,
-                blocked({
-                    message: `${step.id}: blocked — prerequisite '${needs.needId}' ${needs.status}`,
-                }),
-            );
+        if (launchOne({ step, ...hooks })) {
             progressed = true;
-            continue;
         }
-        if (!free(step)) {
-            continue;
-        }
-        start(step);
-        progressed = true;
     }
     return progressed;
 }
@@ -769,6 +794,70 @@ function drainPending({
             finish(step, makeResult(step));
         }
     }
+}
+
+/** Take every resource a running step declares. */
+function acquireResources(held: Map<string, number>, step: Step): void {
+    for (const resource of step.uses ?? []) {
+        held.set(resource, (held.get(resource) ?? 0) + 1);
+    }
+}
+
+/** Release a step's declared resources, dropping a count that reaches zero. */
+function releaseResources(held: Map<string, number>, step: Step): void {
+    for (const resource of step.uses ?? []) {
+        const next = (held.get(resource) ?? 1) - 1;
+        if (next <= 0) {
+            held.delete(resource);
+        } else {
+            held.set(resource, next);
+        }
+    }
+}
+
+/** True when none of a step's declared resources is taken. */
+function hasFreeResources(held: Map<string, number>, step: Step): boolean {
+    return (step.uses ?? []).every(
+        (resource) => (held.get(resource) ?? 0) === 0,
+    );
+}
+
+/**
+ * One scheduling turn: launch what is ready, then wait for one running step,
+ * or drain the schedule when it is cancelled or stuck.
+ */
+async function advanceSchedule(input: ScheduleInput): Promise<boolean> {
+    const { running, signal } = input;
+    const progressed = launchReady(input);
+    if (running.size > 0) {
+        await Promise.race(running.values());
+        return true;
+    }
+    if (signal?.aborted === true) {
+        drainPending({
+            steps: input.steps,
+            pending: input.pending,
+            finish: input.finish,
+            makeResult: (step) =>
+                errored({ message: `${step.id}: cancelled before start` }),
+        });
+        return false;
+    }
+    if (progressed) {
+        return true;
+    }
+    // Nothing runnable and nothing in flight: a dependency cycle or an
+    // unsatisfiable schedule. Fail safe rather than spin forever.
+    drainPending({
+        steps: input.steps,
+        pending: input.pending,
+        finish: input.finish,
+        makeResult: (step) =>
+            errored({
+                message: `${step.id}: cannot be scheduled (unresolved prerequisite)`,
+            }),
+    });
+    return false;
 }
 
 /**
@@ -806,30 +895,14 @@ async function runScheduled({
         done.set(step.id, result);
         pending.delete(step.id);
     };
-    const acquire = (step: Step): void => {
-        for (const resource of step.uses ?? []) {
-            held.set(resource, (held.get(resource) ?? 0) + 1);
-        }
-    };
-    const release = (step: Step): void => {
-        for (const resource of step.uses ?? []) {
-            const next = (held.get(resource) ?? 1) - 1;
-            if (next <= 0) {
-                held.delete(resource);
-            } else {
-                held.set(resource, next);
-            }
-        }
-    };
-    const free = (step: Step): boolean =>
-        (step.uses ?? []).every((resource) => (held.get(resource) ?? 0) === 0);
+    const free = (step: Step): boolean => hasFreeResources(held, step);
     const start = (step: Step): void => {
         pending.delete(step.id);
-        acquire(step);
+        acquireResources(held, step);
         const started = timings ? now() : 0;
         const settled = runStep(step, input).then((result) => {
             finish(step, result);
-            release(step);
+            releaseResources(held, step);
             if (timings) {
                 durations.set(step.id, now() - started);
             }
@@ -839,7 +912,7 @@ async function runScheduled({
     };
 
     while (pending.size > 0 || running.size > 0) {
-        const progressed = launchReady({
+        const next = await advanceSchedule({
             steps,
             pending,
             running,
@@ -851,32 +924,7 @@ async function runScheduled({
             finish,
             free,
         });
-        if (running.size > 0) {
-            await Promise.race(running.values());
-            continue;
-        }
-        if (signal?.aborted === true) {
-            drainPending({
-                steps,
-                pending,
-                finish,
-                makeResult: (step) =>
-                    errored({ message: `${step.id}: cancelled before start` }),
-            });
-            break;
-        }
-        if (!progressed) {
-            // Nothing runnable and nothing in flight: a dependency cycle or an
-            // unsatisfiable schedule. Fail safe rather than spin forever.
-            drainPending({
-                steps,
-                pending,
-                finish,
-                makeResult: (step) =>
-                    errored({
-                        message: `${step.id}: cannot be scheduled (unresolved prerequisite)`,
-                    }),
-            });
+        if (!next) {
             break;
         }
     }
@@ -1212,6 +1260,53 @@ function resolveDeps(deps: RunGateDeps): Required<RunGateDeps> {
     };
 }
 
+/** The pass a verb selects: comply adds setup and repair, the rest verify. */
+async function gatePass({
+    verb,
+    repoRoot,
+    files,
+    reviewFiles,
+    signal,
+    sink,
+    notify,
+    resolved,
+}: {
+    verb: Verb;
+    repoRoot: string;
+    files: string[];
+    reviewFiles?: readonly string[];
+    signal?: AbortSignal;
+    sink: ReturnType<typeof createTimings> | undefined;
+    notify: ((line: string) => void) | undefined;
+    resolved: Required<RunGateDeps>;
+}): Promise<GateResult> {
+    if (verb === "comply") {
+        return runComply({
+            repoRoot,
+            runSetupFn: resolved.runSetupFn,
+            checkSetupFn: resolved.checkSetupFn,
+            runPassFn: resolved.runPassFn,
+            trackedFilesFn: resolved.trackedFilesFn,
+            timings: sink,
+            signal,
+            cacheDir: resolved.cacheDir,
+            notify,
+        });
+    }
+    return runVerify({
+        repoRoot,
+        files,
+        ...(reviewFiles === undefined ? {} : { reviewFiles }),
+        checkSetupFn: resolved.checkSetupFn,
+        bootstrapCheck: verb === "verify",
+        runPassFn: resolved.runPassFn,
+        timings: sink,
+        signal,
+        cacheDir: resolved.cacheDir,
+        notify,
+    });
+}
+
 /**
  * Run the full result-verb flow against a repo and print one JSON result line.
  * `comply` bootstraps → repair (fix) pass → fresh verify (no-fix) pass, then
@@ -1246,32 +1341,19 @@ export async function runGate({
     const sink = timings
         ? createTimings({ sink: resolved.notifyFn })
         : undefined;
+    // Cache metrics ride the same opt-in channel as timings (#68).
+    const notify = timings ? resolved.notifyFn : undefined;
     const result = await measure(sink, `${verb} total`, () =>
-        verb === "comply"
-            ? runComply({
-                  repoRoot,
-                  runSetupFn: resolved.runSetupFn,
-                  checkSetupFn: resolved.checkSetupFn,
-                  runPassFn: resolved.runPassFn,
-                  trackedFilesFn: resolved.trackedFilesFn,
-                  timings: sink,
-                  signal,
-                  cacheDir: resolved.cacheDir,
-                  // Cache metrics ride the same opt-in channel as timings (#68).
-                  notify: timings ? resolved.notifyFn : undefined,
-              })
-            : runVerify({
-                  repoRoot,
-                  files,
-                  ...(reviewFiles === undefined ? {} : { reviewFiles }),
-                  checkSetupFn: resolved.checkSetupFn,
-                  bootstrapCheck: verb === "verify",
-                  runPassFn: resolved.runPassFn,
-                  timings: sink,
-                  signal,
-                  cacheDir: resolved.cacheDir,
-                  notify: timings ? resolved.notifyFn : undefined,
-              }),
+        gatePass({
+            verb,
+            repoRoot,
+            files,
+            ...(reviewFiles === undefined ? {} : { reviewFiles }),
+            signal,
+            sink,
+            notify,
+            resolved,
+        }),
     );
     resolved.printFn(renderResult({ result, presentation }));
     if (result.status !== "compliant") {

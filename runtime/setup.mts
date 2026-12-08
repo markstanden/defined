@@ -46,23 +46,34 @@ import { trackedFiles } from "../lib/git.mts";
 import { MANAGED_WORKFLOW_FILE } from "./lib/workflow-files.mts";
 import { deriveRepoRoot } from "../lib/paths.mts";
 
-/** The `seed` tokens that install a file, and where each lands. */
-const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile> = {
-    editorconfig: { source: ".editorconfig", target: ".editorconfig" },
-    gitattributes: { source: ".gitattributes", target: ".gitattributes" },
-    eslintConfig: { source: "eslint.config.mjs", target: "eslint.config.mjs" },
-    dotnetProps: {
-        source: "Directory.Build.props",
-        target: "Directory.Build.props",
-    },
-    tsconfig: {
-        source: "tsconfig.json",
-        target: "tsconfig.json",
-    },
-    workflow: {
-        source: "workflows/defined--verify.yml",
-        target: MANAGED_WORKFLOW_FILE,
-    },
+/**
+ * The `seed` tokens that install files, and where each lands. A token may own
+ * several files: `eslintConfig` installs the config and its in-house rule
+ * module, which the config imports relatively, so both must travel together.
+ */
+const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile[]> = {
+    editorconfig: [{ source: ".editorconfig", target: ".editorconfig" }],
+    gitattributes: [{ source: ".gitattributes", target: ".gitattributes" }],
+    eslintConfig: [
+        { source: "eslint.config.mjs", target: "eslint.config.mjs" },
+        {
+            source: "cognitive-complexity.mjs",
+            target: "cognitive-complexity.mjs",
+        },
+    ],
+    dotnetProps: [
+        {
+            source: "Directory.Build.props",
+            target: "Directory.Build.props",
+        },
+    ],
+    tsconfig: [{ source: "tsconfig.json", target: "tsconfig.json" }],
+    workflow: [
+        {
+            source: "workflows/defined--verify.yml",
+            target: MANAGED_WORKFLOW_FILE,
+        },
+    ],
 };
 
 /**
@@ -75,7 +86,7 @@ function optedInFiles(config: DefinedConfig): ManagedFile[] {
     const wanted = new Set(config.seed ?? []);
     return SEED_TOKENS.flatMap((token) =>
         token in SEED_FILES && wanted.has(token)
-            ? [SEED_FILES[token as Exclude<SeedToken, "agentsBlock">]]
+            ? SEED_FILES[token as Exclude<SeedToken, "agentsBlock">]
             : [],
     );
 }

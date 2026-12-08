@@ -74,6 +74,76 @@ interface Capture {
     text(): string;
 }
 
+/** Move as much of `chunk` into the head as the head still has room for. */
+function takeHead({
+    head,
+    chunk,
+    headLen,
+    headLimit,
+}: {
+    head: Buffer[];
+    chunk: Buffer;
+    headLen: number;
+    headLimit: number;
+}): { taken: number; rest: Buffer } {
+    if (headLen >= headLimit) {
+        return { taken: 0, rest: chunk };
+    }
+    const take = Math.min(headLimit - headLen, chunk.length);
+    head.push(chunk.subarray(0, take));
+    return { taken: take, rest: chunk.subarray(take) };
+}
+
+/** Append to the tail and drop its oldest bytes until it fits again. */
+function appendToTail({
+    tail,
+    chunk,
+    tailLen,
+    tailLimit,
+}: {
+    tail: Buffer[];
+    chunk: Buffer;
+    tailLen: number;
+    tailLimit: number;
+}): number {
+    if (chunk.length === 0) {
+        return tailLen;
+    }
+    tail.push(chunk);
+    let length = tailLen + chunk.length;
+    while (length > tailLimit) {
+        const overflow = length - tailLimit;
+        const first = tail[0]!;
+        if (first.length <= overflow) {
+            tail.shift();
+            length -= first.length;
+        } else {
+            tail[0] = first.subarray(overflow);
+            length -= overflow;
+        }
+    }
+    return length;
+}
+
+/** The retained text, with the truncation marker between head and tail. */
+function capturedText({
+    head,
+    tail,
+    total,
+    capBytes,
+}: {
+    head: Buffer[];
+    tail: Buffer[];
+    total: number;
+    capBytes: number;
+}): string {
+    const parts = [...head];
+    if (total > capBytes) {
+        parts.push(Buffer.from(TRUNCATION_MARKER));
+    }
+    return Buffer.concat([...parts, ...tail]).toString("utf8");
+}
+
 /**
  * Build a bounded capture. Until the cap is reached it retains everything; past
  * it the head up to `HEAD_FRACTION` of the cap and the most recent tail are
@@ -90,28 +160,14 @@ function createCapture(capBytes: number): Capture {
 
     const push = (chunk: Buffer): void => {
         total += chunk.length;
-        let rest = chunk;
-        if (headLen < headLimit) {
-            const take = Math.min(headLimit - headLen, rest.length);
-            head.push(rest.subarray(0, take));
-            headLen += take;
-            rest = rest.subarray(take);
-        }
-        if (rest.length > 0) {
-            tail.push(rest);
-            tailLen += rest.length;
-            while (tailLen > tailLimit) {
-                const overflow = tailLen - tailLimit;
-                const first = tail[0]!;
-                if (first.length <= overflow) {
-                    tail.shift();
-                    tailLen -= first.length;
-                } else {
-                    tail[0] = first.subarray(overflow);
-                    tailLen -= overflow;
-                }
-            }
-        }
+        const { taken, rest } = takeHead({
+            head,
+            chunk,
+            headLen,
+            headLimit,
+        });
+        headLen += taken;
+        tailLen = appendToTail({ tail, chunk: rest, tailLen, tailLimit });
     };
 
     return {
@@ -120,12 +176,7 @@ function createCapture(capBytes: number): Capture {
             return total > capBytes;
         },
         text() {
-            const parts = [...head];
-            if (total > capBytes) {
-                parts.push(Buffer.from(TRUNCATION_MARKER));
-            }
-            parts.push(...tail);
-            return Buffer.concat(parts).toString("utf8");
+            return capturedText({ head, tail, total, capBytes });
         },
     };
 }

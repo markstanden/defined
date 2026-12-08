@@ -114,6 +114,21 @@ function isQuote(char: string): char is Quote {
     return char === '"' || char === "'" || char === "`";
 }
 
+/** Open a comment frame, blanking its delimiter unless the source is kept. */
+function startComment({
+    out,
+    index,
+    keep,
+    frames,
+    kind,
+}: Walk & { kind: "line-comment" | "block-comment" }): number {
+    frames.push({ kind });
+    if (!keep) {
+        blankPair({ out, index });
+    }
+    return index + 2;
+}
+
 /**
  * Open the comment, regex or literal starting at `index`, blanking its
  * delimiter; `null` when the character opens no construct.
@@ -128,18 +143,24 @@ function startConstruct({
     const char = content.charAt(index);
     const next = content[index + 1];
     if (char === "/" && next === "/") {
-        frames.push({ kind: "line-comment" });
-        if (!keep) {
-            blankPair({ out, index });
-        }
-        return index + 2;
+        return startComment({
+            content,
+            out,
+            index,
+            keep,
+            frames,
+            kind: "line-comment",
+        });
     }
     if (char === "/" && next === "*") {
-        frames.push({ kind: "block-comment" });
-        if (!keep) {
-            blankPair({ out, index });
-        }
-        return index + 2;
+        return startComment({
+            content,
+            out,
+            index,
+            keep,
+            frames,
+            kind: "block-comment",
+        });
     }
     if (char === "/" && startsRegex(content, index)) {
         out[index] = " ";

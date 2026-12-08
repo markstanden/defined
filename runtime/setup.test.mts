@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -254,6 +255,107 @@ test("runSetup restores a hand-edited seeded eslint config", async () => {
             ),
             "the installed file is the gate copy, byte for byte",
         );
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+test("the eslintConfig token installs the config and its rule module, and drift is per file", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeSeed(repo, ["eslintConfig"]);
+
+        // Act — setup installs the pair.
+        await runSetup({ startDir: repo });
+
+        // Assert
+        const installed = await checkSetup({ startDir: repo });
+        assert.deepEqual(
+            installed.files
+                .filter((file) => file.name.endsWith(".mjs"))
+                .map((file) => [file.name, file.status]),
+            [
+                ["eslint.config.mjs", "present"],
+                ["cognitive-complexity.mjs", "present"],
+            ],
+            "one token owns both files",
+        );
+
+        // Act — edit only the rule module.
+        await writeFile(join(repo, "cognitive-complexity.mjs"), "// edited\n");
+        const drifted = await checkSetup({ startDir: repo });
+
+        // Assert
+        assert.deepEqual(
+            drifted.files
+                .filter((file) => file.name.endsWith(".mjs"))
+                .map((file) => [file.name, file.status]),
+            [
+                ["eslint.config.mjs", "present"],
+                ["cognitive-complexity.mjs", "drift"],
+            ],
+            "each installed file is judged on its own content",
+        );
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+// Why use assertion-in-loop here: the loop covers one import set, and the
+// specifier is the assertion message.
+test("the seeded config's relative imports resolve beside it", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeSeed(repo, ["eslintConfig"]);
+
+        // Act
+        await runSetup({ startDir: repo });
+
+        // Assert — the config and every file it imports travel as one pair.
+        const config = await readFile(join(repo, "eslint.config.mjs"), "utf8");
+        const specifiers = [...config.matchAll(/from\s+"(\.\/[^"]+)"/gu)].map(
+            (match) => match[1]!,
+        );
+        assert.ok(specifiers.length > 0, "the config imports a sibling");
+        for (const specifier of specifiers) {
+            assert.ok(
+                existsSync(join(repo, specifier)),
+                `${specifier} must install beside the config`,
+            );
+        }
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+// Why use assertion-in-loop here: one upgrade, one pair, and the file name is
+// the assertion message.
+test("a repo seeded before the rule module existed gains it on the next run", async () => {
+    // Arrange — the pre-existing consumer: a stale config, no rule module.
+    const repo = await makeTempRepo();
+    try {
+        await writeFile(
+            join(repo, "eslint.config.mjs"),
+            "export default [];\n",
+        );
+        await writeSeed(repo, ["eslintConfig"]);
+
+        // Act
+        await runSetup({ startDir: repo, notifyFn: () => {} });
+
+        // Assert
+        for (const name of ["eslint.config.mjs", "cognitive-complexity.mjs"]) {
+            assert.equal(
+                await readFile(join(repo, name), "utf8"),
+                await readFile(
+                    join(import.meta.dirname, "..", "standards", name),
+                    "utf8",
+                ),
+                `${name} is the gate copy`,
+            );
+        }
     } finally {
         await rm(repo, { recursive: true, force: true });
     }
@@ -519,10 +621,13 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
         // Act — an untouched repo has no artefacts.
         const before = await checkSetup({ startDir: repo });
 
-        // Assert — one file per seeded token except the AGENTS block itself.
+        // Assert — one file per seeded token except the AGENTS block itself;
+        // `eslintConfig` owns a pair (the config and its rule module).
         const fileStatuses = SEED_TOKENS.filter(
             (token) => token !== "agentsBlock",
-        ).map(() => "absent");
+        ).flatMap((token) =>
+            token === "eslintConfig" ? ["absent", "absent"] : ["absent"],
+        );
         assert.deepEqual(
             before.files.map((c) => c.status),
             fileStatuses,

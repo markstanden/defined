@@ -333,6 +333,7 @@ the filesystem (`prettier`, `gitleaks`) are pointed at the tracked list instead.
 defined explain shell       # a step id from the run plan
 defined explain SC2086      # a rule id from an error's `rule` field
 defined explain complexity
+defined explain house/cognitive-complexity
 defined explain property-testing   # a house guide
 defined explain property-testing-typescript   # the TypeScript shape
 defined explain property-testing-conventions   # the shared PT1–PT17 rule set
@@ -342,8 +343,9 @@ defined explain property-testing-conventions   # the shared PT1–PT17 rule set
 the pinned image** — no network, no repo writes — so the answer always matches
 the revision actually gating you (upstream `main` may be newer). It takes one
 topic, a **step id** (`naming`, `eslint`, `purity`, `yaml`, … the ids in
-`results`), a **rule id** (shellcheck `SC…`, a yamllint rule name, or an eslint
-rule such as `complexity` / `regexp/*` / `jsdoc/*`, or a purity rule such as
+`results`), a **rule id** (shellcheck `SC…`, a yamllint rule name, an eslint
+rule such as `complexity` / `house/cognitive-complexity` / `regexp/*` /
+`jsdoc/*`, or a purity rule such as
 `defined/pure-module` / `defined/cqs-query`), or a **house guide**
 (`property-testing`, `property-testing-typescript`,
 `property-testing-conventions`), and prints one compact JSON
@@ -418,7 +420,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     | --------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
     | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                                                                                                                     |
     | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                                                                                                                            |
-    | `eslintConfig`  | `eslint.config.mjs`                                   | the house ESLint config at your root, gate-owned; its imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                                                                                                                                    |
+    | `eslintConfig`  | `eslint.config.mjs` + `cognitive-complexity.mjs`      | the house ESLint config at your root, gate-owned, with the in-house rule module it imports; its external imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                                                                                 |
     | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; a multi-targeting project must also set `<TargetFramework></TargetFramework>`                                                                                                      |
     | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); pair it with `editorconfig` — the installed file is prettier-formatted, so a different effective indent drifts every run. The repo must declare `@types/node`; a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead |
     | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                                                                                                                      |
@@ -467,17 +469,19 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     "eslint": { "disable": true }
     ```
 
-    The house config also carries a cyclomatic-complexity floor — every
-    function, max 10 by default (ESLint core `complexity`, tighter than Sonar's
-    cognitive 15 so a branchy function is named with its score at review
-    time). Test files (`*.test.*`, `*.spec.*`) are exempt. Raise it or drop it
+    The house config carries two independent complexity floors: ESLint core
+    `complexity` (cyclomatic) at 10, and the in-house
+    `house/cognitive-complexity` rule at 10 — Sonar's `typescript:S3776`
+    metric, deliberately tighter than Sonar's 15. Cyclomatic catches a wide,
+    shallow function; cognitive catches a narrow, deep one; a function may trip
+    both. Test files (`*.test.*`, `*.spec.*`) are exempt. Raise or drop either
     per repo; a repo-owned `eslint.config.*` governs itself and is unaffected:
 
     ```jsonc
-    "eslint": { "complexityMax": 12 }
+    "eslint": { "complexityMax": 12, "cognitiveComplexityMax": 12 }
     ```
 
-    `false` drops the rule entirely.
+    `false` drops that rule entirely.
 
     It also carries the public-API documentation floor: exported functions and
     properties need a JSDoc block with a real summary (`jsdoc/require-*`;
@@ -739,9 +743,10 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     repo root the gate lints the git-scoped JS/TS with its **baked house config**
     (flat config, selected with `--config`, plugins resolved in-image — nothing
     is installed into or written to the repo). Name `eslintConfig` in `seed` and
-    that same config installs at the root as a gate-owned file: `comply`
-    refreshes it, `verify` gates its drift, and the step runs it through your
-    restored ESLint, so your own `eslint .` and the gate agree. A repo-owned
+    that same config installs at the root as a gate-owned file, together with
+    the in-house rule module it imports — `comply` refreshes both, `verify` gates
+    each file's drift, and the step runs them through your restored ESLint, so
+    your own `eslint .` and the gate agree. A repo-owned
     `eslint.config.*` is honoured instead: the gate runs _that_ config through
     the repo's own restored ESLint, and writes `eslint.config.defined.mjs`
     beside it as an example of the current house default. v1 of the house config

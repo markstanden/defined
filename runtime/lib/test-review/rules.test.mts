@@ -3851,8 +3851,11 @@ test("a why-note suppresses the TypeScript control-row lead", () => {
 });
 
 /** One law whose property calls the given expression. */
-function fastCheckLawCalling(call: string): string {
-    return `test("subject_ForAnyValue_HoldsTheLaw", () => {\n    fc.assert(fc.property(sourceArbitrary, (value) => ${call}), { seed: PROPERTY_SEED });\n});`;
+function fastCheckLawCalling(
+    call: string,
+    name = "subject_ForAnyValue_HoldsTheLaw",
+): string {
+    return `test("${name}", () => {\n    fc.assert(fc.property(sourceArbitrary, (value) => ${call}), { seed: PROPERTY_SEED });\n});`;
 }
 
 /** The clause-name findings in one source. */
@@ -4020,6 +4023,50 @@ test("reports a clause the canary matrix never calls", () => {
     // Assert
     assert.equal(findings.length, 1);
     assert.match(findings[0]?.message ?? "", /hasGoodValue/u);
+});
+
+test("reports every clause the canary matrix never calls, not only the first", () => {
+    // Arrange — one law calls two clauses; the matrix rows call neither.
+    const content = nodeSource(
+        fastCheckLawCalling("isGoodValue(value) && hasGoodValue(value)"),
+        booleanClause("isGoodValue"),
+        booleanClause("hasGoodValue"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(
+        findings.map(
+            (finding) => /clause "([^"]+)"/u.exec(finding.message)?.[1],
+        ),
+        ["isGoodValue", "hasGoodValue"],
+    );
+});
+
+test("reports a clause once when two laws of a family call it", () => {
+    // Arrange — both laws call the same clause; one report names it.
+    const content = nodeSource(
+        fastCheckLawCalling("hasGoodValue(value)"),
+        fastCheckLawCalling(
+            "hasGoodValue(value)",
+            "subject_ForAllInputs_HoldsTheLaw",
+        ),
+        booleanClause("hasGoodValue"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.line),
+        [12],
+        "the clause is reported at its own line, once",
+    );
 });
 
 test("a missing canary leaves clause coverage to the missing rule", () => {

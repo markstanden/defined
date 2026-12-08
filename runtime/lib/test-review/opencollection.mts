@@ -259,6 +259,32 @@ export function isEnvironmentPath(path: string): boolean {
     return /(?:^|\/)environments\//u.test(path) && /\.ya?ml$/u.test(path);
 }
 
+/** Apply one `key: value` field to the variable being read, if any. */
+function applyEnvironmentField({
+    current,
+    key,
+    raw,
+}: {
+    current: EnvironmentVariable | null;
+    key: string;
+    raw: string;
+}): EnvironmentVariable | null {
+    if (current === null) {
+        return null;
+    }
+    const value = yamlValue(raw);
+    if (key === "name") {
+        return { ...current, name: value };
+    }
+    if (key === "value") {
+        return { ...current, value };
+    }
+    if (key === "secret") {
+        return { ...current, secret: value === "true" };
+    }
+    return current;
+}
+
 /** The variables declared in an OpenCollection environment file. */
 export function readEnvironmentVariables(
     content: string,
@@ -266,35 +292,34 @@ export function readEnvironmentVariables(
     const entries: EnvironmentVariable[] = [];
     let current: EnvironmentVariable | null = null;
 
-    const apply = (key: string, raw: string): void => {
-        if (current === null) {
-            return;
-        }
-        const value = yamlValue(raw);
-        if (key === "name") {
-            current = { ...current, name: value };
-        } else if (key === "value") {
-            current = { ...current, value };
-        } else if (key === "secret") {
-            current = { ...current, secret: value === "true" };
-        }
-    };
-
-    content.split("\n").forEach((line, index) => {
+    for (const [index, line] of content.split("\n").entries()) {
         const item = /^[ \t]*-[ \t]+(\w+):[ \t]*(\S.*)?$/u.exec(line);
         if (item !== null) {
             if (current !== null) {
                 entries.push(current);
             }
-            current = { name: "", value: "", secret: false, line: index + 1 };
-            apply(item[1] ?? "", item[2] ?? "");
-            return;
+            current = {
+                name: "",
+                value: "",
+                secret: false,
+                line: index + 1,
+            };
+            current = applyEnvironmentField({
+                current,
+                key: item[1] ?? "",
+                raw: item[2] ?? "",
+            });
+            continue;
         }
         const field = /^[ \t]+(\w+):[ \t]*(\S.*)?$/u.exec(line);
         if (field !== null) {
-            apply(field[1] ?? "", field[2] ?? "");
+            current = applyEnvironmentField({
+                current,
+                key: field[1] ?? "",
+                raw: field[2] ?? "",
+            });
         }
-    });
+    }
     if (current !== null) {
         entries.push(current);
     }

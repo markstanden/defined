@@ -218,24 +218,41 @@ function bodySpan(masked: string, from: number): [number, number] | null {
  */
 function expressionSpan(masked: string, from: number): [number, number] | null {
     const start = skipWhitespace(masked, from);
-    let depth = 0;
+    const end = expressionEnd({ masked, start });
+    return end === null ? null : nonEmptySpan(start, end);
+}
 
-    for (let i = start; i < masked.length; i++) {
-        const char = masked[i] ?? "";
-        const atTop = depth === 0;
-        if (isOpener(char)) {
-            depth++;
-            continue;
-        }
-        if (isCloser(char)) {
-            if (atTop) {
-                return nonEmptySpan(start, i);
-            }
-            depth--;
-            continue;
-        }
-        if (char === "," && atTop) {
-            return nonEmptySpan(start, i);
+/** One character's effect on bracket depth, and whether it ends the span. */
+function spanStep({ char, depth }: { char: string; depth: number }): {
+    depth: number;
+    end: boolean;
+} {
+    if (isOpener(char)) {
+        return { depth: depth + 1, end: false };
+    }
+    if (isCloser(char)) {
+        return { depth: depth - 1, end: depth === 0 };
+    }
+    if (char === ",") {
+        return { depth, end: depth === 0 };
+    }
+    return { depth, end: false };
+}
+
+/** The index of the top-level closer or comma ending an expression. */
+function expressionEnd({
+    masked,
+    start,
+}: {
+    masked: string;
+    start: number;
+}): number | null {
+    let depth = 0;
+    for (let index = start; index < masked.length; index += 1) {
+        const step = spanStep({ char: masked[index] ?? "", depth });
+        depth = step.depth;
+        if (step.end) {
+            return index;
         }
     }
     return null;
@@ -699,6 +716,64 @@ function dataRowFields({
 }
 
 /**
+ * One JavaScript/TypeScript declaration from a head match, or null when the
+ * head is not in code, has no argument list, or carries no title.
+ */
+function declarationAtHead({
+    path,
+    content,
+    masked,
+    framework,
+    match,
+}: {
+    path: string;
+    content: string;
+    masked: string;
+    framework: TestFramework;
+    match: RegExpExecArray;
+}): TestDeclaration | null {
+    const index = match.index ?? 0;
+    if (!inCode(content, masked, index)) {
+        return null;
+    }
+    const list = argumentList(content, masked, index + match[0].length);
+    if (list === null) {
+        return null;
+    }
+    const title = javascriptTitle(
+        content,
+        masked,
+        skipWhitespace(content, list.open + 1),
+    );
+    if (title === null) {
+        return null;
+    }
+    const line = lineAt({ content, index });
+    const span = javaScriptBodySpan(masked, list.open);
+    const { body, maskedBody, bodyLine } = bodySlice(
+        content,
+        masked,
+        span,
+        line,
+    );
+    return {
+        path,
+        line,
+        name: title.name,
+        framework,
+        ...modifierFlags(content.slice(index, list.open + 1)),
+        ...(list.table !== null && EMPTY_TABLE.test(list.table)
+            ? { dataSourceMissing: true }
+            : {}),
+        ...dataRowFields({ content, masked, index, table: list.table }),
+        ...fastCheckPropertyFlag(maskedBody),
+        body,
+        maskedBody,
+        bodyLine,
+    };
+}
+
+/**
  * Read every JavaScript/TypeScript test declaration in one source.
  *
  * @param root0 the parameter object
@@ -722,45 +797,16 @@ function scanJavaScriptDeclarations({
     const tests: TestDeclaration[] = [];
 
     for (const match of content.matchAll(DECLARATION_HEAD)) {
-        const index = match.index ?? 0;
-        if (!inCode(content, masked, index)) {
-            continue;
-        }
-        const list = argumentList(content, masked, index + match[0].length);
-        if (list === null) {
-            continue;
-        }
-        const title = javascriptTitle(
-            content,
-            masked,
-            skipWhitespace(content, list.open + 1),
-        );
-        if (title === null) {
-            continue;
-        }
-        const line = lineAt({ content, index });
-        const span = javaScriptBodySpan(masked, list.open);
-        const { body, maskedBody, bodyLine } = bodySlice(
-            content,
-            masked,
-            span,
-            line,
-        );
-        tests.push({
+        const declaration = declarationAtHead({
             path,
-            line,
-            name: title.name,
+            content,
+            masked,
             framework,
-            ...modifierFlags(content.slice(index, list.open + 1)),
-            ...(list.table !== null && EMPTY_TABLE.test(list.table)
-                ? { dataSourceMissing: true }
-                : {}),
-            ...dataRowFields({ content, masked, index, table: list.table }),
-            ...fastCheckPropertyFlag(maskedBody),
-            body,
-            maskedBody,
-            bodyLine,
+            match,
         });
+        if (declaration !== null) {
+            tests.push(declaration);
+        }
     }
     return tests;
 }
@@ -886,7 +932,29 @@ function attributeBlockAt({
     if (firstDelta >= 0) {
         return null;
     }
-    let pendingOpen = -firstDelta;
+    return collectAttributeBlock({
+        lines,
+        maskedLines,
+        start,
+        first,
+        pendingOpen: -firstDelta,
+    });
+}
+
+/** Walk a wrapped attribute upward to the line that opens its bracket. */
+function collectAttributeBlock({
+    lines,
+    maskedLines,
+    start,
+    first,
+    pendingOpen,
+}: {
+    lines: readonly string[];
+    maskedLines: readonly string[];
+    start: number;
+    first: string;
+    pendingOpen: number;
+}): AttributeBlock | null {
     const collected = [first];
     for (let index = start - 1; index >= 0; index -= 1) {
         const trimmed = trimmedAt(lines, index);
@@ -930,32 +998,79 @@ export function precedingAttributes({
     let sawAnnotation = false;
     let index = declarationLine - 2;
     while (index >= 0 && attributeLines.length < 16) {
-        const trimmed = trimmedAt(lines, index);
-        if (trimmed === "") {
-            if (sawAnnotation) {
-                break;
-            }
-            index -= 1;
-            continue;
-        }
-        if (isCommentLine(trimmed)) {
-            sawAnnotation = true;
-            index -= 1;
-            continue;
-        }
-        const block = attributeBlockAt({ lines, maskedLines, start: index });
-        if (block === null) {
+        const step = precedingStep({
+            lines,
+            maskedLines,
+            index,
+            sawAnnotation,
+            collected: attributeLines.length,
+        });
+        if (step.stop) {
             break;
         }
-        if (attributeLines.length + block.lines.length > 16) {
-            break;
+        attributeLines.unshift(...step.lines);
+        sawAnnotation = step.sawAnnotation;
+        if (step.startLine !== undefined) {
+            startLine = step.startLine;
         }
-        attributeLines.unshift(...block.lines);
-        startLine = block.startIndex + 1;
-        sawAnnotation = true;
-        index = block.startIndex - 1;
+        index = step.nextIndex;
     }
     return { text: attributeLines.join("\n"), startLine };
+}
+
+/** One upward step while reading the attribute block above a declaration. */
+function precedingStep({
+    lines,
+    maskedLines,
+    index,
+    sawAnnotation,
+    collected,
+}: {
+    lines: readonly string[];
+    maskedLines: readonly string[];
+    index: number;
+    sawAnnotation: boolean;
+    collected: number;
+}): {
+    stop: boolean;
+    lines: readonly string[];
+    sawAnnotation: boolean;
+    nextIndex: number;
+    startLine?: number;
+} {
+    const trimmed = trimmedAt(lines, index);
+    if (trimmed === "") {
+        return {
+            stop: sawAnnotation,
+            lines: [],
+            sawAnnotation,
+            nextIndex: index - 1,
+        };
+    }
+    if (isCommentLine(trimmed)) {
+        return {
+            stop: false,
+            lines: [],
+            sawAnnotation: true,
+            nextIndex: index - 1,
+        };
+    }
+    const block = attributeBlockAt({ lines, maskedLines, start: index });
+    if (block === null || collected + block.lines.length > 16) {
+        return {
+            stop: true,
+            lines: [],
+            sawAnnotation,
+            nextIndex: index - 1,
+        };
+    }
+    return {
+        stop: false,
+        lines: block.lines,
+        sawAnnotation: true,
+        nextIndex: block.startIndex - 1,
+        startLine: block.startIndex + 1,
+    };
 }
 
 /** One class and the brace span its body covers. */
