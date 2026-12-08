@@ -254,6 +254,23 @@ test("selectPurityPolicy resolves the effect frontier to concrete files", () => 
     assert.deepEqual(policy.cqs, {});
 });
 
+test("selectPurityPolicy keeps test files out of the effect frontier", () => {
+    // Arrange
+    const config: PurityConfig = {
+        effects: {
+            scope: ["lib/**"],
+            allow: { "lib/proc.mts": ["subprocess"] },
+        },
+    };
+    const files = ["lib/a.mts", "lib/a.test.mts", "lib/proc.mts"];
+
+    // Act
+    const policy = selectPurityPolicy({ config, files });
+
+    // Assert
+    assert.deepEqual(policy.effects?.scope, ["lib/a.mts", "lib/proc.mts"]);
+});
+
 test("selectPurityPolicy rejects a frontier selector matching no supported file", () => {
     // Arrange
     const config: PurityConfig = {

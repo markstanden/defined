@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
     filterJsTsFiles,
     hasJsTsExtension,
+    isTestFile,
     JS_TS_EXTENSIONS,
 } from "./js-files.mts";
 
@@ -44,4 +45,27 @@ test("filterJsTsFiles keeps the parseable files in inventory order", () => {
 
     // Assert
     assert.deepEqual(actual, ["lib/b.mts", "lib/a.ts"]);
+});
+
+test("isTestFile recognises a colocated test or spec module", () => {
+    // Arrange
+    const cases: Array<[string, boolean]> = [
+        ["lib/a.test.mts", true],
+        ["lib/nested/a.test.ts", true],
+        ["lib/a.spec.mjs", true],
+        ["lib/a.test.mtsx", true],
+        ["lib/a.mts", false],
+        ["lib/test/a.mts", false],
+        ["lib/a.test", false],
+        ["lib/atest.mts", false],
+    ];
+
+    // Act
+    const actual = cases.map(([file]) => isTestFile({ file }));
+
+    // Assert
+    assert.deepEqual(
+        actual,
+        cases.map(([, expected]) => expected),
+    );
 });

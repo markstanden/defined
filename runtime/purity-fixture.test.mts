@@ -729,6 +729,12 @@ const EFFECT_FILES: Record<string, string> = {
         "",
     ].join("\n"),
     "lib/dead.mts": ["export const nothing = 1;", ""].join("\n"),
+    "lib/loader.mts": [
+        'const dynamic = import("node:fs");',
+        "export const keep = dynamic;",
+        "",
+    ].join("\n"),
+
     "scripts/shell.mts": [
         'import { readFile } from "node:fs/promises";',
         "export const read = readFile;",
@@ -783,6 +789,11 @@ test(
             const env = byFile("lib/reads-env.mts");
             assert.equal(env.length, 1, "process.env reports once, not twice");
             assert.match(env[0]?.message ?? "", /"env"/u);
+
+            // A dynamic loader is never allowed, declared effect or not.
+            const loader = byFile("lib/loader.mts");
+            assert.equal(loader.length, 1);
+            assert.match(loader[0]?.message ?? "", /dynamic import\(\)/u);
 
             // A declaration the file never exercises is dead policy.
             const dead = byFile("lib/dead.mts");
