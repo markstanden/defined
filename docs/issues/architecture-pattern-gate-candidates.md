@@ -1,15 +1,15 @@
 ---
 Area: issues
 Keywords: architecture, development patterns, gate candidates, gap inventory, purity, banned effects, effect frontier, effect-adapter, allow-list, import boundaries, layering, guidance ownership, sweep cost, needs decision
-Summary: The effect frontier (A1) shipped as purity.effects and defined/effect-adapter with ten capabilities, adopted over lib/ and runtime/lib/ as sixteen adapters; the remaining architecture and pattern candidates with their placement and measured sweep cost, and the shapes rejected during implementation.
+Summary: The effect frontier (A1) shipped as purity.effects and defined/effect-adapter, and import boundaries (A2) as purity.boundaries and defined/import-boundary; this repo adopts sixteen effect adapters and three direction rules, with the remaining architecture and pattern candidates and the shapes rejected during implementation.
 ---
 
 # Architecture and development-pattern checks: what the gate owns, what it could, and where each belongs
 
-The gate enforces more architecture than its prose suggests. The banned-effect
-candidate (A1) shipped as `purity.effects` in the effect-adapter rule; the rest
-remain candidates, placed on the guidance-ownership ladder with their measured
-sweep cost in this repo.
+The gate enforces more architecture than its prose suggests. Two candidates
+shipped — the effect frontier (A1) as `purity.effects` and import boundaries
+(A2) as `purity.boundaries`; the rest remain candidates, placed on the
+guidance-ownership ladder with their measured sweep cost in this repo.
 
 ## Facts
 
@@ -31,6 +31,14 @@ sweep cost in this repo.
   adapters (`.defined.json`): an inventory of where effects actually live, green
   at `521cd17`. `runtime/comply.mts` and `runtime/steps/**` are outside the
   frontier.
+- **Import boundaries shipped** as `defined/import-boundary`: `purity.boundaries`
+  rules name importing files (`from`) and the modules they may not reach
+  (`deny`). Both lists resolve to exact repo files before the rule runs, so the
+  finding names the target; type-only imports and re-exports cross freely, bare
+  specifiers are not edges, and test files are exempt. This repo adopts three
+  rules (`.defined.json`, `f770181`): `lib/**` may not reach `runtime/**`,
+  `runtime/lib/**` may not reach `runtime/steps/**`, and `runtime/steps/**` may
+  not reach `runtime/comply.mts`.
 - **The unowned-rule fact is now half closed**: the doctrine's worked example (a
   banned-symbols list for wall-clock time and ambient randomness,
   `practices/architecture.md:31-33`) is owned _inside a declared frontier_ and
@@ -60,7 +68,7 @@ rung that holds the rule:
 | #   | Candidate                                                                                                   | Proves                                                                                                    | Home                                                                                                                                     | Sweep here                                          |
 | --- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | A1  | Banned effects outside an allow-list                                                                        | An ambient effect lives only where declared                                                               | **shipped**: `purity.effects` + `defined/effect-adapter`                                                                                 | 16 adapters, green                                  |
-| A2  | Import boundaries: a `from` selector with allowed or denied selectors                                       | Dependency direction                                                                                      | `purity` step, new rule                                                                                                                  | none when today's shape is declared                 |
+| A2  | Import boundaries: a `from` selector with allowed or denied selectors                                       | Dependency direction                                                                                      | **shipped**: `purity.boundaries` + `defined/import-boundary`                                                                             | three rules, green                                  |
 | A3  | .NET `BannedApiAnalyzers` and layering                                                                      | `DateTime.UtcNow` and `Random` banned at compile; core has no I/O or vendor SDK                           | compiler rung; recipe in the Personal lake (`doclake:testing/netarchtest-banned-api-and-timeprovider-recipe.md`)                         | the work solution, not this repo                    |
 | B1  | File placement: kebab-case names, test colocation, one test file per module, the `*-test` discovery footgun | Layout doctrine, which `standards/naming.md:54-59` leaves to a project command this repo does not declare | `naming` or `test-hygiene` step                                                                                                          | small; needs route-file exemptions (`rdd-astro`)    |
 | B2  | `max-params`, `max-lines`                                                                                   | "Small everything"                                                                                        | house ESLint, an env-door like `complexityMax`                                                                                           | blunt: cannot see private helpers or fixture tables |
@@ -138,12 +146,14 @@ contract is minimal, whether a docblock means anything.
   the composition shell and are out of scope; adopting them would force the
   clock out of `acquireComplyLock`, which already takes a `deps` object. That
   is a real finding the frontier leaves for a later, deliberate widening.
-- **A2** stays open: boundaries close the `pure-module` wrapper blind spot
-  inside the frontier only.
+- **Boundaries are direct-edge only**: no cycle detection, and no path reached
+  two modules away. A graph rule would need the transitive closure, which the
+  file-local model does not carry — that stays a consumer task.
 - **.NET floor** (A3): does `Directory.Build.props` reference
   `BannedApiAnalyzers` itself, or does the gate seed `BannedSymbols.txt` and
   the `.editorconfig` severity while the repo adds the reference?
 - **B1**: write the route-file exemption convention, or skip file-placement
   rules?
-- **Resolved**: selector polarity (per-file closed set) and type-only imports
-  (allowed — erased at runtime).
+- **Resolved**: selector polarity (per-file closed set), type-only imports
+  (allowed — erased at runtime, for both new contracts), and boundary
+  direction (deny-lists, declared per importing selector).

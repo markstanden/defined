@@ -25,6 +25,7 @@ import { gateConfigPath } from "../lib/config-path.mts";
 import { loadConfig } from "../lib/config.mts";
 import { hasJsTsExtension } from "../lib/js-files.mts";
 import {
+    compareStrings,
     purityPolicyEnv,
     selectPurityPolicy,
     type PurityPolicy,
@@ -78,17 +79,6 @@ interface PurityFinding {
     column: number;
     rule: string;
     message: string;
-}
-
-/** Deterministic code-unit ordering (never the ambient locale). */
-function compareStrings(left: string, right: string): number {
-    if (left < right) {
-        return -1;
-    }
-    if (left > right) {
-        return 1;
-    }
-    return 0;
 }
 
 /** The sorted, deduped file list one run needs a verdict for. */
