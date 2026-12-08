@@ -171,7 +171,8 @@ function resolveSelectors({
 /**
  * Resolve each import-direction rule to the exact files it forbids. Flattening
  * the globs here keeps the baked rule free of the selector dialect: it compares
- * one resolved path against a set.
+ * one resolved path against a set. Test files are exempt, as they are from the
+ * effect frontier: a test may legitimately reach across the boundary it proves.
  */
 function selectBoundaries({
     config,
@@ -200,6 +201,9 @@ function selectBoundaries({
             label: `boundaries[${index}].deny`,
         });
         for (const file of from) {
+            if (isTestFile({ file })) {
+                continue;
+            }
             boundaries[file] = [
                 ...new Set([...(boundaries[file] ?? []), ...deny]),
             ].sort(compareStrings);

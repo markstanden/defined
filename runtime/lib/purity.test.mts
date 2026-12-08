@@ -335,6 +335,22 @@ test("selectPurityPolicy resolves each boundary to its exact denied files", () =
     });
 });
 
+test("selectPurityPolicy keeps test files out of boundary rules", () => {
+    // Arrange
+    const config: PurityConfig = {
+        boundaries: [{ from: ["lib/**"], deny: ["cli/**"] }],
+    };
+    const files = ["lib/a.mts", "lib/a.test.mts", "cli/run.mts"];
+
+    // Act
+    const policy = selectPurityPolicy({ config, files });
+
+    // Assert
+    assert.deepEqual(policy.boundaries, {
+        "lib/a.mts": ["cli/run.mts"],
+    });
+});
+
 test("selectPurityPolicy rejects a boundary selector matching no supported file", () => {
     // Arrange
     const config: PurityConfig = {

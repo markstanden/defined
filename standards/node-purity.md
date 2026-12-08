@@ -134,6 +134,8 @@ Each rule names the importing files (`from`) and the modules they may not reach
   each is a configuration error, not a clean run.
 - **A boundary-only policy judges its `from` files.** The step widens the run to
   every file the policy constrains, so the rule needs no separate selection.
+- **Test files are exempt**, as from the frontier: a test may legitimately reach
+  across the boundary it proves.
 
 Limits: this is a direct-edge check, not a graph analysis. It does not detect
 cycles, a dependency reached two modules away, or a target imported through a
