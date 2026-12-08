@@ -227,3 +227,76 @@ test(
         }
     },
 );
+
+/**
+ * One documented function at eleven, otherwise lint-clean: with the cognitive
+ * door off, nothing in the house config has a finding to make.
+ */
+const OFF_FILES: Record<string, string> = {
+    ".defined.json": `${JSON.stringify(
+        { eslint: { cognitiveComplexityMax: false } },
+        null,
+        4,
+    )}\n`,
+    "lib/off.mts": [
+        "/**",
+        " * Count the nested flags.",
+        " * @param a The first flag.",
+        " * @param b The second flag.",
+        " * @param c The third flag.",
+        " * @param d The fourth flag.",
+        " * @returns A number.",
+        " */",
+        "export function atEleven(a: boolean, b: boolean, c: boolean, d: boolean): number {",
+        "    if (a) {",
+        "        return -1;",
+        "    }",
+        "    if (a) {",
+        "        if (b) {",
+        "            if (c) {",
+        "                if (d) {",
+        "                    return 1;",
+        "                }",
+        "            }",
+        "        }",
+        "    }",
+        "    return 0;",
+        "}",
+        "",
+    ].join("\n"),
+};
+
+test(
+    "the off door drops the rule entirely",
+    { skip: !hasContainerEngine() },
+    async () => {
+        // Arrange — a function at eleven under cognitiveComplexityMax: false.
+        const root = await makeGitRepo({
+            files: OFF_FILES,
+            prefix: "quality-cognitive-fixture-",
+        });
+        try {
+            // Act
+            const check = await run({
+                cmd: gateShim(),
+                args: ["--check-only", "--full"],
+                cwd: root,
+            });
+
+            // Assert
+            const gate = parseGate(check.stdout);
+            assert.equal(
+                gate.results.eslint,
+                "pass",
+                "the only finding would have been the cognitive one",
+            );
+            assert.deepEqual(
+                reportedScores(gate.errors ?? []),
+                [],
+                "a door set to false reports nothing",
+            );
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+);

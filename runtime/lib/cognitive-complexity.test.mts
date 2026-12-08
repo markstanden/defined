@@ -7,7 +7,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cognitiveComplexities } from "../../standards/cognitive-complexity.mjs";
+import {
+    cognitiveComplexities,
+    cognitiveComplexityRule,
+    type CognitiveReportDescriptor,
+} from "../../standards/cognitive-complexity.mjs";
 
 interface Node {
     type: string;
@@ -614,5 +618,94 @@ test("flow nesting and lambda nesting compound", () => {
     assert.deepEqual(
         scores.map(({ name, score }) => [name, score]),
         [["outer", 4]],
+    );
+});
+
+/** `depth` nested ifs, outermost first: the paper's weights score it triangularly. */
+function nestedIfs(depth: number): Node {
+    let body: Node = block();
+    for (let level = depth; level >= 1; level -= 1) {
+        body = block(ifStmt(ident(`c${level}`), body));
+    }
+    return body;
+}
+
+/** Drive the rule's `Program` visitor over one program, collecting reports. */
+function ruleReports(programNode: Node): CognitiveReportDescriptor[] {
+    const reports: CognitiveReportDescriptor[] = [];
+    cognitiveComplexityRule
+        .create({
+            options: [],
+            report: (descriptor) => reports.push(descriptor),
+        })
+        .Program(programNode);
+    return reports;
+}
+
+test("the rule's default maximum is ten, inclusive", () => {
+    // Arrange — ten is four nested ifs; eleven adds an else to the outermost.
+    const ten = fnDecl("subject", nestedIfs(4));
+    const eleven = fnDecl(
+        "subject",
+        block(ifStmt(ident("a"), nestedIfs(3), block())),
+    );
+
+    // Act
+    const [atTen, atEleven] = [
+        ruleReports(program(ten)),
+        ruleReports(program(eleven)),
+    ];
+
+    // Assert
+    assert.deepEqual(atTen, [], "ten sits on the documented default");
+    assert.equal(atEleven.length, 1, "eleven is one past it");
+});
+
+test("the rule reports on the function node, named and scored", () => {
+    // Arrange — the report drives the editor annotation, so its node matters.
+    const fn = fnDecl(
+        "subject",
+        block(ifStmt(ident("a"), nestedIfs(3), block())),
+    );
+
+    // Act
+    const [report] = ruleReports(program(fn));
+
+    // Assert
+    assert.ok(report, "eleven reports at the default maximum");
+    assert.equal(report.node, fn, "the finding is attached to the function");
+    assert.deepEqual(report.data, {
+        name: "subject",
+        score: "11",
+        max: "10",
+    });
+});
+
+test("a non-string literal key names nothing, so the unit is anonymous", () => {
+    // Arrange — `{ 1: () => {} }` has a literal key a reader cannot name.
+    const method = {
+        type: "Property",
+        key: literal(1),
+        computed: false,
+        value: arrow(block(ret(literal(1)))),
+        method: true,
+        shorthand: false,
+        kind: "init",
+    };
+
+    // Act
+    const scores = cognitiveComplexities(
+        program(
+            declare("model", {
+                type: "ObjectExpression",
+                properties: [method],
+            }),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        scores.map(({ name }) => name),
+        ["<anonymous>"],
     );
 });

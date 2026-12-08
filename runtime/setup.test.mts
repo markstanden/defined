@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -296,6 +297,65 @@ test("the eslintConfig token installs the config and its rule module, and drift 
             ],
             "each installed file is judged on its own content",
         );
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+// Why use assertion-in-loop here: the loop covers one import set, and the
+// specifier is the assertion message.
+test("the seeded config's relative imports resolve beside it", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeSeed(repo, ["eslintConfig"]);
+
+        // Act
+        await runSetup({ startDir: repo });
+
+        // Assert — the config and every file it imports travel as one pair.
+        const config = await readFile(join(repo, "eslint.config.mjs"), "utf8");
+        const specifiers = [...config.matchAll(/from\s+"(\.\/[^"]+)"/gu)].map(
+            (match) => match[1]!,
+        );
+        assert.ok(specifiers.length > 0, "the config imports a sibling");
+        for (const specifier of specifiers) {
+            assert.ok(
+                existsSync(join(repo, specifier)),
+                `${specifier} must install beside the config`,
+            );
+        }
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+// Why use assertion-in-loop here: one upgrade, one pair, and the file name is
+// the assertion message.
+test("a repo seeded before the rule module existed gains it on the next run", async () => {
+    // Arrange — the pre-existing consumer: a stale config, no rule module.
+    const repo = await makeTempRepo();
+    try {
+        await writeFile(
+            join(repo, "eslint.config.mjs"),
+            "export default [];\n",
+        );
+        await writeSeed(repo, ["eslintConfig"]);
+
+        // Act
+        await runSetup({ startDir: repo, notifyFn: () => {} });
+
+        // Assert
+        for (const name of ["eslint.config.mjs", "cognitive-complexity.mjs"]) {
+            assert.equal(
+                await readFile(join(repo, name), "utf8"),
+                await readFile(
+                    join(import.meta.dirname, "..", "standards", name),
+                    "utf8",
+                ),
+                `${name} is the gate copy`,
+            );
+        }
     } finally {
         await rm(repo, { recursive: true, force: true });
     }
