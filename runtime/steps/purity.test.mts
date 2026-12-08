@@ -815,3 +815,31 @@ test("purity reports an import-direction breach as a boundary finding", async ()
     assert.equal(result.status, "fail");
     assert.equal(result.errors?.[0]?.rule, "defined/import-boundary");
 });
+
+test("purity refuses a policy too large for the environment before invoking ESLint", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            boundaries: [{ from: ["lib/core/**"], deny: ["lib/infra/**"] }],
+        },
+    });
+    const from = Array.from(
+        { length: 3000 },
+        (_, index) => `lib/core/module-${String(index).padStart(4, "0")}.mts`,
+    );
+    const deny = ["a", "b", "c", "d"].map((name) => `lib/infra/${name}.mts`);
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: [...from, ...deny],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /over the 112 KB/u);
+    assert.match(result.notice ?? "", /narrow purity\.boundaries/u);
+    assert.equal(calls.length, 0);
+});

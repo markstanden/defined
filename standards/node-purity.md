@@ -147,7 +147,10 @@ Each rule names the importing files (`from`) and the modules they may not reach
 Limits: this is a direct-edge check, not a graph analysis. It does not detect
 cycles, a dependency reached two modules away, or a target imported through a
 re-export chain. House law requires extensioned relative imports, so `./a` does
-not resolve to `./a.mts` here either.
+not resolve to `./a.mts` here either. The flattened policy travels through one
+environment string, which Linux caps at 128 KiB — roughly 3,000 deny entries —
+so the step reports the limit and the narrowing fix rather than failing the
+spawn.
 
 ## Pure modules: the dependency boundary
 

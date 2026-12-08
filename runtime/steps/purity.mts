@@ -59,6 +59,13 @@ export const PURITY_RULES = new Set([
     "defined/import-boundary",
 ]);
 
+/**
+ * Linux caps one environment string at 128 KiB (`MAX_ARG_STRLEN`), and the
+ * resolved policy travels in one. Leave headroom and name the fix rather than
+ * letting the spawn fail with an opaque `E2BIG`.
+ */
+const POLICY_ENV_LIMIT = 112 * 1024;
+
 interface PurityMessage {
     ruleId?: unknown;
     severity?: unknown;
@@ -411,6 +418,12 @@ export async function runPurityStep({
     if (selected.length === 0) {
         return emptyJudgeResult({ reviewFiles });
     }
+    const policyEnv = purityPolicyEnv({ policy });
+    if (policyEnv.length > POLICY_ENV_LIMIT) {
+        return errored({
+            message: `purity: the resolved policy is ${Math.ceil(policyEnv.length / 1024)} KB, over the ${POLICY_ENV_LIMIT / 1024} KB the step can pass through the environment — narrow purity.boundaries or purity.effects.scope so it resolves to fewer files`,
+        });
+    }
     let result: CommandResult;
     try {
         result = await runner({
@@ -427,7 +440,7 @@ export async function runPurityStep({
             cwd: ctx.repoRoot,
             env: {
                 ...process.env,
-                DEFINED_PURITY_POLICY: purityPolicyEnv({ policy }),
+                DEFINED_PURITY_POLICY: policyEnv,
             },
         });
     } catch (err) {
