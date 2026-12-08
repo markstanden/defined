@@ -29,16 +29,16 @@ guidance-ownership ladder with their measured sweep cost in this repo.
   fetch, fs, subprocess, network — replace a rule per effect.
 - **This repo adopts it** over `lib/**` and `runtime/lib/**` with sixteen
   adapters (`.defined.json`): an inventory of where effects actually live, green
-  at `521cd17`. `runtime/comply.mts` and `runtime/steps/**` are outside the
+  in this change. `runtime/comply.mts` and `runtime/steps/**` are outside the
   frontier.
 - **Import boundaries shipped** as `defined/import-boundary`: `purity.boundaries`
   rules name importing files (`from`) and the modules they may not reach
   (`deny`). Both lists resolve to exact repo files before the rule runs, so the
   finding names the target; type-only imports and re-exports cross freely, bare
   specifiers are not edges, and test files are exempt. This repo adopts three
-  rules (`.defined.json`, `f770181`): `lib/**` may not reach `runtime/**`,
-  `runtime/lib/**` may not reach `runtime/steps/**`, and `runtime/steps/**` may
-  not reach `runtime/comply.mts`.
+  rules (`.defined.json`): `lib/**` may not reach `runtime/**`,
+  `runtime/lib/**` may not reach `runtime/steps/**`, and `runtime/steps/**` and
+  `runtime/lib/**` may not reach `runtime/comply.mts`.
 - **The unowned-rule fact is now half closed**: the doctrine's worked example (a
   banned-symbols list for wall-clock time and ambient randomness,
   `practices/architecture.md:31-33`) is owned _inside a declared frontier_ and
@@ -133,12 +133,14 @@ contract is minimal, whether a docblock means anything.
 
 - **Layering probe, no matches**: `lib/` importing `../runtime`;
   `runtime/lib/` importing `../steps/`; a step importing a sibling step.
-- **The gate is green** on the adopted frontier (`521cd17`), and
+- **The gate is green** on the adopted frontier, and
   `runtime/purity-fixture.test.mts` proves the rule end to end: a declared
-  effect passes, a deterministic built-in needs no declaration, an undeclared
-  `fs`/`env` use reports once (nested member chains do not double-report), a
-  dead declaration reports, a dynamic loader reports, a test file inside the
-  frontier and an unlisted file outside it stay silent.
+  effect passes, a deterministic built-in needs no declaration, an imported
+  effect module is the same capability as its global, an undeclared `fs`/`env`
+  use reports once (nested member chains do not double-report), a computed key
+  reports its static prefix, a dead declaration reports, a dynamic loader
+  reports, a test file inside the frontier and an unlisted file outside it stay
+  silent.
 
 ## Open questions
 

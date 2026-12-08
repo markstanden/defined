@@ -59,7 +59,10 @@
         "boundaries": [
             { "from": ["lib/**"], "deny": ["runtime/**"] },
             { "from": ["runtime/lib/**"], "deny": ["runtime/steps/**"] },
-            { "from": ["runtime/steps/**"], "deny": ["runtime/comply.mts"] }
+            {
+                "from": ["runtime/steps/**", "runtime/lib/**"],
+                "deny": ["runtime/comply.mts"]
+            }
         ]
     }
 }
