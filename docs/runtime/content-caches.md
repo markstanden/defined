@@ -42,9 +42,10 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   effective house config (`prettier.config.mjs` / `eslint.config.mjs`).
 - Prettier additionally hashes its ignore policy — the house
   `prettierignore`, a tracked `.prettierignore`, and **every tracked
-  `.editorconfig`** read from the working root. ESLint additionally hashes the two
+  `.editorconfig`** read from the working root. ESLint additionally hashes the
   `.defined.json` values its house config reads: the effective
-  `DEFINED_ESLINT_COMPLEXITY_MAX` (`default` / `off` / N) and
+  `DEFINED_ESLINT_COMPLEXITY_MAX` (`default` / `off` / N), the effective
+  `DEFINED_ESLINT_COGNITIVE_MAX` (`default` / `off` / N), and
   `DEFINED_ESLINT_REQUIRE_JSDOC` (`default` / `on` / `off`).
 
 ### Inferred

@@ -10,11 +10,13 @@ repo.
   never edits a consumer's `package.json`.
 - Name `eslintConfig` in `.defined.json` `seed` and the same copy installs at
   the repo root as a gate-owned file: `comply` keeps it at the gate copy,
-  `verify` reports a hand-edit as drift, and a pin bump refreshes it. Your own
-  `eslint .` then runs the same file the gate does — through your restored
-  ESLint and plugins, so the gate's verdict is your toolchain's verdict. That
-  needs the config's imports in your `package.json`; the gate installs a file,
-  never a dependency.
+  `verify` reports a hand-edit as drift, and a pin bump refreshes it. The token
+  installs a pair — `eslint.config.mjs` and the in-house
+  `cognitive-complexity.mjs` it imports — and each file is drift-judged on its
+  own content. Your own `eslint .` then runs the same file the gate does —
+  through your restored ESLint and plugins, so the gate's verdict is your
+  toolchain's verdict. That needs the config's external imports in your
+  `package.json`; the gate installs files, never a dependency.
 - With no root config and no token the baked house config runs (via `--config`),
   and its plugins resolve in-image.
 - A repo-owned `eslint.config.*` at the root runs instead (through the repo's
@@ -24,8 +26,9 @@ repo.
   `eslint.config.mjs` is a policy error: ESLint would load the other one and
   leave the gate-owned file inert.
 - `"eslint": { "disable": true }` in `.defined.json` turns the step off;
-  `complexityMax`, `requireJsdoc` and `recommended` tune the house floor below
-  (house and seeded config — a repo-owned config governs itself).
+  `complexityMax`, `cognitiveComplexityMax`, `requireJsdoc` and `recommended`
+  tune the house floor below (house and seeded config — a repo-owned config
+  governs itself).
 
 ## Dependencies for a seeded config
 
@@ -50,14 +53,21 @@ opt-out its entry names so a repo can take a deliberate, temporary exception.
 - `regexp/no-super-linear-backtracking` and `regexp/no-super-linear-move` — the
   super-linear-regex floor (the local reproduction of Sonar
   `typescript:S8786`);
-- `complexity` max **10** per function (2026-10-01) — deliberately tighter than
-  Sonar's cognitive-complexity 15, so a branchy function is named with its
-  score at review time rather than at the next Sonar scan. Test files
-  (`*.test.*`, `*.spec.*`) are exempt: a linear test script is not a design
-  smell, and Sonar does not gate test code either. Per-repo tunable:
-  `"eslint": { "complexityMax": 12 }` raises it, `false` drops the rule; the
-  step forwards the value to the baked config as
+- `complexity` max **10** per function (2026-10-01) — the cyclomatic ceiling,
+  so a wide, shallow function is named with its score at review time. It is not
+  a proxy for cognitive complexity: the metrics diverge as nesting deepens, so
+  a function can pass at 10 and still be deeply nested (the cognitive floor
+  below closes that gap). Test files (`*.test.*`, `*.spec.*`) are exempt: a
+  linear test script is not a design smell, and Sonar does not gate test code
+  either. Per-repo tunable: `"eslint": { "complexityMax": 12 }` raises it,
+  `false` drops the rule; the step forwards the value to the baked config as
   `DEFINED_ESLINT_COMPLEXITY_MAX`;
+- `house/cognitive-complexity` max **10** per function (2026-12-08) — Sonar
+  `typescript:S3776`'s metric, owned in-house and deliberately tighter than
+  Sonar's 15 (see the section below). Test files are exempt alongside the
+  cyclomatic ceiling. Per-repo tunable:
+  `"eslint": { "cognitiveComplexityMax": 12 }` raises it, `false` drops the
+  rule; the step forwards it as `DEFINED_ESLINT_COGNITIVE_MAX`;
 - the **public-API documentation floor** (2026-10-03): the `jsdoc/*` rules
   below. Per-repo tunable: `"eslint": { "requireJsdoc": false }` drops the
   floor (forwarded as `DEFINED_ESLINT_REQUIRE_JSDOC=off`);
@@ -78,6 +88,42 @@ opt-out its entry names so a repo can take a deliberate, temporary exception.
 
 Every tunable above is honoured only by the baked house config; a repo-owned
 config governs itself and sees none of the variables.
+
+## The cognitive-complexity floor (2026-12-08)
+
+`house/cognitive-complexity` scores each function with the metric in G. Ann
+Campbell's white paper _Cognitive Complexity — a new way of measuring
+understandability_ v1.7, Appendix B. It runs at **10**, five below Sonar's
+threshold: the aim is a lower-complexity codebase, not merely the absence of
+today's findings. The cyclomatic rule stays — a wide, shallow function and a
+narrow, deep one are different defects, and a function may trip both. Two
+findings on one function is the intended stricter floor, not noise.
+
+The rule is ours: `standards/cognitive-complexity.mjs` imports nothing, so it
+loads in the image and in a seeded consumer without a new package. The
+`eslintConfig` seed token installs it beside the config. Its contract is the
+paper's published worked examples plus a table of construct cases
+(`runtime/lib/cognitive-corpus.mts`), and `runtime/cognitive-fixture.test.mts`
+asserts the score of every row through a real container lint.
+
+**Dominance, not parity.** The rule is designed to score at or above Sonar's
+implementation for every function: under-counting would let code pass at 10 and
+still fail Sonar's 15, which is the defect the floor exists to prevent.
+Over-counting is a visible false positive that review fixes. A divergence from
+the reference becomes a corpus row, never a quiet adjustment; the offline
+reference run recorded in the decision record
+([`docs/decisions/cognitive-complexity-floor.md`](../../docs/decisions/cognitive-complexity-floor.md))
+is the permanent check.
+
+Unit boundaries follow the paper's examples. A named method (function
+declaration, class or object method) is its own unit; a lambda or callback is
+part of the enclosing unit and raises its nesting level, exactly as the paper's
+YUI `save` and `myMethod2` examples score it. A top-level function expression
+is a unit of its own. `try`/`finally`, plain `break`/`continue`, `??`,
+optional chaining and `switch` cases never increment.
+
+Every unit in this repo was brought under 10 in the same change — the honest
+cost of adopting the floor.
 
 ## The naming floor (2026-10-12)
 
