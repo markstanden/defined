@@ -280,25 +280,36 @@ function selectEffects({
     }).filter((file) => !isTestFile({ file }));
     const allow: Record<string, PurityEffect[]> = {};
     for (const [file, effects] of Object.entries(config.effects.allow)) {
-        requireAdapter({ file, scope, allFiles });
+        requireAdapter({ file, supported, scope, allFiles });
         allow[file] = effects;
     }
     return { scope, allow };
 }
 
-/** Throw unless an adapter file is in the git scope and inside the frontier. */
+/**
+ * Throw unless an adapter file is inside the content scope and the frontier.
+ * The two are distinct: a file the gate does not judge at all is a different
+ * mistake from one it judges but does not guard, and each has its own fix.
+ */
 function requireAdapter({
     file,
+    supported,
     scope,
     allFiles,
 }: {
     file: string;
+    supported: string[];
     scope: string[];
     allFiles: string[];
 }): void {
     if (!allFiles.includes(file)) {
         throw new Error(
             `purity: effects.allow["${file}"] names a file that is not in the git scope`,
+        );
+    }
+    if (!supported.includes(file)) {
+        throw new Error(
+            `purity: effects.allow["${file}"] is outside the content scope declared by scope.include — widen the scope or move the entry`,
         );
     }
     if (!scope.includes(file)) {

@@ -843,3 +843,29 @@ test("purity refuses a policy too large for the environment before invoking ESLi
     assert.match(result.notice ?? "", /narrow purity\.boundaries/u);
     assert.equal(calls.length, 0);
 });
+
+test("purity names the content scope when an adapter sits outside it", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            effects: { scope: ["**"], allow: { "src/a.mts": ["fs"] } },
+        },
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/a.mts"],
+        scratchFiles: ["lib/a.mts", "src/a.mts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(
+        result.notice ?? "",
+        /"src\/a\.mts".*outside the content scope declared by scope\.include/u,
+    );
+    assert.equal(calls.length, 0);
+});
