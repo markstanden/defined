@@ -72,6 +72,19 @@ test("boundedTail keeps the last six lines, stderr first", () => {
     assert.equal(tail, "error: the cause | one | two | three | four | five");
 });
 
+test("boundedTail drops the oldest line above the six-line limit", () => {
+    // Arrange — seven lines, so the earliest must not survive the slice.
+    const stdout = ["one", "two", "three", "four", "five", "six", "seven"].join(
+        "\n",
+    );
+
+    // Act
+    const tail = boundedTail({ result: resultWith({ stdout }) });
+
+    // Assert
+    assert.equal(tail, "two | three | four | five | six | seven");
+});
+
 test("boundedTail names an empty result explicitly", () => {
     // Act
     const tail = boundedTail({ result: resultWith({}) });
