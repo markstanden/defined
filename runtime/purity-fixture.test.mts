@@ -973,7 +973,10 @@ test(
             // A directory import reaches a denied file through its index.
             const directory = byFile("lib/core/directory.mts");
             assert.equal(directory.length, 1);
-            assert.match(directory[0]?.message ?? "", /directory "lib\/infra"/u);
+            assert.match(
+                directory[0]?.message ?? "",
+                /directory "lib\/infra"/u,
+            );
             // A runtime import-equals loader is a dependency edge as well.
             const equals = byFile("lib/core/equals.cts");
             assert.equal(equals.length, 1);
