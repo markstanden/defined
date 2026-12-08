@@ -122,10 +122,14 @@ function functionName(node, parent) {
     if (node.id?.type === "Identifier") {
         return node.id.name;
     }
-    if (node.id?.type === "PrivateIdentifier") {
-        return `#${node.id.name}`;
-    }
     return bindingName(parent) ?? ANONYMOUS;
+}
+
+/** A member key as written: `walk`, or `#walk` for a private member. */
+function memberName(property) {
+    return property?.type === "PrivateIdentifier"
+        ? `#${property.name}`
+        : property?.name;
 }
 
 /** True when a call target names the function itself (`walk()` or `this.walk()`). */
@@ -137,8 +141,7 @@ function isSelfCall({ callee, name }) {
         callee?.type === "MemberExpression" &&
         callee.object?.type === "ThisExpression" &&
         callee.computed === false &&
-        callee.property?.type === "Identifier" &&
-        callee.property.name === name
+        memberName(callee.property) === name
     );
 }
 

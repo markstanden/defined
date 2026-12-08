@@ -35,6 +35,12 @@ function may trip both.
   belongs to the enclosing unit and raises its nesting level — the YUI `save`
   and `myMethod2` examples only reach their published totals that way. A
   top-level function expression is its own unit.
+- **Recursion is direct only.** A unit that calls itself (by name, or
+  `this.name`/`this.#name`) is +1. Indirect cycles are not counted: resolving a
+  call graph through aliases and cross-object calls without type information
+  would guess. The paper counts each method in a cycle, so this is at most one
+  point light, which keeps the default-10 gate dominance-safe against Sonar's 15. The reference implementation ignores recursion altogether, so it is not
+  a dominance risk there.
 - **The door.** `"eslint": { "cognitiveComplexityMax": N | false }` tunes the
   rule (`false` drops it); the step forwards it as
   `DEFINED_ESLINT_COGNITIVE_MAX` and hashes it into the ESLint content-cache
@@ -51,14 +57,15 @@ function may trip both.
   once at max 1, and asserts the score named in each
   `house/cognitive-complexity` message equals the committed value.
 - **Offline dominance check (2026-12-08).** `eslint-plugin-sonarjs` 4.2.3
-  (SSAL — never in the image or any `package.json`) scored the same 50 files at
-  threshold 1 on a dev machine: 33 findings, **0 under-counts** (our score was
-  at or above the reference at every location both reported), and 0 corpus-score
-  mismatches. Examples of over-counting, which is the safe direction: the
-  paper's `a && b && c || d || e && f` scores 4 here and 3 in the plugin; two
-  separate logical-assignment statements score 2 here and are ignored there.
-  The YUI `save` case is 20 here; the plugin reports its two nested callbacks
-  (3 and 7) instead of the method, and both are inside our 20.
+  (SSAL — never in the image or any `package.json`) scored the same 50 files on
+  a dev machine at threshold 0, so every function is reported: 55 findings and
+  **0 corpus rows where the reference exceeds our committed score**. Examples
+  of over-counting, which is the safe direction: the paper's
+  `a && b && c || d || e && f` scores 4 here and 3 in the plugin; two separate
+  logical-assignment statements score 2 here and are ignored there; direct
+  recursion is +1 here and ignored there. The YUI `save` case is 20 here; the
+  plugin reports its two nested callbacks (3 and 7) instead of the method, and
+  both are inside our 20.
 - **The false header claim is gone.** The cyclomatic entry no longer says
   cyclomatic 10 is "tighter than Sonar's cognitive 15" — it never was. The
   cognitive rule is the tighter one.

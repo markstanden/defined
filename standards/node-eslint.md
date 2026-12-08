@@ -120,7 +120,13 @@ declaration, class or object method) is its own unit; a lambda or callback is
 part of the enclosing unit and raises its nesting level, exactly as the paper's
 YUI `save` and `myMethod2` examples score it. A top-level function expression
 is a unit of its own. `try`/`finally`, plain `break`/`continue`, `??`,
-optional chaining and `switch` cases never increment.
+optional chaining and `switch` cases never increment. Recursion is counted
+directly (a unit calling itself by name or through `this`); indirect cycles are
+not resolved, which is at most one point light and invisible at the default
+threshold.
+
+Adopting the `eslint.config.defined.mjs` example sidecar by hand needs
+`cognitive-complexity.mjs` beside it, just as the seed token installs both.
 
 Every unit in this repo was brought under 10 in the same change — the honest
 cost of adopting the floor.

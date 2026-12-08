@@ -150,6 +150,9 @@ test(
             assert.equal(gate.results.eslint, "fail");
             const scores = reportedScores(gate.errors ?? []);
             assert.ok(scores.length > 0, "the rule must report at max 1");
+            // A corpus row at 0 or 1 cannot report at max 1: the assertion
+            // proves the rule scores it at most 1. The exact 0-vs-1 boundary
+            // (a switch, one if) is pinned by the host AST tests.
 
             const failures: string[] = [];
             COGNITIVE_CORPUS.forEach((entry, index) => {

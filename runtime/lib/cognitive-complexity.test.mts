@@ -378,6 +378,139 @@ test("direct recursion is one fundamental increment", () => {
     assert.equal(actual, 2);
 });
 
+test("a quoted object key names the function", () => {
+    // Arrange
+    const method = {
+        type: "Property",
+        key: literal("save"),
+        computed: false,
+        value: arrow(block(ret(literal(1)))),
+        method: true,
+        shorthand: false,
+        kind: "init",
+    };
+    const model = {
+        type: "VariableDeclaration",
+        kind: "const",
+        declarations: [
+            {
+                type: "VariableDeclarator",
+                id: ident("model"),
+                init: { type: "ObjectExpression", properties: [method] },
+            },
+        ],
+    };
+
+    // Act
+    const scores = cognitiveComplexities(program(model));
+
+    // Assert
+    assert.deepEqual(
+        scores.map(({ name }) => name),
+        ["save"],
+    );
+});
+
+test("an assigned function expression takes its target's name", () => {
+    // Arrange
+    const assignment = {
+        type: "AssignmentExpression",
+        operator: "=",
+        left: ident("walk"),
+        right: arrow(block(ifStmt(ident("a"), block()))),
+    };
+
+    // Act
+    const scores = cognitiveComplexities(program(expr(assignment)));
+
+    // Assert
+    assert.deepEqual(
+        scores.map(({ name, score }) => [name, score]),
+        [["walk", 1]],
+    );
+});
+
+test("a private method is named and its this-call counts as recursion", () => {
+    // Arrange
+    const method = {
+        type: "MethodDefinition",
+        key: { type: "PrivateIdentifier", name: "walk" },
+        value: {
+            type: "FunctionExpression",
+            id: null,
+            params: [],
+            body: block(
+                ret(
+                    call(
+                        member(
+                            { type: "ThisExpression" },
+                            { type: "PrivateIdentifier", name: "walk" },
+                        ),
+                    ),
+                ),
+            ),
+            generator: false,
+            async: false,
+        },
+        kind: "method",
+        computed: false,
+        static: false,
+    };
+
+    // Act
+    const actual = cognitiveComplexities(
+        program({
+            type: "ClassDeclaration",
+            id: ident("C"),
+            body: { type: "ClassBody", body: [method] },
+        }),
+    ).find((entry) => entry.name === "#walk")?.score;
+
+    // Assert
+    assert.equal(actual, 1);
+});
+
+test("an anonymous unit is named and never treated as recursive", () => {
+    // Arrange
+    const anonymous = {
+        type: "FunctionExpression",
+        id: null,
+        params: [],
+        body: block(ret(literal(1))),
+        generator: false,
+        async: false,
+    };
+
+    // Act
+    const scores = cognitiveComplexities(
+        program({ type: "ExportDefaultDeclaration", declaration: anonymous }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        scores.map(({ name, score }) => [name, score]),
+        [["<anonymous>", 0]],
+    );
+});
+
+test("a call from a nested function is not the outer unit's recursion", () => {
+    // Arrange — inner calls outer, but outer does not call inner: no cycle.
+    const inner = fnDecl("inner", block(ret(call(ident("outer")))));
+    const outer = fnDecl("outer", block(inner));
+
+    // Act
+    const scores = cognitiveComplexities(program(outer));
+
+    // Assert
+    assert.deepEqual(
+        scores.map(({ name, score }) => [name, score]),
+        [
+            ["inner", 0],
+            ["outer", 0],
+        ],
+    );
+});
+
 test("a method calling itself through this is recursion", () => {
     // Arrange
     const method = {
