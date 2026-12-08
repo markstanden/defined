@@ -519,10 +519,13 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
         // Act — an untouched repo has no artefacts.
         const before = await checkSetup({ startDir: repo });
 
-        // Assert
+        // Assert — one file per seeded token except the AGENTS block itself.
+        const fileStatuses = SEED_TOKENS.filter(
+            (token) => token !== "agentsBlock",
+        ).map(() => "absent");
         assert.deepEqual(
             before.files.map((c) => c.status),
-            ["absent", "absent", "absent", "absent", "absent"],
+            fileStatuses,
         );
         assert.equal(before.agents, "absent");
 
@@ -533,7 +536,7 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
         // Assert
         assert.deepEqual(
             after.files.map((c) => c.status),
-            ["present", "present", "present", "present", "present"],
+            fileStatuses.map(() => "present"),
         );
         assert.equal(after.agents, "present");
     } finally {
