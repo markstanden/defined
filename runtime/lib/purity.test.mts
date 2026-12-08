@@ -232,6 +232,100 @@ test("selectPurityPolicy reports a query target outside the gated files", () => 
     );
 });
 
+test("selectPurityPolicy resolves the effect frontier to concrete files", () => {
+    // Arrange
+    const config: PurityConfig = {
+        effects: {
+            scope: ["lib/**"],
+            allow: { "lib/proc.mts": ["subprocess", "timer"] },
+        },
+    };
+    const files = ["lib/a.mts", "lib/proc.mts", "src/x.mts"];
+
+    // Act
+    const policy = selectPurityPolicy({ config, files });
+
+    // Assert
+    assert.deepEqual(policy.effects, {
+        scope: ["lib/a.mts", "lib/proc.mts"],
+        allow: { "lib/proc.mts": ["subprocess", "timer"] },
+    });
+    assert.deepEqual(policy.pure, []);
+    assert.deepEqual(policy.cqs, {});
+});
+
+test("selectPurityPolicy rejects a frontier selector matching no supported file", () => {
+    // Arrange
+    const config: PurityConfig = {
+        effects: { scope: ["lib/missing/**"], allow: { "lib/a.mts": ["fs"] } },
+    };
+
+    // Act & Assert
+    assert.throws(
+        () => selectPurityPolicy({ config, files: ["lib/a.mts"] }),
+        /purity: effects\.scope selector "lib\/missing\/\*\*" matches no supported file in the git scope/u,
+    );
+});
+
+test("selectPurityPolicy rejects an adapter outside the declared frontier", () => {
+    // Arrange
+    const config: PurityConfig = {
+        effects: { scope: ["lib/**"], allow: { "src/a.mts": ["fs"] } },
+    };
+
+    // Act & Assert
+    assert.throws(
+        () => selectPurityPolicy({ config, files: ["lib/a.mts", "src/a.mts"] }),
+        /purity: effects\.allow\["src\/a\.mts"\] is outside purity\.effects\.scope — widen the scope or move the entry/u,
+    );
+});
+
+test("selectPurityPolicy rejects an adapter that is not in the git scope", () => {
+    // Arrange
+    const config: PurityConfig = {
+        effects: { scope: ["lib/**"], allow: { "lib/gone.mts": ["fs"] } },
+    };
+
+    // Act & Assert
+    assert.throws(
+        () => selectPurityPolicy({ config, files: ["lib/a.mts"] }),
+        /purity: effects\.allow\["lib\/gone\.mts"\] names a file that is not in the git scope/u,
+    );
+});
+
+test("purityPolicyEnv carries the effect frontier when one is declared", () => {
+    // Arrange
+    const policy = selectPurityPolicy({
+        config: {
+            effects: { scope: ["lib/**"], allow: { "lib/a.mts": ["fs"] } },
+        },
+        files: ["lib/a.mts"],
+    });
+
+    // Act
+    const env = purityPolicyEnv({ policy });
+
+    // Assert
+    assert.match(
+        env,
+        /"effects":\{"scope":\["lib\/a\.mts"\],"allow":\{"lib\/a\.mts":\["fs"\]\}\}/u,
+    );
+});
+
+test("purityPolicyEnv omits the effect frontier when none is declared", () => {
+    // Arrange
+    const policy = selectPurityPolicy({
+        config: { pureModules: ["lib/a.mts"] },
+        files: ["lib/a.mts"],
+    });
+
+    // Act
+    const env = purityPolicyEnv({ policy });
+
+    // Assert
+    assert.doesNotMatch(env, /effects/u);
+});
+
 test("purityPolicyEnv is stable JSON for the baked rule", () => {
     // Arrange
     const policy = {
