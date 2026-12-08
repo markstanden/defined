@@ -418,6 +418,7 @@ test("explainTopic_purityRules_routeToThePurityDoc", async () => {
         "defined/cqs-command",
         "defined/cqs-query",
         "defined/cqs-targets",
+        "defined/effect-adapter",
     ];
 
     // Act

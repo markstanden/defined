@@ -691,3 +691,85 @@ test("purity sorts and dedupes the selected batch deterministically", async () =
     assert.equal(result.status, "pass");
     assert.deepEqual(calls[0]!.args.slice(6), ["lib/a.ts", "lib/z.ts"]);
 });
+
+test("purity widens a whole-repository run to the declared effect frontier", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/proc.mts": ["subprocess"] },
+            },
+        },
+    });
+    const { runner, calls } = recordingRunner({
+        eslint: {
+            status: 0,
+            stdout: eslintResult({
+                root: dir,
+                files: ["lib/a.mts", "lib/proc.mts"],
+            }).stdout,
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: [
+            "lib/a.mts",
+            "lib/proc.mts",
+            "docs/readme.md",
+            "src/x.mts",
+        ],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(calls[0]!.args.slice(6), ["lib/a.mts", "lib/proc.mts"]);
+});
+
+test("purity reports an undeclared effect as an adapter finding", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/a.mts": ["subprocess"] },
+            },
+        },
+    });
+    const { runner } = recordingRunner({
+        eslint: {
+            status: 1,
+            stdout: eslintResult({
+                root: dir,
+                status: 1,
+                files: ["lib/a.mts"],
+                messages: {
+                    "lib/a.mts": [
+                        {
+                            ruleId: "defined/effect-adapter",
+                            severity: 2,
+                            line: 1,
+                            column: 1,
+                            message:
+                                'uses the "fs" effect (imports "node:fs") without declaring it',
+                        },
+                    ],
+                },
+            }).stdout,
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/a.mts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "defined/effect-adapter");
+});

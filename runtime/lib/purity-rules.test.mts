@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+    ambientEffect,
+    builtinEffect,
     isBuiltinSpecifier,
     isTypeOnlyExportAll,
     isTypeOnlyExportNamed,
@@ -196,4 +198,62 @@ test("isUndefinedIdentifier sees through TS wrappers", () => {
 
     // Assert
     assert.deepEqual(actual, [true, false]);
+});
+
+test("builtinEffect classifies only the built-ins that leave the process", () => {
+    // Arrange
+    const cases: Array<[string, string | null]> = [
+        ["fs", "fs"],
+        ["fs/promises", "fs"],
+        ["node:fs/promises", "fs"],
+        ["child_process", "subprocess"],
+        ["node:child_process", "subprocess"],
+        ["node:http2", "network"],
+        ["dns/promises", "network"],
+        ["node:tls", "network"],
+        ["os", "env"],
+        ["node:path", null],
+        ["path", null],
+        ["node:url", null],
+        ["node:crypto", null],
+        ["fast-check", null],
+        ["./adapter.mts", null],
+    ];
+
+    // Act
+    const actual = cases.map(([specifier]) => builtinEffect(specifier));
+
+    // Assert
+    assert.deepEqual(
+        actual,
+        cases.map(([, expected]) => expected),
+    );
+});
+
+test("ambientEffect names the capability a global exercises", () => {
+    // Arrange
+    const cases: Array<[string, string[], string | null]> = [
+        ["process", [], "process"],
+        ["process", ["env"], "env"],
+        ["process", ["env", "HOME"], "env"],
+        ["process", ["kill"], "process"],
+        ["process", ["pid"], "process"],
+        ["console", ["error"], "console"],
+        ["fetch", [], "fetch"],
+        ["setTimeout", [], "timer"],
+        ["setInterval", [], "timer"],
+        ["setImmediate", [], "timer"],
+        ["Date", ["now"], null],
+        ["Math", ["random"], null],
+        ["JSON", ["parse"], null],
+    ];
+
+    // Act
+    const actual = cases.map(([name, keys]) => ambientEffect(name, keys));
+
+    // Assert
+    assert.deepEqual(
+        actual,
+        cases.map(([, , expected]) => expected),
+    );
 });

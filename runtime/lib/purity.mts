@@ -14,7 +14,7 @@
 
 import type { PurityConfig, PurityEffect, PurityTarget } from "./config.mts";
 import { matchesGlob } from "./glob.mts";
-import { hasJsTsExtension } from "./js-files.mts";
+import { hasJsTsExtension, isTestFile } from "./js-files.mts";
 
 /** One file's command/query declarations, as the baked rule sees them. */
 export interface PurityFilePolicy {
@@ -196,8 +196,10 @@ function selectEffects({
             label: "effects.scope",
         });
     }
-    const scope = supported.filter((file) =>
-        selectors.some((selector) => selectorMatches({ selector, file })),
+    const scope = supported.filter(
+        (file) =>
+            !isTestFile({ file }) &&
+            selectors.some((selector) => selectorMatches({ selector, file })),
     );
     const allow: Record<string, PurityEffect[]> = {};
     for (const [file, effects] of Object.entries(config.effects.allow)) {

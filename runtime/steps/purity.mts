@@ -54,6 +54,7 @@ export const PURITY_RULES = new Set([
     "defined/cqs-command",
     "defined/cqs-query",
     "defined/cqs-targets",
+    "defined/effect-adapter",
 ]);
 
 interface PurityMessage {
@@ -100,6 +101,11 @@ function selectedFiles(policy: PurityPolicy): string[] {
  * The files one run needs a verdict for: the policy's own files on a
  * whole-repository run, or the supported named files of a `scan --files`
  * selection.
+ *
+ * A declared effect frontier widens a whole-repository run to every file it
+ * covers, because the contract is that *no* file inside the frontier exercises
+ * an effect without declaring it — a policy-only selection could never prove
+ * that.
  */
 function judgeFiles({
     policy,
@@ -108,12 +114,18 @@ function judgeFiles({
     policy: PurityPolicy;
     reviewFiles?: readonly string[];
 }): string[] {
-    if (reviewFiles === undefined) {
-        return selectedFiles(policy);
+    if (reviewFiles !== undefined) {
+        return [...new Set(reviewFiles)]
+            .filter((file) => hasJsTsExtension({ file }))
+            .sort(compareStrings);
     }
-    return [...new Set(reviewFiles)]
-        .filter((file) => hasJsTsExtension({ file }))
-        .sort(compareStrings);
+    const selected = selectedFiles(policy);
+    if (policy.effects === undefined) {
+        return selected;
+    }
+    return [...new Set([...selected, ...policy.effects.scope])].sort(
+        compareStrings,
+    );
 }
 
 /**
@@ -399,7 +411,10 @@ export async function runPurityStep({
     } catch (err) {
         return errored({ message: errorMessage(err) });
     }
-    const selected = judgeFiles({ policy, reviewFiles });
+    const selected = judgeFiles({
+        policy,
+        reviewFiles,
+    });
     if (selected.length === 0) {
         return emptyJudgeResult({ reviewFiles });
     }

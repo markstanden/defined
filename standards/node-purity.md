@@ -1,9 +1,11 @@
 # House purity and CQS
 
-Opt-in, image-owned checks for two independent contracts: a **pure module**
+Opt-in, image-owned checks for three independent contracts: a **pure module**
 takes no runtime dependency, reads no enumerated ambient effect and does not
-mutate its inputs; a **declared command** returns no value, and a **declared
-query** writes no observable state. Nothing runs until `.defined.json` opts in.
+mutate its inputs; an **effect frontier** confines each ambient effect to the
+adapters that declare it; a **declared command** returns no value, and a
+**declared query** writes no observable state. Nothing runs until
+`.defined.json` opts in.
 
 The checks reuse the pinned ESLint engine and TypeScript parser, but not the
 consumer's ESLint setup: `eslint.disable`, a repo-owned `eslint.config.*`, its
@@ -21,7 +23,14 @@ The short version:
     "purity": {
         "pureModules": ["lib/system-status.mts", "lib/derive/**/*.ts"],
         "commands": [{ "file": "lib/receipts.mts", "name": "saveReceipt" }],
-        "queries": [{ "file": "lib/receipts.mts", "name": "readReceipt" }]
+        "queries": [{ "file": "lib/receipts.mts", "name": "readReceipt" }],
+        "effects": {
+            "scope": ["lib/**", "src/core/**"],
+            "allow": {
+                "lib/proc.mts": ["subprocess"],
+                "lib/lock.mts": ["fs", "clock", "timer"]
+            }
+        }
     }
 }
 ```
@@ -40,18 +49,65 @@ The short version:
 
 ## The rules
 
-| rule id               | contract                                                                                                                     | rejected                                                                                                                                                                                                                                                       | allowed                                                                                                                                                                |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defined/pure-module` | a selected file takes no runtime Node built-in edge, no loader, no ambient effect, and does not write a parameter's property | bare/`node:` built-in imports and re-exports, side-effect imports, empty `export {} from`, dynamic `import()`, ambient `require`, runtime `import x = require()`, the ambient globals below, `Date()`/`new Date()`/`Date.now`/`Math.random`, `input.count = 1` | type-only imports/exports, static imports of ordinary dependencies, relative pure helpers, `Math.max`, `new Date(0)`, `Date.parse`, shadowed names, local accumulators |
-| `defined/cqs-command` | a declared command returns no value                                                                                          | `return value`, expression-bodied arrows, async payloads, `return undefined` where `undefined` is shadowed                                                                                                                                                     | fallthrough, bare `return`, unshadowed `return undefined`, `return void call()`; returns inside nested callbacks                                                       |
-| `defined/cqs-query`   | a declared query writes no parameter property, captured binding or ambient global                                            | `input.count = 1`, `state = value` on an outer/module binding, `delete`, `++`, `for…of` assignment to an outer binding                                                                                                                                         | reading external state, local accumulators, returning a calculated value                                                                                               |
-| `defined/cqs-targets` | every declared symbol resolves to a supported, implemented top-level declaration                                             | missing symbol, overload signatures without an implementation, methods, generators, `let`/`var`-bound functions, non-callable values                                                                                                                           | top-level function declarations, const-bound arrows/function expressions, exported or private, async                                                                   |
+| rule id                  | contract                                                                                                                     | rejected                                                                                                                                                                                                                                                       | allowed                                                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defined/pure-module`    | a selected file takes no runtime Node built-in edge, no loader, no ambient effect, and does not write a parameter's property | bare/`node:` built-in imports and re-exports, side-effect imports, empty `export {} from`, dynamic `import()`, ambient `require`, runtime `import x = require()`, the ambient globals below, `Date()`/`new Date()`/`Date.now`/`Math.random`, `input.count = 1` | type-only imports/exports, static imports of ordinary dependencies, relative pure helpers, `Math.max`, `new Date(0)`, `Date.parse`, shadowed names, local accumulators |
+| `defined/cqs-command`    | a declared command returns no value                                                                                          | `return value`, expression-bodied arrows, async payloads, `return undefined` where `undefined` is shadowed                                                                                                                                                     | fallthrough, bare `return`, unshadowed `return undefined`, `return void call()`; returns inside nested callbacks                                                       |
+| `defined/cqs-query`      | a declared query writes no parameter property, captured binding or ambient global                                            | `input.count = 1`, `state = value` on an outer/module binding, `delete`, `++`, `for…of` assignment to an outer binding                                                                                                                                         | reading external state, local accumulators, returning a calculated value                                                                                               |
+| `defined/cqs-targets`    | every declared symbol resolves to a supported, implemented top-level declaration                                             | missing symbol, overload signatures without an implementation, methods, generators, `let`/`var`-bound functions, non-callable values                                                                                                                           | top-level function declarations, const-bound arrows/function expressions, exported or private, async                                                                   |
+| `defined/effect-adapter` | a frontier file uses no effect its `allow` entry does not name, and loads nothing dynamically                                | an undeclared effect (an effect built-in import, an ambient global, `Date()`/`now`, `Math.random`, a timer), `import()`, `require()`, a declared effect the file never uses                                                                                    | a declared effect, deterministic built-ins (`node:path`, `node:url`, `node:crypto`), static relative helpers, types, a colocated test file                             |
 
-The rules are deliberately distinct: a clock read in a declared query passes
+The rules are deliberately distinct: an effect frontier confines an effect to
+its named adapters without judging a module's dependency direction, while a
+pure module rejects every built-in. A clock read in a declared query passes
 CQS and fails if its file is also declared pure. A command that atomically
 returns a receipt is outside the strict command list unless the owner elects to
 change that contract — never drop an externally required return to satisfy the
 gate.
+
+## The effect frontier
+
+`purity.effects` answers one question: **where may an ambient effect live?**
+`scope` is the code the answer is about (repo-relative paths or globs);
+`allow` names the file that owns each effect. Every other file inside the
+scope may use none, so an effect cannot drift into a module that happens to
+need it.
+
+The frontier is the thin-wrapper check. An allow-list entry that names a large
+orchestrator is the failure mode it exists to catch: the file may use its
+declared effect, and nothing else. When a module needs an effect to compute
+something, move the read to an adapter and pass the value in — the same remedy
+`defined/pure-module` gives.
+
+- **Vocabulary.** `clock` (`Date()`, `new Date()`, `Date.now`), `timer`
+  (`setTimeout`/`setInterval`/`setImmediate`), `random` (`Math.random`),
+  `console`, `env` (`process.env`, `node:os`), `process` (any other
+  `process.*`), `fetch`, `fs` (`node:fs`, `node:fs/promises`, any subpath),
+  `subprocess` (`node:child_process`), `network` (`node:http`, `https`,
+  `http2`, `net`, `dns`, `tls`, `dgram`).
+- **Deterministic built-ins are not effects.** `node:path`, `node:url`,
+  `node:crypto` and every other built-in outside that list need no
+  declaration. This is the difference from `defined/pure-module`, which bans
+  every built-in because its contract is dependency purity, not effect
+  purity.
+- **A scope file with no `allow` entry is a pure-by-default participant.** Its
+  effect use is a finding, and the message names the config key to add.
+- **Test files are exempt**, like the house ESLint floor: a test drives the
+  effects it proves. `*.test.*` and `*.spec.*` are never part of the frontier.
+- **A declaration the file never exercises is a finding.** An allow-list entry
+  is a claim about the code; a stale one is dead policy and rots silently
+  otherwise. The same goes for a `scope` selector that matches nothing — that
+  is a configuration error, not a clean run.
+- **Judged scope.** A declared frontier widens a whole-repository run to every
+  file the scope covers, because "no file outside a declaration uses this" is
+  the contract. A `scan --files` run judges the named files instead, as for
+  every other content step.
+
+Limits: detection is by named form. An alias (`const p = process`), a computed
+specifier (`import(name)`), an effect reached through a helper, and
+`crypto.randomBytes` are unread. Grouping is deliberately coarse within a
+category — `process.cwd()` and `process.kill()` are both `process*` — so the
+declaration states the capability, not every call site.
 
 ## Pure modules: the dependency boundary
 
@@ -164,12 +220,17 @@ execution errors, never a pass.
    `.defined.json` (`version`); merging the feature alone does not change a
    consumer pinned elsewhere.
 2. Add the `purity` policy. Start with one genuine pure module, not a whole
-   directory: pick the calculation the caller can feed.
+   directory: pick the calculation the caller can feed. For the effect
+   frontier, start with the directories where the discipline matters (a core
+   package, not the whole repo) and list the adapters that already exist —
+   the sweep is an inventory of where effects actually live, so it should
+   come out small and honest rather than aspirational.
 3. Run `defined comply` (repair, then verification) and fix the remedy the
    diagnostic names — usually by moving the read to the caller or turning a
    query write into a command.
-4. `defined explain defined/pure-module` (or `purity`, `defined/cqs-command`)
-   serves this document offline from the pinned image.
+4. `defined explain defined/pure-module` (or `purity`, `defined/cqs-command`,
+   `defined/effect-adapter`) serves this document offline from the pinned
+   image.
 
 A GitHub Release for the image is optional for this mechanism; a SHA-tagged
 image published from `main` is sufficient.

@@ -34,6 +34,27 @@
         ]
     },
     "purity": {
-        "pureModules": ["runtime/lib/severities.mts"]
+        "pureModules": ["runtime/lib/severities.mts"],
+        "effects": {
+            "scope": ["lib/**", "runtime/lib/**"],
+            "allow": {
+                "lib/git.mts": ["fs"],
+                "lib/paths.mts": ["fs"],
+                "lib/proc.mts": ["subprocess", "timer", "process"],
+                "runtime/lib/agents-block.mts": ["fs"],
+                "runtime/lib/cache.mts": ["fs", "env", "process"],
+                "runtime/lib/config.mts": ["fs"],
+                "runtime/lib/ctx.mts": ["fs"],
+                "runtime/lib/eslint-example.mts": ["fs"],
+                "runtime/lib/explain.mts": ["fs"],
+                "runtime/lib/fixture.mts": ["fs"],
+                "runtime/lib/lock.mts": ["fs", "clock", "timer"],
+                "runtime/lib/managed-files.mts": ["fs"],
+                "runtime/lib/node-packages.mts": ["fs", "env"],
+                "runtime/lib/property-seed.mts": ["env", "random", "console"],
+                "runtime/lib/scratch.mts": ["fs", "env"],
+                "runtime/lib/timings.mts": ["process"]
+            }
+        }
     }
 }

@@ -685,3 +685,115 @@ test(
         }
     },
 );
+
+const EFFECT_FILES: Record<string, string> = {
+    ".defined.json": `${JSON.stringify(
+        {
+            purity: {
+                effects: {
+                    scope: ["lib/**"],
+                    allow: {
+                        "lib/proc.mts": ["subprocess"],
+                        "lib/clock.mts": ["clock"],
+                        "lib/dead.mts": ["random"],
+                    },
+                },
+            },
+        },
+        null,
+        4,
+    )}\n`,
+    "lib/proc.mts": [
+        'import { spawn } from "node:child_process";',
+        'import { join } from "node:path";',
+        "export function run(cmd: string) {",
+        "    return spawn(join(cmd), []);",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/clock.mts": [
+        "export function now() {",
+        "    return Date.now();",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/reads-fs.mts": [
+        'import { readFile } from "node:fs/promises";',
+        "export const read = readFile;",
+        "",
+    ].join("\n"),
+    "lib/reads-env.mts": [
+        "export function home() {",
+        "    return process.env.HOME;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/dead.mts": ["export const nothing = 1;", ""].join("\n"),
+    "scripts/shell.mts": [
+        'import { readFile } from "node:fs/promises";',
+        "export const read = readFile;",
+        "",
+    ].join("\n"),
+    "lib/clock.test.mts": [
+        'import { readFile } from "node:fs/promises";',
+        "export const read = readFile;",
+        "",
+    ].join("\n"),
+};
+
+test(
+    "the effect frontier reports undeclared effects, dead declarations and exempts tests and the shell",
+    { skip: !hasEngine() },
+    async () => {
+        // Arrange
+        const root = await makeGitRepo(EFFECT_FILES);
+        try {
+            // Act
+            const check = await run({
+                cmd: gateShim(),
+                args: ["--check-only", "--full"],
+                cwd: root,
+            });
+
+            // Assert
+            assert.equal(check.status, 1, `must fail, got:\n${check.stdout}`);
+            const gate = parseGate(check.stdout);
+            assert.equal(gate.results.purity, "fail");
+            const errors = (gate.errors ?? []).filter(
+                (error) => error.check === "purity",
+            );
+            const byFile = (file: string): GateError[] =>
+                errors.filter((error) => error.file === file);
+
+            // A declared participant keeps its effect, and a deterministic
+            // built-in needs no declaration.
+            assert.deepEqual(byFile("lib/proc.mts"), []);
+            assert.deepEqual(byFile("lib/clock.mts"), []);
+
+            // An undeclared effect is reported once, naming the config key.
+            const fs = byFile("lib/reads-fs.mts");
+            assert.equal(fs.length, 1);
+            assert.equal(fs[0]?.rule, "defined/effect-adapter");
+            assert.match(fs[0]?.message ?? "", /"fs"/u);
+            assert.match(
+                fs[0]?.message ?? "",
+                /purity\.effects\.allow\["lib\/reads-fs\.mts"\]/u,
+            );
+
+            const env = byFile("lib/reads-env.mts");
+            assert.equal(env.length, 1, "process.env reports once, not twice");
+            assert.match(env[0]?.message ?? "", /"env"/u);
+
+            // A declaration the file never exercises is dead policy.
+            const dead = byFile("lib/dead.mts");
+            assert.equal(dead.length, 1);
+            assert.match(dead[0]?.message ?? "", /never uses it/u);
+
+            // Outside the frontier nothing is judged; a test inside it is exempt.
+            assert.deepEqual(byFile("scripts/shell.mts"), []);
+            assert.deepEqual(byFile("lib/clock.test.mts"), []);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+);
