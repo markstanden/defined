@@ -4022,6 +4022,27 @@ test("reports a clause the canary matrix never calls", () => {
     assert.match(findings[0]?.message ?? "", /hasGoodValue/u);
 });
 
+test("reports every clause the canary matrix never calls, not only the first", () => {
+    // Arrange — one law calls two clauses; the matrix rows call neither.
+    const content = nodeSource(
+        fastCheckLawCalling("isGoodValue(value) && hasGoodValue(value)"),
+        booleanClause("isGoodValue"),
+        booleanClause("hasGoodValue"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(
+        findings.map(
+            (finding) => /clause "([^"]+)"/u.exec(finding.message)?.[1],
+        ),
+        ["isGoodValue", "hasGoodValue"],
+    );
+});
+
 test("a missing canary leaves clause coverage to the missing rule", () => {
     // Arrange
     const content = nodeSource(

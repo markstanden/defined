@@ -537,7 +537,7 @@ export const saved = model;`,
         "repo-complexity-max-from-env",
         "complexityMaxFromEnv",
         5,
-        "runtime/config/eslint.config.mjs: two ifs, one ||, one ternary",
+        "standards/eslint.config.mjs: two ifs, one ||, one ternary",
         `const DEFAULT_COMPLEXITY_MAX = 10;
 
 export function complexityMaxFromEnv(): number | null {
@@ -574,7 +574,7 @@ export function complexityMaxFromEnv(): number | null {
         "repo-require-jsdoc",
         "requireJsdocFromEnv",
         1,
-        "runtime/config/eslint.config.mjs: one comparison",
+        "standards/eslint.config.mjs: one comparison",
         `export function requireJsdocFromEnv(): boolean {
     return process.env.DEFINED_ESLINT_REQUIRE_JSDOC !== "off";
 }`,

@@ -206,7 +206,7 @@ function invokeEslint({
     fix: boolean;
     workingRoot: string;
     runner: Runner;
-    /** House-config override channel (complexityMax); undefined inherits. */
+    /** House-config override channel (complexity and docs doors); undefined inherits. */
     env?: NodeJS.ProcessEnv;
 }): Promise<CommandResult> {
     if (kind === "house") {
@@ -769,6 +769,39 @@ function collectFindings({
 }
 
 /**
+ * The content-cache identity for a house-config pass: the tool pin, the config
+ * and the rule module it imports, plus the `.defined.json` values the config
+ * reads. Every input that can change a verdict is a part, so a change is a new
+ * identity and no stale verdict survives it.
+ */
+export function eslintCacheIdentity({
+    toolHash,
+    configHash,
+    ruleHash,
+    config,
+}: {
+    toolHash: string;
+    configHash: string;
+    ruleHash: string;
+    config: DefinedConfig;
+}): string {
+    return identityHash({
+        parts: {
+            step: "eslint",
+            tool: toolHash,
+            config: configHash,
+            rule: ruleHash,
+            // The only .defined.json inputs the house config reads, as the
+            // same values it forwards: a change is a new identity.
+            complexity: complexityEnvValue(config),
+            cognitive: cognitiveEnvValue(config),
+            requireJsdoc: jsdocEnvValue(config),
+            recommended: recommendedEnvValue(config),
+        },
+    });
+}
+
+/**
  * The house-config content cache for this pass, or undefined when caching is
  * off (fix pass, or no cache dir) or the repo owns its config — a consumer
  * config bypasses until its invalidation inputs are defined (#68).
@@ -792,21 +825,17 @@ function eslintFileCache({
     return createFileCache<StepDiagnostic[]>({
         dir: ctx.cacheDir,
         step: "eslint",
-        identity: identityHash({
-            parts: {
-                step: "eslint",
-                tool: hashFile({ path: toolVersionsPath() }) ?? "unknown",
-                config:
-                    hashFile({
-                        path: standardsPath({ name: "eslint.config.mjs" }),
-                    }) ?? "unknown",
-                // The only .defined.json inputs the house config reads, as the
-                // same values it forwards: a change is a new identity.
-                complexity: complexityEnvValue(config),
-                cognitive: cognitiveEnvValue(config),
-                requireJsdoc: jsdocEnvValue(config),
-                recommended: recommendedEnvValue(config),
-            },
+        identity: eslintCacheIdentity({
+            toolHash: hashFile({ path: toolVersionsPath() }) ?? "unknown",
+            configHash:
+                hashFile({
+                    path: standardsPath({ name: "eslint.config.mjs" }),
+                }) ?? "unknown",
+            ruleHash:
+                hashFile({
+                    path: standardsPath({ name: "cognitive-complexity.mjs" }),
+                }) ?? "unknown",
+            config,
         }),
     });
 }

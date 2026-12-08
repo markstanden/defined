@@ -317,13 +317,6 @@ function noteFault({
     return { rule: "suppression-note", file, line, message };
 }
 
-/**
- * The notes above one declaration, split into the rules they suppress and the
- * faults they carry. A note naming a defect, an unknown id or a vacuous reason
- * suppresses nothing and reports at its own line; a note naming a suppressible
- * rule suppresses that rule for this declaration; a note naming an intent lead
- * is accepted and inert.
- */
 /** What a suppression note's rule id earns it. */
 type NoteKind = "defect" | "unknown" | "vacuous" | "suppress" | "inert";
 
@@ -357,6 +350,13 @@ function classifyNote({
     return SUPPRESSIBLE_IDS.has(rule) ? "suppress" : "inert";
 }
 
+/**
+ * The notes above one declaration, split into the rules they suppress and the
+ * faults they carry. A note naming a defect, an unknown id or a vacuous reason
+ * suppresses nothing and reports at its own line; a note naming a suppressible
+ * rule suppresses that rule for this declaration; a note naming an intent lead
+ * is accepted and inert.
+ */
 function readSuppressions({
     file,
     content,
@@ -2649,7 +2649,7 @@ function familyCanary({
     );
 }
 
-/** The first clause a law calls that its canary matrix never calls. */
+/** Every clause a law calls that its canary matrix never calls. */
 function uncoveredTypeScriptClauseFindings({
     source,
     rule,
@@ -2665,6 +2665,7 @@ function uncoveredTypeScriptClauseFindings({
     clauses: ReadonlyArray<{ readonly name: string; readonly line: number }>;
     reported: Set<string>;
 }): TestHygieneFinding[] {
+    const findings: TestHygieneFinding[] = [];
     for (const clause of clauses) {
         if (reported.has(clause.name)) {
             continue;
@@ -2674,9 +2675,9 @@ function uncoveredTypeScriptClauseFindings({
             continue;
         }
         reported.add(clause.name);
-        return coverageFindings({ source, rule, clause, law });
+        findings.push(...coverageFindings({ source, rule, clause, law }));
     }
-    return [];
+    return findings;
 }
 
 /** Whether the rows carry a control: `null` when any verdict is unread. */

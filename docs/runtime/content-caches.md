@@ -27,7 +27,7 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   run produce the same diagnostics.
 - Caching is bypassed for the repair (`fix`) pass, and for a
   consumer-owned prettier or eslint config — `nodeFileCache`
-  (`runtime/steps/node.mts:463`) and `eslintFileCache` (`runtime/steps/eslint.mts:808`)
+  (`runtime/steps/node.mts:463`) and `eslintFileCache` (`runtime/steps/eslint.mts:809`)
   return `undefined` in those cases, which is the whole-scope fallback (one tool
   invocation, exactly the pre-#68 behaviour). A seeded gate-owned ESLint config
   bypasses it too: its verdict belongs to the repo's restored toolchain and
@@ -39,7 +39,10 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
 
 - Both steps include the pinned tool/plugin versions (the sha256 of
   `runtime/tool-versions.env`, via `toolVersionsPath`) and the byte hash of the
-  effective house config (`prettier.config.mjs` / `eslint.config.mjs`).
+  effective house config (`prettier.config.mjs` / `eslint.config.mjs`). ESLint
+  also hashes the rule module that config imports
+  (`standards/cognitive-complexity.mjs`), because a rule edit changes verdicts
+  while the config file stays byte-identical.
 - Prettier additionally hashes its ignore policy — the house
   `prettierignore`, a tracked `.prettierignore`, and **every tracked
   `.editorconfig`** read from the working root. ESLint additionally hashes the

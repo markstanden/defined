@@ -8,7 +8,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
-import { filterEslintFiles, runEslintStep, shellQuote } from "./eslint.mts";
+import {
+    eslintCacheIdentity,
+    filterEslintFiles,
+    runEslintStep,
+    shellQuote,
+} from "./eslint.mts";
 import { ESLINT_EXAMPLE_NAME } from "../lib/eslint-config.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
@@ -1475,6 +1480,18 @@ test("a changed recommended override invalidates every entry", async () => {
 
     // Assert
     assert.deepEqual(changed.calls, [["src/a.ts"]], "new identity: all miss");
+});
+
+test("the cache identity covers the rule module as well as the config", () => {
+    // Arrange — a rule-module edit changes the house config's behaviour while
+    // `eslint.config.mjs` stays byte-identical.
+    const config = { version: "" };
+    const parts = { toolHash: "tool", configHash: "config", config };
+    const before = eslintCacheIdentity({ ...parts, ruleHash: "rule-v1" });
+    const after = eslintCacheIdentity({ ...parts, ruleHash: "rule-v2" });
+
+    // Act & Assert
+    assert.notEqual(after, before, "a rule-module edit must be a new identity");
 });
 
 test("a repo config bypasses the eslint cache", async () => {

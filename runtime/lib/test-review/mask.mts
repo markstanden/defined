@@ -114,10 +114,6 @@ function isQuote(char: string): char is Quote {
     return char === '"' || char === "'" || char === "`";
 }
 
-/**
- * Open the comment, regex or literal starting at `index`, blanking its
- * delimiter; `null` when the character opens no construct.
- */
 /** Open a comment frame, blanking its delimiter unless the source is kept. */
 function startComment({
     out,
@@ -133,6 +129,10 @@ function startComment({
     return index + 2;
 }
 
+/**
+ * Open the comment, regex or literal starting at `index`, blanking its
+ * delimiter; `null` when the character opens no construct.
+ */
 function startConstruct({
     content,
     out,
