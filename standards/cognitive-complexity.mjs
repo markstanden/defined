@@ -186,7 +186,7 @@ export function cognitiveComplexities(root) {
     const frames = [];
     let nesting = 0;
 
-    const current = () => frames[frames.length - 1];
+    const current = () => frames.at(-1);
     const add = (increment) => {
         const frame = current();
         if (frame !== undefined) {

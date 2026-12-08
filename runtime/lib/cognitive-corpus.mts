@@ -113,529 +113,482 @@ function generatedCases(): CognitiveCase[] {
 }
 
 /** The hand-written cases: paper examples, construct rules, repo functions. */
-const HAND_CASES: CognitiveCase[] = [
-    {
-        name: "paper-get-words",
-        fn: "getWords",
-        expected: 1,
-        source: "Appendix C: a switch counts once, its cases not at all",
-        code: [
-            "export function getWords(number: number): string {",
-            "    switch (number) {",
-            "        case 1:",
-            '            return "one";',
-            "        case 2:",
-            '            return "a couple";',
-            "        case 3:",
-            '            return "a few";',
-            "        default:",
-            '            return "lots";',
-            "    }",
-            "}",
-        ].join("\n"),
+/** One hand-written case: name, function, expected score, source, code. */
+type HandCase = readonly [string, string, number, string, string];
+
+const HAND_CASES: HandCase[] = [
+    [
+        "paper-get-words",
+        "getWords",
+        1,
+        "Appendix C: a switch counts once, its cases not at all",
+        `export function getWords(number: number): string {
+    switch (number) {
+        case 1:
+            return "one";
+        case 2:
+            return "a couple";
+        case 3:
+            return "a few";
+        default:
+            return "lots";
+    }
+}`,
+    ],
+    [
+        "paper-sum-of-primes",
+        "sumOfPrimes",
+        7,
+        "Appendix C: loops nest, and a labelled continue is fundamental",
+        `export function sumOfPrimes(max: number): number {
+    let total = 0;
+    OUT: for (let i = 1; i <= max; i += 1) {
+        for (let j = 2; j < i; j += 1) {
+            if (i % j === 0) {
+                continue OUT;
+            }
+        }
+        total += i;
+    }
+    return total;
+}`,
+    ],
+    [
+        "paper-my-method",
+        "myMethod",
+        9,
+        "Appendix B2: try and finally add nothing, catch nests its body",
+        `export function myMethod(condition1: boolean, condition2: boolean, items: number[]): number {
+    try {
+        if (condition1) {
+            for (const item of items) {
+                while (condition2) {
+                    return item;
+                }
+            }
+        }
+    } catch (error) {
+        if (condition2) {
+            return 1;
+        }
+    } finally {
+        items.length;
+    }
+    return 0;
+}`,
+    ],
+    [
+        "paper-my-method-arrow",
+        "myMethod2",
+        2,
+        "Appendix B2: a nested function raises the nesting level",
+        `export function myMethod2(condition1: boolean): () => void {
+    const run = (): void => {
+        if (condition1) {
+            return;
+        }
+    };
+    return run;
+}`,
+    ],
+    [
+        "paper-overridden-symbol",
+        "overriddenSymbolFrom",
+        19,
+        "Appendix C: total 19, including the && run in the loop's if",
+        `interface JavaSymbol {
+    isKind(kind: number): boolean;
+    isStatic(): boolean;
+}
+interface ClassJavaType {
+    isUnknown(): boolean;
+    getSymbol(): { members(): { lookup(name: string): JavaSymbol[] } };
+}
+declare const unknownMethodSymbol: JavaSymbol;
+declare const name: string;
+declare function canOverride(symbol: JavaSymbol): boolean;
+declare function checkOverridingParameters(symbol: JavaSymbol, type: ClassJavaType): boolean | null;
+
+export function overriddenSymbolFrom(classType: ClassJavaType): JavaSymbol | null {
+    if (classType.isUnknown()) {
+        return unknownMethodSymbol;
+    }
+    let unknownFound = false;
+    const symbols = classType.getSymbol().members().lookup(name);
+    for (const overrideSymbol of symbols) {
+        if (overrideSymbol.isKind(1) && !overrideSymbol.isStatic()) {
+            const methodJavaSymbol = overrideSymbol;
+            if (canOverride(methodJavaSymbol)) {
+                const overriding = checkOverridingParameters(methodJavaSymbol, classType);
+                if (overriding === null) {
+                    if (!unknownFound) {
+                        unknownFound = true;
+                    }
+                } else if (overriding) {
+                    return methodJavaSymbol;
+                }
+            }
+        }
+    }
+    if (unknownFound) {
+        return unknownMethodSymbol;
+    }
+    return null;
+}`,
+    ],
+    [
+        "paper-yui-save",
+        "save",
+        20,
+        "Appendix C: the JavaScript example, total 20",
+        `const EVT_ERROR = "error";
+const EVT_SAVE = "save";
+const model = {
+    save(options: Record<string, unknown>, callback: any): any {
+        const self = this;
+        if (typeof options === "function") {
+            callback = options;
+            options = {};
+        }
+        options || (options = {});
+        self._validate(self.toJSON(), function (err) {
+            if (err) {
+                callback && callback.call(null, err);
+                return;
+            }
+            self.sync(self.isNew() ? "create" : "update", options, function (err, response) {
+                const facade: Record<string, unknown> = { options, response };
+                if (err) {
+                    facade.error = err;
+                    facade.src = "save";
+                    self.fire(EVT_ERROR, facade);
+                } else {
+                    if (!self._saveEvent) {
+                        self._saveEvent = self.publish(EVT_SAVE, { preventable: false });
+                    }
+                    if (response) {
+                        const parsed = self._parse(response);
+                        facade.parsed = parsed;
+                        self.setAttrs(parsed, options);
+                    }
+                    self.changed = {};
+                    self.fire(EVT_SAVE, facade);
+                }
+                callback && callback.apply(null, arguments);
+            });
+        });
+        return self;
     },
-    {
-        name: "paper-sum-of-primes",
-        fn: "sumOfPrimes",
-        expected: 7,
-        source: "Appendix C: loops nest, and a labelled continue is fundamental",
-        code: [
-            "export function sumOfPrimes(max: number): number {",
-            "    let total = 0;",
-            "    OUT: for (let i = 1; i <= max; i += 1) {",
-            "        for (let j = 2; j < i; j += 1) {",
-            "            if (i % j === 0) {",
-            "                continue OUT;",
-            "            }",
-            "        }",
-            "        total += i;",
-            "    }",
-            "    return total;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "paper-my-method",
-        fn: "myMethod",
-        expected: 9,
-        source: "Appendix B2: try and finally add nothing, catch nests its body",
-        code: [
-            "export function myMethod(condition1: boolean, condition2: boolean, items: number[]): number {",
-            "    try {",
-            "        if (condition1) {",
-            "            for (const item of items) {",
-            "                while (condition2) {",
-            "                    return item;",
-            "                }",
-            "            }",
-            "        }",
-            "    } catch (error) {",
-            "        if (condition2) {",
-            "            return 1;",
-            "        }",
-            "    } finally {",
-            "        items.length;",
-            "    }",
-            "    return 0;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "paper-my-method-arrow",
-        fn: "myMethod2",
-        expected: 2,
-        source: "Appendix B2: a nested function raises the nesting level",
-        code: [
-            "export function myMethod2(condition1: boolean): () => void {",
-            "    const run = (): void => {",
-            "        if (condition1) {",
-            "            return;",
-            "        }",
-            "    };",
-            "    return run;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "paper-overridden-symbol",
-        fn: "overriddenSymbolFrom",
-        expected: 19,
-        source: "Appendix C: total 19, including the && run in the loop's if",
-        code: [
-            "interface JavaSymbol {",
-            "    isKind(kind: number): boolean;",
-            "    isStatic(): boolean;",
-            "}",
-            "interface ClassJavaType {",
-            "    isUnknown(): boolean;",
-            "    getSymbol(): { members(): { lookup(name: string): JavaSymbol[] } };",
-            "}",
-            "declare const unknownMethodSymbol: JavaSymbol;",
-            "declare const name: string;",
-            "declare function canOverride(symbol: JavaSymbol): boolean;",
-            "declare function checkOverridingParameters(symbol: JavaSymbol, type: ClassJavaType): boolean | null;",
-            "",
-            "export function overriddenSymbolFrom(classType: ClassJavaType): JavaSymbol | null {",
-            "    if (classType.isUnknown()) {",
-            "        return unknownMethodSymbol;",
-            "    }",
-            "    let unknownFound = false;",
-            "    const symbols = classType.getSymbol().members().lookup(name);",
-            "    for (const overrideSymbol of symbols) {",
-            "        if (overrideSymbol.isKind(1) && !overrideSymbol.isStatic()) {",
-            "            const methodJavaSymbol = overrideSymbol;",
-            "            if (canOverride(methodJavaSymbol)) {",
-            "                const overriding = checkOverridingParameters(methodJavaSymbol, classType);",
-            "                if (overriding === null) {",
-            "                    if (!unknownFound) {",
-            "                        unknownFound = true;",
-            "                    }",
-            "                } else if (overriding) {",
-            "                    return methodJavaSymbol;",
-            "                }",
-            "            }",
-            "        }",
-            "    }",
-            "    if (unknownFound) {",
-            "        return unknownMethodSymbol;",
-            "    }",
-            "    return null;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "paper-yui-save",
-        fn: "save",
-        expected: 20,
-        source: "Appendix C: the JavaScript example, total 20",
-        code: [
-            'const EVT_ERROR = "error";',
-            'const EVT_SAVE = "save";',
-            "const model = {",
-            "    save(options: Record<string, unknown>, callback: any): any {",
-            "        const self = this;",
-            '        if (typeof options === "function") {',
-            "            callback = options;",
-            "            options = {};",
-            "        }",
-            "        options || (options = {});",
-            "        self._validate(self.toJSON(), function (err) {",
-            "            if (err) {",
-            "                callback && callback.call(null, err);",
-            "                return;",
-            "            }",
-            '            self.sync(self.isNew() ? "create" : "update", options, function (err, response) {',
-            "                const facade: Record<string, unknown> = { options, response };",
-            "                if (err) {",
-            "                    facade.error = err;",
-            '                    facade.src = "save";',
-            "                    self.fire(EVT_ERROR, facade);",
-            "                } else {",
-            "                    if (!self._saveEvent) {",
-            "                        self._saveEvent = self.publish(EVT_SAVE, { preventable: false });",
-            "                    }",
-            "                    if (response) {",
-            "                        const parsed = self._parse(response);",
-            "                        facade.parsed = parsed;",
-            "                        self.setAttrs(parsed, options);",
-            "                    }",
-            "                    self.changed = {};",
-            "                    self.fire(EVT_SAVE, facade);",
-            "                }",
-            "                callback && callback.apply(null, arguments);",
-            "            });",
-            "        });",
-            "        return self;",
-            "    },",
-            "};",
-            "export const saved = model;",
-        ].join("\n"),
-    },
-    {
-        name: "logical-run-mixed",
-        fn: "mixed",
-        expected: 4,
-        source: "Appendix B4: a new sequence starts when the operator changes",
-        code: [
-            "export function mixed(a: boolean, b: boolean, c: boolean, d: boolean, e: boolean, f: boolean): boolean {",
-            "    if (a && b && c || d || e && f) {",
-            "        return true;",
-            "    }",
-            "    return false;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "logical-run-negated",
-        fn: "negated",
-        expected: 3,
-        source: "Appendix B4: a parenthesised sequence is its own run",
-        code: [
-            "export function negated(a: boolean, b: boolean, c: boolean): boolean {",
-            "    if (a && !(b && c)) {",
-            "        return true;",
-            "    }",
-            "    return false;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "else-if-chain",
-        fn: "classify",
-        expected: 3,
-        source: "Appendix B1/B2: else and else-if are hybrid, never nested",
-        code: [
-            "export function classify(value: number): string {",
-            "    if (value < 0) {",
-            '        return "negative";',
-            "    } else if (value === 0) {",
-            '        return "zero";',
-            "    } else {",
-            '        return "positive";',
-            "    }",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "else-with-nested-if",
-        fn: "either",
-        expected: 4,
-        source: "Appendix B2: an else raises the nesting level for its contents",
-        code: [
-            "export function either(a: boolean, b: boolean): number {",
-            "    if (a) {",
-            "        return 1;",
-            "    } else {",
-            "        if (b) {",
-            "            return 2;",
-            "        }",
-            "    }",
-            "    return 0;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "do-while",
-        fn: "tick",
-        expected: 1,
-        source: "Appendix B1: do-while is a loop, one structural increment",
-        code: [
-            "export function tick(limit: number): number {",
-            "    let count = 0;",
-            "    do {",
-            "        count += 1;",
-            "    } while (count < limit);",
-            "    return count;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "catch-with-if",
-        fn: "guard",
-        expected: 3,
-        source: "Appendix B2: catch nests, try and finally never increment",
-        code: [
-            "export function guard(run: () => void, report: (error: unknown) => void): void {",
-            "    try {",
-            "        run();",
-            "    } catch (error) {",
-            "        if (error) {",
-            "            report(error);",
-            "        }",
-            "    } finally {",
-            "        report(null);",
-            "    }",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "nested-ternary",
-        fn: "label",
-        expected: 3,
-        source: "Appendix B2: a ternary nests and raises the level",
-        code: [
-            "export function label(a: boolean, b: boolean): string {",
-            '    return a ? (b ? "both" : "first") : "neither";',
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "recursion-direct",
-        fn: "factorial",
-        expected: 2,
-        source: "Appendix B1: direct recursion is one fundamental increment",
-        code: [
-            "export function factorial(n: number): number {",
-            "    if (n <= 1) {",
-            "        return 1;",
-            "    }",
-            "    return n * factorial(n - 1);",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "recursion-method",
-        fn: "total",
-        expected: 2,
-        source: "Appendix B1: a method calling itself through this recurses",
-        code: [
-            "export class Counter {",
-            "    total(n: number): number {",
-            "        if (n === 0) {",
-            "            return 0;",
-            "        }",
-            "        return n + this.total(n - 1);",
-            "    }",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "nested-function",
-        fn: "outer",
-        expected: 2,
-        source: "Appendix B2: a nested function raises the nesting level",
-        code: [
-            "export function outer(flag: boolean): () => number {",
-            "    const inner = (): number => {",
-            "        if (flag) {",
-            "            return 1;",
-            "        }",
-            "        return 0;",
-            "    };",
-            "    return inner;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "function-in-if",
-        fn: "outer",
-        expected: 4,
-        source: "Appendix B2: flow nesting and function nesting compound",
-        code: [
-            "export function outer(flag: boolean): (() => number) | undefined {",
-            "    if (flag) {",
-            "        const inner = (): number => {",
-            "            if (flag) {",
-            "                return 1;",
-            "            }",
-            "            return 0;",
-            "        };",
-            "        return inner;",
-            "    }",
-            "    return undefined;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "nullish-coalescing",
-        fn: "pick",
-        expected: 1,
-        source: "Paper: null-coalescing is ignored; only the if counts",
-        code: [
-            "export function pick(a: string | null, b: string): string {",
-            "    if (a ?? b) {",
-            "        return a ?? b;",
-            "    }",
-            "    return b;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "optional-chaining",
-        fn: "maybe",
-        expected: 1,
-        source: "Paper: optional chaining is ignored; only the if counts",
-        code: [
-            "export function maybe(user?: { name?: string }): string {",
-            "    if (user?.name?.trim()) {",
-            "        return user.name.trim();",
-            "    }",
-            '    return "";',
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "logical-in-return",
-        fn: "both",
-        expected: 1,
-        source: "Paper: logical runs count in assignments, calls and returns",
-        code: [
-            "export function both(a: boolean, b: boolean): boolean {",
-            "    return a && b;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "labeled-break",
-        fn: "stopAtPositive",
-        expected: 7,
-        source: "Appendix B1: a labelled break is fundamental on top of the loops",
-        code: [
-            "export function stopAtPositive(rows: number[][]): number[] | null {",
-            "    outer: for (const row of rows) {",
-            "        for (const value of row) {",
-            "            if (value > 0) {",
-            "                break outer;",
-            "            }",
-            "        }",
-            "    }",
-            "    return null;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "for-in",
-        fn: "keys",
-        expected: 1,
-        source: "Appendix B1: for-in is a loop, one structural increment",
-        code: [
-            "export function keys(record: Record<string, number>): string[] {",
-            "    const out: string[] = [];",
-            "    for (const key in record) {",
-            "        out.push(key);",
-            "    }",
-            "    return out;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "async-await",
-        fn: "load",
-        expected: 1,
-        source: "Paper: await is not a flow break; only the if counts",
-        code: [
-            "export async function load(flag: boolean): Promise<number> {",
-            "    const value = await Promise.resolve(1);",
-            "    if (flag) {",
-            "        return 1;",
-            "    }",
-            "    return value;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "plain-break",
-        fn: "first",
-        expected: 1,
-        source: "Appendix B1: an early exit or plain break never increments",
-        code: [
-            "export function first(values: number[]): number {",
-            "    for (const value of values) {",
-            "        break;",
-            "    }",
-            "    return 0;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "throw",
-        fn: "assertFlag",
-        expected: 1,
-        source: "Paper: a throw is not a flow-break structure",
-        code: [
-            "export function assertFlag(flag: boolean): void {",
-            "    if (!flag) {",
-            '        throw new Error("flag");',
-            "    }",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "repo-complexity-max-from-env",
-        fn: "complexityMaxFromEnv",
-        expected: 5,
-        source: "runtime/config/eslint.config.mjs: two ifs, one ||, one ternary",
-        code: [
-            "const DEFAULT_COMPLEXITY_MAX = 10;",
-            "",
-            "export function complexityMaxFromEnv(): number | null {",
-            "    const raw = process.env.DEFINED_ESLINT_COMPLEXITY_MAX;",
-            '    if (raw === undefined || raw === "") {',
-            "        return DEFAULT_COMPLEXITY_MAX;",
-            "    }",
-            '    if (raw === "off") {',
-            "        return null;",
-            "    }",
-            "    const parsed = Number.parseInt(raw, 10);",
-            "    return Number.isInteger(parsed) && parsed > 0",
-            "        ? parsed",
-            "        : DEFAULT_COMPLEXITY_MAX;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "repo-optional-boolean",
-        fn: "optionalBoolean",
-        expected: 2,
-        source: "runtime/lib/config.mts: two guard ifs, no nesting",
-        code: [
-            "export function optionalBoolean({ entry, key }: { entry: Record<string, unknown>; key: string }): boolean | undefined {",
-            "    const value = entry[key];",
-            "    if (value === undefined) {",
-            "        return undefined;",
-            "    }",
-            '    if (typeof value !== "boolean") {',
-            '        throw new TypeError(`"${key}" must be a boolean`);',
-            "    }",
-            "    return value;",
-            "}",
-        ].join("\n"),
-    },
-    {
-        name: "repo-require-jsdoc",
-        fn: "requireJsdocFromEnv",
-        expected: 1,
-        source: "runtime/config/eslint.config.mjs: one comparison",
-        code: [
-            "export function requireJsdocFromEnv(): boolean {",
-            '    return process.env.DEFINED_ESLINT_REQUIRE_JSDOC !== "off";',
-            "}",
-        ].join("\n"),
-    },
+};
+export const saved = model;`,
+    ],
+    [
+        "logical-run-mixed",
+        "mixed",
+        4,
+        "Appendix B4: a new sequence starts when the operator changes",
+        `export function mixed(a: boolean, b: boolean, c: boolean, d: boolean, e: boolean, f: boolean): boolean {
+    if (a && b && c || d || e && f) {
+        return true;
+    }
+    return false;
+}`,
+    ],
+    [
+        "logical-run-negated",
+        "negated",
+        3,
+        "Appendix B4: a parenthesised sequence is its own run",
+        `export function negated(a: boolean, b: boolean, c: boolean): boolean {
+    if (a && !(b && c)) {
+        return true;
+    }
+    return false;
+}`,
+    ],
+    [
+        "else-if-chain",
+        "classify",
+        3,
+        "Appendix B1/B2: else and else-if are hybrid, never nested",
+        `export function classify(value: number): string {
+    if (value < 0) {
+        return "negative";
+    } else if (value === 0) {
+        return "zero";
+    } else {
+        return "positive";
+    }
+}`,
+    ],
+    [
+        "else-with-nested-if",
+        "either",
+        4,
+        "Appendix B2: an else raises the nesting level for its contents",
+        `export function either(a: boolean, b: boolean): number {
+    if (a) {
+        return 1;
+    } else {
+        if (b) {
+            return 2;
+        }
+    }
+    return 0;
+}`,
+    ],
+    [
+        "do-while",
+        "tick",
+        1,
+        "Appendix B1: do-while is a loop, one structural increment",
+        `export function tick(limit: number): number {
+    let count = 0;
+    do {
+        count += 1;
+    } while (count < limit);
+    return count;
+}`,
+    ],
+    [
+        "catch-with-if",
+        "guard",
+        3,
+        "Appendix B2: catch nests, try and finally never increment",
+        `export function guard(run: () => void, report: (error: unknown) => void): void {
+    try {
+        run();
+    } catch (error) {
+        if (error) {
+            report(error);
+        }
+    } finally {
+        report(null);
+    }
+}`,
+    ],
+    [
+        "nested-ternary",
+        "label",
+        3,
+        "Appendix B2: a ternary nests and raises the level",
+        `export function label(a: boolean, b: boolean): string {
+    return a ? (b ? "both" : "first") : "neither";
+}`,
+    ],
+    [
+        "recursion-direct",
+        "factorial",
+        2,
+        "Appendix B1: direct recursion is one fundamental increment",
+        `export function factorial(n: number): number {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}`,
+    ],
+    [
+        "recursion-method",
+        "total",
+        2,
+        "Appendix B1: a method calling itself through this recurses",
+        `export class Counter {
+    total(n: number): number {
+        if (n === 0) {
+            return 0;
+        }
+        return n + this.total(n - 1);
+    }
+}`,
+    ],
+    [
+        "nested-function",
+        "outer",
+        2,
+        "Appendix B2: a nested function raises the nesting level",
+        `export function outer(flag: boolean): () => number {
+    const inner = (): number => {
+        if (flag) {
+            return 1;
+        }
+        return 0;
+    };
+    return inner;
+}`,
+    ],
+    [
+        "function-in-if",
+        "outer",
+        4,
+        "Appendix B2: flow nesting and function nesting compound",
+        `export function outer(flag: boolean): (() => number) | undefined {
+    if (flag) {
+        const inner = (): number => {
+            if (flag) {
+                return 1;
+            }
+            return 0;
+        };
+        return inner;
+    }
+    return undefined;
+}`,
+    ],
+    [
+        "nullish-coalescing",
+        "pick",
+        1,
+        "Paper: null-coalescing is ignored; only the if counts",
+        `export function pick(a: string | null, b: string): string {
+    if (a ?? b) {
+        return a ?? b;
+    }
+    return b;
+}`,
+    ],
+    [
+        "optional-chaining",
+        "maybe",
+        1,
+        "Paper: optional chaining is ignored; only the if counts",
+        `export function maybe(user?: { name?: string }): string {
+    if (user?.name?.trim()) {
+        return user.name.trim();
+    }
+    return "";
+}`,
+    ],
+    [
+        "logical-in-return",
+        "both",
+        1,
+        "Paper: logical runs count in assignments, calls and returns",
+        `export function both(a: boolean, b: boolean): boolean {
+    return a && b;
+}`,
+    ],
+    [
+        "labeled-break",
+        "stopAtPositive",
+        7,
+        "Appendix B1: a labelled break is fundamental on top of the loops",
+        `export function stopAtPositive(rows: number[][]): number[] | null {
+    outer: for (const row of rows) {
+        for (const value of row) {
+            if (value > 0) {
+                break outer;
+            }
+        }
+    }
+    return null;
+}`,
+    ],
+    [
+        "for-in",
+        "keys",
+        1,
+        "Appendix B1: for-in is a loop, one structural increment",
+        `export function keys(record: Record<string, number>): string[] {
+    const out: string[] = [];
+    for (const key in record) {
+        out.push(key);
+    }
+    return out;
+}`,
+    ],
+    [
+        "async-await",
+        "load",
+        1,
+        "Paper: await is not a flow break; only the if counts",
+        `export async function load(flag: boolean): Promise<number> {
+    const value = await Promise.resolve(1);
+    if (flag) {
+        return 1;
+    }
+    return value;
+}`,
+    ],
+    [
+        "plain-break",
+        "first",
+        1,
+        "Appendix B1: an early exit or plain break never increments",
+        `export function first(values: number[]): number {
+    for (const value of values) {
+        break;
+    }
+    return 0;
+}`,
+    ],
+    [
+        "throw",
+        "assertFlag",
+        1,
+        "Paper: a throw is not a flow-break structure",
+        `export function assertFlag(flag: boolean): void {
+    if (!flag) {
+        throw new Error("flag");
+    }
+}`,
+    ],
+    [
+        "repo-complexity-max-from-env",
+        "complexityMaxFromEnv",
+        5,
+        "runtime/config/eslint.config.mjs: two ifs, one ||, one ternary",
+        `const DEFAULT_COMPLEXITY_MAX = 10;
+
+export function complexityMaxFromEnv(): number | null {
+    const raw = process.env.DEFINED_ESLINT_COMPLEXITY_MAX;
+    if (raw === undefined || raw === "") {
+        return DEFAULT_COMPLEXITY_MAX;
+    }
+    if (raw === "off") {
+        return null;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isInteger(parsed) && parsed > 0
+        ? parsed
+        : DEFAULT_COMPLEXITY_MAX;
+}`,
+    ],
+    [
+        "repo-optional-boolean",
+        "optionalBoolean",
+        2,
+        "runtime/lib/config.mts: two guard ifs, no nesting",
+        `export function optionalBoolean({ entry, key }: { entry: Record<string, unknown>; key: string }): boolean | undefined {
+    const value = entry[key];
+    if (value === undefined) {
+        return undefined;
+    }
+    if (typeof value !== "boolean") {
+        throw new TypeError(\`"\${key}" must be a boolean\`);
+    }
+    return value;
+}`,
+    ],
+    [
+        "repo-require-jsdoc",
+        "requireJsdocFromEnv",
+        1,
+        "runtime/config/eslint.config.mjs: one comparison",
+        `export function requireJsdocFromEnv(): boolean {
+    return process.env.DEFINED_ESLINT_REQUIRE_JSDOC !== "off";
+}`,
+    ],
 ];
 
 /** Every corpus row: the generated nesting matrix first, then the hand table. */
 export const COGNITIVE_CORPUS: CognitiveCase[] = [
     ...generatedCases(),
-    ...HAND_CASES,
+    ...HAND_CASES.map(([name, fn, expected, source, code]) => ({
+        name,
+        fn,
+        expected,
+        source,
+        code,
+    })),
 ];

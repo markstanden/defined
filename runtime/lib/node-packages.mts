@@ -455,7 +455,11 @@ export async function restoreNodePackages({
     let restored = 0;
     let reused = 0;
 
-    for (const pkg of packages) {
+    // Serial by construction: each install writes a shared node_modules tree,
+    // so parallel restores would race. The reducer keeps that order without an
+    // awaited loop body (Sonar S9382).
+    await packages.reduce<Promise<void>>(async (previous, pkg) => {
+        await previous;
         const outcome = await restorePackage({
             pkg,
             trackedFiles,
@@ -467,7 +471,7 @@ export async function restoreNodePackages({
             copyFn,
         });
         if (outcome === null) {
-            continue;
+            return;
         }
         if (outcome.failure !== undefined) {
             failures.push(outcome.failure);
@@ -478,7 +482,7 @@ export async function restoreNodePackages({
         if (outcome.verdict === "restored") {
             restored += 1;
         }
-    }
+    }, Promise.resolve());
 
     return { failures, restored, reused };
 }

@@ -736,23 +736,8 @@ function launchOne({
     return true;
 }
 
-/**
- * Launch every ready pending step within the bound, blocking a dependent whose
- * prerequisite did not pass. Returns true when it changed any state, so the
- * caller can tell progress from a stuck schedule.
- */
-function launchReady({
-    steps,
-    pending,
-    running,
-    present,
-    done,
-    bound,
-    signal,
-    start,
-    finish,
-    free,
-}: {
+/** The schedule's inputs: the steps to offer and the hooks that mutate state. */
+interface ScheduleInput {
     steps: readonly Step[];
     pending: Set<string>;
     running: ReadonlyMap<string, Promise<void>>;
@@ -763,23 +748,26 @@ function launchReady({
     start: (step: Step) => void;
     finish: (step: Step, result: StepResult) => void;
     free: (step: Step) => boolean;
-}): boolean {
+}
+
+/**
+ * Launch every ready pending step within the bound, blocking a dependent whose
+ * prerequisite did not pass. Returns true when it changed any state, so the
+ * caller can tell progress from a stuck schedule.
+ */
+function launchReady({
+    steps,
+    running,
+    bound,
+    signal,
+    ...hooks
+}: ScheduleInput): boolean {
     let progressed = false;
     for (const step of steps) {
         if (running.size >= bound || signal?.aborted === true) {
             break;
         }
-        if (
-            launchOne({
-                step,
-                pending,
-                present,
-                done,
-                free,
-                start,
-                finish,
-            })
-        ) {
+        if (launchOne({ step, ...hooks })) {
             progressed = true;
         }
     }
@@ -838,50 +826,18 @@ function hasFreeResources(held: Map<string, number>, step: Step): boolean {
  * One scheduling turn: launch what is ready, then wait for one running step,
  * or drain the schedule when it is cancelled or stuck.
  */
-async function advanceSchedule({
-    steps,
-    pending,
-    running,
-    present,
-    done,
-    bound,
-    signal,
-    start,
-    finish,
-    free,
-}: {
-    steps: readonly Step[];
-    pending: Set<string>;
-    running: ReadonlyMap<string, Promise<void>>;
-    present: ReadonlySet<string>;
-    done: ReadonlyMap<string, StepResult>;
-    bound: number;
-    signal?: AbortSignal;
-    start: (step: Step) => void;
-    finish: (step: Step, result: StepResult) => void;
-    free: (step: Step) => boolean;
-}): Promise<boolean> {
-    const progressed = launchReady({
-        steps,
-        pending,
-        running,
-        present,
-        done,
-        bound,
-        signal,
-        start,
-        finish,
-        free,
-    });
+async function advanceSchedule(input: ScheduleInput): Promise<boolean> {
+    const { running, signal } = input;
+    const progressed = launchReady(input);
     if (running.size > 0) {
         await Promise.race(running.values());
         return true;
     }
     if (signal?.aborted === true) {
         drainPending({
-            steps,
-            pending,
-            finish,
+            steps: input.steps,
+            pending: input.pending,
+            finish: input.finish,
             makeResult: (step) =>
                 errored({ message: `${step.id}: cancelled before start` }),
         });
@@ -893,9 +849,9 @@ async function advanceSchedule({
     // Nothing runnable and nothing in flight: a dependency cycle or an
     // unsatisfiable schedule. Fail safe rather than spin forever.
     drainPending({
-        steps,
-        pending,
-        finish,
+        steps: input.steps,
+        pending: input.pending,
+        finish: input.finish,
         makeResult: (step) =>
             errored({
                 message: `${step.id}: cannot be scheduled (unresolved prerequisite)`,
