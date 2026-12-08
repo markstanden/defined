@@ -82,17 +82,21 @@ declared effect, and nothing else. When a module needs an effect to compute
 something, move the read to an adapter and pass the value in — the same remedy
 `defined/pure-module` gives.
 
-- **Vocabulary.** `clock` (`Date()`, `new Date()`, `Date.now`), `timer`
-  (`setTimeout`/`setInterval`/`setImmediate`), `random` (`Math.random`),
-  `console`, `env` (`process.env`, `node:os`), `process` (any other
-  `process.*`), `fetch`, `fs` (`node:fs`, `node:fs/promises`, any subpath),
-  `subprocess` (`node:child_process`), `network` (`node:http`, `https`,
-  `http2`, `net`, `dns`, `tls`, `dgram`).
-- **Deterministic built-ins are not effects.** `node:path`, `node:url`,
-  `node:crypto` and every other built-in outside that list need no
-  declaration. This is the difference from `defined/pure-module`, which bans
-  every built-in because its contract is dependency purity, not effect
-  purity.
+- **Vocabulary.** `clock` (`Date()`, `new Date()`, `Date.now`,
+  `performance.now`, `node:perf_hooks`), `timer`
+  (`setTimeout`/`setInterval`/`setImmediate`, `node:timers`), `random`
+  (`Math.random`, `crypto.randomUUID` and the other `crypto.random*` members),
+  `console` (`console.*`, `node:console`), `env` (`process.env`, `node:os`),
+  `process` (any other `process.*`, `node:process`), `fetch`,
+  `fs` (`node:fs`, `node:fs/promises`, `node:sqlite`, any subpath),
+  `subprocess` (`node:child_process`, `node:worker_threads`, `node:cluster`),
+  `network` (`node:http`, `https`, `http2`, `net`, `dns`, `tls`, `dgram`).
+- **An unlisted built-in is treated as deterministic.** `node:path`,
+  `node:url`, `node:crypto`, `node:util`, `node:assert` and the rest need no
+  declaration. That is the gate's default, not a proof about every module: the
+  table is the contract, and one that gains an effect upstream is a table
+  update. This is the difference from `defined/pure-module`, which bans every
+  built-in because its contract is dependency purity, not effect purity.
 - **A scope file with no `allow` entry is a pure-by-default participant.** Its
   effect use is a finding, and the message names the config key to add.
 - **Test files are exempt**, like the house ESLint floor: a test drives the
@@ -107,8 +111,9 @@ something, move the read to an adapter and pass the value in — the same remedy
   every other content step.
 
 Limits: detection is by named form. An alias (`const p = process`), a computed
-specifier (`import(name)`), an effect reached through a helper, and
-`crypto.randomBytes` are unread. Grouping is deliberately coarse within a
+specifier (`import(name)`), an effect reached through a helper, a random member
+imported from `node:crypto` (`randomUUID`), and `require` bound by
+`createRequire` are unread. Grouping is deliberately coarse within a
 category — `process.cwd()` and `process.kill()` are both `process*` — so the
 declaration states the capability, not every call site.
 

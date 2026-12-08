@@ -526,13 +526,16 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     `effects` is the thin-wrapper check: `scope` is the code the rule is about,
     and `allow` names the adapter that owns each effect — an unlisted file
     inside the scope may use none. Capabilities are `clock`, `timer`, `random`,
-    `console`, `env`, `process`, `fetch`, `fs`, `subprocess` and `network`;
-    deterministic built-ins (`node:path`, `node:url`, `node:crypto`) are never
-    effects, test files are exempt, and a declaration the file never exercises
-    is itself a finding. A declared frontier widens a whole-repository run to
-    every file it covers, because "no file outside a declaration uses this" is
-    the contract. Adopting it on an existing repo is an effect inventory, so
-    start with the directories where the discipline matters and grow outward.
+    `console`, `env`, `process`, `fetch`, `fs`, `subprocess` and `network`, and
+    each is recognised whether it arrives as an ambient global or as its
+    built-in module (`node:timers`, `node:console`, `node:process`,
+    `node:perf_hooks`, `node:sqlite`, `node:worker_threads`). Any other built-in
+    is treated as deterministic and needs no declaration; test files are
+    exempt, and a declaration the file never exercises is itself a finding. A
+    declared frontier widens a whole-repository run to every file it covers,
+    because "no file outside a declaration uses this" is the contract. Adopting
+    it on an existing repo is an effect inventory, so start with the
+    directories where the discipline matters and grow outward.
 
     `boundaries` states dependency direction: a file matching `from` may not
     import one matching `deny`. Both lists are selector globs resolved against

@@ -27,12 +27,23 @@ const AMBIENT_GLOBALS = new Set([
     "process",
     "console",
     "fetch",
+    "performance",
     "setTimeout",
     "setInterval",
     "setImmediate",
 ]);
 
 const TIMERS = new Set(["setTimeout", "setInterval", "setImmediate"]);
+
+/** The random members of the ambient `crypto` global; the rest is a digest. */
+const RANDOM_MEMBERS = new Set([
+    "getRandomValues",
+    "randomBytes",
+    "randomFill",
+    "randomFillSync",
+    "randomInt",
+    "randomUUID",
+]);
 
 const POLICY_OPTIONS = [
     {
@@ -96,17 +107,29 @@ export function isBuiltinSpecifier(specifier) {
     return specifier.startsWith("node:") || isBuiltin(specifier);
 }
 
-// The built-ins that reach outside the process. Everything else the runtime
-// ships (`path`, `url`, `crypto`, `util`, …) is deterministic and never an
-// effect, so the adapter contract allows it without a declaration.
-const NETWORK_MODULES = new Set([
-    "dgram",
-    "dns",
-    "http",
-    "http2",
-    "https",
-    "net",
-    "tls",
+// The built-ins that reach outside the process, keyed by first path segment.
+// Every other built-in the runtime ships (`path`, `url`, `util`, `assert`, …)
+// is deterministic here and needs no declaration: that is the documented
+// default, not a proof about every built-in. A module that gains an effect
+// upstream is a table update in the gate.
+const EFFECT_BUILTINS = new Map([
+    ["child_process", "subprocess"],
+    ["cluster", "subprocess"],
+    ["console", "console"],
+    ["dgram", "network"],
+    ["dns", "network"],
+    ["fs", "fs"],
+    ["http", "network"],
+    ["http2", "network"],
+    ["https", "network"],
+    ["net", "network"],
+    ["os", "env"],
+    ["perf_hooks", "clock"],
+    ["process", "process"],
+    ["sqlite", "fs"],
+    ["timers", "timer"],
+    ["tls", "network"],
+    ["worker_threads", "subprocess"],
 ]);
 
 /**
@@ -114,7 +137,8 @@ const NETWORK_MODULES = new Set([
  * module is deterministic (or not a built-in at all).
  *
  * `fs/promises` and any other subpath resolve by their first segment, so a
- * new `fs` entry point is classified without a table change.
+ * new entry point to a known effect family is classified without a table
+ * change.
  */
 export function builtinEffect(specifier) {
     if (!isBuiltinSpecifier(specifier)) {
@@ -123,20 +147,7 @@ export function builtinEffect(specifier) {
     const name = specifier.startsWith("node:")
         ? specifier.slice("node:".length)
         : specifier;
-    const base = name.split("/")[0];
-    if (base === "fs") {
-        return "fs";
-    }
-    if (base === "child_process") {
-        return "subprocess";
-    }
-    if (NETWORK_MODULES.has(base)) {
-        return "network";
-    }
-    if (base === "os") {
-        return "env";
-    }
-    return null;
+    return EFFECT_BUILTINS.get(name.split("/")[0]) ?? null;
 }
 
 /**
@@ -157,6 +168,12 @@ export function ambientEffect(name, keys) {
     }
     if (TIMERS.has(name)) {
         return "timer";
+    }
+    if (name === "performance") {
+        return "clock";
+    }
+    if (name === "crypto") {
+        return RANDOM_MEMBERS.has(keys[0]) ? "random" : null;
     }
     return null;
 }

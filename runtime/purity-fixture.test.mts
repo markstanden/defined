@@ -695,6 +695,7 @@ const EFFECT_FILES: Record<string, string> = {
                     allow: {
                         "lib/proc.mts": ["subprocess"],
                         "lib/clock.mts": ["clock"],
+                        "lib/waits.mts": ["timer"],
                         "lib/dead.mts": ["random"],
                     },
                 },
@@ -720,6 +721,28 @@ const EFFECT_FILES: Record<string, string> = {
     "lib/reads-fs.mts": [
         'import { readFile } from "node:fs/promises";',
         "export const read = readFile;",
+        "",
+    ].join("\n"),
+    "lib/waits.mts": [
+        'import { setTimeout as sleep } from "node:timers/promises";',
+        "export const wait = (ms: number): Promise<void> => sleep(ms);",
+        "",
+    ].join("\n"),
+    "lib/imports-timer.mts": [
+        'import { setTimeout as sleep } from "node:timers/promises";',
+        "export const wait = (ms: number): Promise<void> => sleep(ms);",
+        "",
+    ].join("\n"),
+    "lib/reads-clock.mts": [
+        "export function stamp(): number {",
+        "    return performance.now();",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/reads-random.mts": [
+        "export function id(): string {",
+        "    return crypto.randomUUID();",
+        "}",
         "",
     ].join("\n"),
     "lib/reads-env.mts": [
@@ -775,6 +798,19 @@ test(
             // built-in needs no declaration.
             assert.deepEqual(byFile("lib/proc.mts"), []);
             assert.deepEqual(byFile("lib/clock.mts"), []);
+            assert.deepEqual(byFile("lib/waits.mts"), []);
+
+            // An imported effect built-in is the same capability as the global:
+            // an undeclared one reports, so a declaration is never dead policy.
+            const timer = byFile("lib/imports-timer.mts");
+            assert.equal(timer.length, 1);
+            assert.match(timer[0]?.message ?? "", /"timer"/u);
+            const clock = byFile("lib/reads-clock.mts");
+            assert.equal(clock.length, 1);
+            assert.match(clock[0]?.message ?? "", /"clock"/u);
+            const random = byFile("lib/reads-random.mts");
+            assert.equal(random.length, 1);
+            assert.match(random[0]?.message ?? "", /"random"/u);
 
             // An undeclared effect is reported once, naming the config key.
             const fs = byFile("lib/reads-fs.mts");

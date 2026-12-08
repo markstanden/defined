@@ -53,7 +53,7 @@
                 "runtime/lib/node-packages.mts": ["fs", "env"],
                 "runtime/lib/property-seed.mts": ["env", "random", "console"],
                 "runtime/lib/scratch.mts": ["fs", "env"],
-                "runtime/lib/timings.mts": ["process"]
+                "runtime/lib/timings.mts": ["process", "clock"]
             }
         },
         "boundaries": [
