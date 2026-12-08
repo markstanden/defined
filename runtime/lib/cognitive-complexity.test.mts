@@ -1,0 +1,485 @@
+// Tests for standards/cognitive-complexity.mjs: the published metric on
+// hand-built AST shapes. The real-parser fidelity lives in the corpus fixture
+// (runtime/cognitive-fixture.test.mts); these cases pin each rule of the paper
+// so a divergence names the construct at fault.
+// Run: node --test runtime/lib/cognitive-complexity.test.mts
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { cognitiveComplexities } from "../../standards/cognitive-complexity.mjs";
+
+interface Node {
+    type: string;
+    [key: string]: unknown;
+}
+
+const ident = (name: string): Node => ({ type: "Identifier", name });
+const literal = (value: unknown): Node => ({ type: "Literal", value });
+const block = (...body: Node[]): Node => ({ type: "BlockStatement", body });
+const expr = (expression: Node): Node => ({
+    type: "ExpressionStatement",
+    expression,
+});
+const ret = (argument: Node | null = null): Node => ({
+    type: "ReturnStatement",
+    argument,
+});
+const call = (callee: Node, args: Node[] = []): Node => ({
+    type: "CallExpression",
+    callee,
+    arguments: args,
+    optional: false,
+});
+const member = (object: Node, property: Node, computed = false): Node => ({
+    type: "MemberExpression",
+    object,
+    property,
+    computed,
+    optional: false,
+});
+const logical = (operator: string, left: Node, right: Node): Node => ({
+    type: "LogicalExpression",
+    operator,
+    left,
+    right,
+});
+const ternary = (test: Node, consequent: Node, alternate: Node): Node => ({
+    type: "ConditionalExpression",
+    test,
+    consequent,
+    alternate,
+});
+const ifStmt = (
+    test: Node,
+    consequent: Node,
+    alternate: Node | null = null,
+): Node => ({ type: "IfStatement", test, consequent, alternate });
+const fnDecl = (name: string, body: Node): Node => ({
+    type: "FunctionDeclaration",
+    id: ident(name),
+    params: [],
+    body,
+    generator: false,
+    async: false,
+});
+const program = (...body: Node[]): Node => ({
+    type: "Program",
+    body,
+    sourceType: "module",
+});
+const arrow = (body: Node): Node => ({
+    type: "ArrowFunctionExpression",
+    id: null,
+    params: [],
+    body,
+    expression: false,
+    async: false,
+});
+const declare = (name: string, init: Node): Node => ({
+    type: "VariableDeclaration",
+    kind: "const",
+    declarations: [{ type: "VariableDeclarator", id: ident(name), init }],
+});
+
+/** The score attributed to the named function in a one-function program. */
+function scoreOf(fn: Node, name: string): number | undefined {
+    return cognitiveComplexities(program(fn)).find(
+        (entry) => entry.name === name,
+    )?.score;
+}
+
+test("a function with linear flow scores zero", () => {
+    // Arrange
+    const fn = fnDecl("plain", block(ret(literal(1))));
+
+    // Act
+    const actual = scoreOf(fn, "plain");
+
+    // Assert
+    assert.equal(actual, 0);
+});
+
+// Why use assertion-in-loop here: the table is one behaviour — the paper's
+// increment and nesting rules — and the row label names the construct at fault.
+test("each structural, hybrid and fundamental increment follows the paper", () => {
+    // Arrange — one function per row, all at top level unless the label nests.
+    const rows: Array<[string, Node, number]> = [
+        ["if", block(ifStmt(ident("a"), block(ret()))), 1],
+        [
+            "if nested in if",
+            block(ifStmt(ident("a"), block(ifStmt(ident("b"), block())))),
+            3,
+        ],
+        ["if with else", block(ifStmt(ident("a"), block(), block())), 2],
+        [
+            "if / else if / else",
+            block(
+                ifStmt(
+                    ident("a"),
+                    block(),
+                    ifStmt(ident("b"), block(), block()),
+                ),
+            ),
+            3,
+        ],
+        [
+            "four nested ifs",
+            block(
+                ifStmt(
+                    ident("a"),
+                    block(
+                        ifStmt(
+                            ident("b"),
+                            block(
+                                ifStmt(
+                                    ident("c"),
+                                    block(ifStmt(ident("d"), block())),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            10,
+        ],
+        [
+            "ternary",
+            block(expr(ternary(ident("a"), literal(1), literal(2)))),
+            1,
+        ],
+        [
+            "nested ternary",
+            block(
+                expr(
+                    ternary(
+                        ident("a"),
+                        ternary(ident("b"), literal(1), literal(2)),
+                        literal(3),
+                    ),
+                ),
+            ),
+            3,
+        ],
+        [
+            "switch with three cases",
+            block({
+                type: "SwitchStatement",
+                discriminant: ident("a"),
+                cases: [
+                    {
+                        type: "SwitchCase",
+                        test: literal(1),
+                        consequent: [ret()],
+                    },
+                    {
+                        type: "SwitchCase",
+                        test: literal(2),
+                        consequent: [ret()],
+                    },
+                    { type: "SwitchCase", test: null, consequent: [ret()] },
+                ],
+            }),
+            1,
+        ],
+        [
+            "while nested in for",
+            block({
+                type: "ForStatement",
+                init: null,
+                test: null,
+                update: null,
+                body: {
+                    type: "WhileStatement",
+                    test: ident("a"),
+                    body: block(),
+                },
+            }),
+            3,
+        ],
+        [
+            "do while",
+            block({
+                type: "DoWhileStatement",
+                test: ident("a"),
+                body: block(),
+            }),
+            1,
+        ],
+        [
+            "catch",
+            block({
+                type: "TryStatement",
+                block: block(),
+                handler: {
+                    type: "CatchClause",
+                    param: ident("error"),
+                    body: block(),
+                },
+                finalizer: block(),
+            }),
+            1,
+        ],
+        [
+            "if nested in catch",
+            block({
+                type: "TryStatement",
+                block: block(),
+                handler: {
+                    type: "CatchClause",
+                    param: ident("error"),
+                    body: block(ifStmt(ident("a"), block())),
+                },
+                finalizer: null,
+            }),
+            3,
+        ],
+        [
+            "unlabeled break",
+            block({
+                type: "WhileStatement",
+                test: ident("a"),
+                body: block({ type: "BreakStatement", label: null }),
+            }),
+            1,
+        ],
+        [
+            "labeled continue",
+            block({
+                type: "ForStatement",
+                init: null,
+                test: null,
+                update: null,
+                body: block({
+                    type: "ContinueStatement",
+                    label: ident("outer"),
+                }),
+            }),
+            2,
+        ],
+        [
+            "same-operator logical run",
+            block(
+                ifStmt(
+                    logical(
+                        "&&",
+                        logical("&&", ident("a"), ident("b")),
+                        ident("c"),
+                    ),
+                    block(),
+                ),
+            ),
+            2,
+        ],
+        [
+            "mixed logical operators",
+            block(
+                ifStmt(
+                    logical(
+                        "||",
+                        logical("&&", ident("a"), ident("b")),
+                        ident("c"),
+                    ),
+                    block(),
+                ),
+            ),
+            3,
+        ],
+        [
+            "parenthesised logical run is its own sequence",
+            block(
+                ifStmt(
+                    logical(
+                        "&&",
+                        ident("a"),
+                        logical("||", ident("b"), ident("c")),
+                    ),
+                    block(),
+                ),
+            ),
+            3,
+        ],
+        [
+            "nullish coalescing is ignored",
+            block(ifStmt(logical("??", ident("a"), ident("b")), block())),
+            1,
+        ],
+        [
+            "optional chaining is ignored",
+            block(
+                ifStmt(
+                    { ...member(ident("a"), ident("b")), optional: true },
+                    block(),
+                ),
+            ),
+            1,
+        ],
+        [
+            "if inside else block",
+            block(
+                ifStmt(ident("a"), block(), block(ifStmt(ident("b"), block()))),
+            ),
+            4,
+        ],
+        [
+            "if inside a switch case",
+            block({
+                type: "SwitchStatement",
+                discriminant: ident("a"),
+                cases: [
+                    {
+                        type: "SwitchCase",
+                        test: literal(1),
+                        consequent: [ifStmt(ident("b"), block())],
+                    },
+                ],
+            }),
+            3,
+        ],
+    ];
+
+    for (const [label, body, expected] of rows) {
+        // Act
+        const actual = scoreOf(fnDecl("subject", body), "subject");
+
+        // Assert
+        assert.equal(actual, expected, label);
+    }
+});
+
+test("a logical run counts in a return and in an ordinary expression", () => {
+    // Arrange
+    const fn = fnDecl(
+        "subject",
+        block(
+            ret(logical("&&", ident("a"), ident("b"))),
+            expr(logical("||", ident("c"), ident("d"))),
+        ),
+    );
+
+    // Act
+    const actual = scoreOf(fn, "subject");
+
+    // Assert
+    assert.equal(actual, 2);
+});
+
+test("direct recursion is one fundamental increment", () => {
+    // Arrange
+    const fn = fnDecl(
+        "walk",
+        block(ifStmt(ident("a"), block(ret(call(ident("walk")))))),
+    );
+
+    // Act
+    const actual = scoreOf(fn, "walk");
+
+    // Assert
+    assert.equal(actual, 2);
+});
+
+test("a method calling itself through this is recursion", () => {
+    // Arrange
+    const method = {
+        type: "MethodDefinition",
+        key: ident("walk"),
+        value: {
+            type: "FunctionExpression",
+            id: null,
+            params: [],
+            body: block(
+                ret(call(member({ type: "ThisExpression" }, ident("walk")))),
+            ),
+            generator: false,
+            async: false,
+        },
+        kind: "method",
+        computed: false,
+        static: false,
+    };
+
+    // Act
+    const actual = cognitiveComplexities(
+        program({
+            type: "ClassDeclaration",
+            id: ident("C"),
+            body: { type: "ClassBody", body: [method] },
+        }),
+    ).find((entry) => entry.name === "walk")?.score;
+
+    // Assert
+    assert.equal(actual, 1);
+});
+
+test("a lambda joins the enclosing unit and raises its nesting level", () => {
+    // Arrange
+    const outer = fnDecl(
+        "outer",
+        block(declare("inner", arrow(block(ifStmt(ident("b"), block()))))),
+    );
+
+    // Act
+    const scores = cognitiveComplexities(program(outer));
+
+    // Assert
+    assert.deepEqual(
+        scores.map(({ name, score }) => [name, score]),
+        [["outer", 2]],
+    );
+});
+
+test("a function declaration nested in a unit is its own unit", () => {
+    // Arrange
+    const inner = fnDecl("inner", block(ifStmt(ident("b"), block())));
+    const outer = fnDecl("outer", block(inner));
+
+    // Act
+    const scores = cognitiveComplexities(program(outer));
+
+    // Assert
+    assert.deepEqual(
+        scores.map(({ name, score }) => [name, score]),
+        [
+            ["inner", 2],
+            ["outer", 0],
+        ],
+    );
+});
+
+test("a top-level function expression is a unit of its own", () => {
+    // Arrange
+    const subject = arrow(block(ifStmt(ident("a"), block())));
+
+    // Act
+    const scores = cognitiveComplexities(program(declare("subject", subject)));
+
+    // Assert
+    assert.deepEqual(
+        scores.map(({ name, score }) => [name, score]),
+        [["subject", 1]],
+    );
+});
+
+test("flow nesting and lambda nesting compound", () => {
+    // Arrange
+    const outer = fnDecl(
+        "outer",
+        block(
+            ifStmt(
+                ident("a"),
+                block(
+                    declare("inner", arrow(block(ifStmt(ident("b"), block())))),
+                ),
+            ),
+        ),
+    );
+
+    // Act
+    const scores = cognitiveComplexities(program(outer));
+
+    // Assert
+    assert.deepEqual(
+        scores.map(({ name, score }) => [name, score]),
+        [["outer", 4]],
+    );
+});
