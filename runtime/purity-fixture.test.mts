@@ -896,6 +896,21 @@ const BOUNDARY_FILES: Record<string, string> = {
         "export const keep = loaded;",
         "",
     ].join("\n"),
+    "lib/core/emitted.mts": [
+        'import { read } from "../infra/store.mjs";',
+        "export const value = read;",
+        "",
+    ].join("\n"),
+    "lib/core/directory.mts": [
+        'import { read } from "../infra";',
+        "export const value = read;",
+        "",
+    ].join("\n"),
+    "lib/core/equals.cts": [
+        'import store = require("../infra/store.cts");',
+        "export const value = store.read;",
+        "",
+    ].join("\n"),
     "lib/core/clean.mts": [
         'import { helper } from "./helper.mts";',
         "export const value = helper();",
@@ -909,6 +924,12 @@ const BOUNDARY_FILES: Record<string, string> = {
     ].join("\n"),
     "lib/infra/store.mts": [
         "export function read() {",
+        "    return 1;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/infra/store.cts": [
+        "export function read(): number {",
         "    return 1;",
         "}",
         "",
@@ -945,6 +966,18 @@ test(
 
             // A literal dynamic import is a dependency edge too.
             assert.equal(byFile("lib/core/dynamic.mts").length, 1);
+            // The compiled spelling names the same source module.
+            const emitted = byFile("lib/core/emitted.mts");
+            assert.equal(emitted.length, 1);
+            assert.match(emitted[0]?.message ?? "", /lib\/infra\/store\.mts/u);
+            // A directory import reaches a denied file through its index.
+            const directory = byFile("lib/core/directory.mts");
+            assert.equal(directory.length, 1);
+            assert.match(directory[0]?.message ?? "", /directory "lib\/infra"/u);
+            // A runtime import-equals loader is a dependency edge as well.
+            const equals = byFile("lib/core/equals.cts");
+            assert.equal(equals.length, 1);
+            assert.match(equals[0]?.message ?? "", /lib\/infra\/store\.cts/u);
             // Erased types and a sibling import cross freely.
             assert.deepEqual(byFile("lib/core/typed.mts"), []);
             assert.deepEqual(byFile("lib/core/clean.mts"), []);

@@ -10,6 +10,7 @@ import { test } from "node:test";
 
 import {
     ambientEffect,
+    boundaryTargets,
     builtinEffect,
     isBuiltinSpecifier,
     isTypeOnlyExportAll,
@@ -271,4 +272,45 @@ test("ambientEffect names the capability a global exercises", () => {
         actual,
         cases.map(([, , expected]) => expected),
     );
+});
+
+test("boundaryTargets resolves relative edges, compiled spellings and directories", () => {
+    // Arrange
+    const file = "lib/core/use.mts";
+    const cases: Array<[string, { base: string; source: string | null } | null]> =
+        [
+            ["../infra/store.mts", { base: "lib/infra/store.mts", source: null }],
+            [
+                "../infra/store.mjs",
+                { base: "lib/infra/store.mjs", source: "lib/infra/store.mts" },
+            ],
+            ["./a.js", { base: "lib/core/a.js", source: "lib/core/a.ts" }],
+            ["./a.cjs", { base: "lib/core/a.cjs", source: "lib/core/a.cts" }],
+            ["./a.jsx", { base: "lib/core/a.jsx", source: "lib/core/a.tsx" }],
+            ["../infra", { base: "lib/infra", source: null }],
+            ["node:fs", null],
+            ["fast-check", null],
+        ];
+
+    // Act
+    const actual = cases.map(([specifier]) =>
+        boundaryTargets({ file, specifier }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        actual,
+        cases.map(([, expected]) => expected),
+    );
+});
+
+test("boundaryTargets rejects a specifier that climbs out of the repository", () => {
+    // Arrange
+    const file = "use.mts";
+
+    // Act
+    const actual = boundaryTargets({ file, specifier: "../outside.mts" });
+
+    // Assert
+    assert.equal(actual, null);
 });

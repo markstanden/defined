@@ -542,9 +542,11 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     the git inventory before the rule runs, so the finding names the exact
     target. Only relative specifiers are judged — a bare name is a package or
     built-in — and type-only imports and re-exports cross freely because they
-    erase. A literal `import()`/`require()` is a dependency edge and is judged;
-    a computed specifier is unread. It is a direct-edge check: no cycles, and no
-    path reached two modules away.
+    erase. A literal `import()`, `require()` or `import x = require()` is a
+    dependency edge and is judged; the compiled spelling (`../store.mjs` naming
+    `store.mts`) and a directory import count too; a computed specifier is
+    unread. It is a direct-edge check: no cycles, and no path reached two
+    modules away.
 
     The check is independent of the ESLint step: it runs with the baked parser
     even when `eslint.disable` is true, and a repo-owned config, its `ignores`,

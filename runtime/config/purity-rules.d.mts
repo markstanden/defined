@@ -23,6 +23,12 @@ export function builtinEffect(specifier: string): string | null;
 /** The effect an ambient global exercises, keyed by its dotted member path. */
 export function ambientEffect(name: string, keys: string[]): string | null;
 
+/** The repo paths a relative specifier may name, or null when it is not an edge. */
+export function boundaryTargets(input: {
+    file: string;
+    specifier: unknown;
+}): { base: string; source: string | null } | null;
+
 /** The dotted or literal-computed member key, or null when it is dynamic. */
 export function staticMemberKey(member: unknown): string | null;
 

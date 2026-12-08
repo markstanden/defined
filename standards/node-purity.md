@@ -134,8 +134,13 @@ Each rule names the importing files (`from`) and the modules they may not reach
   replacing it.
 - **Type-only imports and re-exports cross freely** — they erase at runtime,
   the same reasoning `defined/pure-module` applies.
-- **A literal `import()` and `require()` are judged**; a computed specifier is
-  unread, like every other file-local rule.
+- **A literal `import()`, `require()` and a runtime `import x = require()` are
+  judged**; a computed specifier is unread, like every other file-local rule.
+- **Both spellings of a module count.** A source file compiles to a different
+  extension, so `../store.mjs` names `../store.mts` in an emitting repository;
+  the deny list matches either. A directory import (`../infra`) is a breach when
+  a denied file sits inside it, because it resolves through that directory's
+  index.
 - **Both lists must match a file.** A `from` selector that matches nothing
   judges nothing, and a `deny` selector that matches nothing forbids nothing —
   each is a configuration error, not a clean run.

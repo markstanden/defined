@@ -1273,6 +1273,56 @@ export const effectAdapterRule = {
     },
 };
 
+/** The source module a compiled specifier names: `./a.mjs` → `./a.mts`. */
+const SOURCE_SPELLINGS = new Map([
+    [".cjs", ".cts"],
+    [".js", ".ts"],
+    [".jsx", ".tsx"],
+    [".mjs", ".mts"],
+]);
+
+/**
+ * The repo paths a relative `specifier` in `file` may name, or null when the
+ * specifier is not a relative edge. A source file is importable under the
+ * extension it carries and the one it compiles to, so both spellings are
+ * returned: `../store.mjs` names `store.mts` in an emitting repository, and a
+ * package or built-in has no direction to hold.
+ */
+export function boundaryTargets({ file, specifier }) {
+    if (typeof specifier !== "string" || !specifier.startsWith(".")) {
+        return null;
+    }
+    const base = posix.normalize(posix.join(posix.dirname(file), specifier));
+    if (base.startsWith("..")) {
+        return null;
+    }
+    const extension = posix.extname(base);
+    const source = SOURCE_SPELLINGS.get(extension);
+    return {
+        base,
+        source:
+            source === undefined
+                ? null
+                : `${base.slice(0, -extension.length)}${source}`,
+    };
+}
+
+/**
+ * Every ancestor directory of a denied path, so a directory import can be
+ * matched in constant time. Stops at the first already-collected ancestor.
+ */
+function deniedDirectorySet(denied) {
+    const dirs = new Set();
+    for (const target of denied) {
+        let dir = posix.dirname(target);
+        while (dir !== "." && dir !== "/" && !dirs.has(dir)) {
+            dirs.add(dir);
+            dir = posix.dirname(dir);
+        }
+    }
+    return dirs;
+}
+
 /**
  * The boundary rule: a file matched by a `purity.boundaries` rule may not import
  * a file its `deny` list names. The policy arrives flattened to exact repo
@@ -1301,27 +1351,45 @@ export const importBoundaryRule = {
             return {};
         }
         const denySet = new Set(denied);
+        const deniedDirs = deniedDirectorySet(denied);
         const references = referenceIndex(context.sourceCode);
 
-        /** The repo path a relative specifier resolves to, else null. */
-        function targetOf(specifier) {
-            if (typeof specifier !== "string" || !specifier.startsWith(".")) {
+        /**
+         * The denied path a specifier reaches, or null. A directory import
+         * (`../infra`) reaches an index module the deny list names, so a denied
+         * ancestor counts too: it is a breach of the same direction.
+         */
+        function deniedFor(specifier) {
+            const targets = boundaryTargets({ file, specifier });
+            if (targets === null) {
                 return null;
             }
-            const resolved = posix.normalize(
-                posix.join(posix.dirname(file), specifier),
-            );
-            return resolved.startsWith("..") ? null : resolved;
+            if (denySet.has(targets.base)) {
+                return { target: targets.base, directory: false };
+            }
+            if (targets.source !== null && denySet.has(targets.source)) {
+                return { target: targets.source, directory: false };
+            }
+            if (
+                posix.extname(targets.base) === "" &&
+                deniedDirs.has(targets.base)
+            ) {
+                return { target: targets.base, directory: true };
+            }
+            return null;
         }
 
         function check(node, specifier) {
-            const target = targetOf(specifier);
-            if (target === null || !denySet.has(target)) {
+            const deniedTarget = deniedFor(specifier);
+            if (deniedTarget === null) {
                 return;
             }
+            const what = deniedTarget.directory
+                ? `the directory "${deniedTarget.target}"`
+                : `"${deniedTarget.target}"`;
             context.report({
                 node,
-                message: `imports "${target}", which purity.boundaries forbids from this file — move the shared piece down, or take it as a parameter`,
+                message: `imports ${what}, which purity.boundaries forbids from this file — move the shared piece down, or take it as a parameter`,
             });
         }
 
@@ -1368,11 +1436,26 @@ export const importBoundaryRule = {
             }
         }
 
+        function checkImportEquals(node) {
+            if (node.importKind === "type") {
+                return;
+            }
+            const reference = node.moduleReference;
+            if (reference?.type !== "TSExternalModuleReference") {
+                return;
+            }
+            const expression = reference.expression;
+            if (expression?.type === "Literal") {
+                check(node, expression.value);
+            }
+        }
+
         return {
             ["ImportDeclaration"]: checkImport,
             ["ExportNamedDeclaration"]: checkExportNamed,
             ["ExportAllDeclaration"]: checkExportAll,
             ["ImportExpression"]: checkDynamic,
+            ["TSImportEqualsDeclaration"]: checkImportEquals,
             ["CallExpression"]: checkRequire,
         };
     },
