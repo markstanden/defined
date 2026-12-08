@@ -16,46 +16,19 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 
 import { run } from "../lib/proc.mts";
-
-function hasEngine(): boolean {
-    if (process.env.ACT === "true") {
-        return false;
-    }
-    return existsSync("/usr/bin/podman") || existsSync("/usr/bin/docker");
-}
-
-function gateShim(): string {
-    return resolve(import.meta.dirname, "comply.sh");
-}
-
-interface GateError {
-    check: string;
-    kind: string;
-    file?: string;
-    line?: number;
-    column?: number;
-    rule?: string;
-    message: string;
-}
-
-interface GateResult {
-    status: string;
-    results: Record<string, string>;
-    errors?: GateError[];
-}
-
-function parseGate(stdout: string): GateResult {
-    const line = stdout.trim().split("\n").filter(Boolean).at(-1);
-    assert.ok(line, "the gate must print a JSON result line");
-    return JSON.parse(line!) as GateResult;
-}
+import {
+    gateShim,
+    hasContainerEngine,
+    makeGitRepo,
+    parseGate,
+    type GateError,
+} from "./test-helpers.mts";
 
 function hashTree(root: string): Map<string, string> {
     const hashes = new Map<string, string>();
@@ -81,37 +54,6 @@ function hashTree(root: string): Map<string, string> {
     };
     walk(root);
     return hashes;
-}
-
-async function makeGitRepo(files: Record<string, string>): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "quality-purity-fixture-"));
-    for (const [path, content] of Object.entries(files)) {
-        const dir = path.split("/").slice(0, -1).join("/");
-        if (dir !== "") {
-            await mkdir(join(root, dir), { recursive: true });
-        }
-        await writeFile(join(root, path), content);
-    }
-    for (const args of [
-        ["init", "-q"],
-        ["config", "user.email", "fixture@test"],
-        ["config", "user.name", "fixture"],
-        // Never inherit the host's signing policy: an expired gpg-agent turns
-        // this commit into a pinentry prompt and a 60s timeout.
-        ["config", "commit.gpgsign", "false"],
-        ["config", "maintenance.auto", "false"],
-        ["config", "gc.auto", "0"],
-        ["add", "-A"],
-        ["commit", "-qm", "fixture"],
-    ]) {
-        const result = await run({ cmd: "git", args, cwd: root });
-        assert.equal(
-            result.status,
-            0,
-            `git ${args.join(" ")}: ${result.stderr}`,
-        );
-    }
-    return root;
 }
 
 const RED_FILES: Record<string, string> = {
@@ -446,10 +388,13 @@ const GREEN_FILES: Record<string, string> = {
 
 test(
     "purity reports every opted-in finding despite a consumer ignore, inline suppression and disabled ESLint",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange
-        const root = await makeGitRepo(RED_FILES);
+        const root = await makeGitRepo({
+            files: RED_FILES,
+            prefix: "quality-purity-fixture-",
+        });
         try {
             const before = hashTree(root);
 
@@ -575,10 +520,13 @@ test(
 
 test(
     "a repaired consumer passes purity while an ordinary ESLint finding still fails the lint step",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange
-        const root = await makeGitRepo(GREEN_FILES);
+        const root = await makeGitRepo({
+            files: GREEN_FILES,
+            prefix: "quality-purity-fixture-",
+        });
         try {
             // Act
             const check = await run({
@@ -619,11 +567,12 @@ test(
 
 test(
     "explain serves the purity step and rule guidance offline from the pinned image",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange
         const root = await makeGitRepo({
-            ".defined.json": "{}\n",
+            files: { ".defined.json": "{}\n" },
+            prefix: "quality-purity-fixture-",
         });
         const cases = [
             ["purity", "step"],
@@ -781,10 +730,13 @@ const EFFECT_FILES: Record<string, string> = {
 
 test(
     "the effect frontier reports undeclared effects, dead declarations and exempts tests and the shell",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange
-        const root = await makeGitRepo(EFFECT_FILES);
+        const root = await makeGitRepo({
+            files: EFFECT_FILES,
+            prefix: "quality-purity-fixture-",
+        });
         try {
             // Act
             const check = await run({
@@ -947,10 +899,13 @@ const BOUNDARY_FILES: Record<string, string> = {
 
 test(
     "import boundaries flag a forbidden direction and let types and siblings through",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange
-        const root = await makeGitRepo(BOUNDARY_FILES);
+        const root = await makeGitRepo({
+            files: BOUNDARY_FILES,
+            prefix: "quality-purity-fixture-",
+        });
         try {
             // Act
             const check = await run({

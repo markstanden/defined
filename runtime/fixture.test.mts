@@ -28,7 +28,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 
 import {
@@ -39,18 +39,12 @@ import {
     FIXTURE_TSCONFIG,
 } from "./lib/fixture.mts";
 import { run } from "../lib/proc.mts";
-
-function hasEngine(): boolean {
-    if (process.env.ACT === "true") {
-        return false;
-    }
-    return existsSync("/usr/bin/podman") || existsSync("/usr/bin/docker");
-}
-
-function gateShim(): string {
-    // runtime/fixture.test.mts → runtime/comply.sh (two levels up via lib/).
-    return resolve(import.meta.dirname, "comply.sh");
-}
+import {
+    gateShim,
+    hasContainerEngine,
+    parseGate,
+    type GateResult,
+} from "./test-helpers.mts";
 
 async function makeTemp(): Promise<string> {
     return mkdtemp(join(tmpdir(), "quality-fixture-"));
@@ -100,24 +94,6 @@ function assertTreeUntouched(root: string, before: Map<string, string>): void {
     );
 }
 
-interface GateResult {
-    status: string;
-    results: Record<string, string>;
-    errors?: Array<{
-        check: string;
-        kind: string;
-        message: string;
-        rule?: string;
-    }>;
-}
-
-/** Parse the single JSON result line the gate prints to stdout. */
-function parseGate(stdout: string): GateResult {
-    const line = stdout.trim().split("\n").filter(Boolean).at(-1);
-    assert.ok(line, "the gate must print a JSON result line");
-    return JSON.parse(line!) as GateResult;
-}
-
 /** True when a check is present and not a clean pass or skip. */
 function isUnsuccessful(result: GateResult, check: string): boolean {
     return ["fail", "error", "blocked"].includes(result.results[check] ?? "");
@@ -148,7 +124,7 @@ test("the tofu fixture declares no provider and fetches nothing over the network
 // failing ecosystem.
 test(
     "check-only fails read-only on broken code; comply repairs safe findings and stays red for check-only ones",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange — one deliberately broken checkout, shared by both phases.
         const root = await makeTemp();
@@ -280,7 +256,7 @@ test(
 // failing ecosystem.
 test(
     "scan reports broken code, skips the bootstrap check, and neither writes nor adopts",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange — the same broken checkout verify rejects, with no adoption.
         const root = await makeTemp();
@@ -354,7 +330,7 @@ test(
 
 test(
     "scan is green on a clean, unadopted repository without touching it",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange — nothing wrong, nothing adopted: the try-out promise.
         const root = await makeTemp();
@@ -393,7 +369,7 @@ test(
 
 test(
     "scan passes a clean repo whose root tsconfig type-checks",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange — the clean fixture plus a repo-owned strict project.
         const root = await makeTemp();
@@ -432,7 +408,7 @@ test(
 
 test(
     "scan honours a locally ignored .defined.json (work-repo use)",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange — a clean repo whose config is present on disk but gitignored,
         // so the git scope never carries it; the gate must still read it.
@@ -508,7 +484,7 @@ test(
 // failing variant.
 test(
     "check-only and comply are both green after semantic repair",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange
         const root = await makeTemp();
@@ -662,7 +638,7 @@ test(
 
 test(
     "a piped report larger than the 64 KiB pipe buffer parses whole",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange — one unawaited assertion per file, enough findings that the
         // single-line JSON report exceeds the 64 KiB kernel pipe buffer. The

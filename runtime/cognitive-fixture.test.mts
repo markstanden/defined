@@ -12,78 +12,18 @@
 // Run: node --test runtime/cognitive-fixture.test.mts
 
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { rm } from "node:fs/promises";
 import { test } from "node:test";
 
 import { run } from "../lib/proc.mts";
 import { COGNITIVE_CORPUS } from "./lib/cognitive-corpus.mts";
-
-function hasEngine(): boolean {
-    if (process.env.ACT === "true") {
-        return false;
-    }
-    return existsSync("/usr/bin/podman") || existsSync("/usr/bin/docker");
-}
-
-function gateShim(): string {
-    return resolve(import.meta.dirname, "comply.sh");
-}
-
-interface GateError {
-    check: string;
-    kind: string;
-    file?: string;
-    line?: number;
-    column?: number;
-    rule?: string;
-    message: string;
-}
-
-interface GateResult {
-    status: string;
-    results: Record<string, string>;
-    errors?: GateError[];
-}
-
-function parseGate(stdout: string): GateResult {
-    const line = stdout.trim().split("\n").filter(Boolean).at(-1);
-    assert.ok(line, "the gate must print a JSON result line");
-    return JSON.parse(line!) as GateResult;
-}
-
-async function makeGitRepo(files: Record<string, string>): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "quality-cognitive-fixture-"));
-    for (const [path, content] of Object.entries(files)) {
-        const dir = path.split("/").slice(0, -1).join("/");
-        if (dir !== "") {
-            await mkdir(join(root, dir), { recursive: true });
-        }
-        await writeFile(join(root, path), content);
-    }
-    for (const args of [
-        ["init", "-q"],
-        ["config", "user.email", "fixture@test"],
-        ["config", "user.name", "fixture"],
-        // Never inherit the host's signing policy: an expired gpg-agent turns
-        // this commit into a pinentry prompt and a 60s timeout.
-        ["config", "commit.gpgsign", "false"],
-        ["config", "maintenance.auto", "false"],
-        ["config", "gc.auto", "0"],
-        ["add", "-A"],
-        ["commit", "-qm", "fixture"],
-    ]) {
-        const result = await run({ cmd: "git", args, cwd: root });
-        assert.equal(
-            result.status,
-            0,
-            `git ${args.join(" ")}: ${result.stderr}`,
-        );
-    }
-    return root;
-}
+import {
+    gateShim,
+    hasContainerEngine,
+    makeGitRepo,
+    parseGate,
+    type GateError,
+} from "./test-helpers.mts";
 
 interface ReportedScore {
     file: string;
@@ -128,10 +68,13 @@ function corpusRepo(): Record<string, string> {
 
 test(
     "every corpus snippet reports its committed cognitive score",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange
-        const root = await makeGitRepo(corpusRepo());
+        const root = await makeGitRepo({
+            files: corpusRepo(),
+            prefix: "quality-cognitive-fixture-",
+        });
         try {
             // Act
             const check = await run({
@@ -245,10 +188,13 @@ const BOUNDARY_FILES: Record<string, string> = {
 
 test(
     "the default threshold passes exactly ten and reports eleven and sixteen",
-    { skip: !hasEngine() },
+    { skip: !hasContainerEngine() },
     async () => {
         // Arrange
-        const root = await makeGitRepo(BOUNDARY_FILES);
+        const root = await makeGitRepo({
+            files: BOUNDARY_FILES,
+            prefix: "quality-cognitive-fixture-",
+        });
         try {
             // Act
             const check = await run({
