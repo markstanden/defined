@@ -113,9 +113,11 @@ something, move the read to an adapter and pass the value in — the same remedy
 Limits: detection is by named form. An alias (`const p = process`), a computed
 specifier (`import(name)`), an effect reached through a helper, a random member
 imported from `node:crypto` (`randomUUID`), and `require` bound by
-`createRequire` are unread. Grouping is deliberately coarse within a
-category — `process.cwd()` and `process.kill()` are both `process*` — so the
-declaration states the capability, not every call site.
+`createRequire` are unread. A computed key is read where its static prefix names
+the capability — `process.env[name]` is `env` — and its outermost static chain
+reports once. Grouping is deliberately coarse within a category —
+`process.cwd()` and `process.kill()` are both `process*` — so the declaration
+states the capability, not every call site.
 
 ## Import boundaries
 

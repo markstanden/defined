@@ -1130,15 +1130,46 @@ export const effectAdapterRule = {
             }
         }
 
-        function checkIdentifier(node) {
-            const parent = node.parent;
-            if (parent?.type === "MemberExpression" && parent.object === node) {
-                return;
+        /**
+         * The static key prefix above `node`, and whether the chain then
+         * continues through a computed link. A fully static chain belongs to
+         * `checkMember`, which reports once at its outermost link; a dynamic
+         * one would otherwise be invisible, so the root is reported with the
+         * prefix it does carry (`process.env[name]` → `env`).
+         */
+        function staticMemberPrefix(node) {
+            const keys = [];
+            let current = node;
+            while (
+                current.parent?.type === "MemberExpression" &&
+                current.parent.object === current
+            ) {
+                const key = staticMemberKey(current.parent);
+                if (key === null) {
+                    return { keys, dynamic: true };
+                }
+                keys.push(key);
+                current = current.parent;
             }
+            return { keys, dynamic: false };
+        }
+
+        function checkIdentifier(node) {
             if (isInTypeQuery(sourceCode, node)) {
                 return;
             }
-            const capability = ambientEffect(node.name, []);
+            let keys = [];
+            if (
+                node.parent?.type === "MemberExpression" &&
+                node.parent.object === node
+            ) {
+                const prefix = staticMemberPrefix(node);
+                if (!prefix.dynamic) {
+                    return;
+                }
+                keys = prefix.keys;
+            }
+            const capability = ambientEffect(node.name, keys);
             if (capability === null || !ambient(node)) {
                 return;
             }

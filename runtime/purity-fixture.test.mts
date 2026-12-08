@@ -745,6 +745,15 @@ const EFFECT_FILES: Record<string, string> = {
         "}",
         "",
     ].join("\n"),
+    "lib/computed.mts": [
+        "export function readEnv(name: string): string | undefined {",
+        "    return process.env[name];",
+        "}",
+        "export function logAt(level: string, message: string): void {",
+        "    console[level](message);",
+        "}",
+        "",
+    ].join("\n"),
     "lib/reads-env.mts": [
         "export function home() {",
         "    return process.env.HOME;",
@@ -811,6 +820,23 @@ test(
             const random = byFile("lib/reads-random.mts");
             assert.equal(random.length, 1);
             assert.match(random[0]?.message ?? "", /"random"/u);
+
+            // A computed key stops static member resolution, so the root's
+            // capability is reported rather than nothing — exactly once.
+            const computed = byFile("lib/computed.mts");
+            assert.equal(
+                computed.length,
+                2,
+                "each computed ambient read reports once",
+            );
+            assert.match(
+                computed.map((error) => error.message).join(" "),
+                /"env"/u,
+            );
+            assert.match(
+                computed.map((error) => error.message).join(" "),
+                /"console"/u,
+            );
 
             // An undeclared effect is reported once, naming the config key.
             const fs = byFile("lib/reads-fs.mts");
