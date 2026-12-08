@@ -187,6 +187,56 @@ export interface PurityTarget {
     name: string;
 }
 
+/**
+ * The ambient effects an adapter may be charged with. Deterministic built-ins
+ * (`node:path`, `node:url`, `node:crypto`) are never effects and are always
+ * allowed, so they have no name here.
+ */
+export type PurityEffect =
+    | "clock"
+    | "timer"
+    | "random"
+    | "console"
+    | "env"
+    | "process"
+    | "fetch"
+    | "fs"
+    | "subprocess"
+    | "network";
+
+/** The effect vocabulary, in the order validation reports it. */
+export const PURITY_EFFECTS: readonly PurityEffect[] = [
+    "clock",
+    "timer",
+    "random",
+    "console",
+    "env",
+    "process",
+    "fetch",
+    "fs",
+    "subprocess",
+    "network",
+];
+
+/** Where effects may appear, and which adapter owns each one. */
+export interface PurityEffectsConfig {
+    /**
+     * Repo-relative paths or globs marking the code that must be effect-free
+     * apart from declared adapters. Absent from `purity` = no frontier.
+     */
+    scope: string[];
+    /** Adapter file → the only effects it may use. Non-empty. */
+    allow: Record<string, PurityEffect[]>;
+}
+
+/** One import-direction rule: files matching `from` may not import `deny`. */
+export interface PurityBoundaryRule {
+    /** Repo-relative paths or globs naming the importing files. */
+    from: string[];
+    /** Repo-relative paths or globs naming the files they may not import. */
+    deny: string[];
+}
+
 /** Consumer purity/CQS policy (`.defined.json` `purity` key). */
 export interface PurityConfig {
     /**
@@ -199,6 +249,16 @@ export interface PurityConfig {
     commands?: PurityTarget[];
     /** Functions that must not write observable state. Absent = none. */
     queries?: PurityTarget[];
+    /**
+     * The effect frontier: inside `scope`, each file is pure apart from the
+     * effects named for it in `allow`. Absent = no effect rule.
+     */
+    effects?: PurityEffectsConfig;
+    /**
+     * Import-direction rules: a file matching `from` may not import a file
+     * matching `deny`. Absent = no boundary rules.
+     */
+    boundaries?: PurityBoundaryRule[];
 }
 
 export interface DefinedConfig {
@@ -796,7 +856,13 @@ function validateScope(raw: unknown): ScopeConfig | undefined {
     };
 }
 
-const PURITY_KEYS = new Set(["pureModules", "commands", "queries"]);
+const PURITY_KEYS = new Set([
+    "pureModules",
+    "commands",
+    "queries",
+    "effects",
+    "boundaries",
+]);
 const PURITY_TARGET_KEYS = new Set(["file", "name"]);
 
 /** Strip one leading "./" so selectors and targets share one spelling. */
@@ -851,6 +917,72 @@ function validatePurityTargetFile(where: string, raw: unknown): string {
 
 const JS_IDENTIFIER_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 
+/** One adapter's capability list: known names, deduped, declared order kept. */
+function validateEffectList({
+    file,
+    raw,
+}: {
+    file: string;
+    raw: unknown;
+}): PurityEffect[] {
+    const where = `purity.effects.allow["${file}"]`;
+    const effects: PurityEffect[] = [];
+    for (const value of expectNonEmptyArray(where, raw)) {
+        if (
+            typeof value !== "string" ||
+            !PURITY_EFFECTS.includes(value as PurityEffect)
+        ) {
+            throw new Error(
+                `.defined.json: unknown effect ${JSON.stringify(value)} for "${file}" — expected one of ${PURITY_EFFECTS.join(", ")}`,
+            );
+        }
+        effects.push(value as PurityEffect);
+    }
+    return [...new Set(effects)];
+}
+
+/** The adapter map: exact JS/TS files, each naming at least one effect. */
+function validateEffectAllow(raw: unknown): Record<string, PurityEffect[]> {
+    if (raw === undefined || raw === null) {
+        throw new Error(
+            `.defined.json: "purity.effects.allow" must be a non-empty object`,
+        );
+    }
+    const entry = expectObject("purity.effects.allow", raw);
+    const keys = Object.keys(entry);
+    if (keys.length === 0) {
+        throw new Error(
+            `.defined.json: "purity.effects.allow" must be a non-empty object`,
+        );
+    }
+    const allow: Record<string, PurityEffect[]> = {};
+    for (const key of keys) {
+        const file = validatePurityTargetFile(
+            `purity.effects.allow["${key}"]`,
+            key,
+        );
+        allow[file] = validateEffectList({ file, raw: entry[key] });
+    }
+    return allow;
+}
+
+/** The effect frontier's selectors, deduped, declared order kept. */
+function validateEffectScope(raw: unknown): string[] {
+    return validateSelectorList("purity.effects.scope", raw);
+}
+
+const EFFECTS_KEYS = new Set(["scope", "allow"]);
+
+/** The effect frontier: where effects may appear, and each adapter's set. */
+function validateEffects(raw: unknown): PurityEffectsConfig {
+    const entry = expectObject("purity.effects", raw);
+    rejectUnknownKeys(entry, EFFECTS_KEYS, "purity.effects");
+    return {
+        scope: validateEffectScope(entry.scope),
+        allow: validateEffectAllow(entry.allow),
+    };
+}
+
 /** A top-level binding name: an ASCII JavaScript identifier. */
 function validatePurityTargetName(where: string, raw: unknown): string {
     if (typeof raw !== "string" || !JS_IDENTIFIER_RE.test(raw)) {
@@ -894,12 +1026,35 @@ function validatePurityTargets(where: string, raw: unknown): PurityTarget[] {
     );
 }
 
-function validatePureModules(raw: unknown): string[] {
+/** One selector list, deduped, declared order kept. */
+function validateSelectorList(where: string, raw: unknown): string[] {
     return dedupeBy(
-        expectNonEmptyArray("purity.pureModules", raw).map((selector, index) =>
-            validatePureSelector(`purity.pureModules[${index}]`, selector),
+        expectNonEmptyArray(where, raw).map((selector, index) =>
+            validatePureSelector(`${where}[${index}]`, selector),
         ),
         (selector) => selector,
+    );
+}
+
+function validatePureModules(raw: unknown): string[] {
+    return validateSelectorList("purity.pureModules", raw);
+}
+
+const BOUNDARY_KEYS = new Set(["from", "deny"]);
+
+/** One import-direction rule: both selector lists are required and non-empty. */
+function validateBoundaryRule(where: string, raw: unknown): PurityBoundaryRule {
+    const entry = expectObject(where, raw);
+    rejectUnknownKeys(entry, BOUNDARY_KEYS, where);
+    return {
+        from: validateSelectorList(`${where}.from`, entry.from),
+        deny: validateSelectorList(`${where}.deny`, entry.deny),
+    };
+}
+
+function validateBoundaries(raw: unknown): PurityBoundaryRule[] {
+    return expectNonEmptyArray("purity.boundaries", raw).map((entry, index) =>
+        validateBoundaryRule(`purity.boundaries[${index}]`, entry),
     );
 }
 
@@ -933,6 +1088,12 @@ function validatePurity(raw: unknown): PurityConfig | undefined {
     }
     if (entry.queries !== undefined) {
         result.queries = validatePurityTargets("purity.queries", entry.queries);
+    }
+    if (entry.effects !== undefined) {
+        result.effects = validateEffects(entry.effects);
+    }
+    if (entry.boundaries !== undefined) {
+        result.boundaries = validateBoundaries(entry.boundaries);
     }
     // `purity` present but nothing declared opts out, like every other key.
     if (Object.keys(result).length === 0) {

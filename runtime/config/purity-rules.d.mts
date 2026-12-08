@@ -17,6 +17,18 @@ export function isTypeOnlyExportAll(node: unknown): boolean;
 /** True when a specifier names a Node builtin (bare, subpath or `node:`). */
 export function isBuiltinSpecifier(specifier: string): boolean;
 
+/** The effect a runtime built-in import exercises, or null when it is deterministic. */
+export function builtinEffect(specifier: string): string | null;
+
+/** The effect an ambient global exercises, keyed by its dotted member path. */
+export function ambientEffect(name: string, keys: string[]): string | null;
+
+/** The repo paths a relative specifier may name, or null when it is not an edge. */
+export function boundaryTargets(input: {
+    file: string;
+    specifier: unknown;
+}): { base: string; source: string | null } | null;
+
 /** The dotted or literal-computed member key, or null when it is dynamic. */
 export function staticMemberKey(member: unknown): string | null;
 
@@ -45,3 +57,9 @@ export const cqsCommandRule: unknown;
 
 /** The ESLint rule object for CQS targets. */
 export const cqsTargetsRule: unknown;
+
+/** The ESLint rule object for the effect frontier. */
+export const effectAdapterRule: unknown;
+
+/** The ESLint rule object for import boundaries. */
+export const importBoundaryRule: unknown;

@@ -31,3 +31,12 @@ export function hasJsTsExtension({ file }: { file: string }): boolean {
 export function filterJsTsFiles({ files }: { files: string[] }): string[] {
     return files.filter((file) => hasJsTsExtension({ file }));
 }
+
+/**
+ * True for a colocated test module (`*.test.*`, `*.spec.*`), the same shape the
+ * house ESLint floor exempts from its design rules. A test drives the effects
+ * it is proving, so an effect frontier never judges one.
+ */
+export function isTestFile({ file }: { file: string }): boolean {
+    return /\.(test|spec)\.[^/]+$/u.test(file);
+}

@@ -9,6 +9,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+    ambientEffect,
+    boundaryTargets,
+    builtinEffect,
     isBuiltinSpecifier,
     isTypeOnlyExportAll,
     isTypeOnlyExportNamed,
@@ -196,4 +199,120 @@ test("isUndefinedIdentifier sees through TS wrappers", () => {
 
     // Assert
     assert.deepEqual(actual, [true, false]);
+});
+
+test("builtinEffect classifies only the built-ins that leave the process", () => {
+    // Arrange
+    const cases: Array<[string, string | null]> = [
+        ["fs", "fs"],
+        ["fs/promises", "fs"],
+        ["node:fs/promises", "fs"],
+        ["child_process", "subprocess"],
+        ["node:child_process", "subprocess"],
+        ["node:http2", "network"],
+        ["dns/promises", "network"],
+        ["node:tls", "network"],
+        ["os", "env"],
+        ["node:timers", "timer"],
+        ["timers/promises", "timer"],
+        ["node:console", "console"],
+        ["node:process", "process"],
+        ["node:perf_hooks", "clock"],
+        ["node:sqlite", "fs"],
+        ["node:worker_threads", "subprocess"],
+        ["node:cluster", "subprocess"],
+        ["node:assert", null],
+        ["node:async_hooks", null],
+        ["node:path", null],
+        ["path", null],
+        ["node:url", null],
+        ["node:crypto", null],
+        ["fast-check", null],
+        ["./adapter.mts", null],
+    ];
+
+    // Act
+    const actual = cases.map(([specifier]) => builtinEffect(specifier));
+
+    // Assert
+    assert.deepEqual(
+        actual,
+        cases.map(([, expected]) => expected),
+    );
+});
+
+test("ambientEffect names the capability a global exercises", () => {
+    // Arrange
+    const cases: Array<[string, string[], string | null]> = [
+        ["process", [], "process"],
+        ["process", ["env"], "env"],
+        ["process", ["env", "HOME"], "env"],
+        ["process", ["kill"], "process"],
+        ["process", ["pid"], "process"],
+        ["console", ["error"], "console"],
+        ["fetch", [], "fetch"],
+        ["setTimeout", [], "timer"],
+        ["setInterval", [], "timer"],
+        ["setImmediate", [], "timer"],
+        ["performance", ["now"], "clock"],
+        ["performance", [], "clock"],
+        ["crypto", ["randomUUID"], "random"],
+        ["crypto", ["getRandomValues"], "random"],
+        ["crypto", ["subtle"], null],
+        ["Date", ["now"], null],
+        ["Math", ["random"], null],
+        ["JSON", ["parse"], null],
+    ];
+
+    // Act
+    const actual = cases.map(([name, keys]) => ambientEffect(name, keys));
+
+    // Assert
+    assert.deepEqual(
+        actual,
+        cases.map(([, , expected]) => expected),
+    );
+});
+
+test("boundaryTargets resolves relative edges, compiled spellings and directories", () => {
+    // Arrange
+    const file = "lib/core/use.mts";
+    const cases: Array<
+        [string, { base: string; source: string | null } | null]
+    > = [
+        ["../infra/store.mts", { base: "lib/infra/store.mts", source: null }],
+        [
+            "../infra/store.mjs",
+            { base: "lib/infra/store.mjs", source: "lib/infra/store.mts" },
+        ],
+        ["./a.js", { base: "lib/core/a.js", source: "lib/core/a.ts" }],
+        ["./a.cjs", { base: "lib/core/a.cjs", source: "lib/core/a.cts" }],
+        ["./a.jsx", { base: "lib/core/a.jsx", source: "lib/core/a.tsx" }],
+        ["../infra", { base: "lib/infra", source: null }],
+        ["../infra/", { base: "lib/infra", source: null }],
+        ["node:fs", null],
+        ["fast-check", null],
+    ];
+
+    // Act
+    const actual = cases.map(([specifier]) =>
+        boundaryTargets({ file, specifier }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        actual,
+        cases.map(([, expected]) => expected),
+    );
+});
+
+test("boundaryTargets rejects a specifier that climbs out of the repository", () => {
+    // Arrange
+    const file = "use.mts";
+
+    // Act
+    const actual = boundaryTargets({ file, specifier: "../outside.mts" });
+
+    // Assert
+    assert.equal(actual, null);
 });

@@ -4,35 +4,50 @@
 // imports only Node built-ins and receives everything else from ESLint's
 // context, so the step never imports a consumer module or executes source.
 //
-// Four rules share one policy object (repo-relative paths resolved by
+// Six rules share one policy object (repo-relative paths resolved by
 // lib/purity.mts):
-//   defined/pure-module  — a declared pure module may not take a runtime
-//                          dependency (built-in import/re-export, dynamic
-//                          import, require, import-equals), read the
-//                          enumerated ambient effects, or mutate a parameter.
-//   defined/cqs-command  — a declared command may not return a value.
-//   defined/cqs-query    — a declared query may not write a parameter or a
-//                          captured/ambient binding.
-//   defined/cqs-targets  — a declared symbol must resolve to a supported,
-//                          implemented top-level declaration.
+//   defined/pure-module     — a declared pure module may not take a runtime
+//                             dependency (built-in import/re-export, dynamic
+//                             import, require, import-equals), read the
+//                             enumerated ambient effects, or mutate a parameter.
+//   defined/effect-adapter  — a frontier file uses no effect its allow entry
+//                             does not name, and loads nothing dynamically.
+//   defined/import-boundary — a file may not import a module its boundary rule
+//                             denies it.
+//   defined/cqs-command     — a declared command may not return a value.
+//   defined/cqs-query       — a declared query may not write a parameter or a
+//                             captured/ambient binding.
+//   defined/cqs-targets     — a declared symbol must resolve to a supported,
+//                             implemented top-level declaration.
 //
 // AST-only: no type information, no data flow, no proof of purity. The limits
 // are documented in standards/node-purity.md and restated in each message's
 // remedy.
 
 import { isBuiltin } from "node:module";
-import { relative } from "node:path";
+import { posix, relative } from "node:path";
 
 const AMBIENT_GLOBALS = new Set([
     "process",
     "console",
     "fetch",
+    "performance",
     "setTimeout",
     "setInterval",
     "setImmediate",
 ]);
 
 const TIMERS = new Set(["setTimeout", "setInterval", "setImmediate"]);
+
+/** The random members of the ambient `crypto` global; the rest is a digest. */
+const RANDOM_MEMBERS = new Set([
+    "getRandomValues",
+    "randomBytes",
+    "randomFill",
+    "randomFillSync",
+    "randomInt",
+    "randomUUID",
+]);
 
 const POLICY_OPTIONS = [
     {
@@ -94,6 +109,77 @@ export function isTypeOnlyExportAll(node) {
 /** True when a specifier names a Node built-in, bare or under `node:`. */
 export function isBuiltinSpecifier(specifier) {
     return specifier.startsWith("node:") || isBuiltin(specifier);
+}
+
+// The built-ins that reach outside the process, keyed by first path segment.
+// Every other built-in the runtime ships (`path`, `url`, `util`, `assert`, …)
+// is deterministic here and needs no declaration: that is the documented
+// default, not a proof about every built-in. A module that gains an effect
+// upstream is a table update in the gate.
+const EFFECT_BUILTINS = new Map([
+    ["child_process", "subprocess"],
+    ["cluster", "subprocess"],
+    ["console", "console"],
+    ["dgram", "network"],
+    ["dns", "network"],
+    ["fs", "fs"],
+    ["http", "network"],
+    ["http2", "network"],
+    ["https", "network"],
+    ["net", "network"],
+    ["os", "env"],
+    ["perf_hooks", "clock"],
+    ["process", "process"],
+    ["sqlite", "fs"],
+    ["timers", "timer"],
+    ["tls", "network"],
+    ["worker_threads", "subprocess"],
+]);
+
+/**
+ * The effect a runtime import of `specifier` exercises, or null when the
+ * module is deterministic (or not a built-in at all).
+ *
+ * `fs/promises` and any other subpath resolve by their first segment, so a
+ * new entry point to a known effect family is classified without a table
+ * change.
+ */
+export function builtinEffect(specifier) {
+    if (!isBuiltinSpecifier(specifier)) {
+        return null;
+    }
+    const name = specifier.startsWith("node:")
+        ? specifier.slice("node:".length)
+        : specifier;
+    return EFFECT_BUILTINS.get(name.split("/")[0]) ?? null;
+}
+
+/**
+ * The effect an ambient global exercises, keyed by the dotted member path
+ * from the root identifier (`process.env` → `env`). A bare `process` is
+ * `process`; `process.kill` is `process`; only `.env` is separately nameable,
+ * because environment reads are the ones worth declaring apart from the rest.
+ */
+export function ambientEffect(name, keys) {
+    if (name === "process") {
+        return keys[0] === "env" ? "env" : "process";
+    }
+    if (name === "console") {
+        return "console";
+    }
+    if (name === "fetch") {
+        return "fetch";
+    }
+    if (TIMERS.has(name)) {
+        return "timer";
+    }
+    if (name === "performance") {
+        return "clock";
+    }
+    if (name === "crypto") {
+        return RANDOM_MEMBERS.has(keys[0]) ? "random" : null;
+    }
+    return null;
 }
 
 /** The literal key of a member expression (`a.b` or `a["b"]`), else null. */
@@ -186,6 +272,34 @@ function repoFile(context) {
     const filename = context.filename ?? context.getFilename();
     const cwd = context.cwd ?? process.cwd();
     return relative(cwd, filename).split("\\").join("/");
+}
+
+/**
+ * True when `node` sits inside a `typeof` type query, which TypeScript erases:
+ * `typeof process` is a type reference, not a runtime read.
+ */
+function isInTypeQuery(sourceCode, node) {
+    const ancestors = sourceCode.getAncestors(node);
+    for (let index = ancestors.length - 1; index >= 0; index -= 1) {
+        const type = ancestors[index].type;
+        if (type === "MemberExpression" || type === "TSQualifiedName") {
+            continue;
+        }
+        return type === "TSTypeQuery";
+    }
+    return false;
+}
+
+/** True for `globalThis.<key>` where `globalThis` is the ambient global. */
+function isGlobalThisMember(callee, key, ambient) {
+    const path = memberPath(callee);
+    return (
+        path !== null &&
+        path.base.name === "globalThis" &&
+        ambient(path.base) &&
+        path.keys.length === 1 &&
+        path.keys[0] === key
+    );
 }
 
 /** The per-file CQS entry from a policy, or null. */
@@ -435,21 +549,6 @@ export const pureModuleRule = {
         const ambient = (identifier) =>
             isAmbientReference(references.get(identifier));
 
-        // A `typeof process` type query is erased at runtime even though the
-        // scope manager records it as a value reference. Walk past member
-        // links to the enclosing node: a TSTypeQuery means no runtime read.
-        function inTypeQuery(node) {
-            const ancestors = sourceCode.getAncestors(node);
-            for (let index = ancestors.length - 1; index >= 0; index -= 1) {
-                const type = ancestors[index].type;
-                if (type === "MemberExpression" || type === "TSQualifiedName") {
-                    continue;
-                }
-                return type === "TSTypeQuery";
-            }
-            return false;
-        }
-
         function report(node, message) {
             context.report({ node, message });
         }
@@ -501,17 +600,6 @@ export const pureModuleRule = {
             }
         }
 
-        function isGlobalThisMember(callee, key) {
-            const path = memberPath(callee);
-            return (
-                path !== null &&
-                path.base.name === "globalThis" &&
-                ambient(path.base) &&
-                path.keys.length === 1 &&
-                path.keys[0] === key
-            );
-        }
-
         function checkClockCall(node) {
             const callee = unwrap(node.callee);
             if (callee?.type === "Identifier") {
@@ -520,7 +608,7 @@ export const pureModuleRule = {
                 }
                 return;
             }
-            if (isGlobalThisMember(callee, "Date")) {
+            if (isGlobalThisMember(callee, "Date", ambient)) {
                 report(node, clockMessage("Date()"));
             }
         }
@@ -624,12 +712,12 @@ export const pureModuleRule = {
                     }
                     return;
                 }
-                if (isGlobalThisMember(callee, "Date")) {
+                if (isGlobalThisMember(callee, "Date", ambient)) {
                     report(node, clockMessage("new Date()"));
                 }
             },
             ["Identifier"]: (node) => {
-                if (inTypeQuery(node)) {
+                if (isInTypeQuery(sourceCode, node)) {
                     return;
                 }
                 if (!AMBIENT_GLOBALS.has(node.name) || !ambient(node)) {
@@ -638,7 +726,7 @@ export const pureModuleRule = {
                 report(node, ambientMessage(node.name));
             },
             ["MemberExpression"]: (node) => {
-                if (inTypeQuery(node)) {
+                if (isInTypeQuery(sourceCode, node)) {
                     return;
                 }
                 checkGlobalPath(node);
@@ -910,6 +998,481 @@ export const cqsTargetsRule = {
                     }
                 }
             },
+        };
+    },
+};
+
+/**
+ * The adapter rule: a file inside the effect frontier uses no effect that its
+ * `purity.effects.allow` entry does not name. Any other effect, and any dynamic
+ * loader, is a finding; a declared effect the file never exercises is dead
+ * policy and is reported too.
+ *
+ * Deterministic built-ins (`node:path`, `node:url`, `node:crypto`) and static
+ * relative helpers are never effects, so an adapter keeps them without a
+ * declaration; that is what keeps this contract distinct from the pure module's
+ * total ban on runtime built-ins. Parameter writes are not effects and stay
+ * `defined/pure-module`'s concern.
+ */
+export const effectAdapterRule = {
+    meta: {
+        type: "problem",
+        docs: {
+            description:
+                "A frontier file is pure apart from the effects declared for it; an unlisted frontier file may use none.",
+        },
+        schema: POLICY_OPTIONS,
+    },
+    /** Build the rule visitor for one file. */
+    create(context) {
+        const policy = policyOf(context);
+        const file = repoFile(context);
+        const effects = policy?.effects;
+        if (effects === undefined || !(effects.scope ?? []).includes(file)) {
+            return {};
+        }
+        const declared = new Set(effects.allow?.[file] ?? []);
+        const used = new Set();
+        const sourceCode = context.sourceCode;
+        const references = referenceIndex(sourceCode);
+        const ambient = (identifier) =>
+            isAmbientReference(references.get(identifier));
+
+        function reportEffect(node, capability, detail) {
+            used.add(capability);
+            if (declared.has(capability)) {
+                return;
+            }
+            context.report({
+                node,
+                message: `uses the "${capability}" effect (${detail}) without declaring it — add "${capability}" to purity.effects.allow["${file}"], or move the use into the file that declares it`,
+            });
+        }
+
+        function reportLoader(node, detail) {
+            context.report({
+                node,
+                message: `${detail}. An effect adapter loads nothing dynamically: import it statically and pass the value in.`,
+            });
+        }
+
+        function checkImport(node) {
+            if (isTypeOnlyImport(node)) {
+                return;
+            }
+            const specifier = node.source.value;
+            const capability = builtinEffect(specifier);
+            if (capability !== null) {
+                reportEffect(node, capability, `imports "${specifier}"`);
+            }
+        }
+
+        function checkExportNamed(node) {
+            if (
+                node.source === null ||
+                node.source === undefined ||
+                isTypeOnlyExportNamed(node)
+            ) {
+                return;
+            }
+            const capability = builtinEffect(node.source.value);
+            if (capability !== null) {
+                reportEffect(
+                    node,
+                    capability,
+                    `re-exports "${node.source.value}"`,
+                );
+            }
+        }
+
+        function checkExportAll(node) {
+            if (isTypeOnlyExportAll(node)) {
+                return;
+            }
+            const capability = builtinEffect(node.source.value);
+            if (capability !== null) {
+                reportEffect(
+                    node,
+                    capability,
+                    `re-exports all of "${node.source.value}"`,
+                );
+            }
+        }
+
+        function checkCall(node) {
+            const callee = unwrap(node.callee);
+            if (callee?.type === "Identifier") {
+                if (callee.name === "Date" && ambient(callee)) {
+                    reportEffect(node, "clock", "calls Date()");
+                } else if (callee.name === "require" && ambient(callee)) {
+                    reportLoader(node, "uses the ambient require() loader");
+                }
+                return;
+            }
+            if (isGlobalThisMember(callee, "Date", ambient)) {
+                reportEffect(node, "clock", "calls globalThis.Date()");
+            }
+        }
+
+        function checkNew(node) {
+            if (node.arguments.length !== 0) {
+                return;
+            }
+            const callee = unwrap(node.callee);
+            if (
+                callee?.type === "Identifier" &&
+                callee.name === "Date" &&
+                ambient(callee)
+            ) {
+                reportEffect(node, "clock", "reads the clock via new Date()");
+            } else if (isGlobalThisMember(callee, "Date", ambient)) {
+                reportEffect(
+                    node,
+                    "clock",
+                    "reads the clock via new globalThis.Date()",
+                );
+            }
+        }
+
+        /**
+         * The static key prefix above `node`, and whether the chain then
+         * continues through a computed link. A fully static chain belongs to
+         * `checkMember`, which reports once at its outermost link; a dynamic
+         * one would otherwise be invisible, so the root is reported with the
+         * prefix it does carry (`process.env[name]` → `env`).
+         */
+        function staticMemberPrefix(node) {
+            const keys = [];
+            let current = node;
+            while (
+                current.parent?.type === "MemberExpression" &&
+                current.parent.object === current
+            ) {
+                const key = staticMemberKey(current.parent);
+                if (key === null) {
+                    return { keys, dynamic: true };
+                }
+                keys.push(key);
+                current = current.parent;
+            }
+            return { keys, dynamic: false };
+        }
+
+        function checkIdentifier(node) {
+            if (isInTypeQuery(sourceCode, node)) {
+                return;
+            }
+            let keys = [];
+            if (
+                node.parent?.type === "MemberExpression" &&
+                node.parent.object === node
+            ) {
+                const prefix = staticMemberPrefix(node);
+                if (!prefix.dynamic) {
+                    return;
+                }
+                keys = prefix.keys;
+            }
+            const capability = ambientEffect(node.name, keys);
+            if (capability === null || !ambient(node)) {
+                return;
+            }
+            reportEffect(node, capability, `reads "${node.name}"`);
+        }
+
+        function checkGlobalThis(node, keys) {
+            const inner = keys[0];
+            if (inner === undefined) {
+                return;
+            }
+            const rest = keys.slice(1);
+            if (inner === "Date" && rest.join(".") === "now") {
+                reportEffect(node, "clock", "reads globalThis.Date.now()");
+                return;
+            }
+            if (inner === "Math" && rest.join(".") === "random") {
+                reportEffect(node, "random", "calls globalThis.Math.random()");
+                return;
+            }
+            const capability = ambientEffect(inner, rest);
+            if (capability !== null) {
+                reportEffect(node, capability, `reads "globalThis.${inner}"`);
+            }
+        }
+
+        function checkMember(node) {
+            if (isMemberLink(node) || isInTypeQuery(sourceCode, node)) {
+                return;
+            }
+            const path = memberPath(node);
+            if (path === null || !ambient(path.base)) {
+                return;
+            }
+            reportMemberPath(node, path);
+        }
+
+        /** True when this member is the object of a longer chain. */
+        function isMemberLink(node) {
+            const parent = node.parent;
+            return (
+                parent?.type === "MemberExpression" && parent.object === node
+            );
+        }
+
+        function reportMemberPath(node, { base, keys }) {
+            if (base.name === "globalThis") {
+                checkGlobalThis(node, keys);
+                return;
+            }
+            reportNamedMember(node, base, keys);
+        }
+
+        function reportNamedMember(node, base, keys) {
+            const dotted = keys.join(".");
+            if (base.name === "Date" && dotted === "now") {
+                reportEffect(node, "clock", "reads Date.now()");
+                return;
+            }
+            if (base.name === "Math" && dotted === "random") {
+                reportEffect(node, "random", "calls Math.random()");
+                return;
+            }
+            const capability = ambientEffect(base.name, keys);
+            if (capability !== null) {
+                reportEffect(node, capability, `reads "${base.name}"`);
+            }
+        }
+
+        function reportUnused() {
+            for (const capability of declared) {
+                if (used.has(capability)) {
+                    continue;
+                }
+                context.report({
+                    node: sourceCode.ast,
+                    message: `declares "${capability}" for this file in purity.effects.allow but never uses it — remove the declaration`,
+                });
+            }
+        }
+
+        return {
+            ["ImportDeclaration"]: checkImport,
+            ["ExportNamedDeclaration"]: checkExportNamed,
+            ["ExportAllDeclaration"]: checkExportAll,
+            ["ImportExpression"]: (node) => {
+                reportLoader(node, "uses dynamic import()");
+            },
+            ["TSImportEqualsDeclaration"]: (node) => {
+                if (node.importKind === "type") {
+                    return;
+                }
+                reportLoader(node, "uses a runtime import-equals loader");
+            },
+            ["CallExpression"]: checkCall,
+            ["NewExpression"]: checkNew,
+            ["Identifier"]: checkIdentifier,
+            ["MemberExpression"]: checkMember,
+            ["Program:exit"]: reportUnused,
+        };
+    },
+};
+
+/** The source module a compiled specifier names: `./a.mjs` → `./a.mts`. */
+const SOURCE_SPELLINGS = new Map([
+    [".cjs", ".cts"],
+    [".js", ".ts"],
+    [".jsx", ".tsx"],
+    [".mjs", ".mts"],
+]);
+
+/**
+ * The repo paths a relative `specifier` in `file` may name, or null when the
+ * specifier is not a relative edge. A source file is importable under the
+ * extension it carries and the one it compiles to, so both spellings are
+ * returned: `../store.mjs` names `store.mts` in an emitting repository, and a
+ * package or built-in has no direction to hold.
+ */
+export function boundaryTargets({ file, specifier }) {
+    if (typeof specifier !== "string" || !specifier.startsWith(".")) {
+        return null;
+    }
+    const base = posix
+        .normalize(posix.join(posix.dirname(file), specifier))
+        .replace(/\/$/u, "");
+    if (base.startsWith("..")) {
+        return null;
+    }
+    const extension = posix.extname(base);
+    const source = SOURCE_SPELLINGS.get(extension);
+    return {
+        base,
+        source:
+            source === undefined
+                ? null
+                : `${base.slice(0, -extension.length)}${source}`,
+    };
+}
+
+/** The extensions a directory's index module may carry. */
+const INDEX_EXTENSIONS = [
+    ".cjs",
+    ".cts",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".mts",
+    ".ts",
+    ".tsx",
+];
+
+/**
+ * The boundary rule: a file matched by a `purity.boundaries` rule may not import
+ * a file its `deny` list names. The policy arrives flattened to exact repo
+ * paths, so this rule compares one resolved specifier against a set and never
+ * carries the selector dialect.
+ *
+ * Only relative specifiers are parents in the graph; a bare name is a package
+ * or a built-in and has no direction to hold. Type-only imports and re-exports
+ * erase at runtime, so they cross freely.
+ */
+export const importBoundaryRule = {
+    meta: {
+        type: "problem",
+        docs: {
+            description:
+                "A file may not import a module that purity.boundaries denies it.",
+        },
+        schema: POLICY_OPTIONS,
+    },
+    /** Build the rule visitor for one file. */
+    create(context) {
+        const policy = policyOf(context);
+        const file = repoFile(context);
+        const denied = policy?.boundaries?.[file];
+        if (denied === undefined || denied.length === 0) {
+            return {};
+        }
+        const denySet = new Set(denied);
+        const references = referenceIndex(context.sourceCode);
+
+        /**
+         * The denied index module a directory import resolves to, or null. Only
+         * that directory's own index counts: an ancestor which merely contains
+         * a denied file is not a breach, because importing it loads its own
+         * index and nothing below.
+         */
+        function deniedIndex(target) {
+            const candidates = INDEX_EXTENSIONS.map(
+                (extension) => `${target}/index${extension}`,
+            );
+            return (
+                candidates.find((candidate) => denySet.has(candidate)) ?? null
+            );
+        }
+
+        /**
+         * The denied path a specifier reaches, or null. A directory import
+         * (`../infra`) resolves through the directory's index, so a denied one
+         * is a breach of the same direction.
+         */
+        function deniedFor(specifier) {
+            const targets = boundaryTargets({ file, specifier });
+            if (targets === null) {
+                return null;
+            }
+            if (denySet.has(targets.base)) {
+                return { target: targets.base, directory: false };
+            }
+            if (targets.source !== null && denySet.has(targets.source)) {
+                return { target: targets.source, directory: false };
+            }
+            if (
+                posix.extname(targets.base) === "" &&
+                deniedIndex(targets.base) !== null
+            ) {
+                return { target: targets.base, directory: true };
+            }
+            return null;
+        }
+
+        function check(node, specifier) {
+            const deniedTarget = deniedFor(specifier);
+            if (deniedTarget === null) {
+                return;
+            }
+            const what = deniedTarget.directory
+                ? `the directory "${deniedTarget.target}"`
+                : `"${deniedTarget.target}"`;
+            context.report({
+                node,
+                message: `imports ${what}, which purity.boundaries forbids from this file — move the shared piece down, or take it as a parameter`,
+            });
+        }
+
+        function checkImport(node) {
+            if (isTypeOnlyImport(node)) {
+                return;
+            }
+            check(node, node.source.value);
+        }
+
+        function checkExportNamed(node) {
+            if (isTypeOnlyExportNamed(node)) {
+                return;
+            }
+            check(node, node.source?.value);
+        }
+
+        function checkExportAll(node) {
+            if (isTypeOnlyExportAll(node)) {
+                return;
+            }
+            check(node, node.source.value);
+        }
+
+        function checkDynamic(node) {
+            const source = node.source;
+            if (source?.type === "Literal") {
+                check(node, source.value);
+            }
+        }
+
+        function checkRequire(node) {
+            const callee = unwrap(node.callee);
+            if (
+                callee?.type !== "Identifier" ||
+                callee.name !== "require" ||
+                !isAmbientReference(references.get(callee))
+            ) {
+                return;
+            }
+            const argument = node.arguments[0];
+            if (argument?.type === "Literal") {
+                check(node, argument.value);
+            }
+        }
+
+        function checkImportEquals(node) {
+            if (node.importKind === "type") {
+                return;
+            }
+            const reference = node.moduleReference;
+            if (reference?.type !== "TSExternalModuleReference") {
+                return;
+            }
+            const expression = reference.expression;
+            if (expression?.type === "Literal") {
+                check(node, expression.value);
+            }
+        }
+
+        return {
+            ["ImportDeclaration"]: checkImport,
+            ["ExportNamedDeclaration"]: checkExportNamed,
+            ["ExportAllDeclaration"]: checkExportAll,
+            ["ImportExpression"]: checkDynamic,
+            ["TSImportEqualsDeclaration"]: checkImportEquals,
+            ["CallExpression"]: checkRequire,
         };
     },
 };

@@ -12,9 +12,9 @@
 // local top-level binding names — the rule reports a stale or unsupported
 // symbol against the source.
 
-import type { PurityConfig, PurityTarget } from "./config.mts";
+import type { PurityConfig, PurityEffect, PurityTarget } from "./config.mts";
 import { matchesGlob } from "./glob.mts";
-import { hasJsTsExtension } from "./js-files.mts";
+import { hasJsTsExtension, isTestFile } from "./js-files.mts";
 
 /** One file's command/query declarations, as the baked rule sees them. */
 export interface PurityFilePolicy {
@@ -24,12 +24,39 @@ export interface PurityFilePolicy {
     queries: string[];
 }
 
+/** The effect frontier: the judged files, and each adapter's own effects. */
+export interface PurityEffectsPolicy {
+    /** Frontier files, in git order. */
+    scope: string[];
+    /** Adapter file → the only effects it may use. */
+    allow: Record<string, PurityEffect[]>;
+}
+
 /** The resolved policy handed to the baked rule through the environment. */
 export interface PurityPolicy {
     /** Repo-relative pure modules, deduped, in git order. */
     pure: string[];
     /** Per-file CQS declarations; files with no declaration are absent. */
     cqs: Record<string, PurityFilePolicy>;
+    /**
+     * The effect frontier and its adapters. Absent when `.defined.json`
+     * declares none, so the serialised policy is unchanged for a pure-only
+     * repository.
+     */
+    effects?: PurityEffectsPolicy;
+    /** Importing file → the exact repo files it may not import. */
+    boundaries?: Record<string, string[]>;
+}
+
+/** Deterministic code-unit ordering (never the ambient locale). */
+export function compareStrings(left: string, right: string): number {
+    if (left < right) {
+        return -1;
+    }
+    if (left > right) {
+        return 1;
+    }
+    return 0;
 }
 
 /**
@@ -85,23 +112,194 @@ export function selectPurityPolicy({
 }): PurityPolicy {
     const supported = files.filter((file) => hasJsTsExtension({ file }));
     const supportedAll = allFiles.filter((file) => hasJsTsExtension({ file }));
-    const selectors = config.pureModules ?? [];
+    const pure = selectPureModules({ config, supported, supportedAll });
+    requireTargetsInScope({ config, files, allFiles });
+    const cqs = collectCqs(config);
+    const effects = selectEffects({
+        config,
+        supported,
+        supportedAll,
+        allFiles,
+    });
+    const boundaries = selectBoundaries({ config, supported, supportedAll });
+    return { pure, cqs, effects, boundaries };
+}
+
+/** Resolve `pureModules` against the gated files, throwing on a stale selector. */
+function selectPureModules({
+    config,
+    supported,
+    supportedAll,
+}: {
+    config: PurityConfig;
+    supported: string[];
+    supportedAll: string[];
+}): string[] {
+    return selectFiles({
+        selectors: config.pureModules ?? [],
+        supported,
+        supportedAll,
+        label: "pureModules",
+    });
+}
+
+/**
+ * The files any of `selectors` matches, in git order. Every selector must match
+ * at least one supported file; a stale or out-of-scope one is a policy error.
+ */
+function selectFiles({
+    selectors,
+    supported,
+    supportedAll,
+    label,
+}: {
+    selectors: string[];
+    supported: string[];
+    supportedAll: string[];
+    label: string;
+}): string[] {
     for (const selector of selectors) {
-        requireSelectorInScope({ selector, supported, supportedAll });
+        requireSelectorInScope({ selector, supported, supportedAll, label });
     }
-    const pure = supported.filter((file) =>
+    return supported.filter((file) =>
         selectors.some((selector) => selectorMatches({ selector, file })),
     );
+}
+
+/**
+ * Resolve each import-direction rule to the exact files it forbids. Flattening
+ * the globs here keeps the baked rule free of the selector dialect: it compares
+ * one resolved path against a set. Test files are exempt, as they are from the
+ * effect frontier: a test may legitimately reach across the boundary it proves.
+ */
+function selectBoundaries({
+    config,
+    supported,
+    supportedAll,
+}: {
+    config: PurityConfig;
+    supported: string[];
+    supportedAll: string[];
+}): Record<string, string[]> | undefined {
+    if (config.boundaries === undefined) {
+        return undefined;
+    }
+    const boundaries: Record<string, string[]> = {};
+    config.boundaries.forEach((rule, index) => {
+        const from = selectFiles({
+            selectors: rule.from,
+            supported,
+            supportedAll,
+            label: `boundaries[${index}].from`,
+        });
+        const deny = selectFiles({
+            selectors: rule.deny,
+            supported,
+            supportedAll,
+            label: `boundaries[${index}].deny`,
+        });
+        for (const file of from) {
+            if (isTestFile({ file })) {
+                continue;
+            }
+            boundaries[file] = [
+                ...new Set([...(boundaries[file] ?? []), ...deny]),
+            ].sort(compareStrings);
+        }
+    });
+    return boundaries;
+}
+
+/** Throw for every declared command or query outside the gated files. */
+function requireTargetsInScope({
+    config,
+    files,
+    allFiles,
+}: {
+    config: PurityConfig;
+    files: string[];
+    allFiles: string[];
+}): void {
     for (const target of config.commands ?? []) {
         requireInScope({ target, files, allFiles, role: "command" });
     }
     for (const target of config.queries ?? []) {
         requireInScope({ target, files, allFiles, role: "query" });
     }
+}
+
+/** Group the declared CQS targets by file. */
+function collectCqs(config: PurityConfig): Record<string, PurityFilePolicy> {
     const cqs: Record<string, PurityFilePolicy> = {};
     groupTargets(cqs, config.commands ?? [], "commands");
     groupTargets(cqs, config.queries ?? [], "queries");
-    return { pure, cqs };
+    return cqs;
+}
+
+/**
+ * Resolve the effect frontier: the files inside `scope`, and each adapter's
+ * declaration checked against both the git scope and that frontier.
+ */
+function selectEffects({
+    config,
+    supported,
+    supportedAll,
+    allFiles,
+}: {
+    config: PurityConfig;
+    supported: string[];
+    supportedAll: string[];
+    allFiles: string[];
+}): PurityEffectsPolicy | undefined {
+    if (config.effects === undefined) {
+        return undefined;
+    }
+    const selectors = config.effects.scope;
+    const scope = selectFiles({
+        selectors,
+        supported,
+        supportedAll,
+        label: "effects.scope",
+    }).filter((file) => !isTestFile({ file }));
+    const allow: Record<string, PurityEffect[]> = {};
+    for (const [file, effects] of Object.entries(config.effects.allow)) {
+        requireAdapter({ file, supported, scope, allFiles });
+        allow[file] = effects;
+    }
+    return { scope, allow };
+}
+
+/**
+ * Throw unless an adapter file is inside the content scope and the frontier.
+ * The two are distinct: a file the gate does not judge at all is a different
+ * mistake from one it judges but does not guard, and each has its own fix.
+ */
+function requireAdapter({
+    file,
+    supported,
+    scope,
+    allFiles,
+}: {
+    file: string;
+    supported: string[];
+    scope: string[];
+    allFiles: string[];
+}): void {
+    if (!allFiles.includes(file)) {
+        throw new Error(
+            `purity: effects.allow["${file}"] names a file that is not in the git scope`,
+        );
+    }
+    if (!supported.includes(file)) {
+        throw new Error(
+            `purity: effects.allow["${file}"] is outside the content scope declared by scope.include — widen the scope or move the entry`,
+        );
+    }
+    if (!scope.includes(file)) {
+        throw new Error(
+            `purity: effects.allow["${file}"] is outside purity.effects.scope — widen the scope or move the entry`,
+        );
+    }
 }
 
 /**
@@ -113,10 +311,13 @@ function requireSelectorInScope({
     selector,
     supported,
     supportedAll,
+    label = "pureModules",
 }: {
     selector: string;
     supported: string[];
     supportedAll: string[];
+    /** Which policy list the selector came from, for the diagnostic. */
+    label?: string;
 }): void {
     if (supported.some((file) => selectorMatches({ selector, file }))) {
         return;
@@ -126,11 +327,11 @@ function requireSelectorInScope({
     );
     if (outside !== undefined) {
         throw new Error(
-            `purity: pureModules selector "${selector}" matches only files outside the content scope declared by scope.include (e.g. "${outside}") — widen the scope or remove the selector`,
+            `purity: ${label} selector "${selector}" matches only files outside the content scope declared by scope.include (e.g. "${outside}") — widen the scope or remove the selector`,
         );
     }
     throw new Error(
-        `purity: pureModules selector "${selector}" matches no supported file in the git scope`,
+        `purity: ${label} selector "${selector}" matches no supported file in the git scope`,
     );
 }
 

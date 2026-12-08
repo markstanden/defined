@@ -1,0 +1,161 @@
+---
+Area: issues
+Keywords: architecture, development patterns, gate candidates, gap inventory, purity, banned effects, effect frontier, effect-adapter, allow-list, import boundaries, layering, guidance ownership, sweep cost, needs decision
+Summary: The effect frontier (A1) shipped as purity.effects and defined/effect-adapter, and import boundaries (A2) as purity.boundaries and defined/import-boundary; this repo adopts sixteen effect adapters and three direction rules, with the remaining architecture and pattern candidates and the shapes rejected during implementation.
+---
+
+# Architecture and development-pattern checks: what the gate owns, what it could, and where each belongs
+
+The gate enforces more architecture than its prose suggests. Two candidates
+shipped — the effect frontier (A1) as `purity.effects` and import boundaries
+(A2) as `purity.boundaries`; the rest remain candidates, placed on the
+guidance-ownership ladder with their measured sweep cost in this repo.
+
+## Facts
+
+- **Enforced today**: cyclomatic complexity ≤ 10 (`standards/eslint.config.mjs:44`);
+  public-API docs (`standards/eslint.config.mjs:129-168`; C# `CS1591` at
+  `standards/Directory.Build.props:40-48`); TypeScript identifiers
+  (`standards/eslint.config.mjs:188-231`); super-linear regex
+  (`standards/eslint.config.mjs:264-265`); purity and CQS for the files
+  `.defined.json` declares (`standards/node-purity.md`); 43 test-hygiene rules
+  (`standards/testing/test-review.md:58-116`); coverage minimums
+  (`README.md:381-406`); .NET `AnalysisMode=All` and `TreatWarningsAsErrors`
+  (`standards/Directory.Build.props:14,34`).
+- **The effect frontier shipped** as `defined/effect-adapter` in
+  `runtime/config/purity-rules.mjs`: inside `purity.effects.scope`, a file may
+  use only the capabilities named for it in `purity.effects.allow`, and none if
+  unlisted. Ten capabilities — clock, timer, random, console, env, process,
+  fetch, fs, subprocess, network — replace a rule per effect.
+- **This repo adopts it** over `lib/**` and `runtime/lib/**` with sixteen
+  adapters (`.defined.json`): an inventory of where effects actually live, green
+  in this change. `runtime/comply.mts` and `runtime/steps/**` are outside the
+  frontier.
+- **Import boundaries shipped** as `defined/import-boundary`: `purity.boundaries`
+  rules name importing files (`from`) and the modules they may not reach
+  (`deny`). Both lists resolve to exact repo files before the rule runs, so the
+  finding names the target; type-only imports and re-exports cross freely, bare
+  specifiers are not edges, and test files are exempt. This repo adopts three
+  rules (`.defined.json`): `lib/**` may not reach `runtime/**`,
+  `runtime/lib/**` may not reach `runtime/steps/**`, and `runtime/steps/**` and
+  `runtime/lib/**` may not reach `runtime/comply.mts`.
+- **The unowned-rule fact is now half closed**: the doctrine's worked example (a
+  banned-symbols list for wall-clock time and ambient randomness,
+  `practices/architecture.md:31-33`) is owned _inside a declared frontier_ and
+  still unowned everywhere else — tests had it already
+  (`standards/testing/test-review.md:93-95`).
+- **A documented blind spot remains**: a relative wrapper that imports a built-in
+  is invisible to `defined/pure-module`; a frontier closes it only for files
+  inside the frontier, because the wrapper must then declare its effect
+  (`standards/node-purity.md`, _The effect frontier_).
+- **Constraints that place the rest**: a graph-level rule breaks the content
+  caches' file-local ceiling (`README.md:252-256`); typed rules need type
+  information the baked config lacks (`standards/node-eslint.md:202-204`);
+  `verify` judges a snapshot, never history (`README.md:323-327`); hooks are
+  repo-owned and opt-in (`README.md:838-842`); a new rule ships with a one-time
+  sweep of the corpus
+  ([`../decisions/one-gate-test-hygiene.md`](../decisions/one-gate-test-hygiene.md));
+  a rule that flags conforming code is a defect
+  (`standards/node-eslint.md:46-48`); an inline package version in the
+  gate-owned props collides with Central Package Management, `NU1008`
+  (`standards/Directory.Build.props:19-22`).
+
+## Inferred
+
+The candidates, on the ladder in `practices/architecture.md:23-30` — the lowest
+rung that holds the rule:
+
+| #   | Candidate                                                                                                   | Proves                                                                                                    | Home                                                                                                                                     | Sweep here                                          |
+| --- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| A1  | Banned effects outside an allow-list                                                                        | An ambient effect lives only where declared                                                               | **shipped**: `purity.effects` + `defined/effect-adapter`                                                                                 | 16 adapters, green                                  |
+| A2  | Import boundaries: a `from` selector with allowed or denied selectors                                       | Dependency direction                                                                                      | **shipped**: `purity.boundaries` + `defined/import-boundary`                                                                             | three rules, green                                  |
+| A3  | .NET `BannedApiAnalyzers` and layering                                                                      | `DateTime.UtcNow` and `Random` banned at compile; core has no I/O or vendor SDK                           | compiler rung; recipe in the Personal lake (`doclake:testing/netarchtest-banned-api-and-timeprovider-recipe.md`)                         | the work solution, not this repo                    |
+| B1  | File placement: kebab-case names, test colocation, one test file per module, the `*-test` discovery footgun | Layout doctrine, which `standards/naming.md:54-59` leaves to a project command this repo does not declare | `naming` or `test-hygiene` step                                                                                                          | small; needs route-file exemptions (`rdd-astro`)    |
+| B2  | `max-params`, `max-lines`                                                                                   | "Small everything"                                                                                        | house ESLint, an env-door like `complexityMax`                                                                                           | blunt: cannot see private helpers or fixture tables |
+| C1  | Typed rules: `switch-exhaustiveness-check`, `no-floating-promises`                                          | Exhaustiveness, the partner of string-literal unions                                                      | needs type information                                                                                                                   | slow; needs the consumer's tsconfig                 |
+| C2  | Import cycles, unused exports, mutation tests, API snapshots                                                | Real architecture value                                                                                   | consumer `node.checks` task ([../decisions/plugin-free-and-consumer-extensions.md](../decisions/plugin-free-and-consumer-extensions.md)) | a new dependency                                    |
+| D1  | Commit grammar: subject-only, `adds X`, no type prefix                                                      | The commit convention (`AGENTS.md:31`)                                                                    | a reference `commit-msg` hook beside `standards/githooks/pre-commit`                                                                     | small                                               |
+| D2  | "A change without its test is unfinished"                                                                   | Changed code carries a test                                                                               | PR-range check: the consumer pipeline or Sonar new-code                                                                                  | outside the snapshot model                          |
+
+Left to review on purpose, because in the gate it becomes noise or gets gamed:
+one change per commit, flat over nested, filename == purpose, whether a
+contract is minimal, whether a docblock means anything.
+
+### The shape that shipped, and the shapes rejected
+
+- **A closed set per file, started at one.** An adapter may use only its
+  declared capabilities; using another is a finding, and a declared capability
+  it never uses is a finding too. Each entry starts with a single capability
+  and a second is a visible config line.
+- **Deterministic built-ins are not effects.** `node:path`, `node:url`,
+  `node:crypto` and the rest stay legal everywhere; otherwise `lock.mts`'s
+  `node:path` import would demand a declaration for something that cannot
+  observe the world. This is the boundary that keeps the rule distinct from
+  `pure-module`'s total built-in ban.
+- **Test files are exempt**, matching the house ESLint floor: a test drives the
+  effects it proves.
+- **The frontier widens the run** to every file it covers, because "no file
+  outside a declaration uses this" is the claim; a policy-only selection could
+  never prove it.
+- **Rejected: per-effect allow-lists** (`clock: [files…]`, `random: [files…]`).
+  It states the same policy from the other side but duplicates the vocabulary
+  and reads poorly for a file that needs two effects.
+- **Rejected: strict single-capability-per-file.** Measured against this repo,
+  `lock.mts` needs a store and a clock and `property-seed.mts` needs env,
+  randomness and console: splitting either to satisfy a count hides the
+  capability rather than naming it.
+- **Rejected: a single-seam rule** (all uses in one function). It catches
+  neither the big-module licence (`comply.mts` has one clock use) and fails
+  `property-seed.mts`'s correct functional-core/imperative-shell shape.
+- **Rejected: parameter-write rejection in the adapter rule.** It is not an
+  effect; it fired on legitimate accumulators, and `defined/pure-module`
+  already owns it for files that declare purity.
+
+## Tested
+
+- **Measured 2026-12-08 at `576064d3b148`**, clean tree, production `.mts` under
+  `runtime`, `lib` and `cli` (`--glob '*.mts' --glob '!*.test.mts'
+--glob '!*test-helpers*'`; files from `rg -l`, matches from `rg -o`):
+
+    | Pattern              | Files              | Matches |
+    | -------------------- | ------------------ | ------- |
+    | `Date\.now\(`        | 1                  | 1       |
+    | `new Date\(\)`       | 2                  | 2       |
+    | `Math\.random`       | 1                  | 1       |
+    | `process\.env`       | 7                  | 9       |
+    | `node:child_process` | 1 (`lib/proc.mts`) | 2       |
+    | `node:fs";`          | 17                 | 17      |
+    | `node:fs/promises";` | 16                 | 16      |
+
+    The two `fs` patterns cover 24 distinct files together; no file in
+    `lib/` imports another repo module at runtime, which is why the frontier
+    could adopt the existing shape without a refactor.
+
+- **Layering probe, no matches**: `lib/` importing `../runtime`;
+  `runtime/lib/` importing `../steps/`; a step importing a sibling step.
+- **The gate is green** on the adopted frontier, and
+  `runtime/purity-fixture.test.mts` proves the rule end to end: a declared
+  effect passes, a deterministic built-in needs no declaration, an imported
+  effect module is the same capability as its global, an undeclared `fs`/`env`
+  use reports once (nested member chains do not double-report), a computed key
+  reports its static prefix, a dead declaration reports, a dynamic loader
+  reports, a test file inside the frontier and an unlisted file outside it stay
+  silent.
+
+## Open questions
+
+- **Should the frontier grow?** `runtime/steps/**` and `runtime/comply.mts` are
+  the composition shell and are out of scope; adopting them would force the
+  clock out of `acquireComplyLock`, which already takes a `deps` object. That
+  is a real finding the frontier leaves for a later, deliberate widening.
+- **Boundaries are direct-edge only**: no cycle detection, and no path reached
+  two modules away. A graph rule would need the transitive closure, which the
+  file-local model does not carry — that stays a consumer task.
+- **.NET floor** (A3): does `Directory.Build.props` reference
+  `BannedApiAnalyzers` itself, or does the gate seed `BannedSymbols.txt` and
+  the `.editorconfig` severity while the repo adds the reference?
+- **B1**: write the route-file exemption convention, or skip file-placement
+  rules?
+- **Resolved**: selector polarity (per-file closed set), type-only imports
+  (allowed — erased at runtime, for both new contracts), and boundary
+  direction (deny-lists, declared per importing selector).

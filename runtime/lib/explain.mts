@@ -376,7 +376,7 @@ const SHELLCHECK_RE = /^SC\d{3,4}$/u;
 const REGEXP_RE = /^regexp\/.+$/u;
 const JSDOC_RE = /^jsdoc\/.+$/u;
 const PURITY_RULE_RE =
-    /^defined\/(?:pure-module|cqs-command|cqs-query|cqs-targets)$/u;
+    /^defined\/(?:pure-module|cqs-command|cqs-query|cqs-targets|effect-adapter|import-boundary)$/u;
 
 const RULE_ENTRIES: Record<string, TopicEntry> = {
     shellcheck: {

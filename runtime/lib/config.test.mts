@@ -1172,6 +1172,187 @@ test("loadConfig rejects one symbol declared as both a command and a query", asy
     });
 });
 
+test("loadConfig parses an effect policy with its frontier and adapters", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const effects = {
+        scope: ["./lib/**"],
+        allow: {
+            "lib/proc.mts": ["subprocess", "timer"],
+            "lib/lock.mts": ["clock", "fs"],
+        },
+    };
+    await writeConfig(dir, JSON.stringify({ purity: { effects } }));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.purity?.effects, {
+        scope: ["lib/**"],
+        allow: {
+            "lib/proc.mts": ["subprocess", "timer"],
+            "lib/lock.mts": ["clock", "fs"],
+        },
+    });
+    assert.deepEqual(config.purity?.pureModules, undefined);
+});
+
+test("loadConfig dedupes repeated effect capabilities and keeps declared order", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            purity: {
+                effects: {
+                    scope: ["lib/**"],
+                    allow: { "lib/a.mts": ["clock", "timer", "clock"] },
+                },
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.purity?.effects?.allow, {
+        "lib/a.mts": ["clock", "timer"],
+    });
+});
+
+test("loadConfig rejects malformed effect policies", async () => {
+    // Arrange
+    const cases: Array<[unknown, RegExp]> = [
+        [[], /"purity\.effects" must be an object/u],
+        [
+            { scope: ["lib/**"] },
+            /"purity\.effects\.allow" must be a non-empty object/u,
+        ],
+        [{ allow: {} }, /"purity\.effects\.scope" must be a non-empty array/u],
+        [
+            { scope: [], allow: { "lib/a.ts": ["clock"] } },
+            /"purity\.effects\.scope" must be a non-empty array/u,
+        ],
+        [
+            { scope: "lib/**", allow: { "lib/a.ts": ["clock"] } },
+            /"purity\.effects\.scope" must be a non-empty array/u,
+        ],
+        [
+            { scope: [""], allow: { "lib/a.ts": ["clock"] } },
+            /"purity\.effects\.scope\[0\]" must be a non-empty string/u,
+        ],
+        [
+            { scope: ["/lib/**"], allow: { "lib/a.ts": ["clock"] } },
+            /"purity\.effects\.scope\[0\]" must be a repo-relative path or glob/u,
+        ],
+        [
+            { scope: ["lib/**"], allow: { "lib/a.ts": [] } },
+            /"purity\.effects\.allow\["lib\/a\.ts"\]" must be a non-empty array/u,
+        ],
+        [
+            { scope: ["lib/**"], allow: { "lib/a.ts": "clock" } },
+            /"purity\.effects\.allow\["lib\/a\.ts"\]" must be a non-empty array/u,
+        ],
+        [
+            { scope: ["lib/**"], allow: { "lib/a.py": ["clock"] } },
+            /"purity\.effects\.allow\["lib\/a\.py"\]" must be a repo-relative JS\/TS file/u,
+        ],
+        [
+            { scope: ["lib/**"], allow: { "lib/a.ts": ["clock"] }, files: [] },
+            /unknown purity\.effects key "files"/u,
+        ],
+    ];
+    for (const [effects, re] of cases) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: { purity: { effects } },
+            re,
+        });
+    }
+});
+
+test("loadConfig rejects an unknown effect capability and names the vocabulary", async () => {
+    // Act & Assert
+    await assertLoadRejects({
+        dir: await makeTempDir("quality-config-"),
+        config: {
+            purity: {
+                effects: { scope: ["lib/**"], allow: { "lib/a.ts": ["time"] } },
+            },
+        },
+        re: /unknown effect "time" for "lib\/a\.ts" — expected one of clock, timer, random, console, env, process, fetch, fs, subprocess, network/u,
+    });
+});
+
+test("loadConfig parses import boundaries in declared order", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            purity: {
+                boundaries: [
+                    { from: ["./lib/**"], deny: ["runtime/**", "cli/**"] },
+                    { from: ["runtime/lib/**"], deny: ["runtime/steps/**"] },
+                ],
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.purity?.boundaries, [
+        { from: ["lib/**"], deny: ["runtime/**", "cli/**"] },
+        { from: ["runtime/lib/**"], deny: ["runtime/steps/**"] },
+    ]);
+});
+
+test("loadConfig rejects malformed import boundaries", async () => {
+    // Arrange
+    const cases: Array<[unknown, RegExp]> = [
+        [{}, /"purity\.boundaries" must be a non-empty array/u],
+        [[], /"purity\.boundaries" must be a non-empty array/u],
+        [["lib/**"], /"purity\.boundaries\[0\]" must be an object/u],
+        [
+            [{ from: ["lib/**"] }],
+            /"purity\.boundaries\[0\]\.deny" must be a non-empty array/u,
+        ],
+        [
+            [{ deny: ["cli/**"] }],
+            /"purity\.boundaries\[0\]\.from" must be a non-empty array/u,
+        ],
+        [
+            [{ from: [], deny: ["cli/**"] }],
+            /"purity\.boundaries\[0\]\.from" must be a non-empty array/u,
+        ],
+        [
+            [{ from: ["lib/**"], deny: ["cli/**"], why: "x" }],
+            /unknown purity\.boundaries\[0\] key "why"/u,
+        ],
+        [
+            [{ from: ["/lib/**"], deny: ["cli/**"] }],
+            /"purity\.boundaries\[0\]\.from\[0\]" must be a repo-relative path or glob/u,
+        ],
+        [
+            [{ from: ["lib/**"], deny: [""] }],
+            /"purity\.boundaries\[0\]\.deny\[0\]" must be a non-empty string/u,
+        ],
+    ];
+    for (const [boundaries, re] of cases) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: { purity: { boundaries } },
+            re,
+        });
+    }
+});
+
 test("loadConfig parses dotnet.workspaces in declared order", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");

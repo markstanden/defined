@@ -691,3 +691,181 @@ test("purity sorts and dedupes the selected batch deterministically", async () =
     assert.equal(result.status, "pass");
     assert.deepEqual(calls[0]!.args.slice(6), ["lib/a.ts", "lib/z.ts"]);
 });
+
+test("purity widens a whole-repository run to the declared effect frontier", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/proc.mts": ["subprocess"] },
+            },
+        },
+    });
+    const { runner, calls } = recordingRunner({
+        eslint: {
+            status: 0,
+            stdout: eslintResult({
+                root: dir,
+                files: ["lib/a.mts", "lib/proc.mts"],
+            }).stdout,
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: [
+            "lib/a.mts",
+            "lib/proc.mts",
+            "docs/readme.md",
+            "src/x.mts",
+        ],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(calls[0]!.args.slice(6), ["lib/a.mts", "lib/proc.mts"]);
+});
+
+test("purity reports an undeclared effect as an adapter finding", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/a.mts": ["subprocess"] },
+            },
+        },
+    });
+    const { runner } = recordingRunner({
+        eslint: {
+            status: 1,
+            stdout: eslintResult({
+                root: dir,
+                status: 1,
+                files: ["lib/a.mts"],
+                messages: {
+                    "lib/a.mts": [
+                        {
+                            ruleId: "defined/effect-adapter",
+                            severity: 2,
+                            line: 1,
+                            column: 1,
+                            message:
+                                'uses the "fs" effect (imports "node:fs") without declaring it',
+                        },
+                    ],
+                },
+            }).stdout,
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/a.mts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "defined/effect-adapter");
+});
+
+test("purity reports an import-direction breach as a boundary finding", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            boundaries: [{ from: ["lib/core/**"], deny: ["lib/infra/**"] }],
+        },
+    });
+    const { runner } = recordingRunner({
+        eslint: {
+            status: 1,
+            stdout: eslintResult({
+                root: dir,
+                status: 1,
+                files: ["lib/core/use.mts"],
+                messages: {
+                    "lib/core/use.mts": [
+                        {
+                            ruleId: "defined/import-boundary",
+                            severity: 2,
+                            line: 1,
+                            column: 1,
+                            message:
+                                'imports "lib/infra/store.mts", which purity.boundaries forbids from this file',
+                        },
+                    ],
+                },
+            }).stdout,
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/core/use.mts", "lib/infra/store.mts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "defined/import-boundary");
+});
+
+test("purity refuses a policy too large for the environment before invoking ESLint", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            boundaries: [{ from: ["lib/core/**"], deny: ["lib/infra/**"] }],
+        },
+    });
+    const from = Array.from(
+        { length: 3000 },
+        (_, index) => `lib/core/module-${String(index).padStart(4, "0")}.mts`,
+    );
+    const deny = ["a", "b", "c", "d"].map((name) => `lib/infra/${name}.mts`);
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: [...from, ...deny],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /over the 112 KB/u);
+    assert.match(result.notice ?? "", /narrow purity\.boundaries/u);
+    assert.equal(calls.length, 0);
+});
+
+test("purity names the content scope when an adapter sits outside it", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            effects: { scope: ["**"], allow: { "src/a.mts": ["fs"] } },
+        },
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/a.mts"],
+        scratchFiles: ["lib/a.mts", "src/a.mts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(
+        result.notice ?? "",
+        /"src\/a\.mts".*outside the content scope declared by scope\.include/u,
+    );
+    assert.equal(calls.length, 0);
+});

@@ -509,9 +509,44 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     "purity": {
         "pureModules": ["lib/system-status.mts", "lib/derive/**/*.ts"],
         "commands": [{ "file": "lib/receipts.mts", "name": "saveReceipt" }],
-        "queries": [{ "file": "lib/receipts.mts", "name": "readReceipt" }]
+        "queries": [{ "file": "lib/receipts.mts", "name": "readReceipt" }],
+        "effects": {
+            "scope": ["lib/**", "src/core/**"],
+            "allow": {
+                "lib/proc.mts": ["subprocess"],
+                "lib/lock.mts": ["fs", "clock", "timer"]
+            }
+        },
+        "boundaries": [
+            { "from": ["src/core/**"], "deny": ["src/infra/**"] }
+        ]
     }
     ```
+
+    `effects` is the thin-wrapper check: `scope` is the code the rule is about,
+    and `allow` names the adapter that owns each effect — an unlisted file
+    inside the scope may use none. Capabilities are `clock`, `timer`, `random`,
+    `console`, `env`, `process`, `fetch`, `fs`, `subprocess` and `network`, and
+    each is recognised whether it arrives as an ambient global or as its
+    built-in module (`node:timers`, `node:console`, `node:process`,
+    `node:perf_hooks`, `node:sqlite`, `node:worker_threads`). Any other built-in
+    is treated as deterministic and needs no declaration; test files are
+    exempt, and a declaration the file never exercises is itself a finding. A
+    declared frontier widens a whole-repository run to every file it covers,
+    because "no file outside a declaration uses this" is the contract. Adopting
+    it on an existing repo is an effect inventory, so start with the
+    directories where the discipline matters and grow outward.
+
+    `boundaries` states dependency direction: a file matching `from` may not
+    import one matching `deny`. Both lists are selector globs resolved against
+    the git inventory before the rule runs, so the finding names the exact
+    target. Only relative specifiers are judged — a bare name is a package or
+    built-in — and type-only imports and re-exports cross freely because they
+    erase. A literal `import()`, `require()` or `import x = require()` is a
+    dependency edge and is judged; the compiled spelling (`../store.mjs` naming
+    `store.mts`) counts, and so does a directory import whose index is denied; a
+    computed specifier is unread. It is a direct-edge check: no cycles, and no
+    path reached two modules away.
 
     The check is independent of the ESLint step: it runs with the baked parser
     even when `eslint.disable` is true, and a repo-owned config, its `ignores`,
@@ -520,25 +555,29 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
  Move the Node built-in use to the caller and pass its contents or result
  into the calculation.` The remedy is the point: a pure module takes its
     input as a parameter; a command writes and returns nothing; a query reads
-    and returns without writing. Supported declarations are top-level functions
-    and `const` arrows/function expressions; methods, generators and overload
-    signatures without an implementation are reported, never skipped. Rules:
+    and returns without writing; an effect belongs to the adapter that declares
+    it. Supported declarations are top-level functions and `const`
+    arrows/function expressions; methods, generators and overload signatures
+    without an implementation are reported, never skipped. Rules:
     `defined/pure-module`, `defined/cqs-command`, `defined/cqs-query`,
-    `defined/cqs-targets`. Full table and limits:
+    `defined/cqs-targets`, `defined/effect-adapter`,
+    `defined/import-boundary`. Full table and limits:
     [`standards/node-purity.md`](standards/node-purity.md). `purity` is uncached
     in v1, so a policy or source change cannot replay a stale green.
 
-    Two declarations are policy errors rather than findings, because a
-    selector that silently judges nothing would read green: a `pureModules`
-    selector matching no supported file, and a CQS target naming a file purity
-    cannot judge. The error says which case it is — a stale path (nothing in
-    the repository matches) or a live one pointing outside a declared
-    `scope.include`, in which case it names an example match and the two ways
-    to resolve it (widen the scope, or move the declaration inside it). On a
-    `scan --files` run the named JS/TS files are linted instead of the policy
-    files: a named pure module is still judged, an undeclared file simply has
-    no rule to break, and config selectors are validated against the whole
-    inventory rather than the selection.
+    Declarations that would silently judge nothing are policy errors rather
+    than findings, because a check that passes by selecting no file reads
+    green: a `pureModules` selector matching no supported file, an
+    `effects.scope` selector matching none, an `effects.allow` entry outside
+    the scope or absent from the git scope, and a CQS target naming a file
+    purity cannot judge. The error says which case it is — a stale path
+    (nothing in the repository matches) or a live one pointing outside a
+    declared `scope.include`, in which case it names an example match and the
+    two ways to resolve it (widen the scope, or move the declaration inside
+    it). On a `scan --files` run the named JS/TS files are linted instead of
+    the policy files: a named pure module is still judged, an undeclared file
+    simply has no rule to break, and config selectors are validated against the
+    whole inventory rather than the selection.
 
     `.editorconfig`, `.gitattributes`, `eslint.config.mjs`,
     `Directory.Build.props`, `tsconfig.json`, the gate workflow and the AGENTS
@@ -830,7 +869,7 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/testing/node-testing.md`](standards/testing/node-testing.md) — Node/TypeScript testing + module conventions (reviewer guidance)
 - [`standards/testing/test-review.md`](standards/testing/test-review.md) — test-hygiene rule ids, defects versus why-note rules, and the suppression grammar
 - [`standards/node-eslint.md`](standards/node-eslint.md) — the house ESLint step: what it owns, how to override, the v1→v2 growth plan
-- [`standards/node-purity.md`](standards/node-purity.md) — the opt-in purity/CQS step: rule and exception table, supported grammar and limits
+- [`standards/node-purity.md`](standards/node-purity.md) — the opt-in purity, effect-frontier and CQS step: rule and exception table, supported grammar and limits
 - [`standards/typecheck.md`](standards/typecheck.md) — the house typecheck step: compiler, seeded floor, door, no-cache rationale and ceilings
 - [`standards/documentation.md`](standards/documentation.md) — the API-documentation doctrine and the durable knowledge-doc convention
 - [`practices/architecture.md`](practices/architecture.md) — delivery, structure, code and working-style preferences

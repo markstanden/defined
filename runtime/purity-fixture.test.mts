@@ -685,3 +685,320 @@ test(
         }
     },
 );
+
+const EFFECT_FILES: Record<string, string> = {
+    ".defined.json": `${JSON.stringify(
+        {
+            purity: {
+                effects: {
+                    scope: ["lib/**"],
+                    allow: {
+                        "lib/proc.mts": ["subprocess"],
+                        "lib/clock.mts": ["clock"],
+                        "lib/waits.mts": ["timer"],
+                        "lib/dead.mts": ["random"],
+                    },
+                },
+            },
+        },
+        null,
+        4,
+    )}\n`,
+    "lib/proc.mts": [
+        'import { spawn } from "node:child_process";',
+        'import { join } from "node:path";',
+        "export function run(cmd: string) {",
+        "    return spawn(join(cmd), []);",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/clock.mts": [
+        "export function now() {",
+        "    return Date.now();",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/reads-fs.mts": [
+        'import { readFile } from "node:fs/promises";',
+        "export const read = readFile;",
+        "",
+    ].join("\n"),
+    "lib/waits.mts": [
+        'import { setTimeout as sleep } from "node:timers/promises";',
+        "export const wait = (ms: number): Promise<void> => sleep(ms);",
+        "",
+    ].join("\n"),
+    "lib/imports-timer.mts": [
+        'import { setTimeout as sleep } from "node:timers/promises";',
+        "export const wait = (ms: number): Promise<void> => sleep(ms);",
+        "",
+    ].join("\n"),
+    "lib/reads-clock.mts": [
+        "export function stamp(): number {",
+        "    return performance.now();",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/reads-random.mts": [
+        "export function id(): string {",
+        "    return crypto.randomUUID();",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/computed.mts": [
+        "export function readEnv(name: string): string | undefined {",
+        "    return process.env[name];",
+        "}",
+        "export function logAt(level: string, message: string): void {",
+        "    console[level](message);",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/reads-env.mts": [
+        "export function home() {",
+        "    return process.env.HOME;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/dead.mts": ["export const nothing = 1;", ""].join("\n"),
+    "lib/loader.mts": [
+        'const dynamic = import("node:fs");',
+        "export const keep = dynamic;",
+        "",
+    ].join("\n"),
+
+    "scripts/shell.mts": [
+        'import { readFile } from "node:fs/promises";',
+        "export const read = readFile;",
+        "",
+    ].join("\n"),
+    "lib/clock.test.mts": [
+        'import { readFile } from "node:fs/promises";',
+        "export const read = readFile;",
+        "",
+    ].join("\n"),
+};
+
+test(
+    "the effect frontier reports undeclared effects, dead declarations and exempts tests and the shell",
+    { skip: !hasEngine() },
+    async () => {
+        // Arrange
+        const root = await makeGitRepo(EFFECT_FILES);
+        try {
+            // Act
+            const check = await run({
+                cmd: gateShim(),
+                args: ["--check-only", "--full"],
+                cwd: root,
+            });
+
+            // Assert
+            assert.equal(check.status, 1, `must fail, got:\n${check.stdout}`);
+            const gate = parseGate(check.stdout);
+            assert.equal(gate.results.purity, "fail");
+            const errors = (gate.errors ?? []).filter(
+                (error) => error.check === "purity",
+            );
+            const byFile = (file: string): GateError[] =>
+                errors.filter((error) => error.file === file);
+
+            // A declared participant keeps its effect, and a deterministic
+            // built-in needs no declaration.
+            assert.deepEqual(byFile("lib/proc.mts"), []);
+            assert.deepEqual(byFile("lib/clock.mts"), []);
+            assert.deepEqual(byFile("lib/waits.mts"), []);
+
+            // An imported effect built-in is the same capability as the global:
+            // an undeclared one reports, so a declaration is never dead policy.
+            const timer = byFile("lib/imports-timer.mts");
+            assert.equal(timer.length, 1);
+            assert.match(timer[0]?.message ?? "", /"timer"/u);
+            const clock = byFile("lib/reads-clock.mts");
+            assert.equal(clock.length, 1);
+            assert.match(clock[0]?.message ?? "", /"clock"/u);
+            const random = byFile("lib/reads-random.mts");
+            assert.equal(random.length, 1);
+            assert.match(random[0]?.message ?? "", /"random"/u);
+
+            // A computed key stops static member resolution, so the root's
+            // capability is reported rather than nothing — exactly once.
+            const computed = byFile("lib/computed.mts");
+            assert.equal(
+                computed.length,
+                2,
+                "each computed ambient read reports once",
+            );
+            assert.match(
+                computed.map((error) => error.message).join(" "),
+                /"env"/u,
+            );
+            assert.match(
+                computed.map((error) => error.message).join(" "),
+                /"console"/u,
+            );
+
+            // An undeclared effect is reported once, naming the config key.
+            const fs = byFile("lib/reads-fs.mts");
+            assert.equal(fs.length, 1);
+            assert.equal(fs[0]?.rule, "defined/effect-adapter");
+            assert.match(fs[0]?.message ?? "", /"fs"/u);
+            assert.match(
+                fs[0]?.message ?? "",
+                /purity\.effects\.allow\["lib\/reads-fs\.mts"\]/u,
+            );
+
+            const env = byFile("lib/reads-env.mts");
+            assert.equal(env.length, 1, "process.env reports once, not twice");
+            assert.match(env[0]?.message ?? "", /"env"/u);
+
+            // A dynamic loader is never allowed, declared effect or not.
+            const loader = byFile("lib/loader.mts");
+            assert.equal(loader.length, 1);
+            assert.match(loader[0]?.message ?? "", /dynamic import\(\)/u);
+
+            // A declaration the file never exercises is dead policy.
+            const dead = byFile("lib/dead.mts");
+            assert.equal(dead.length, 1);
+            assert.match(dead[0]?.message ?? "", /never uses it/u);
+
+            // Outside the frontier nothing is judged; a test inside it is exempt.
+            assert.deepEqual(byFile("scripts/shell.mts"), []);
+            assert.deepEqual(byFile("lib/clock.test.mts"), []);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+);
+
+const BOUNDARY_FILES: Record<string, string> = {
+    ".defined.json": `${JSON.stringify(
+        {
+            purity: {
+                boundaries: [{ from: ["lib/core/**"], deny: ["lib/infra/**"] }],
+            },
+        },
+        null,
+        4,
+    )}\n`,
+    "lib/core/use.mts": [
+        'import { read } from "../infra/store.mts";',
+        "export const value = read;",
+        "",
+    ].join("\n"),
+    "lib/core/typed.mts": [
+        'import type { Store } from "../infra/store.mts";',
+        "export type S = Store;",
+        "",
+    ].join("\n"),
+    "lib/core/dynamic.mts": [
+        'const loaded = import("../infra/store.mts");',
+        "export const keep = loaded;",
+        "",
+    ].join("\n"),
+    "lib/core/emitted.mts": [
+        'import { read } from "../infra/store.mjs";',
+        "export const value = read;",
+        "",
+    ].join("\n"),
+    "lib/core/directory.mts": [
+        'import { read } from "../infra";',
+        "export const value = read;",
+        "",
+    ].join("\n"),
+    "lib/core/up.mts": [
+        'import { value } from "..";',
+        "export const keep = value;",
+        "",
+    ].join("\n"),
+    "lib/core/equals.cts": [
+        'import store = require("../infra/store.cts");',
+        "export const value = store.read;",
+        "",
+    ].join("\n"),
+    "lib/core/clean.mts": [
+        'import { helper } from "./helper.mts";',
+        "export const value = helper();",
+        "",
+    ].join("\n"),
+    "lib/core/helper.mts": [
+        "export function helper() {",
+        "    return 1;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/infra/store.mts": [
+        "export function read() {",
+        "    return 1;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/infra/store.cts": [
+        "export function read(): number {",
+        "    return 1;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/infra/index.mts": ['export { read } from "./store.mts";', ""].join(
+        "\n",
+    ),
+    "lib/index.mts": ["export const value = 1;", ""].join("\n"),
+};
+
+test(
+    "import boundaries flag a forbidden direction and let types and siblings through",
+    { skip: !hasEngine() },
+    async () => {
+        // Arrange
+        const root = await makeGitRepo(BOUNDARY_FILES);
+        try {
+            // Act
+            const check = await run({
+                cmd: gateShim(),
+                args: ["--check-only", "--full"],
+                cwd: root,
+            });
+
+            // Assert
+            assert.equal(check.status, 1, `must fail, got:\n${check.stdout}`);
+            const gate = parseGate(check.stdout);
+            const errors = (gate.errors ?? []).filter(
+                (error) => error.check === "purity",
+            );
+            const byFile = (file: string): GateError[] =>
+                errors.filter((error) => error.file === file);
+
+            const breach = byFile("lib/core/use.mts");
+            assert.equal(breach.length, 1);
+            assert.equal(breach[0]?.rule, "defined/import-boundary");
+            assert.match(breach[0]?.message ?? "", /lib\/infra\/store\.mts/u);
+
+            // A literal dynamic import is a dependency edge too.
+            assert.equal(byFile("lib/core/dynamic.mts").length, 1);
+            // The compiled spelling names the same source module.
+            const emitted = byFile("lib/core/emitted.mts");
+            assert.equal(emitted.length, 1);
+            assert.match(emitted[0]?.message ?? "", /lib\/infra\/store\.mts/u);
+            // A directory import reaches a denied file through its index.
+            const directory = byFile("lib/core/directory.mts");
+            assert.equal(directory.length, 1);
+            assert.match(
+                directory[0]?.message ?? "",
+                /directory "lib\/infra"/u,
+            );
+            // A directory that merely contains a denied one is not a breach:
+            // importing it resolves its own index, which the rule allows.
+            assert.deepEqual(byFile("lib/core/up.mts"), []);
+            // A runtime import-equals loader is a dependency edge as well.
+            const equals = byFile("lib/core/equals.cts");
+            assert.equal(equals.length, 1);
+            assert.match(equals[0]?.message ?? "", /lib\/infra\/store\.cts/u);
+            // Erased types and a sibling import cross freely.
+            assert.deepEqual(byFile("lib/core/typed.mts"), []);
+            assert.deepEqual(byFile("lib/core/clean.mts"), []);
+            assert.deepEqual(byFile("lib/infra/store.mts"), []);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+);

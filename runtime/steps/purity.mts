@@ -25,6 +25,7 @@ import { gateConfigPath } from "../lib/config-path.mts";
 import { loadConfig } from "../lib/config.mts";
 import { hasJsTsExtension } from "../lib/js-files.mts";
 import {
+    compareStrings,
     purityPolicyEnv,
     selectPurityPolicy,
     type PurityPolicy,
@@ -54,7 +55,16 @@ export const PURITY_RULES = new Set([
     "defined/cqs-command",
     "defined/cqs-query",
     "defined/cqs-targets",
+    "defined/effect-adapter",
+    "defined/import-boundary",
 ]);
+
+/**
+ * Linux caps one environment string at 128 KiB (`MAX_ARG_STRLEN`), and the
+ * resolved policy travels in one. Leave headroom and name the fix rather than
+ * letting the spawn fail with an opaque `E2BIG`.
+ */
+const POLICY_ENV_LIMIT = 112 * 1024;
 
 interface PurityMessage {
     ruleId?: unknown;
@@ -78,17 +88,6 @@ interface PurityFinding {
     message: string;
 }
 
-/** Deterministic code-unit ordering (never the ambient locale). */
-function compareStrings(left: string, right: string): number {
-    if (left < right) {
-        return -1;
-    }
-    if (left > right) {
-        return 1;
-    }
-    return 0;
-}
-
 /** The sorted, deduped file list one run needs a verdict for. */
 function selectedFiles(policy: PurityPolicy): string[] {
     return [...new Set([...policy.pure, ...Object.keys(policy.cqs)])].sort(
@@ -100,6 +99,10 @@ function selectedFiles(policy: PurityPolicy): string[] {
  * The files one run needs a verdict for: the policy's own files on a
  * whole-repository run, or the supported named files of a `scan --files`
  * selection.
+ *
+ * A declared effect frontier or boundary widens a whole-repository run to every
+ * file it constrains, because the contract is about *no* undeclared use inside
+ * that set — a policy-only selection could never prove it.
  */
 function judgeFiles({
     policy,
@@ -108,12 +111,21 @@ function judgeFiles({
     policy: PurityPolicy;
     reviewFiles?: readonly string[];
 }): string[] {
-    if (reviewFiles === undefined) {
+    if (reviewFiles !== undefined) {
+        return [...new Set(reviewFiles)]
+            .filter((file) => hasJsTsExtension({ file }))
+            .sort(compareStrings);
+    }
+    const constrained = [
+        ...(policy.effects?.scope ?? []),
+        ...Object.keys(policy.boundaries ?? {}),
+    ];
+    if (constrained.length === 0) {
         return selectedFiles(policy);
     }
-    return [...new Set(reviewFiles)]
-        .filter((file) => hasJsTsExtension({ file }))
-        .sort(compareStrings);
+    return [...new Set([...selectedFiles(policy), ...constrained])].sort(
+        compareStrings,
+    );
 }
 
 /**
@@ -399,9 +411,18 @@ export async function runPurityStep({
     } catch (err) {
         return errored({ message: errorMessage(err) });
     }
-    const selected = judgeFiles({ policy, reviewFiles });
+    const selected = judgeFiles({
+        policy,
+        reviewFiles,
+    });
     if (selected.length === 0) {
         return emptyJudgeResult({ reviewFiles });
+    }
+    const policyEnv = purityPolicyEnv({ policy });
+    if (policyEnv.length > POLICY_ENV_LIMIT) {
+        return errored({
+            message: `purity: the resolved policy is ${Math.ceil(policyEnv.length / 1024)} KB, over the ${POLICY_ENV_LIMIT / 1024} KB the step can pass through the environment — narrow purity.boundaries or purity.effects.scope so it resolves to fewer files`,
+        });
     }
     let result: CommandResult;
     try {
@@ -419,7 +440,7 @@ export async function runPurityStep({
             cwd: ctx.repoRoot,
             env: {
                 ...process.env,
-                DEFINED_PURITY_POLICY: purityPolicyEnv({ policy }),
+                DEFINED_PURITY_POLICY: policyEnv,
             },
         });
     } catch (err) {
