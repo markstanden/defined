@@ -140,6 +140,7 @@ test("house config runs the baked config from the scratch root", async () => {
         assert.notEqual(call.cwd, root);
         // No override declared: the house config keeps its own default.
         assert.equal(call.env?.DEFINED_ESLINT_COMPLEXITY_MAX, undefined);
+        assert.equal(call.env?.DEFINED_ESLINT_COGNITIVE_MAX, undefined);
     } finally {
         cleanupScratch(scratch);
     }
@@ -213,6 +214,76 @@ test("a recommended override reaches the house config as an env var", async () =
     // The other doors stay unset when only recommended is declared.
     assert.equal(calls[0]!.env?.DEFINED_ESLINT_COMPLEXITY_MAX, undefined);
     assert.equal(calls[0]!.env?.DEFINED_ESLINT_REQUIRE_JSDOC, undefined);
+});
+
+test("a cognitiveComplexityMax override reaches the house config as an env var", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-cc-");
+    await writeTree(root, {
+        ".defined.json": '{ "eslint": { "cognitiveComplexityMax": 4 } }\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root },
+        trackedFiles: [".defined.json", "src/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls[0]!.env?.DEFINED_ESLINT_COGNITIVE_MAX, "4");
+    // The cyclomatic door stays untouched when only the cognitive one is set.
+    assert.equal(calls[0]!.env?.DEFINED_ESLINT_COMPLEXITY_MAX, undefined);
+});
+
+test("cognitiveComplexityMax false drops the rule via the off sentinel", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-cc-off-");
+    await writeTree(root, {
+        ".defined.json": '{ "eslint": { "cognitiveComplexityMax": false } }\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root },
+        trackedFiles: [".defined.json", "src/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls[0]!.env?.DEFINED_ESLINT_COGNITIVE_MAX, "off");
+});
+
+test("a repo config never receives the cognitive override", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-cc-repo-");
+    await writeTree(root, {
+        "eslint.config.mjs": "export default [];\n",
+        ".defined.json": '{ "eslint": { "cognitiveComplexityMax": 7 } }\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root },
+        trackedFiles: ["eslint.config.mjs", ".defined.json", "src/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(
+        calls[0]!.env?.DEFINED_ESLINT_COGNITIVE_MAX,
+        undefined,
+        "a repo-owned config governs itself",
+    );
 });
 
 test("complexityMax false drops the rule via the off sentinel", async () => {
@@ -1330,6 +1401,39 @@ test("a changed effective config invalidates every entry", async () => {
     });
     await writeTree(root, {
         ".defined.json": '{ "eslint": { "complexityMax": 14 } }\n',
+    });
+    const changed = lintRunner(new Map());
+
+    // Act
+    await runEslintStep({ ctx, trackedFiles, runner: changed.runner });
+
+    // Assert
+    assert.deepEqual(changed.calls, [["src/a.ts"]], "new identity: all miss");
+});
+
+test("a changed cognitiveComplexityMax invalidates every entry", async () => {
+    // Arrange — prime the cache, then change the effective cognitive door
+    const root = await makeTempDir("quality-eslint-cache-cog-");
+    await writeTree(root, {
+        ".defined.json": '{ "eslint": { "cognitiveComplexityMax": 12 } }\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const cacheDir = await makeTempDir("quality-eslint-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const trackedFiles = [".defined.json", "src/a.ts"];
+
+    await runEslintStep({
+        ctx,
+        trackedFiles,
+        runner: lintRunner(new Map()).runner,
+    });
+    await writeTree(root, {
+        ".defined.json": '{ "eslint": { "cognitiveComplexityMax": 14 } }\n',
     });
     const changed = lintRunner(new Map());
 

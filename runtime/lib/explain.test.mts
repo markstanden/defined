@@ -128,6 +128,25 @@ test("explainTopic_complexityRule_reportsTheConsumerTuningAsMixed", async () => 
     });
 });
 
+test("explainTopic_houseCognitiveComplexity_routesToTheEslintDoc", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "house/cognitive-complexity",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: { version: "", eslint: { cognitiveComplexityMax: 12 } },
+        }),
+    });
+
+    // Assert
+    assert.equal(e.kind, "rule");
+    assert.equal(e.doc, "standards/node-eslint.md");
+    assert.deepEqual(e.owner, {
+        side: "mixed",
+        detail: ".defined.json eslint.cognitiveComplexityMax",
+    });
+});
+
 test("explainTopic_jsdocRule_carriesTheHouseDocAndOwner", async () => {
     // Act
     const e = await explainTopic({

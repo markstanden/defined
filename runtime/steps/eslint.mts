@@ -13,7 +13,9 @@
 //           like its own command would, with no sidecar.
 //           `.defined.json` "eslint": { "disable": true } switches the step off;
 //           "eslint": { "complexityMax": N | false } tunes the house config's
-//           cyclomatic-complexity ceiling; "eslint": { "requireJsdoc": false }
+//           cyclomatic-complexity ceiling; "eslint": { "cognitiveComplexityMax":
+//           N | false } tunes the cognitive floor; "eslint": { "requireJsdoc":
+//           false }
 //           drops the documentation floor; "eslint": { "recommended": false }
 //           drops the typescript-eslint recommended set. Each tunable is
 //           forwarded as an env var.
@@ -475,6 +477,8 @@ function setOverride<T>(
  * The house config's overrides as an env overlay: `.defined.json`
  * "eslint": { "complexityMax": N | false } forwarded as
  * DEFINED_ESLINT_COMPLEXITY_MAX,
+ * "eslint": { "cognitiveComplexityMax": N | false } forwarded as
+ * DEFINED_ESLINT_COGNITIVE_MAX,
  * "eslint": { "requireJsdoc": false } forwarded as
  * DEFINED_ESLINT_REQUIRE_JSDOC, and "eslint": { "recommended": false }
  * forwarded as DEFINED_ESLINT_RECOMMENDED (a baked config cannot read the
@@ -491,6 +495,12 @@ function houseConfigEnv(config: DefinedConfig): NodeJS.ProcessEnv | undefined {
         overrides,
         "DEFINED_ESLINT_COMPLEXITY_MAX",
         eslint.complexityMax,
+        (max) => (max === false ? "off" : String(max)),
+    );
+    setOverride(
+        overrides,
+        "DEFINED_ESLINT_COGNITIVE_MAX",
+        eslint.cognitiveComplexityMax,
         (max) => (max === false ? "off" : String(max)),
     );
     setOverride(
@@ -793,6 +803,7 @@ function eslintFileCache({
                 // The only .defined.json inputs the house config reads, as the
                 // same values it forwards: a change is a new identity.
                 complexity: complexityEnvValue(config),
+                cognitive: cognitiveEnvValue(config),
                 requireJsdoc: jsdocEnvValue(config),
                 recommended: recommendedEnvValue(config),
             },
@@ -803,6 +814,15 @@ function eslintFileCache({
 /** Effective complexityMax as the house config sees it ("default" when unset). */
 function complexityEnvValue(config: DefinedConfig): string {
     const max = config.eslint?.complexityMax;
+    if (max === undefined) {
+        return "default";
+    }
+    return max === false ? "off" : String(max);
+}
+
+/** Effective cognitiveComplexityMax as the house config sees it. */
+function cognitiveEnvValue(config: DefinedConfig): string {
+    const max = config.eslint?.cognitiveComplexityMax;
     if (max === undefined) {
         return "default";
     }

@@ -126,6 +126,13 @@ export interface EslintConfig {
      */
     complexityMax?: number | false;
     /**
+     * Cognitive-complexity ceiling for the house config's
+     * `house/cognitive-complexity` rule: a positive integer per-function max,
+     * or `false` to drop the rule. Absent = the house default (10). Only the
+     * house config honours it — a repo-owned config governs itself.
+     */
+    cognitiveComplexityMax?: number | false;
+    /**
      * False drops the house config's public-API documentation rules
      * (`jsdoc/*`): a repo still building out its docs can silence the floor
      * deliberately, as with complexityMax. Absent = the house floor. Only the
@@ -636,18 +643,25 @@ function validateTofu(raw: unknown): TofuConfig | undefined {
 const ESLINT_KEYS = new Set([
     "disable",
     "complexityMax",
+    "cognitiveComplexityMax",
     "requireJsdoc",
     "recommended",
 ]);
 
-/** The complexity ceiling: a positive integer, or `false` to drop the rule. */
-function validateComplexityMax(value: unknown): number | false {
+/** A complexity ceiling: a positive integer, or `false` to drop the rule. */
+function validateComplexityMax({
+    key,
+    value,
+}: {
+    key: "complexityMax" | "cognitiveComplexityMax";
+    value: unknown;
+}): number | false {
     if (value === false) {
         return false;
     }
     if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
         throw new TypeError(
-            `.defined.json: "eslint.complexityMax" must be a positive integer or false`,
+            `.defined.json: "eslint.${key}" must be a positive integer or false`,
         );
     }
     return value;
@@ -687,7 +701,16 @@ function validateEslint(raw: unknown): EslintConfig | undefined {
         result.disable = disable;
     }
     if (entry.complexityMax !== undefined) {
-        result.complexityMax = validateComplexityMax(entry.complexityMax);
+        result.complexityMax = validateComplexityMax({
+            key: "complexityMax",
+            value: entry.complexityMax,
+        });
+    }
+    if (entry.cognitiveComplexityMax !== undefined) {
+        result.cognitiveComplexityMax = validateComplexityMax({
+            key: "cognitiveComplexityMax",
+            value: entry.cognitiveComplexityMax,
+        });
     }
     const requireJsdoc = optionalBoolean({
         entry,
