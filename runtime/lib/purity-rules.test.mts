@@ -289,6 +289,7 @@ test("boundaryTargets resolves relative edges, compiled spellings and directorie
         ["./a.cjs", { base: "lib/core/a.cjs", source: "lib/core/a.cts" }],
         ["./a.jsx", { base: "lib/core/a.jsx", source: "lib/core/a.tsx" }],
         ["../infra", { base: "lib/infra", source: null }],
+        ["../infra/", { base: "lib/infra", source: null }],
         ["node:fs", null],
         ["fast-check", null],
     ];

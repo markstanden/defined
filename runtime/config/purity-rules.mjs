@@ -1296,7 +1296,9 @@ export function boundaryTargets({ file, specifier }) {
     if (typeof specifier !== "string" || !specifier.startsWith(".")) {
         return null;
     }
-    const base = posix.normalize(posix.join(posix.dirname(file), specifier));
+    const base = posix
+        .normalize(posix.join(posix.dirname(file), specifier))
+        .replace(/\/$/u, "");
     if (base.startsWith("..")) {
         return null;
     }
