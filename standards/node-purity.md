@@ -139,8 +139,8 @@ Each rule names the importing files (`from`) and the modules they may not reach
 - **Both spellings of a module count.** A source file compiles to a different
   extension, so `../store.mjs` names `../store.mts` in an emitting repository;
   the deny list matches either. A directory import (`../infra`) is a breach when
-  a denied file sits inside it, because it resolves through that directory's
-  index.
+  the index module it resolves to is denied; a directory that merely contains a
+  denied one is not.
 - **Both lists must match a file.** A `from` selector that matches nothing
   judges nothing, and a `deny` selector that matches nothing forbids nothing —
   each is a configuration error, not a clean run.

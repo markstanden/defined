@@ -1311,21 +1311,17 @@ export function boundaryTargets({ file, specifier }) {
     };
 }
 
-/**
- * Every ancestor directory of a denied path, so a directory import can be
- * matched in constant time. Stops at the first already-collected ancestor.
- */
-function deniedDirectorySet(denied) {
-    const dirs = new Set();
-    for (const target of denied) {
-        let dir = posix.dirname(target);
-        while (dir !== "." && dir !== "/" && !dirs.has(dir)) {
-            dirs.add(dir);
-            dir = posix.dirname(dir);
-        }
-    }
-    return dirs;
-}
+/** The extensions a directory's index module may carry. */
+const INDEX_EXTENSIONS = [
+    ".cjs",
+    ".cts",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".mts",
+    ".ts",
+    ".tsx",
+];
 
 /**
  * The boundary rule: a file matched by a `purity.boundaries` rule may not import
@@ -1355,13 +1351,27 @@ export const importBoundaryRule = {
             return {};
         }
         const denySet = new Set(denied);
-        const deniedDirs = deniedDirectorySet(denied);
         const references = referenceIndex(context.sourceCode);
 
         /**
+         * The denied index module a directory import resolves to, or null. Only
+         * that directory's own index counts: an ancestor which merely contains
+         * a denied file is not a breach, because importing it loads its own
+         * index and nothing below.
+         */
+        function deniedIndex(target) {
+            const candidates = INDEX_EXTENSIONS.map(
+                (extension) => `${target}/index${extension}`,
+            );
+            return (
+                candidates.find((candidate) => denySet.has(candidate)) ?? null
+            );
+        }
+
+        /**
          * The denied path a specifier reaches, or null. A directory import
-         * (`../infra`) reaches an index module the deny list names, so a denied
-         * ancestor counts too: it is a breach of the same direction.
+         * (`../infra`) resolves through the directory's index, so a denied one
+         * is a breach of the same direction.
          */
         function deniedFor(specifier) {
             const targets = boundaryTargets({ file, specifier });
@@ -1376,7 +1386,7 @@ export const importBoundaryRule = {
             }
             if (
                 posix.extname(targets.base) === "" &&
-                deniedDirs.has(targets.base)
+                deniedIndex(targets.base) !== null
             ) {
                 return { target: targets.base, directory: true };
             }

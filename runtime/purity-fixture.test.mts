@@ -906,6 +906,11 @@ const BOUNDARY_FILES: Record<string, string> = {
         "export const value = read;",
         "",
     ].join("\n"),
+    "lib/core/up.mts": [
+        'import { value } from "..";',
+        "export const keep = value;",
+        "",
+    ].join("\n"),
     "lib/core/equals.cts": [
         'import store = require("../infra/store.cts");',
         "export const value = store.read;",
@@ -934,6 +939,10 @@ const BOUNDARY_FILES: Record<string, string> = {
         "}",
         "",
     ].join("\n"),
+    "lib/infra/index.mts": ['export { read } from "./store.mts";', ""].join(
+        "\n",
+    ),
+    "lib/index.mts": ["export const value = 1;", ""].join("\n"),
 };
 
 test(
@@ -977,6 +986,9 @@ test(
                 directory[0]?.message ?? "",
                 /directory "lib\/infra"/u,
             );
+            // A directory that merely contains a denied one is not a breach:
+            // importing it resolves its own index, which the rule allows.
+            assert.deepEqual(byFile("lib/core/up.mts"), []);
             // A runtime import-equals loader is a dependency edge as well.
             const equals = byFile("lib/core/equals.cts");
             assert.equal(equals.length, 1);
