@@ -88,6 +88,12 @@ an execution error naming a bounded output tail.
 - **Nested projects** (a package subdirectory's own tsconfig) are not discovered
   in this phase; the root project's `include` covers the tree, and a monorepo
   that needs per-package projects owns its root config with references.
+- A **composite** root project (`"composite": true`) cannot take the fixed
+  `--incremental false`: `tsc` reports `TS6379` against the tsconfig — which the
+  step surfaces as a configuration error — and still writes
+  `tsconfig.tsbuildinfo`. That write lands in the no-fix scratch root, never the
+  checkout; drop `composite` or disable the step rather than holding the floor
+  back.
 - Removed compiler options: a repo pinned to an older TypeScript whose tsconfig
   carries an option the pinned compiler no longer accepts fails loudly. Bring the
   repo into line; never hold the floor back.

@@ -58,7 +58,9 @@ const TSCONFIG = "tsconfig.json";
 
 /**
  * The exact argv: the root project, no emit, machine-readable, and no
- * incremental build info (a read-only pass must not write `.tsbuildinfo`).
+ * incremental build info — a normal project then writes no `.tsbuildinfo`. A
+ * `composite` project refuses the flag (TS6379) and writes its build info
+ * anyway; that write lands in the no-fix scratch root, never the checkout.
  */
 const TSC_ARGS = [
     "-p",

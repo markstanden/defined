@@ -300,9 +300,11 @@ const STEPS: Step[] = [
             }),
     },
     {
-        // Read-only: --noEmit and no incremental build info, so it writes
-        // nothing and needs no shared resource. It waits on node-deps because
-        // the restored dependencies supply the types the program resolves.
+        // Read-only for the repo: --noEmit and no incremental build info, and
+        // the step runs in the no-fix scratch root (a composite project's
+        // tsbuildinfo lands there, never in the checkout), so it needs no
+        // shared resource. It waits on node-deps because the restored
+        // dependencies supply the types the program resolves.
         id: "typecheck",
         needs: ["node-deps"],
         run: ({ mode, repoRoot, files, scratch, runner }) =>

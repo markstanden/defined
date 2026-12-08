@@ -112,7 +112,8 @@ narrowed pass is the full gate over fewer files. `tofu` format-checks the named
 `.tf` files but runs `tflint` and `validate` per module directory, so those
 phases can name an unnamed sibling `.tf` file. Every other step still judges the
 whole repository: `dotnet`, `dotnet-coverage`, `naming`, `node-checks`,
-`node-coverage` and `workflow` (actionlint, zizmor, gitleaks). The report
+`node-coverage`, `typecheck` and `workflow` (actionlint, zizmor, gitleaks). The
+report
 carries a `selection` notice naming those steps, because the exit code keeps
 its whole-repository meaning: a narrowed run can still fail, or pass, on files
 you did not name. A path must be in the git scope (tracked, or untracked and
@@ -306,7 +307,7 @@ The two settings may not disagree: the only mode that combines with offline is
 `none`.
 
 The gate detects the stack (steps are named in the order `naming → node-deps →
-node → eslint → purity → node-checks → node-coverage → dotnet →
+node → eslint → purity → node-checks → typecheck → node-coverage → dotnet →
 dotnet-coverage → shell → smoke → yaml → workflow → tofu`; in the no-fix pass
 independent steps may run concurrently), skips cleanly when an ecosystem is
 absent, and fails loudly when a pinned tool is missing. `verify` and `scan`
@@ -413,15 +414,15 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     "seed": ["editorconfig", "gitattributes", "eslintConfig", "dotnetProps", "tsconfig", "agentsBlock", "workflow"]
     ```
 
-    | token           | installs                                              | before you opt in                                                                                                                                                                                                                                    |
-    | --------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                |
-    | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                       |
-    | `eslintConfig`  | `eslint.config.mjs`                                   | the house ESLint config at your root, gate-owned; its imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                               |
-    | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; a multi-targeting project must also set `<TargetFramework></TargetFramework>` |
+    | token           | installs                                              | before you opt in                                                                                                                                                                                                                                                                                                                                         |
+    | --------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                                                                                                                     |
+    | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                                                                                                                            |
+    | `eslintConfig`  | `eslint.config.mjs`                                   | the house ESLint config at your root, gate-owned; its imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                                                                                                                                    |
+    | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; a multi-targeting project must also set `<TargetFramework></TargetFramework>`                                                                                                      |
     | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); pair it with `editorconfig` — the installed file is prettier-formatted, so a different effective indent drifts every run. The repo must declare `@types/node`; a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead |
-    | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                 |
-    | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                    |
+    | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                                                                                                                      |
+    | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                                                                                                                         |
 
     Add optional `node` project checks to run the consumer's own
     ESLint/`tsc`/tests (and any other declared command) — the gate restores the
@@ -830,11 +831,13 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/testing/test-review.md`](standards/testing/test-review.md) — test-hygiene rule ids, defects versus why-note rules, and the suppression grammar
 - [`standards/node-eslint.md`](standards/node-eslint.md) — the house ESLint step: what it owns, how to override, the v1→v2 growth plan
 - [`standards/node-purity.md`](standards/node-purity.md) — the opt-in purity/CQS step: rule and exception table, supported grammar and limits
+- [`standards/typecheck.md`](standards/typecheck.md) — the house typecheck step: compiler, seeded floor, door, no-cache rationale and ceilings
 - [`standards/documentation.md`](standards/documentation.md) — the API-documentation doctrine and the durable knowledge-doc convention
 - [`practices/architecture.md`](practices/architecture.md) — delivery, structure, code and working-style preferences
 - [`standards/.editorconfig`](standards/.editorconfig) — editor + dotnet code style (installed when `seed` names `editorconfig`)
 - [`standards/Directory.Build.props`](standards/Directory.Build.props) — common MSBuild properties, targeting `net10.0` (installed when `seed` names `dotnetProps`)
 - [`standards/.gitattributes`](standards/.gitattributes) — LF/whitespace checkout contract (installed when `seed` names `gitattributes`)
+- [`standards/tsconfig.json`](standards/tsconfig.json) — the strict TypeScript project for the `typecheck` step (installed when `seed` names `tsconfig`)
 - [`standards/workflows/defined--verify.yml`](standards/workflows/defined--verify.yml) — the gate workflow, installed when `seed` names `workflow`
 - [`standards/githooks/pre-commit`](standards/githooks/pre-commit) — optional
   reference commit hook that runs `defined verify` (opt-in, repo-owned).
