@@ -122,9 +122,7 @@ export function selectPurityPolicy({
         allFiles,
     });
     const boundaries = selectBoundaries({ config, supported, supportedAll });
-    return withOptional({
-        policy: { pure, cqs, effects, boundaries },
-    });
+    return { pure, cqs, effects, boundaries };
 }
 
 /** Resolve `pureModules` against the gated files, throwing on a stale selector. */
@@ -137,7 +135,7 @@ function selectPureModules({
     supported: string[];
     supportedAll: string[];
 }): string[] {
-    return resolveSelectors({
+    return selectFiles({
         selectors: config.pureModules ?? [],
         supported,
         supportedAll,
@@ -149,7 +147,7 @@ function selectPureModules({
  * The files any of `selectors` matches, in git order. Every selector must match
  * at least one supported file; a stale or out-of-scope one is a policy error.
  */
-function resolveSelectors({
+function selectFiles({
     selectors,
     supported,
     supportedAll,
@@ -188,13 +186,13 @@ function selectBoundaries({
     }
     const boundaries: Record<string, string[]> = {};
     config.boundaries.forEach((rule, index) => {
-        const from = resolveSelectors({
+        const from = selectFiles({
             selectors: rule.from,
             supported,
             supportedAll,
             label: `boundaries[${index}].from`,
         });
-        const deny = resolveSelectors({
+        const deny = selectFiles({
             selectors: rule.deny,
             supported,
             supportedAll,
@@ -238,21 +236,6 @@ function collectCqs(config: PurityConfig): Record<string, PurityFilePolicy> {
     return cqs;
 }
 
-/** Drop the optional keys a repository has not declared. */
-function withOptional({ policy }: { policy: PurityPolicy }): PurityPolicy {
-    const result: PurityPolicy = {
-        pure: policy.pure,
-        cqs: policy.cqs,
-    };
-    if (policy.effects !== undefined) {
-        result.effects = policy.effects;
-    }
-    if (policy.boundaries !== undefined) {
-        result.boundaries = policy.boundaries;
-    }
-    return result;
-}
-
 /**
  * Resolve the effect frontier: the files inside `scope`, and each adapter's
  * declaration checked against both the git scope and that frontier.
@@ -272,7 +255,7 @@ function selectEffects({
         return undefined;
     }
     const selectors = config.effects.scope;
-    const scope = resolveSelectors({
+    const scope = selectFiles({
         selectors,
         supported,
         supportedAll,

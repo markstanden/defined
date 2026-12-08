@@ -4,17 +4,21 @@
 // imports only Node built-ins and receives everything else from ESLint's
 // context, so the step never imports a consumer module or executes source.
 //
-// Four rules share one policy object (repo-relative paths resolved by
+// Six rules share one policy object (repo-relative paths resolved by
 // lib/purity.mts):
-//   defined/pure-module  — a declared pure module may not take a runtime
-//                          dependency (built-in import/re-export, dynamic
-//                          import, require, import-equals), read the
-//                          enumerated ambient effects, or mutate a parameter.
-//   defined/cqs-command  — a declared command may not return a value.
-//   defined/cqs-query    — a declared query may not write a parameter or a
-//                          captured/ambient binding.
-//   defined/cqs-targets  — a declared symbol must resolve to a supported,
-//                          implemented top-level declaration.
+//   defined/pure-module     — a declared pure module may not take a runtime
+//                             dependency (built-in import/re-export, dynamic
+//                             import, require, import-equals), read the
+//                             enumerated ambient effects, or mutate a parameter.
+//   defined/effect-adapter  — a frontier file uses no effect its allow entry
+//                             does not name, and loads nothing dynamically.
+//   defined/import-boundary — a file may not import a module its boundary rule
+//                             denies it.
+//   defined/cqs-command     — a declared command may not return a value.
+//   defined/cqs-query       — a declared query may not write a parameter or a
+//                             captured/ambient binding.
+//   defined/cqs-targets     — a declared symbol must resolve to a supported,
+//                             implemented top-level declaration.
 //
 // AST-only: no type information, no data flow, no proof of purity. The limits
 // are documented in standards/node-purity.md and restated in each message's
