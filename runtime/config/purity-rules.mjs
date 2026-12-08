@@ -21,7 +21,7 @@
 // remedy.
 
 import { isBuiltin } from "node:module";
-import { relative } from "node:path";
+import { posix, relative } from "node:path";
 
 const AMBIENT_GLOBALS = new Set([
     "process",
@@ -1221,6 +1221,111 @@ export const effectAdapterRule = {
             ["Identifier"]: checkIdentifier,
             ["MemberExpression"]: checkMember,
             ["Program:exit"]: reportUnused,
+        };
+    },
+};
+
+/**
+ * The boundary rule: a file matched by a `purity.boundaries` rule may not import
+ * a file its `deny` list names. The policy arrives flattened to exact repo
+ * paths, so this rule compares one resolved specifier against a set and never
+ * carries the selector dialect.
+ *
+ * Only relative specifiers are parents in the graph; a bare name is a package
+ * or a built-in and has no direction to hold. Type-only imports and re-exports
+ * erase at runtime, so they cross freely.
+ */
+export const importBoundaryRule = {
+    meta: {
+        type: "problem",
+        docs: {
+            description:
+                "A file may not import a module that purity.boundaries denies it.",
+        },
+        schema: POLICY_OPTIONS,
+    },
+    /** Build the rule visitor for one file. */
+    create(context) {
+        const policy = policyOf(context);
+        const file = repoFile(context);
+        const denied = policy?.boundaries?.[file];
+        if (denied === undefined || denied.length === 0) {
+            return {};
+        }
+        const denySet = new Set(denied);
+        const references = referenceIndex(context.sourceCode);
+
+        /** The repo path a relative specifier resolves to, else null. */
+        function targetOf(specifier) {
+            if (typeof specifier !== "string" || !specifier.startsWith(".")) {
+                return null;
+            }
+            const resolved = posix.normalize(
+                posix.join(posix.dirname(file), specifier),
+            );
+            return resolved.startsWith("..") ? null : resolved;
+        }
+
+        function check(node, specifier) {
+            const target = targetOf(specifier);
+            if (target === null || !denySet.has(target)) {
+                return;
+            }
+            context.report({
+                node,
+                message: `imports "${target}", which purity.boundaries forbids from this file — move the shared piece down, or take it as a parameter`,
+            });
+        }
+
+        function checkImport(node) {
+            if (isTypeOnlyImport(node)) {
+                return;
+            }
+            check(node, node.source.value);
+        }
+
+        function checkExportNamed(node) {
+            if (isTypeOnlyExportNamed(node)) {
+                return;
+            }
+            check(node, node.source?.value);
+        }
+
+        function checkExportAll(node) {
+            if (isTypeOnlyExportAll(node)) {
+                return;
+            }
+            check(node, node.source.value);
+        }
+
+        function checkDynamic(node) {
+            const source = node.source;
+            if (source?.type === "Literal") {
+                check(node, source.value);
+            }
+        }
+
+        function checkRequire(node) {
+            const callee = unwrap(node.callee);
+            if (
+                callee?.type !== "Identifier" ||
+                callee.name !== "require" ||
+                !isAmbientReference(references.get(callee))
+            ) {
+                return;
+            }
+            const argument = node.arguments[0];
+            if (argument?.type === "Literal") {
+                check(node, argument.value);
+            }
+        }
+
+        return {
+            ["ImportDeclaration"]: checkImport,
+            ["ExportNamedDeclaration"]: checkExportNamed,
+            ["ExportAllDeclaration"]: checkExportAll,
+            ["ImportExpression"]: checkDynamic,
+            ["CallExpression"]: checkRequire,
         };
     },
 };

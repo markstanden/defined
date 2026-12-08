@@ -516,7 +516,10 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
                 "lib/proc.mts": ["subprocess"],
                 "lib/lock.mts": ["fs", "clock", "timer"]
             }
-        }
+        },
+        "boundaries": [
+            { "from": ["src/core/**"], "deny": ["src/infra/**"] }
+        ]
     }
     ```
 
@@ -531,6 +534,15 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     the contract. Adopting it on an existing repo is an effect inventory, so
     start with the directories where the discipline matters and grow outward.
 
+    `boundaries` states dependency direction: a file matching `from` may not
+    import one matching `deny`. Both lists are selector globs resolved against
+    the git inventory before the rule runs, so the finding names the exact
+    target. Only relative specifiers are judged — a bare name is a package or
+    built-in — and type-only imports and re-exports cross freely because they
+    erase. A literal `import()`/`require()` is a dependency edge and is judged;
+    a computed specifier is unread. It is a direct-edge check: no cycles, and no
+    path reached two modules away.
+
     The check is independent of the ESLint step: it runs with the baked parser
     even when `eslint.disable` is true, and a repo-owned config, its `ignores`,
     inline disable comments and restored dependencies cannot suppress it. A
@@ -543,7 +555,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     arrows/function expressions; methods, generators and overload signatures
     without an implementation are reported, never skipped. Rules:
     `defined/pure-module`, `defined/cqs-command`, `defined/cqs-query`,
-    `defined/cqs-targets`, `defined/effect-adapter`. Full table and limits:
+    `defined/cqs-targets`, `defined/effect-adapter`,
+    `defined/import-boundary`. Full table and limits:
     [`standards/node-purity.md`](standards/node-purity.md). `purity` is uncached
     in v1, so a policy or source change cannot replay a stale green.
 

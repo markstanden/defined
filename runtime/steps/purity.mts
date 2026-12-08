@@ -55,6 +55,7 @@ export const PURITY_RULES = new Set([
     "defined/cqs-query",
     "defined/cqs-targets",
     "defined/effect-adapter",
+    "defined/import-boundary",
 ]);
 
 interface PurityMessage {
@@ -102,10 +103,9 @@ function selectedFiles(policy: PurityPolicy): string[] {
  * whole-repository run, or the supported named files of a `scan --files`
  * selection.
  *
- * A declared effect frontier widens a whole-repository run to every file it
- * covers, because the contract is that *no* file inside the frontier exercises
- * an effect without declaring it — a policy-only selection could never prove
- * that.
+ * A declared effect frontier or boundary widens a whole-repository run to every
+ * file it constrains, because the contract is about *no* undeclared use inside
+ * that set — a policy-only selection could never prove it.
  */
 function judgeFiles({
     policy,
@@ -119,11 +119,14 @@ function judgeFiles({
             .filter((file) => hasJsTsExtension({ file }))
             .sort(compareStrings);
     }
-    const selected = selectedFiles(policy);
-    if (policy.effects === undefined) {
-        return selected;
+    const constrained = [
+        ...(policy.effects?.scope ?? []),
+        ...Object.keys(policy.boundaries ?? {}),
+    ];
+    if (constrained.length === 0) {
+        return selectedFiles(policy);
     }
-    return [...new Set([...selected, ...policy.effects.scope])].sort(
+    return [...new Set([...selectedFiles(policy), ...constrained])].sort(
         compareStrings,
     );
 }

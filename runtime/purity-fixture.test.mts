@@ -808,3 +808,87 @@ test(
         }
     },
 );
+
+const BOUNDARY_FILES: Record<string, string> = {
+    ".defined.json": `${JSON.stringify(
+        {
+            purity: {
+                boundaries: [{ from: ["lib/core/**"], deny: ["lib/infra/**"] }],
+            },
+        },
+        null,
+        4,
+    )}\n`,
+    "lib/core/use.mts": [
+        'import { read } from "../infra/store.mts";',
+        "export const value = read;",
+        "",
+    ].join("\n"),
+    "lib/core/typed.mts": [
+        'import type { Store } from "../infra/store.mts";',
+        "export type S = Store;",
+        "",
+    ].join("\n"),
+    "lib/core/dynamic.mts": [
+        'const loaded = import("../infra/store.mts");',
+        "export const keep = loaded;",
+        "",
+    ].join("\n"),
+    "lib/core/clean.mts": [
+        'import { helper } from "./helper.mts";',
+        "export const value = helper();",
+        "",
+    ].join("\n"),
+    "lib/core/helper.mts": [
+        "export function helper() {",
+        "    return 1;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/infra/store.mts": [
+        "export function read() {",
+        "    return 1;",
+        "}",
+        "",
+    ].join("\n"),
+};
+
+test(
+    "import boundaries flag a forbidden direction and let types and siblings through",
+    { skip: !hasEngine() },
+    async () => {
+        // Arrange
+        const root = await makeGitRepo(BOUNDARY_FILES);
+        try {
+            // Act
+            const check = await run({
+                cmd: gateShim(),
+                args: ["--check-only", "--full"],
+                cwd: root,
+            });
+
+            // Assert
+            assert.equal(check.status, 1, `must fail, got:\n${check.stdout}`);
+            const gate = parseGate(check.stdout);
+            const errors = (gate.errors ?? []).filter(
+                (error) => error.check === "purity",
+            );
+            const byFile = (file: string): GateError[] =>
+                errors.filter((error) => error.file === file);
+
+            const breach = byFile("lib/core/use.mts");
+            assert.equal(breach.length, 1);
+            assert.equal(breach[0]?.rule, "defined/import-boundary");
+            assert.match(breach[0]?.message ?? "", /lib\/infra\/store\.mts/u);
+
+            // A literal dynamic import is a dependency edge too.
+            assert.equal(byFile("lib/core/dynamic.mts").length, 1);
+            // Erased types and a sibling import cross freely.
+            assert.deepEqual(byFile("lib/core/typed.mts"), []);
+            assert.deepEqual(byFile("lib/core/clean.mts"), []);
+            assert.deepEqual(byFile("lib/infra/store.mts"), []);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+);

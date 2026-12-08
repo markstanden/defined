@@ -1,7 +1,7 @@
 // Purity/CQS config — baked in runtime/config/ and selected by the purity step
 // with an explicit --config. The step owns file selection, so this config is
 // intentionally blind to the consumer's own eslint.config.*, ignores and inline
-// disable comments: it runs the pinned parser and only the five local rules.
+// disable comments: it runs the pinned parser and only the local rules.
 //
 // The per-file policy travels through DEFINED_PURITY_POLICY (JSON produced by
 // lib/purity.mts), because a baked config cannot read the consumer's
@@ -18,6 +18,7 @@ import {
     cqsQueryRule,
     cqsTargetsRule,
     effectAdapterRule,
+    importBoundaryRule,
     pureModuleRule,
 } from "./purity-rules.mjs";
 
@@ -72,6 +73,7 @@ export default [
                     "cqs-query": cqsQueryRule,
                     "cqs-targets": cqsTargetsRule,
                     "effect-adapter": effectAdapterRule,
+                    "import-boundary": importBoundaryRule,
                 },
             },
         },
@@ -82,6 +84,7 @@ export default [
             "defined/cqs-command": ["error", options],
             "defined/cqs-query": ["error", options],
             "defined/effect-adapter": ["error", options],
+            "defined/import-boundary": ["error", options],
         },
     },
 ];

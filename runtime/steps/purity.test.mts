@@ -773,3 +773,45 @@ test("purity reports an undeclared effect as an adapter finding", async () => {
     assert.equal(result.status, "fail");
     assert.equal(result.errors?.[0]?.rule, "defined/effect-adapter");
 });
+
+test("purity reports an import-direction breach as a boundary finding", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: {
+            boundaries: [{ from: ["lib/core/**"], deny: ["lib/infra/**"] }],
+        },
+    });
+    const { runner } = recordingRunner({
+        eslint: {
+            status: 1,
+            stdout: eslintResult({
+                root: dir,
+                status: 1,
+                files: ["lib/core/use.mts"],
+                messages: {
+                    "lib/core/use.mts": [
+                        {
+                            ruleId: "defined/import-boundary",
+                            severity: 2,
+                            line: 1,
+                            column: 1,
+                            message:
+                                'imports "lib/infra/store.mts", which purity.boundaries forbids from this file',
+                        },
+                    ],
+                },
+            }).stdout,
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/core/use.mts", "lib/infra/store.mts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "defined/import-boundary");
+});

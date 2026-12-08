@@ -229,6 +229,14 @@ export interface PurityEffectsConfig {
     allow: Record<string, PurityEffect[]>;
 }
 
+/** One import-direction rule: files matching `from` may not import `deny`. */
+export interface PurityBoundaryRule {
+    /** Repo-relative paths or globs naming the importing files. */
+    from: string[];
+    /** Repo-relative paths or globs naming the files they may not import. */
+    deny: string[];
+}
+
 /** Consumer purity/CQS policy (`.defined.json` `purity` key). */
 export interface PurityConfig {
     /**
@@ -246,6 +254,11 @@ export interface PurityConfig {
      * effects named for it in `allow`. Absent = no effect rule.
      */
     effects?: PurityEffectsConfig;
+    /**
+     * Import-direction rules: a file matching `from` may not import a file
+     * matching `deny`. Absent = no boundary rules.
+     */
+    boundaries?: PurityBoundaryRule[];
 }
 
 export interface DefinedConfig {
@@ -843,7 +856,13 @@ function validateScope(raw: unknown): ScopeConfig | undefined {
     };
 }
 
-const PURITY_KEYS = new Set(["pureModules", "commands", "queries", "effects"]);
+const PURITY_KEYS = new Set([
+    "pureModules",
+    "commands",
+    "queries",
+    "effects",
+    "boundaries",
+]);
 const PURITY_TARGET_KEYS = new Set(["file", "name"]);
 
 /** Strip one leading "./" so selectors and targets share one spelling. */
@@ -949,16 +968,7 @@ function validateEffectAllow(raw: unknown): Record<string, PurityEffect[]> {
 
 /** The effect frontier's selectors, deduped, declared order kept. */
 function validateEffectScope(raw: unknown): string[] {
-    return dedupeBy(
-        expectNonEmptyArray("purity.effects.scope", raw).map(
-            (selector, index) =>
-                validatePureSelector(
-                    `purity.effects.scope[${index}]`,
-                    selector,
-                ),
-        ),
-        (selector) => selector,
-    );
+    return validateSelectorList("purity.effects.scope", raw);
 }
 
 const EFFECTS_KEYS = new Set(["scope", "allow"]);
@@ -1016,12 +1026,35 @@ function validatePurityTargets(where: string, raw: unknown): PurityTarget[] {
     );
 }
 
-function validatePureModules(raw: unknown): string[] {
+/** One selector list, deduped, declared order kept. */
+function validateSelectorList(where: string, raw: unknown): string[] {
     return dedupeBy(
-        expectNonEmptyArray("purity.pureModules", raw).map((selector, index) =>
-            validatePureSelector(`purity.pureModules[${index}]`, selector),
+        expectNonEmptyArray(where, raw).map((selector, index) =>
+            validatePureSelector(`${where}[${index}]`, selector),
         ),
         (selector) => selector,
+    );
+}
+
+function validatePureModules(raw: unknown): string[] {
+    return validateSelectorList("purity.pureModules", raw);
+}
+
+const BOUNDARY_KEYS = new Set(["from", "deny"]);
+
+/** One import-direction rule: both selector lists are required and non-empty. */
+function validateBoundaryRule(where: string, raw: unknown): PurityBoundaryRule {
+    const entry = expectObject(where, raw);
+    rejectUnknownKeys(entry, BOUNDARY_KEYS, where);
+    return {
+        from: validateSelectorList(`${where}.from`, entry.from),
+        deny: validateSelectorList(`${where}.deny`, entry.deny),
+    };
+}
+
+function validateBoundaries(raw: unknown): PurityBoundaryRule[] {
+    return expectNonEmptyArray("purity.boundaries", raw).map((entry, index) =>
+        validateBoundaryRule(`purity.boundaries[${index}]`, entry),
     );
 }
 
@@ -1058,6 +1091,9 @@ function validatePurity(raw: unknown): PurityConfig | undefined {
     }
     if (entry.effects !== undefined) {
         result.effects = validateEffects(entry.effects);
+    }
+    if (entry.boundaries !== undefined) {
+        result.boundaries = validateBoundaries(entry.boundaries);
     }
     // `purity` present but nothing declared opts out, like every other key.
     if (Object.keys(result).length === 0) {

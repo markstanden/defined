@@ -1,9 +1,10 @@
 # House purity and CQS
 
-Opt-in, image-owned checks for three independent contracts: a **pure module**
+Opt-in, image-owned checks for four independent contracts: a **pure module**
 takes no runtime dependency, reads no enumerated ambient effect and does not
 mutate its inputs; an **effect frontier** confines each ambient effect to the
-adapters that declare it; a **declared command** returns no value, and a
+adapters that declare it; an **import boundary** states which direction the
+dependency graph may not cross; a **declared command** returns no value, and a
 **declared query** writes no observable state. Nothing runs until
 `.defined.json` opts in.
 
@@ -30,7 +31,8 @@ The short version:
                 "lib/proc.mts": ["subprocess"],
                 "lib/lock.mts": ["fs", "clock", "timer"]
             }
-        }
+        },
+        "boundaries": [{ "from": ["src/core/**"], "deny": ["src/infra/**"] }]
     }
 }
 ```
@@ -49,13 +51,14 @@ The short version:
 
 ## The rules
 
-| rule id                  | contract                                                                                                                     | rejected                                                                                                                                                                                                                                                       | allowed                                                                                                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defined/pure-module`    | a selected file takes no runtime Node built-in edge, no loader, no ambient effect, and does not write a parameter's property | bare/`node:` built-in imports and re-exports, side-effect imports, empty `export {} from`, dynamic `import()`, ambient `require`, runtime `import x = require()`, the ambient globals below, `Date()`/`new Date()`/`Date.now`/`Math.random`, `input.count = 1` | type-only imports/exports, static imports of ordinary dependencies, relative pure helpers, `Math.max`, `new Date(0)`, `Date.parse`, shadowed names, local accumulators |
-| `defined/cqs-command`    | a declared command returns no value                                                                                          | `return value`, expression-bodied arrows, async payloads, `return undefined` where `undefined` is shadowed                                                                                                                                                     | fallthrough, bare `return`, unshadowed `return undefined`, `return void call()`; returns inside nested callbacks                                                       |
-| `defined/cqs-query`      | a declared query writes no parameter property, captured binding or ambient global                                            | `input.count = 1`, `state = value` on an outer/module binding, `delete`, `++`, `for…of` assignment to an outer binding                                                                                                                                         | reading external state, local accumulators, returning a calculated value                                                                                               |
-| `defined/cqs-targets`    | every declared symbol resolves to a supported, implemented top-level declaration                                             | missing symbol, overload signatures without an implementation, methods, generators, `let`/`var`-bound functions, non-callable values                                                                                                                           | top-level function declarations, const-bound arrows/function expressions, exported or private, async                                                                   |
-| `defined/effect-adapter` | a frontier file uses no effect its `allow` entry does not name, and loads nothing dynamically                                | an undeclared effect (an effect built-in import, an ambient global, `Date()`/`now`, `Math.random`, a timer), `import()`, `require()`, a declared effect the file never uses                                                                                    | a declared effect, deterministic built-ins (`node:path`, `node:url`, `node:crypto`), static relative helpers, types, a colocated test file                             |
+| rule id                   | contract                                                                                                                     | rejected                                                                                                                                                                                                                                                       | allowed                                                                                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defined/pure-module`     | a selected file takes no runtime Node built-in edge, no loader, no ambient effect, and does not write a parameter's property | bare/`node:` built-in imports and re-exports, side-effect imports, empty `export {} from`, dynamic `import()`, ambient `require`, runtime `import x = require()`, the ambient globals below, `Date()`/`new Date()`/`Date.now`/`Math.random`, `input.count = 1` | type-only imports/exports, static imports of ordinary dependencies, relative pure helpers, `Math.max`, `new Date(0)`, `Date.parse`, shadowed names, local accumulators |
+| `defined/cqs-command`     | a declared command returns no value                                                                                          | `return value`, expression-bodied arrows, async payloads, `return undefined` where `undefined` is shadowed                                                                                                                                                     | fallthrough, bare `return`, unshadowed `return undefined`, `return void call()`; returns inside nested callbacks                                                       |
+| `defined/cqs-query`       | a declared query writes no parameter property, captured binding or ambient global                                            | `input.count = 1`, `state = value` on an outer/module binding, `delete`, `++`, `for…of` assignment to an outer binding                                                                                                                                         | reading external state, local accumulators, returning a calculated value                                                                                               |
+| `defined/cqs-targets`     | every declared symbol resolves to a supported, implemented top-level declaration                                             | missing symbol, overload signatures without an implementation, methods, generators, `let`/`var`-bound functions, non-callable values                                                                                                                           | top-level function declarations, const-bound arrows/function expressions, exported or private, async                                                                   |
+| `defined/effect-adapter`  | a frontier file uses no effect its `allow` entry does not name, and loads nothing dynamically                                | an undeclared effect (an effect built-in import, an ambient global, `Date()`/`now`, `Math.random`, a timer), `import()`, `require()`, a declared effect the file never uses                                                                                    | a declared effect, deterministic built-ins (`node:path`, `node:url`, `node:crypto`), static relative helpers, types, a colocated test file                             |
+| `defined/import-boundary` | a file matched by a boundary rule does not import a file its `deny` list names                                               | a static import, a re-export, a literal `import()` or `require()` of a denied relative target                                                                                                                                                                  | type-only imports and re-exports, bare package and built-in specifiers, every direction a rule does not deny                                                           |
 
 The rules are deliberately distinct: an effect frontier confines an effect to
 its named adapters without judging a module's dependency direction, while a
@@ -108,6 +111,34 @@ specifier (`import(name)`), an effect reached through a helper, and
 `crypto.randomBytes` are unread. Grouping is deliberately coarse within a
 category — `process.cwd()` and `process.kill()` are both `process*` — so the
 declaration states the capability, not every call site.
+
+## Import boundaries
+
+`purity.boundaries` states which direction the dependency graph may not cross.
+Each rule names the importing files (`from`) and the modules they may not reach
+(`deny`); every direction a rule does not name stays legal.
+
+- **Selectors resolve before the rule runs.** The step expands both lists
+  against the git inventory, so the baked rule compares one resolved relative
+  specifier against an exact path set and never carries the glob dialect.
+- **Only relative specifiers are edges.** A bare name is a package or a
+  built-in and has no direction to hold, so boundaries say nothing about it.
+  That is also why this contract composes with the effect frontier rather than
+  replacing it.
+- **Type-only imports and re-exports cross freely** — they erase at runtime,
+  the same reasoning `defined/pure-module` applies.
+- **A literal `import()` and `require()` are judged**; a computed specifier is
+  unread, like every other file-local rule.
+- **Both lists must match a file.** A `from` selector that matches nothing
+  judges nothing, and a `deny` selector that matches nothing forbids nothing —
+  each is a configuration error, not a clean run.
+- **A boundary-only policy judges its `from` files.** The step widens the run to
+  every file the policy constrains, so the rule needs no separate selection.
+
+Limits: this is a direct-edge check, not a graph analysis. It does not detect
+cycles, a dependency reached two modules away, or a target imported through a
+re-export chain. House law requires extensioned relative imports, so `./a` does
+not resolve to `./a.mts` here either.
 
 ## Pure modules: the dependency boundary
 
@@ -229,8 +260,8 @@ execution errors, never a pass.
    diagnostic names — usually by moving the read to the caller or turning a
    query write into a command.
 4. `defined explain defined/pure-module` (or `purity`, `defined/cqs-command`,
-   `defined/effect-adapter`) serves this document offline from the pinned
-   image.
+   `defined/effect-adapter`, `defined/import-boundary`) serves this document
+   offline from the pinned image.
 
 A GitHub Release for the image is optional for this mechanism; a SHA-tagged
 image published from `main` is sufficient.

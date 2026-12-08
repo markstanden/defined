@@ -310,6 +310,58 @@ test("selectPurityPolicy rejects an adapter that is not in the git scope", () =>
     );
 });
 
+test("selectPurityPolicy resolves each boundary to its exact denied files", () => {
+    // Arrange
+    const config: PurityConfig = {
+        boundaries: [
+            { from: ["lib/**"], deny: ["runtime/**"] },
+            { from: ["lib/core.mts"], deny: ["cli/**"] },
+        ],
+    };
+    const files = [
+        "lib/core.mts",
+        "lib/other.mts",
+        "runtime/steps/a.mts",
+        "cli/run.mts",
+    ];
+
+    // Act
+    const policy = selectPurityPolicy({ config, files });
+
+    // Assert
+    assert.deepEqual(policy.boundaries, {
+        "lib/core.mts": ["cli/run.mts", "runtime/steps/a.mts"],
+        "lib/other.mts": ["runtime/steps/a.mts"],
+    });
+});
+
+test("selectPurityPolicy rejects a boundary selector matching no supported file", () => {
+    // Arrange
+    const config: PurityConfig = {
+        boundaries: [{ from: ["lib/**"], deny: ["cli/missing/**"] }],
+    };
+
+    // Act & Assert
+    assert.throws(
+        () => selectPurityPolicy({ config, files: ["lib/a.mts"] }),
+        /purity: boundaries\[0\]\.deny selector "cli\/missing\/\*\*" matches no supported file in the git scope/u,
+    );
+});
+
+test("purityPolicyEnv carries boundaries when declared", () => {
+    // Arrange
+    const policy = selectPurityPolicy({
+        config: { boundaries: [{ from: ["lib/**"], deny: ["cli/**"] }] },
+        files: ["lib/a.mts", "cli/run.mts"],
+    });
+
+    // Act
+    const env = purityPolicyEnv({ policy });
+
+    // Assert
+    assert.match(env, /"boundaries":\{"lib\/a\.mts":\["cli\/run\.mts"\]\}/u);
+});
+
 test("purityPolicyEnv carries the effect frontier when one is declared", () => {
     // Arrange
     const policy = selectPurityPolicy({

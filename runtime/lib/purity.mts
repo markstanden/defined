@@ -44,6 +44,19 @@ export interface PurityPolicy {
      * repository.
      */
     effects?: PurityEffectsPolicy;
+    /** Importing file → the exact repo files it may not import. */
+    boundaries?: Record<string, string[]>;
+}
+
+/** Deterministic code-unit ordering (never the ambient locale). */
+export function compareStrings(left: string, right: string): number {
+    if (left < right) {
+        return -1;
+    }
+    if (left > right) {
+        return 1;
+    }
+    return 0;
 }
 
 /**
@@ -108,7 +121,10 @@ export function selectPurityPolicy({
         supportedAll,
         allFiles,
     });
-    return withEffects({ pure, cqs, effects });
+    const boundaries = selectBoundaries({ config, supported, supportedAll });
+    return withOptional({
+        policy: { pure, cqs, effects, boundaries },
+    });
 }
 
 /** Resolve `pureModules` against the gated files, throwing on a stale selector. */
@@ -121,13 +137,75 @@ function selectPureModules({
     supported: string[];
     supportedAll: string[];
 }): string[] {
-    const selectors = config.pureModules ?? [];
+    return resolveSelectors({
+        selectors: config.pureModules ?? [],
+        supported,
+        supportedAll,
+        label: "pureModules",
+    });
+}
+
+/**
+ * The files any of `selectors` matches, in git order. Every selector must match
+ * at least one supported file; a stale or out-of-scope one is a policy error.
+ */
+function resolveSelectors({
+    selectors,
+    supported,
+    supportedAll,
+    label,
+}: {
+    selectors: string[];
+    supported: string[];
+    supportedAll: string[];
+    label: string;
+}): string[] {
     for (const selector of selectors) {
-        requireSelectorInScope({ selector, supported, supportedAll });
+        requireSelectorInScope({ selector, supported, supportedAll, label });
     }
     return supported.filter((file) =>
         selectors.some((selector) => selectorMatches({ selector, file })),
     );
+}
+
+/**
+ * Resolve each import-direction rule to the exact files it forbids. Flattening
+ * the globs here keeps the baked rule free of the selector dialect: it compares
+ * one resolved path against a set.
+ */
+function selectBoundaries({
+    config,
+    supported,
+    supportedAll,
+}: {
+    config: PurityConfig;
+    supported: string[];
+    supportedAll: string[];
+}): Record<string, string[]> | undefined {
+    if (config.boundaries === undefined) {
+        return undefined;
+    }
+    const boundaries: Record<string, string[]> = {};
+    config.boundaries.forEach((rule, index) => {
+        const from = resolveSelectors({
+            selectors: rule.from,
+            supported,
+            supportedAll,
+            label: `boundaries[${index}].from`,
+        });
+        const deny = resolveSelectors({
+            selectors: rule.deny,
+            supported,
+            supportedAll,
+            label: `boundaries[${index}].deny`,
+        });
+        for (const file of from) {
+            boundaries[file] = [
+                ...new Set([...(boundaries[file] ?? []), ...deny]),
+            ].sort(compareStrings);
+        }
+    });
+    return boundaries;
 }
 
 /** Throw for every declared command or query outside the gated files. */
@@ -156,17 +234,19 @@ function collectCqs(config: PurityConfig): Record<string, PurityFilePolicy> {
     return cqs;
 }
 
-/** Attach the effect frontier only when one was declared. */
-function withEffects({
-    pure,
-    cqs,
-    effects,
-}: {
-    pure: string[];
-    cqs: Record<string, PurityFilePolicy>;
-    effects: PurityEffectsPolicy | undefined;
-}): PurityPolicy {
-    return effects === undefined ? { pure, cqs } : { pure, cqs, effects };
+/** Drop the optional keys a repository has not declared. */
+function withOptional({ policy }: { policy: PurityPolicy }): PurityPolicy {
+    const result: PurityPolicy = {
+        pure: policy.pure,
+        cqs: policy.cqs,
+    };
+    if (policy.effects !== undefined) {
+        result.effects = policy.effects;
+    }
+    if (policy.boundaries !== undefined) {
+        result.boundaries = policy.boundaries;
+    }
+    return result;
 }
 
 /**
@@ -188,19 +268,12 @@ function selectEffects({
         return undefined;
     }
     const selectors = config.effects.scope;
-    for (const selector of selectors) {
-        requireSelectorInScope({
-            selector,
-            supported,
-            supportedAll,
-            label: "effects.scope",
-        });
-    }
-    const scope = supported.filter(
-        (file) =>
-            !isTestFile({ file }) &&
-            selectors.some((selector) => selectorMatches({ selector, file })),
-    );
+    const scope = resolveSelectors({
+        selectors,
+        supported,
+        supportedAll,
+        label: "effects.scope",
+    }).filter((file) => !isTestFile({ file }));
     const allow: Record<string, PurityEffect[]> = {};
     for (const [file, effects] of Object.entries(config.effects.allow)) {
         requireAdapter({ file, scope, allFiles });

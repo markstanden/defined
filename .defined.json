@@ -55,6 +55,11 @@
                 "runtime/lib/scratch.mts": ["fs", "env"],
                 "runtime/lib/timings.mts": ["process"]
             }
-        }
+        },
+        "boundaries": [
+            { "from": ["lib/**"], "deny": ["runtime/**"] },
+            { "from": ["runtime/lib/**"], "deny": ["runtime/steps/**"] },
+            { "from": ["runtime/steps/**"], "deny": ["runtime/comply.mts"] }
+        ]
     }
 }

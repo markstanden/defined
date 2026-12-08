@@ -1287,6 +1287,72 @@ test("loadConfig rejects an unknown effect capability and names the vocabulary",
     });
 });
 
+test("loadConfig parses import boundaries in declared order", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            purity: {
+                boundaries: [
+                    { from: ["./lib/**"], deny: ["runtime/**", "cli/**"] },
+                    { from: ["runtime/lib/**"], deny: ["runtime/steps/**"] },
+                ],
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.purity?.boundaries, [
+        { from: ["lib/**"], deny: ["runtime/**", "cli/**"] },
+        { from: ["runtime/lib/**"], deny: ["runtime/steps/**"] },
+    ]);
+});
+
+test("loadConfig rejects malformed import boundaries", async () => {
+    // Arrange
+    const cases: Array<[unknown, RegExp]> = [
+        [{}, /"purity\.boundaries" must be a non-empty array/u],
+        [[], /"purity\.boundaries" must be a non-empty array/u],
+        [["lib/**"], /"purity\.boundaries\[0\]" must be an object/u],
+        [
+            [{ from: ["lib/**"] }],
+            /"purity\.boundaries\[0\]\.deny" must be a non-empty array/u,
+        ],
+        [
+            [{ deny: ["cli/**"] }],
+            /"purity\.boundaries\[0\]\.from" must be a non-empty array/u,
+        ],
+        [
+            [{ from: [], deny: ["cli/**"] }],
+            /"purity\.boundaries\[0\]\.from" must be a non-empty array/u,
+        ],
+        [
+            [{ from: ["lib/**"], deny: ["cli/**"], why: "x" }],
+            /unknown purity\.boundaries\[0\] key "why"/u,
+        ],
+        [
+            [{ from: ["/lib/**"], deny: ["cli/**"] }],
+            /"purity\.boundaries\[0\]\.from\[0\]" must be a repo-relative path or glob/u,
+        ],
+        [
+            [{ from: ["lib/**"], deny: [""] }],
+            /"purity\.boundaries\[0\]\.deny\[0\]" must be a non-empty string/u,
+        ],
+    ];
+    for (const [boundaries, re] of cases) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: { purity: { boundaries } },
+            re,
+        });
+    }
+});
+
 test("loadConfig parses dotnet.workspaces in declared order", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
