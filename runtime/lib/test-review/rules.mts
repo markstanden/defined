@@ -324,6 +324,39 @@ function noteFault({
  * rule suppresses that rule for this declaration; a note naming an intent lead
  * is accepted and inert.
  */
+/** What a suppression note's rule id earns it. */
+type NoteKind = "defect" | "unknown" | "vacuous" | "suppress" | "inert";
+
+/** The fault text for a note kind, absent when the note suppresses or is inert. */
+const NOTE_FAULTS: Partial<Record<NoteKind, (rule: string) => string>> = {
+    defect: (rule) =>
+        `suppression note for "${rule}" tries to suppress a defect: defects have no escape`,
+    unknown: (rule) =>
+        `suppression note names unknown rule id "${rule}": the note suppresses nothing`,
+    vacuous: (rule) =>
+        `suppression note for "${rule}" gives no reason: state how the construct is controlled or why the rule does not apply`,
+};
+
+/** Classify one note: a defect, an unknown id, a vacuous reason, or a rule. */
+function classifyNote({
+    rule,
+    reason,
+}: {
+    rule: string;
+    reason: string;
+}): NoteKind {
+    if (DEFECT_IDS.has(rule)) {
+        return "defect";
+    }
+    if (!SUPPRESSIBLE_IDS.has(rule) && !INTENT_LEAD_IDS.has(rule)) {
+        return "unknown";
+    }
+    if (isVacuous(reason)) {
+        return "vacuous";
+    }
+    return SUPPRESSIBLE_IDS.has(rule) ? "suppress" : "inert";
+}
+
 function readSuppressions({
     file,
     content,
@@ -341,37 +374,12 @@ function readSuppressions({
             continue;
         }
         const rule = resolveRule(note.rule);
-        if (DEFECT_IDS.has(rule)) {
-            faults.push(
-                noteFault({
-                    file,
-                    line: entry.line,
-                    message: `suppression note for "${note.rule}" tries to suppress a defect: defects have no escape`,
-                }),
-            );
-            continue;
+        const kind = classifyNote({ rule, reason: note.reason });
+        const fault = NOTE_FAULTS[kind]?.(note.rule);
+        if (fault !== undefined) {
+            faults.push(noteFault({ file, line: entry.line, message: fault }));
         }
-        if (!SUPPRESSIBLE_IDS.has(rule) && !INTENT_LEAD_IDS.has(rule)) {
-            faults.push(
-                noteFault({
-                    file,
-                    line: entry.line,
-                    message: `suppression note names unknown rule id "${note.rule}": the note suppresses nothing`,
-                }),
-            );
-            continue;
-        }
-        if (isVacuous(note.reason)) {
-            faults.push(
-                noteFault({
-                    file,
-                    line: entry.line,
-                    message: `suppression note for "${note.rule}" gives no reason: state how the construct is controlled or why the rule does not apply`,
-                }),
-            );
-            continue;
-        }
-        if (SUPPRESSIBLE_IDS.has(rule)) {
+        if (kind === "suppress") {
             suppressed.add(rule);
         }
     }
@@ -1056,30 +1064,42 @@ function canaryFindings({
             canaried.add(declaration.container?.name ?? "");
         }
     }
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (
-                declaration.property !== true ||
-                suppressed.has("property-canary-missing")
-            ) {
-                return [];
-            }
-            const container = declaration.container?.name ?? "";
-            if (canaried.has(container)) {
-                return [];
-            }
-            const where =
-                container === "" ? "in no class" : `in class "${container}"`;
-            return [
-                {
-                    rule: "property-canary-missing",
-                    file: source.path,
-                    line: declaration.line,
-                    message: `property "${declaration.name}" has no falsifiability canary ${where}: add ${lawFamily(declaration.name)}${CANARY_SUFFIX} beside the laws, or a why-note saying why this law needs none`,
-                },
-            ];
-        },
+    return entries.flatMap(({ declaration, suppressed }) =>
+        missingCanaryFindings({ source, declaration, suppressed, canaried }),
     );
+}
+
+/** The canary finding for one law, when its class holds no canary at all. */
+function missingCanaryFindings({
+    source,
+    declaration,
+    suppressed,
+    canaried,
+}: {
+    source: TestReviewSource;
+    declaration: TestDeclaration;
+    suppressed: ReadonlySet<string>;
+    canaried: ReadonlySet<string>;
+}): TestHygieneFinding[] {
+    if (
+        declaration.property !== true ||
+        suppressed.has("property-canary-missing")
+    ) {
+        return [];
+    }
+    const container = declaration.container?.name ?? "";
+    if (canaried.has(container)) {
+        return [];
+    }
+    const where = container === "" ? "in no class" : `in class "${container}"`;
+    return [
+        {
+            rule: "property-canary-missing",
+            file: source.path,
+            line: declaration.line,
+            message: `property "${declaration.name}" has no falsifiability canary ${where}: add ${lawFamily(declaration.name)}${CANARY_SUFFIX} beside the laws, or a why-note saying why this law needs none`,
+        },
+    ];
 }
 
 /** Whether a declaration is a JavaScript/TypeScript test. */
@@ -1369,43 +1389,50 @@ function misplacedPropertyFindings({
     source: TestReviewSource;
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (
-                declaration.property !== true ||
-                suppressed.has("misplaced-property")
-            ) {
-                return [];
-            }
-            if (!source.path.endsWith(".cs")) {
-                if (TS_PROPERTY_FILE.test(source.path)) {
-                    return [];
-                }
-                return [
-                    {
-                        rule: "misplaced-property",
-                        file: source.path,
-                        line: declaration.line,
-                        message: `property "${declaration.name}" lives in ${source.path}: laws sit in a <module>.property.test.mts file, paired with the examples file`,
-                    },
-                ];
-            }
-            const container = declaration.container?.name ?? "";
-            // A class the lexical scanner missed is a ceiling, not a defect:
-            // stay silent rather than report a law as outside its class.
-            if (container === "" || container.endsWith("PropertyTests")) {
-                return [];
-            }
-            return [
-                {
-                    rule: "misplaced-property",
-                    file: source.path,
-                    line: declaration.line,
-                    message: `property "${declaration.name}" lives in class "${container}": laws sit in a ${lawClassName(container)} class, paired with the examples file`,
-                },
-            ];
-        },
+    return entries.flatMap(({ declaration, suppressed }) =>
+        misplacedFinding({ source, declaration, suppressed }),
     );
+}
+
+/** The misplaced-property finding for one law, or none when it sits right. */
+function misplacedFinding({
+    source,
+    declaration,
+    suppressed,
+}: {
+    source: TestReviewSource;
+    declaration: TestDeclaration;
+    suppressed: ReadonlySet<string>;
+}): TestHygieneFinding[] {
+    if (declaration.property !== true || suppressed.has("misplaced-property")) {
+        return [];
+    }
+    if (!source.path.endsWith(".cs")) {
+        return TS_PROPERTY_FILE.test(source.path)
+            ? []
+            : [
+                  {
+                      rule: "misplaced-property",
+                      file: source.path,
+                      line: declaration.line,
+                      message: `property "${declaration.name}" lives in ${source.path}: laws sit in a <module>.property.test.mts file, paired with the examples file`,
+                  },
+              ];
+    }
+    const container = declaration.container?.name ?? "";
+    // A class the lexical scanner missed is a ceiling, not a defect: stay
+    // silent rather than report a law as outside its class.
+    if (container === "" || container.endsWith("PropertyTests")) {
+        return [];
+    }
+    return [
+        {
+            rule: "misplaced-property",
+            file: source.path,
+            line: declaration.line,
+            message: `property "${declaration.name}" lives in class "${container}": laws sit in a ${lawClassName(container)} class, paired with the examples file`,
+        },
+    ];
 }
 
 /** The assembly-level FsCheck registration the standard rules out. */
@@ -1451,51 +1478,93 @@ function dotNetArbitraryFindings({
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "unregistered-property-arbitrary";
-    const findings: TestHygieneFinding[] = [];
-    for (const { declaration, suppressed } of entries) {
-        if (declaration.property !== true || suppressed.has(rule)) {
-            continue;
-        }
-        if (!registersArbitrary(declaration)) {
-            findings.push({
+    return [
+        ...entries.flatMap(({ declaration, suppressed }) =>
+            arbitraryFindings({ source, declaration, suppressed, rule }),
+        ),
+        ...assemblyArbitraryFindings({ source, masked, rule }),
+    ];
+}
+
+/** The arbitrary-registration finding for one law, or none when registered. */
+function arbitraryFindings({
+    source,
+    declaration,
+    suppressed,
+    rule,
+}: {
+    source: TestReviewSource;
+    declaration: TestDeclaration;
+    suppressed: ReadonlySet<string>;
+    rule: SuppressibleRule;
+}): TestHygieneFinding[] {
+    if (declaration.property !== true || suppressed.has(rule)) {
+        return [];
+    }
+    if (!registersArbitrary(declaration)) {
+        return [
+            {
                 rule,
                 file: source.path,
                 line: declaration.line,
                 message: `property "${declaration.name}" registers no Arbitrary at the method: FsCheck invents inputs from the members, not the documented domain — add [Property(Arbitrary = [typeof(...)])]`,
-            });
-            continue;
-        }
-        if (INLINE_GENERATOR.test(declaration.maskedBody ?? "")) {
-            findings.push({
-                rule,
-                file: source.path,
-                line: declaration.line,
-                message: `property "${declaration.name}" builds its generator in the body ("Prop.ForAll"): register the domain at the method with [Property(Arbitrary = [typeof(...)])] and take the input as a typed parameter`,
-            });
-        }
+            },
+        ];
     }
-    for (const match of masked.matchAll(ASSEMBLY_PROPERTIES)) {
-        const line = lineAt({
-            content: source.content,
-            index: match.index ?? 0,
-        });
-        const suppressed = readSuppressions({
-            file: source.path,
-            content: source.content,
-            line,
-        }).suppressed;
-        if (suppressed.has(rule)) {
-            continue;
-        }
-        findings.push({
-            rule,
-            file: source.path,
-            line,
-            message:
-                "assembly-level FsCheck registration: an arbitrary registered for the assembly hides the domain from every law; register it at the method",
-        });
-    }
-    return findings;
+    return INLINE_GENERATOR.test(declaration.maskedBody ?? "")
+        ? [
+              {
+                  rule,
+                  file: source.path,
+                  line: declaration.line,
+                  message: `property "${declaration.name}" builds its generator in the body ("Prop.ForAll"): register the domain at the method with [Property(Arbitrary = [typeof(...)])] and take the input as a typed parameter`,
+              },
+          ]
+        : [];
+}
+
+/** Assembly-level FsCheck registrations, which hide the domain from every law. */
+function assemblyArbitraryFindings({
+    source,
+    masked,
+    rule,
+}: {
+    source: TestReviewSource;
+    masked: string;
+    rule: SuppressibleRule;
+}): TestHygieneFinding[] {
+    return [...masked.matchAll(ASSEMBLY_PROPERTIES)].flatMap((match) =>
+        assemblyArbitraryFinding({ source, match, rule }),
+    );
+}
+
+/** One assembly-level registration finding, or none when suppressed. */
+function assemblyArbitraryFinding({
+    source,
+    match,
+    rule,
+}: {
+    source: TestReviewSource;
+    match: RegExpExecArray;
+    rule: SuppressibleRule;
+}): TestHygieneFinding[] {
+    const line = lineAt({ content: source.content, index: match.index ?? 0 });
+    const suppressed = readSuppressions({
+        file: source.path,
+        content: source.content,
+        line,
+    }).suppressed;
+    return suppressed.has(rule)
+        ? []
+        : [
+              {
+                  rule,
+                  file: source.path,
+                  line,
+                  message:
+                      "assembly-level FsCheck registration: an arbitrary registered for the assembly hides the domain from every law; register it at the method",
+              },
+          ];
 }
 
 /** A fast-check property call whose first argument is an inline generator. */
@@ -1519,51 +1588,76 @@ function unnamedGeneratorFindings({
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "unnamed-property-generator";
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (declaration.property !== true || suppressed.has(rule)) {
-                return [];
-            }
-            const body = declaration.maskedBody ?? "";
-            return [...body.matchAll(FAST_CHECK_PROPERTY_CALL)].flatMap(
-                (call): TestHygieneFinding[] => {
-                    const open = (call.index ?? 0) + call[0].length - 1;
-                    const close = matchingClose(body, open);
-                    const [first] = argumentSlices(body.slice(open + 1, close));
-                    if (first === undefined) {
-                        return [];
-                    }
-                    const generator = INLINE_FAST_CHECK_GENERATOR.exec(
-                        first.text,
-                    )?.[1];
-                    if (generator === undefined) {
-                        return [];
-                    }
-                    const line = lineInBody({
-                        body,
-                        bodyLine: declaration.bodyLine,
-                        index: call.index ?? 0,
-                    });
-                    const direct = readSuppressions({
-                        file: source.path,
-                        content: source.content,
-                        line,
-                    }).suppressed;
-                    if (direct.has(rule)) {
-                        return [];
-                    }
-                    return [
-                        {
-                            rule,
-                            file: source.path,
-                            line,
-                            message: `property "${declaration.name}" passes an inline fast-check generator (${generator}): name the generator so the documented domain is visible, or add a why-note`,
-                        },
-                    ];
-                },
-            );
-        },
+    return entries.flatMap(({ declaration, suppressed }) =>
+        inlineGeneratorFindingsFor({ source, declaration, suppressed, rule }),
     );
+}
+
+/** Inline-generator findings for one law, or none when suppressed. */
+function inlineGeneratorFindingsFor({
+    source,
+    declaration,
+    suppressed,
+    rule,
+}: {
+    source: TestReviewSource;
+    declaration: TestDeclaration;
+    suppressed: ReadonlySet<string>;
+    rule: SuppressibleRule;
+}): TestHygieneFinding[] {
+    if (declaration.property !== true || suppressed.has(rule)) {
+        return [];
+    }
+    const body = declaration.maskedBody ?? "";
+    return [...body.matchAll(FAST_CHECK_PROPERTY_CALL)].flatMap((call) =>
+        inlineGeneratorFinding({ source, declaration, body, call, rule }),
+    );
+}
+
+/** One inline generator call inside a law, or none when named or suppressed. */
+function inlineGeneratorFinding({
+    source,
+    declaration,
+    body,
+    call,
+    rule,
+}: {
+    source: TestReviewSource;
+    declaration: TestDeclaration;
+    body: string;
+    call: RegExpExecArray;
+    rule: SuppressibleRule;
+}): TestHygieneFinding[] {
+    const open = (call.index ?? 0) + call[0].length - 1;
+    const close = matchingClose(body, open);
+    const [first] = argumentSlices(body.slice(open + 1, close));
+    if (first === undefined) {
+        return [];
+    }
+    const generator = INLINE_FAST_CHECK_GENERATOR.exec(first.text)?.[1];
+    if (generator === undefined) {
+        return [];
+    }
+    const line = lineInBody({
+        body,
+        bodyLine: declaration.bodyLine,
+        index: call.index ?? 0,
+    });
+    const direct = readSuppressions({
+        file: source.path,
+        content: source.content,
+        line,
+    }).suppressed;
+    return direct.has(rule)
+        ? []
+        : [
+              {
+                  rule,
+                  file: source.path,
+                  line,
+                  message: `property "${declaration.name}" passes an inline fast-check generator (${generator}): name the generator so the documented domain is visible, or add a why-note`,
+              },
+          ];
 }
 
 /**
@@ -1990,36 +2084,61 @@ function propertyTriggerFindings({
     ) {
         return [];
     }
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            const rows = declaration.dataRowCount;
-            if (rows === undefined || rows < 4) {
-                return [];
-            }
-            const line = declaration.dataRowLine ?? declaration.line;
-            const findings: TestHygieneFinding[] = [];
-            if (declaration.dataRowLine !== undefined) {
-                const loop = readSuppressions({
-                    file: source.path,
-                    content: source.content,
-                    line,
-                });
-                if (loop.suppressed.has(rule)) {
-                    return [...loop.faults];
-                }
-                findings.push(...loop.faults);
-            } else if (suppressed.has(rule)) {
-                return [];
-            }
-            findings.push({
-                rule,
-                file: source.path,
-                line,
-                message: `${rows} data rows: convert the sweep to a property, or put a why-note beside the table saying why these rows are distinct cases`,
-            });
-            return findings;
-        },
+    return entries.flatMap(({ declaration, suppressed }) =>
+        triggerFindingsFor({ source, declaration, suppressed, rule }),
     );
+}
+
+/** The trigger finding for one data-row table, or none when converted. */
+function triggerFindingsFor({
+    source,
+    declaration,
+    suppressed,
+    rule,
+}: {
+    source: TestReviewSource;
+    declaration: TestDeclaration;
+    suppressed: ReadonlySet<string>;
+    rule: SuppressibleRule;
+}): TestHygieneFinding[] {
+    const rows = declaration.dataRowCount;
+    if (rows === undefined || rows < 4) {
+        return [];
+    }
+    const line = declaration.dataRowLine ?? declaration.line;
+    if (declaration.dataRowLine === undefined) {
+        return suppressed.has(rule)
+            ? []
+            : [triggerFinding({ source, rule, line, rows })];
+    }
+    const loop = readSuppressions({
+        file: source.path,
+        content: source.content,
+        line,
+    });
+    return loop.suppressed.has(rule)
+        ? [...loop.faults]
+        : [...loop.faults, triggerFinding({ source, rule, line, rows })];
+}
+
+/** The data-row table finding, at the loop line or the declaration line. */
+function triggerFinding({
+    source,
+    rule,
+    line,
+    rows,
+}: {
+    source: TestReviewSource;
+    rule: SuppressibleRule;
+    line: number;
+    rows: number;
+}): TestHygieneFinding {
+    return {
+        rule,
+        file: source.path,
+        line,
+        message: `${rows} data rows: convert the sweep to a property, or put a why-note beside the table saying why these rows are distinct cases`,
+    };
 }
 
 /** The house vocabulary for a shared clause predicate. */
@@ -2490,12 +2609,7 @@ function typeScriptCanaryClauseCoverageFindings({
     const findings: TestHygieneFinding[] = [];
     const reported = new Set<string>();
     for (const { declaration: law } of laws) {
-        const canaryName = `${typeScriptLawFamily(law.name)}${CANARY_SUFFIX}`;
-        const canary = entries.find(
-            ({ declaration }) =>
-                declaration.name === canaryName &&
-                isTypeScriptCanary(declaration),
-        );
+        const canary = familyCanary({ entries, law });
         if (canary === undefined) {
             continue;
         }
@@ -2506,22 +2620,63 @@ function typeScriptCanaryClauseCoverageFindings({
         if (matrix === null) {
             continue;
         }
-        for (const clause of clauses) {
-            if (reported.has(clause.name)) {
-                continue;
-            }
-            const called = new RegExp(String.raw`\b${clause.name}\s*\(`, "u");
-            if (
-                !called.test(law.maskedBody ?? "") ||
-                called.test(matrix.text)
-            ) {
-                continue;
-            }
-            reported.add(clause.name);
-            findings.push(...coverageFindings({ source, rule, clause, law }));
-        }
+        findings.push(
+            ...uncoveredTypeScriptClauseFindings({
+                source,
+                rule,
+                law,
+                matrix,
+                clauses,
+                reported,
+            }),
+        );
     }
     return findings;
+}
+
+/** The falsifiability canary for one law's family, or undefined. */
+function familyCanary({
+    entries,
+    law,
+}: {
+    entries: readonly ReviewedDeclaration[];
+    law: TestDeclaration;
+}): ReviewedDeclaration | undefined {
+    const canaryName = `${typeScriptLawFamily(law.name)}${CANARY_SUFFIX}`;
+    return entries.find(
+        ({ declaration }) =>
+            declaration.name === canaryName && isTypeScriptCanary(declaration),
+    );
+}
+
+/** The first clause a law calls that its canary matrix never calls. */
+function uncoveredTypeScriptClauseFindings({
+    source,
+    rule,
+    law,
+    matrix,
+    clauses,
+    reported,
+}: {
+    source: TestReviewSource;
+    rule: SuppressibleRule;
+    law: TestDeclaration;
+    matrix: TypeScriptMatrix;
+    clauses: ReadonlyArray<{ readonly name: string; readonly line: number }>;
+    reported: Set<string>;
+}): TestHygieneFinding[] {
+    for (const clause of clauses) {
+        if (reported.has(clause.name)) {
+            continue;
+        }
+        const called = new RegExp(String.raw`\b${clause.name}\s*\(`, "u");
+        if (!called.test(law.maskedBody ?? "") || called.test(matrix.text)) {
+            continue;
+        }
+        reported.add(clause.name);
+        return coverageFindings({ source, rule, clause, law });
+    }
+    return [];
 }
 
 /** Whether the rows carry a control: `null` when any verdict is unread. */

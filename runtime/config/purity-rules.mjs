@@ -799,6 +799,45 @@ export const cqsQueryRule = {
             return null;
         }
 
+        function reportGlobalWrite(write) {
+            context.report({
+                node: write.id,
+                message: `writes the global "${write.id.name}". A query must not change observable state; move the write into a command.`,
+            });
+        }
+
+        function reportParameterWrite(write) {
+            if (!write.property) {
+                return;
+            }
+            context.report({
+                node: write.id,
+                message: `mutates parameter "${write.id.name}". A query must not change its inputs; copy the value first, or move the mutation into a command.`,
+            });
+        }
+
+        function reportOuterWrite(write) {
+            context.report({
+                node: write.id,
+                message: `writes "${write.id.name}", which is declared outside the query. A query must not change observable state; move the write into a command or copy the value locally.`,
+            });
+        }
+
+        function reportWrite(write, fnScope) {
+            const variable = references.get(write.id)?.resolved;
+            if (variable === null || variable === undefined) {
+                reportGlobalWrite(write);
+                return;
+            }
+            if (isParameter(variable) && variable.scope === fnScope) {
+                reportParameterWrite(write);
+                return;
+            }
+            if (!isDeclaredWithin(variable, fnScope)) {
+                reportOuterWrite(write);
+            }
+        }
+
         function checkWrite(pattern) {
             const target = activeTarget();
             if (target === null) {
@@ -806,30 +845,7 @@ export const cqsQueryRule = {
             }
             const fnScope = sourceCode.getScope(target.fn);
             for (const write of collectWrites(pattern, false, [])) {
-                const variable = references.get(write.id)?.resolved;
-                if (variable === null || variable === undefined) {
-                    context.report({
-                        node: write.id,
-                        message: `writes the global "${write.id.name}". A query must not change observable state; move the write into a command.`,
-                    });
-                    continue;
-                }
-                if (isParameter(variable) && variable.scope === fnScope) {
-                    if (write.property) {
-                        context.report({
-                            node: write.id,
-                            message: `mutates parameter "${write.id.name}". A query must not change its inputs; copy the value first, or move the mutation into a command.`,
-                        });
-                    }
-                    continue;
-                }
-                if (isDeclaredWithin(variable, fnScope)) {
-                    continue;
-                }
-                context.report({
-                    node: write.id,
-                    message: `writes "${write.id.name}", which is declared outside the query. A query must not change observable state; move the write into a command or copy the value locally.`,
-                });
+                reportWrite(write, fnScope);
             }
         }
 
@@ -1158,20 +1174,28 @@ export const effectAdapterRule = {
             return { keys, dynamic: false };
         }
 
+        /**
+         * The keys a computed member chain contributes, or null when the chain
+         * is fully static and belongs to checkMember.
+         */
+        function dynamicPrefixKeys(node) {
+            if (
+                node.parent?.type !== "MemberExpression" ||
+                node.parent.object !== node
+            ) {
+                return [];
+            }
+            const prefix = staticMemberPrefix(node);
+            return prefix.dynamic ? prefix.keys : null;
+        }
+
         function checkIdentifier(node) {
             if (isInTypeQuery(sourceCode, node)) {
                 return;
             }
-            let keys = [];
-            if (
-                node.parent?.type === "MemberExpression" &&
-                node.parent.object === node
-            ) {
-                const prefix = staticMemberPrefix(node);
-                if (!prefix.dynamic) {
-                    return;
-                }
-                keys = prefix.keys;
+            const keys = dynamicPrefixKeys(node);
+            if (keys === null) {
+                return;
             }
             const capability = ambientEffect(node.name, keys);
             if (capability === null || !ambient(node)) {

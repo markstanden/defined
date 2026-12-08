@@ -186,47 +186,73 @@ export function checkMinimums({
     /** One per failed metric: `line/branch: <pct>% (<rate>) < <minimum>% minimum`. */
     failures: string[];
 } {
-    const failures: string[] = [];
-
-    if (minimums.line !== undefined) {
-        const failure = compareRate({
-            label: "line",
-            rate: summary.lineRate,
-            minimum: minimums.line,
-        });
-        if (failure !== null) {
-            failures.push(failure);
-        }
-    }
-
-    if (minimums.branch !== undefined) {
-        if (summary.branchRate === undefined) {
-            failures.push(
-                `branch: report has no branch-rate data (minimum ${minimums.branch}%)`,
-            );
-        } else {
-            const failure = compareRate({
-                label: "branch",
-                rate: summary.branchRate,
-                minimum: minimums.branch,
-            });
-            if (failure !== null) {
-                failures.push(failure);
-            }
-        }
-    }
-
-    if (minimums.function !== undefined) {
-        // Cobertura XML from coverlet does not expose a single function-rate
-        // attribute; function-level coverage is not a stable top-level metric
-        // we can aggregate reliably. A configured function minimum cannot be
-        // satisfied, so fail loudly rather than silently ignoring it.
-        failures.push(
-            `function: report format has no function coverage (minimum ${minimums.function}%)`,
-        );
-    }
-
+    const failures = [
+        ...lineFailures({ summary, minimums }),
+        ...branchFailures({ summary, minimums }),
+        ...functionFailures({ minimums }),
+    ];
     return { pass: failures.length === 0, failures };
+}
+
+/** The line-coverage failure, or none when the metric is undeclared or met. */
+function lineFailures({
+    summary,
+    minimums,
+}: {
+    summary: CoberturaSummary;
+    minimums: CoverageMinimums;
+}): string[] {
+    if (minimums.line === undefined) {
+        return [];
+    }
+    const failure = compareRate({
+        label: "line",
+        rate: summary.lineRate,
+        minimum: minimums.line,
+    });
+    return failure === null ? [] : [failure];
+}
+
+/** The branch-coverage failure, including a report with no branch data. */
+function branchFailures({
+    summary,
+    minimums,
+}: {
+    summary: CoberturaSummary;
+    minimums: CoverageMinimums;
+}): string[] {
+    if (minimums.branch === undefined) {
+        return [];
+    }
+    if (summary.branchRate === undefined) {
+        return [
+            `branch: report has no branch-rate data (minimum ${minimums.branch}%)`,
+        ];
+    }
+    const failure = compareRate({
+        label: "branch",
+        rate: summary.branchRate,
+        minimum: minimums.branch,
+    });
+    return failure === null ? [] : [failure];
+}
+
+/**
+ * The function-coverage failure. Cobertura XML from coverlet does not expose a
+ * single function-rate attribute; function-level coverage is not a stable
+ * top-level metric we can aggregate reliably, so a configured function minimum
+ * cannot be satisfied: fail loudly rather than silently ignore it.
+ */
+function functionFailures({
+    minimums,
+}: {
+    minimums: CoverageMinimums;
+}): string[] {
+    return minimums.function === undefined
+        ? []
+        : [
+              `function: report format has no function coverage (minimum ${minimums.function}%)`,
+          ];
 }
 
 function effectiveMinimums(

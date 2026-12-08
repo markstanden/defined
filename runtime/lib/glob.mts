@@ -15,28 +15,43 @@ export function isGlob(selector: string): boolean {
     return selector.includes("*") || selector.includes("?");
 }
 
+/** One glob token's regex source and how many characters past it to skip. */
+interface GlobToken {
+    readonly source: string;
+    readonly skip: number;
+}
+
+/** Compile the single-star and double-star tokens starting at `index`. */
+function starToken(selector: string, index: number): GlobToken {
+    if (selector[index + 1] !== "*") {
+        return { source: "[^/]*", skip: 0 };
+    }
+    if (selector[index + 2] === "/") {
+        return { source: "(?:[^/]+/)*", skip: 2 };
+    }
+    return { source: ".*", skip: 1 };
+}
+
+/** The regex source and skip for the character at `index`. */
+function globToken(selector: string, index: number): GlobToken {
+    const char = selector[index]!;
+    if (char === "*") {
+        return starToken(selector, index);
+    }
+    if (char === "?") {
+        return { source: "[^/]", skip: 0 };
+    }
+    return { source: char.replace(REGEX_SPECIAL, String.raw`\$&`), skip: 0 };
+}
+
 /** Compile a documented glob into an anchored regular expression. */
 export function globToRegExp(selector: string): RegExp {
     let source = "";
-    for (let index = 0; index < selector.length; index += 1) {
-        const char = selector[index]!;
-        if (char === "*") {
-            if (selector[index + 1] === "*") {
-                if (selector[index + 2] === "/") {
-                    source += "(?:[^/]+/)*";
-                    index += 2;
-                } else {
-                    source += ".*";
-                    index += 1;
-                }
-            } else {
-                source += "[^/]*";
-            }
-        } else if (char === "?") {
-            source += "[^/]";
-        } else {
-            source += char.replace(REGEX_SPECIAL, String.raw`\$&`);
-        }
+    let index = 0;
+    while (index < selector.length) {
+        const token = globToken(selector, index);
+        source += token.source;
+        index += token.skip + 1;
     }
     return new RegExp(`^${source}$`, "u");
 }
