@@ -207,7 +207,7 @@ test("propertyTestingFixtures_whenReviewed_reportNoFindings", () => {
         }));
 
     // Act
-    const findings = reviewTestSources(sources, { review: true });
+    const findings = reviewTestSources(sources);
 
     // Assert
     assert.deepEqual(findings, []);

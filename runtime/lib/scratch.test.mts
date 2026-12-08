@@ -124,7 +124,7 @@ test("ensureScratch re-copies a file the source changed mid-copy", async () => {
     await writeFile(source, "<Project/>\n");
     const scratch = { dir: null as string | null };
     let first = true;
-    const copyFn: typeof cpSync = (from: string, to: string) => {
+    const copyFn: typeof cpSync = (from, to) => {
         cpSync(from, to);
         if (first) {
             first = false;
@@ -157,7 +157,7 @@ test("ensureScratch fails loudly when the source never stops changing", async ()
     const source = join(repoRoot, "App.csproj");
     await writeFile(source, "<Project/>\n");
     const scratch = { dir: null as string | null };
-    const copyFn: typeof cpSync = (from: string, to: string) => {
+    const copyFn: typeof cpSync = (from, to) => {
         cpSync(from, to);
         appendFileSync(source, "<!-- repair rewrites -->\n");
     };

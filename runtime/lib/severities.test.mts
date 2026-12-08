@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isAtLeastFloor, raiseFloor } from "./severities.mts";
+import { isAtLeastFloor, raiseFloor, type Severity } from "./severities.mts";
 
 test("values at or above the floor pass", () => {
     // Act
@@ -40,13 +40,21 @@ test("raiseFloor keeps the stricter of two floors", () => {
 test("unknown severities throw instead of ranking as zero", () => {
     // Act & Assert
     assert.throws(
-        () => isAtLeastFloor({ value: "catastrophic", floor: "error" }),
+        () =>
+            isAtLeastFloor({
+                value: "catastrophic" as unknown as Severity,
+                floor: "error",
+            }),
         /unknown severity/u,
     );
 
     // Assert
     assert.throws(
-        () => raiseFloor({ current: "error", requested: "nope" }),
+        () =>
+            raiseFloor({
+                current: "error",
+                requested: "nope" as unknown as Severity,
+            }),
         /unknown severity/u,
     );
 });

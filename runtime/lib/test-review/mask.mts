@@ -125,7 +125,7 @@ function startConstruct({
     keep,
     frames,
 }: Walk): number | null {
-    const char = content[index];
+    const char = content.charAt(index);
     const next = content[index + 1];
     if (char === "/" && next === "/") {
         frames.push({ kind: "line-comment" });

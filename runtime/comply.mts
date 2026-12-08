@@ -22,11 +22,12 @@
 //
 // Named comply.mts because it owns the `comply` verb — the always-use loop;
 // `verify` shares the orchestrator. Steps are named in fixed order (naming →
-// node-deps → node → eslint → purity → node-checks → node-coverage → dotnet →
-// dotnet-coverage → shell → smoke → yaml → workflow → tofu). Repair runs
-// strictly sequentially; verification runs with bounded concurrency over the
-// declared dependency edges and shared-resource locks (#70) — results stay
-// deterministic in step order, and a signal cancels pending and running work.
+// node-deps → node → eslint → purity → node-checks → typecheck →
+// node-coverage → dotnet → dotnet-coverage → shell → smoke → yaml → workflow
+// → tofu). Repair runs strictly sequentially; verification runs with bounded
+// concurrency over the declared dependency edges and shared-resource locks
+// (#70) — results stay deterministic in step order, and a signal cancels
+// pending and running work.
 
 import {
     createRunContext,
@@ -56,6 +57,7 @@ import { runDotNetCoverageStep } from "./steps/dotnet-coverage.mts";
 import { runEslintStep } from "./steps/eslint.mts";
 import { runNamingStep } from "./steps/naming.mts";
 import { runNodeChecksStep } from "./steps/node-checks.mts";
+import { runTypecheckStep } from "./steps/typecheck.mts";
 import { runNodeDepsStep } from "./steps/node-deps.mts";
 import { runNodeStep } from "./steps/node.mts";
 import { runNodeCoverageStep } from "./steps/node-coverage.mts";
@@ -298,6 +300,19 @@ const STEPS: Step[] = [
             }),
     },
     {
+        // Read-only: --noEmit and no incremental build info, so it writes
+        // nothing and needs no shared resource. It waits on node-deps because
+        // the restored dependencies supply the types the program resolves.
+        id: "typecheck",
+        needs: ["node-deps"],
+        run: ({ mode, repoRoot, files, scratch, runner }) =>
+            runTypecheckStep({
+                ctx: { mode, repoRoot, scratch },
+                trackedFiles: files,
+                runner,
+            }),
+    },
+    {
         id: "node-coverage",
         needs: ["node-deps"],
         uses: [CONSUMER_RESOURCE],
@@ -332,9 +347,9 @@ const STEPS: Step[] = [
     {
         id: "shell",
         scoped: true,
-        run: ({ mode, repoRoot, checkFiles, runner }) =>
+        run: ({ mode, checkFiles, runner }) =>
             runShellStep({
-                ctx: { mode, repoRoot },
+                ctx: { mode },
                 trackedFiles: checkFiles,
                 runner,
             }),
@@ -343,9 +358,9 @@ const STEPS: Step[] = [
     {
         id: "yaml",
         scoped: true,
-        run: ({ mode, repoRoot, checkFiles, runner }) =>
+        run: ({ mode, checkFiles, runner }) =>
             runYamlStep({
-                ctx: { mode, repoRoot },
+                ctx: { mode },
                 trackedFiles: checkFiles,
                 runner,
             }),
@@ -401,6 +416,7 @@ export const WHOLE_REPO_STEP_IDS: readonly string[] = [
     "naming",
     "node-checks",
     "node-coverage",
+    "typecheck",
     "workflow",
 ];
 

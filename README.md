@@ -64,8 +64,8 @@ and is not the command for a developer to reach for.
 
 `scan` runs the same lint/scan steps as `verify` with the bootstrap check
 skipped. It never creates `.editorconfig`, `.gitattributes`,
-`Directory.Build.props`, the gate workflow, an AGENTS block or a
-`.defined.json`, and it never writes to the checkout. After opt-in seeding
+`Directory.Build.props`, `tsconfig.json`, the gate workflow, an AGENTS block or
+a `.defined.json`, and it never writes to the checkout. After opt-in seeding
 `verify` also passes on an unadopted repo; `scan` still differs by skipping
 bootstrap and accepting `--files`. Use it to try the gate on a repo you have
 not adopted — or one you do not own.
@@ -410,7 +410,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     reported.
 
     ```jsonc
-    "seed": ["editorconfig", "gitattributes", "eslintConfig", "dotnetProps", "agentsBlock", "workflow"]
+    "seed": ["editorconfig", "gitattributes", "eslintConfig", "dotnetProps", "tsconfig", "agentsBlock", "workflow"]
     ```
 
     | token           | installs                                              | before you opt in                                                                                                                                                                                                                                    |
@@ -419,6 +419,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                       |
     | `eslintConfig`  | `eslint.config.mjs`                                   | the house ESLint config at your root, gate-owned; its imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                               |
     | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; a multi-targeting project must also set `<TargetFramework></TargetFramework>` |
+    | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); pair it with `editorconfig` — the installed file is prettier-formatted, so a different effective indent drifts every run. The repo must declare `@types/node`; a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead |
     | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                 |
     | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                    |
 
@@ -539,8 +540,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     inventory rather than the selection.
 
     `.editorconfig`, `.gitattributes`, `eslint.config.mjs`,
-    `Directory.Build.props`, the gate workflow and the AGENTS block are
-    installed only when `seed` names them
+    `Directory.Build.props`, `tsconfig.json`, the gate workflow and the AGENTS
+    block are installed only when `seed` names them
     (see step 2). Opting in over an existing copy is a conscious decision:
     `comply` replaces it with the house copy (naming each restored file on
     stderr) and `verify` reports a hand-edit as drift. To keep your own rules,

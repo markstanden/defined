@@ -38,7 +38,7 @@ function reportWriterRunner({
     lcov: string;
 }): typeof import("../../lib/proc.mts").run {
     return (async ({ cmd, args, cwd }) => {
-        calls.push([cmd, ...args, cwd ?? ""]);
+        calls.push([cmd, ...(args ?? []), cwd ?? ""]);
         if (cmd === "sh") {
             const target = join(cwd!, "coverage/lcov.info");
             mkdirSync(dirname(target), { recursive: true });
@@ -726,7 +726,7 @@ test("no-fix runs the coverage command in a scratch workspace, isolated from the
     const scratch = { dir: null as string | null };
     try {
         const runner = (async ({ cmd, args, cwd }) => {
-            calls.push([cmd, ...args, cwd ?? ""]);
+            calls.push([cmd, ...(args ?? []), cwd ?? ""]);
             return {
                 status: 0,
                 stdout: "",

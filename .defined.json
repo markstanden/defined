@@ -3,6 +3,7 @@
         "editorconfig",
         "gitattributes",
         "dotnetProps",
+        "tsconfig",
         "agentsBlock",
         "workflow"
     ],

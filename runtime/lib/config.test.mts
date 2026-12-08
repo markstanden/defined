@@ -672,6 +672,46 @@ test("loadConfig rejects an unknown eslint key or non-boolean disable", async ()
     });
 });
 
+test("loadConfig parses the typecheck disable flag", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(dir, JSON.stringify({ typecheck: { disable: true } }));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config.typecheck?.disable, true);
+});
+
+test("loadConfig treats an empty typecheck key as absent", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(dir, JSON.stringify({ typecheck: {} }));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config.typecheck, undefined);
+});
+
+test("loadConfig rejects an unknown typecheck key or non-boolean disable", async () => {
+    // Act & Assert
+    await assertLoadRejects({
+        dir: await makeTempDir("quality-config-"),
+        config: { typecheck: { max: 1 } },
+        re: /unknown typecheck key "max"/,
+    });
+
+    // Act & Assert
+    await assertLoadRejects({
+        dir: await makeTempDir("quality-config-"),
+        config: { typecheck: { disable: "yes" } },
+        re: /"typecheck\.disable" must be a boolean/,
+    });
+});
+
 // Why use assertion-in-loop here: the loop covers one override's accepted
 // values, and the message names the value.
 test("loadConfig parses the eslint complexityMax override", async () => {
@@ -819,7 +859,7 @@ test("loadConfig rejects an unknown or mis-cased seed token", async () => {
         await assertLoadRejects({
             dir: await makeTempDir("quality-config-"),
             config: { seed },
-            re: /"seed\[0\]" must be one of editorconfig, gitattributes, eslintConfig, dotnetProps, agentsBlock, workflow/u,
+            re: /"seed\[0\]" must be one of editorconfig, gitattributes, eslintConfig, dotnetProps, tsconfig, agentsBlock, workflow/u,
             message: `rejects ${JSON.stringify(seed)}`,
         });
     }
@@ -939,11 +979,11 @@ test("loadConfig parses each purity list on its own", async () => {
     const config = await loadConfig({ repoRoot: dir });
 
     // Assert
+    assert.equal(config.purity?.pureModules, undefined);
+    assert.equal(config.purity?.commands, undefined);
     assert.deepEqual(config.purity, {
         queries: [{ file: "q.ts", name: "read" }],
     });
-    assert.equal(config.purity?.pureModules, undefined);
-    assert.equal(config.purity?.commands, undefined);
 });
 
 test("loadConfig treats an empty purity object as opted out", async () => {

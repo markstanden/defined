@@ -74,7 +74,7 @@ test("the block makes the seed allowlist the install contract", async () => {
 
     // Assert
     assert.match(text, /unless `\.defined\.json` `seed`\s+names it/u);
-    assert.match(text, /is gate-owned/u);
+    assert.match(text, /is\s+gate-owned/u);
     assert.match(text, /reports a hand-edit as\s+drift/u);
     assert.match(text, /never fork them locally/u);
 });

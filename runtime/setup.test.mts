@@ -107,6 +107,59 @@ test("runSetup installs the artefact each seed token names", async () => {
     );
 });
 
+test("runSetup seeds the tough-love tsconfig defaults", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeSeed(repo, ["tsconfig"]);
+
+        // Act
+        await runSetup({ startDir: repo });
+
+        // Assert
+        const { compilerOptions = {} } = JSON.parse(
+            await readFile(join(repo, "tsconfig.json"), "utf8"),
+        ) as { compilerOptions?: Record<string, unknown> };
+        assert.equal(compilerOptions.strict, true, "strict");
+        assert.equal(
+            compilerOptions.noUncheckedIndexedAccess,
+            true,
+            "noUncheckedIndexedAccess",
+        );
+        assert.equal(
+            compilerOptions.moduleResolution,
+            "nodenext",
+            "moduleResolution",
+        );
+        assert.deepEqual(compilerOptions.types, ["node"], "types");
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
+test("the seeded tsconfig leaves exactOptionalPropertyTypes out of the default", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeSeed(repo, ["tsconfig"]);
+
+        // Act
+        await runSetup({ startDir: repo });
+
+        // Assert
+        const { compilerOptions = {} } = JSON.parse(
+            await readFile(join(repo, "tsconfig.json"), "utf8"),
+        ) as { compilerOptions?: Record<string, unknown> };
+        assert.notEqual(
+            compilerOptions.exactOptionalPropertyTypes,
+            true,
+            "the deferred tightening must not arrive without its own dated entry",
+        );
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
 /** True when the artefact the token installs is present with its content. */
 async function hasArtefact(
     repo: string,
@@ -117,6 +170,7 @@ async function hasArtefact(
         gitattributes: ".gitattributes",
         eslintConfig: "eslint.config.mjs",
         dotnetProps: "Directory.Build.props",
+        tsconfig: "tsconfig.json",
         agentsBlock: "AGENTS.md",
         workflow: ".github/workflows/defined--verify.yml",
     };

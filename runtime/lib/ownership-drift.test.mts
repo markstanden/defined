@@ -27,9 +27,9 @@ test("configDrift_eslintDisabled_reportsWeakenedHouseFloor", () => {
 
     // Assert
     assert.equal(notices.length, 1);
-    assert.equal(notices[0].kind, "config");
-    assert.equal(notices[0].file, ".defined.json");
-    assert.match(notices[0].message, /eslint\.disable/u);
+    assert.equal(notices[0]!.kind, "config");
+    assert.equal(notices[0]!.file, ".defined.json");
+    assert.match(notices[0]!.message, /eslint\.disable/u);
 });
 
 test("configDrift_dotnetDisabled_reportsOneNotice", () => {
@@ -38,8 +38,8 @@ test("configDrift_dotnetDisabled_reportsOneNotice", () => {
 
     // Assert
     assert.equal(notices.length, 1);
-    assert.equal(notices[0].kind, "config");
-    assert.match(notices[0].message, /dotnet\.disable/u);
+    assert.equal(notices[0]!.kind, "config");
+    assert.match(notices[0]!.message, /dotnet\.disable/u);
 });
 
 test("configDrift_coverageLineBelowHouseMinimum_reportsOneNotice", () => {
@@ -56,9 +56,9 @@ test("configDrift_coverageLineBelowHouseMinimum_reportsOneNotice", () => {
 
     // Assert
     assert.equal(notices.length, 1);
-    assert.equal(notices[0].kind, "config");
-    assert.match(notices[0].message, /coverage\.node\.minimums\.line/u);
-    assert.match(notices[0].message, /80/u);
+    assert.equal(notices[0]!.kind, "config");
+    assert.match(notices[0]!.message, /coverage\.node\.minimums\.line/u);
+    assert.match(notices[0]!.message, /80/u);
 });
 
 test("configDrift_coverageLineAtHouseMinimum_reportsNothing", () => {
@@ -99,10 +99,10 @@ test("configDrift_scopeInclude_reportsTheNarrowedScope", () => {
 
     // Assert
     assert.equal(notices.length, 1);
-    assert.equal(notices[0].kind, "config");
-    assert.equal(notices[0].file, ".defined.json");
+    assert.equal(notices[0]!.kind, "config");
+    assert.equal(notices[0]!.file, ".defined.json");
     assert.match(
-        notices[0].message,
+        notices[0]!.message,
         /scope\.include: narrows the content checks to 2 selector\(s\)/u,
     );
 });
@@ -116,6 +116,6 @@ test("configDrift_reportsScopeWithoutTheBootstrapPhase", () => {
 
     // Assert
     assert.equal(notices.length, 1);
-    assert.equal(notices[0].kind, "config");
-    assert.match(notices[0].message, /1 selector\(s\)/u);
+    assert.equal(notices[0]!.kind, "config");
+    assert.match(notices[0]!.message, /1 selector\(s\)/u);
 });

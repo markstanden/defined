@@ -571,7 +571,7 @@ test("exit 2 is a config/parse error, distinct from a finding", async () => {
 function crashRunner(
     result: Partial<import("../../lib/proc.mts").CommandResult>,
 ): typeof import("../../lib/proc.mts").run {
-    return (() => ({
+    return (async () => ({
         status: 0,
         stdout: "",
         stderr: "",
@@ -980,10 +980,14 @@ test("a stale example is removed when the repo has no config", async () => {
 function failingRunner(
     stdout: string,
 ): typeof import("../../lib/proc.mts").run {
-    return (() => ({
+    return (async () => ({
         status: 1,
         stdout,
         stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
     })) as typeof import("../../lib/proc.mts").run;
 }
 
