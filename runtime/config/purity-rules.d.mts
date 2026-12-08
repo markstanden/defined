@@ -1,0 +1,47 @@
+// Type declarations for the baked purity rules (config/purity-rules.mjs).
+//
+// The rules run inside the image's ESLint config and are plain JS; this file
+// gives the gate's own TypeScript test suite a faithful shape without turning
+// the module into TypeScript. Parameters are `unknown` because the callers
+// (tests and the .mjs config) pass ESTree-shaped plain objects.
+
+/** True when an import declaration is entirely type-only (erased at runtime). */
+export function isTypeOnlyImport(node: unknown): boolean;
+
+/** True when a named type-only export is fully erased. */
+export function isTypeOnlyExportNamed(node: unknown): boolean;
+
+/** True when a type-only `export *` is fully erased. */
+export function isTypeOnlyExportAll(node: unknown): boolean;
+
+/** True when a specifier names a Node builtin (bare, subpath or `node:`). */
+export function isBuiltinSpecifier(specifier: string): boolean;
+
+/** The dotted or literal-computed member key, or null when it is dynamic. */
+export function staticMemberKey(member: unknown): string | null;
+
+/** The static member path (`base` + `keys`), or null when any link is dynamic. */
+export function memberPath(
+    node: unknown,
+): { base: unknown; keys: string[] } | null;
+
+/** The root identifier of a member chain through TypeScript wrappers, or null. */
+export function rootIdentifier(node: unknown): unknown;
+
+/** True when the expression is a `void` unary expression (through wrappers). */
+export function isVoidExpression(node: unknown): boolean;
+
+/** True when the expression is the `undefined` identifier. */
+export function isUndefinedIdentifier(node: unknown): boolean;
+
+/** The ESLint rule object for the pure-module floor. */
+export const pureModuleRule: unknown;
+
+/** The ESLint rule object for CQS queries. */
+export const cqsQueryRule: unknown;
+
+/** The ESLint rule object for CQS commands. */
+export const cqsCommandRule: unknown;
+
+/** The ESLint rule object for CQS targets. */
+export const cqsTargetsRule: unknown;

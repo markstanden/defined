@@ -28,6 +28,40 @@ function fakeDeps({
     };
 }
 
+test("explainTopic_typecheckSeeded_reportsHouseOwnership", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "typecheck",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: { version: "", seed: ["tsconfig"] },
+        }),
+    });
+
+    // Assert
+    assert.deepEqual(e?.owner, {
+        side: "house",
+        detail: "standards/tsconfig.json (seeded)",
+    });
+});
+
+test("explainTopic_typecheckDisabled_reportsConsumerOwnership", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "typecheck",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: { version: "", typecheck: { disable: true } },
+        }),
+    });
+
+    // Assert
+    assert.deepEqual(e?.owner, {
+        side: "consumer",
+        detail: ".defined.json typecheck.disable",
+    });
+});
+
 test("explainTopic_step_returnsHouseDocAndGuidance", async () => {
     // Act — one explain call; the fake deps are built inline.
     const e = await explainTopic({

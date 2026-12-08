@@ -45,6 +45,11 @@ const DISABLE_SWITCHES = [
         on: (config: DefinedConfig) => config.dotnet?.disable === true,
         message: "disables the house .NET steps",
     },
+    {
+        key: "typecheck.disable",
+        on: (config: DefinedConfig) => config.typecheck?.disable === true,
+        message: "disables the house typecheck step",
+    },
 ] as const;
 
 /** Consumer overrides that switch off or lower a house check. */

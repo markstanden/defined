@@ -374,7 +374,7 @@ test("runNodeDepsStep reinstalls when the warm copy changes mid-copy", async () 
             ctx: { mode: "no-fix", repoRoot: root, scratch },
             trackedFiles: ["package.json", "package-lock.json"],
             runner,
-            copyFn: (from: string, to: string) => {
+            copyFn: (from, to) => {
                 cpSync(from, to, { recursive: true });
                 if (first) {
                     first = false;

@@ -42,7 +42,7 @@ function reportWriterRunner({
     location: "coverage.cobertura.xml" | "TestResults/coverage.cobertura.xml";
 }): typeof import("../../lib/proc.mts").run {
     return (async ({ cmd, args, cwd }) => {
-        calls.push([cmd, ...args, cwd ?? ""]);
+        calls.push([cmd, ...(args ?? []), cwd ?? ""]);
         if (cmd === "sh") {
             const target = join(cwd!, location);
             mkdirSync(dirname(target), { recursive: true });
@@ -527,7 +527,7 @@ test("no-fix runs the coverage command in a scratch workspace, isolated from the
     try {
         // Arrange — the injected runner records each call and writes nothing.
         const runner = (async ({ cmd, args, cwd }) => {
-            calls.push([cmd, ...args, cwd ?? ""]);
+            calls.push([cmd, ...(args ?? []), cwd ?? ""]);
             return {
                 status: 0,
                 stdout: "",

@@ -14,6 +14,29 @@ import { join } from "node:path";
 
 import { run } from "../../lib/proc.mts";
 
+/**
+ * The fixture-owned tsconfig. It names no `types`, because the fixture carries
+ * no `@types/node` and installs nothing over the network; that exercises the
+ * repo-owned project path while the seeded default's `types: ["node"]` is
+ * covered by the standards artefact and its unit tests. Written in prettier's
+ * canonical shape (2 spaces, one-line arrays) so a clean fixture passes the
+ * node step before any .editorconfig is installed.
+ */
+export const FIXTURE_TSCONFIG = [
+    "{",
+    '  "compilerOptions": {',
+    '    "strict": true,',
+    '    "types": [],',
+    '    "module": "nodenext",',
+    '    "moduleResolution": "nodenext",',
+    '    "noEmit": true',
+    "  },",
+    '  "include": ["**/*.mts"],',
+    '  "exclude": ["node_modules"]',
+    "}",
+    "",
+].join("\n");
+
 /** Path → content for every broken file. Deterministic and self-contained. */
 export function brokenFixtureFiles(): Record<string, string> {
     return {
@@ -23,6 +46,11 @@ export function brokenFixtureFiles(): Record<string, string> {
 
         // node: unformatted JSON; prettier --write repairs.
         "package.json": '{ "name" :  "fixture" }\n',
+
+        // typecheck (2026-12-08): a repo-owned strict project over the .mts
+        // sources. `lib/typed.mts` returns a string from a number function —
+        // a semantic type error, so no fixer can turn it green.
+        "tsconfig.json": FIXTURE_TSCONFIG,
 
         // eslint offence 1: the super-linear-regex spelling from system-config's
         // lib/healthcheck.mts (Sonar typescript:S8786), fixed in its PR #62.
@@ -39,6 +67,10 @@ export function brokenFixtureFiles(): Record<string, string> {
         // after comply until the semantic repair supplies real prose.
         "lib/contracts.mts":
             "export interface Probe {\n    /** */\n    measure(value: number): number;\n}\n\nexport function measureAll(value: number): number {\n    return value;\n}\n\nexport const describe = function (value: number): string {\n    return String(value);\n};\n\nexport class Meter {\n    read(): number {\n        return 1;\n    }\n\n    /** Scales the value.\n     *\n     * @param multiplier the scaling factor\n     */\n    scale(value: number, factor: number): number {\n        return value * factor;\n    }\n}\n",
+
+        // typecheck offence: a semantic type error no fixer can repair.
+        "lib/typed.mts":
+            "/**\n * Adds the supplied amount to the running total.\n *\n * @param amount the amount to add; any number is accepted\n * @returns the new total\n */\nexport function add(amount: number): number {\n    return String(amount);\n}\n",
 
         // shell: shfmt-bad indentation; shfmt -w repairs.
         "script.sh": '#!/usr/bin/env bash\nif true; then\n  echo "hi"\nfi\n',

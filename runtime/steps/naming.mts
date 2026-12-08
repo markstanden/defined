@@ -112,13 +112,13 @@ async function runNamingRepair({
  */
 async function runConsumerRules({
     ctx,
-    naming,
+    command,
     trackedFiles,
     runner,
     failures,
 }: {
     ctx: NamingRunContext;
-    naming: NamingConfig;
+    command: string;
     trackedFiles: string[];
     runner: Runner;
     failures: string[];
@@ -128,7 +128,7 @@ async function runConsumerRules({
         repoRoot: ctx.repoRoot,
         scratch: ctx.scratch,
         trackedFiles,
-        command: naming.command,
+        command,
         runner,
     });
     if (check.failure !== null) {
@@ -199,7 +199,7 @@ export async function runNamingStep({
     if (naming?.command !== undefined) {
         await runConsumerRules({
             ctx,
-            naming,
+            command: naming.command,
             trackedFiles,
             runner,
             failures,

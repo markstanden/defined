@@ -141,12 +141,19 @@ export interface EslintConfig {
     recommended?: boolean;
 }
 
+/** Consumer typecheck configuration (.defined.json `typecheck` key). */
+export interface TypecheckConfig {
+    /** True switches the typecheck step off for this repo. */
+    disable?: boolean;
+}
+
 /** Artefacts a consumer may opt into through `.defined.json` `seed`. */
 export const SEED_TOKENS = [
     "editorconfig",
     "gitattributes",
     "eslintConfig",
     "dotnetProps",
+    "tsconfig",
     "agentsBlock",
     "workflow",
 ] as const;
@@ -215,6 +222,11 @@ export interface DefinedConfig {
     tofu?: TofuConfig;
     /** ESLint switch. Absent key = the house ESLint step runs. */
     eslint?: EslintConfig;
+    /**
+     * Typecheck switch. Absent key = the step runs when the repo tracks a
+     * root tsconfig.json; it skips when none is tracked.
+     */
+    typecheck?: TypecheckConfig;
     /**
      * The gate-installed artefacts this repo opts into. Absent = nothing is
      * installed; a named artefact is gate-owned (`comply` keeps it at the
@@ -582,16 +594,23 @@ function validateComplexityMax(value: unknown): number | false {
 }
 
 /** A boolean `.defined.json` field: validated when present, absent otherwise. */
-function optionalBoolean(
-    entry: Record<string, unknown>,
-    key: "disable" | "requireJsdoc" | "recommended",
-): boolean | undefined {
+function optionalBoolean({
+    entry,
+    key,
+    where,
+}: {
+    entry: Record<string, unknown>;
+    key: "disable" | "requireJsdoc" | "recommended";
+    where: string;
+}): boolean | undefined {
     const value = entry[key];
     if (value === undefined) {
         return undefined;
     }
     if (typeof value !== "boolean") {
-        throw new TypeError(`.defined.json: "eslint.${key}" must be a boolean`);
+        throw new TypeError(
+            `.defined.json: "${where}.${key}" must be a boolean`,
+        );
     }
     return value;
 }
@@ -603,23 +622,48 @@ function validateEslint(raw: unknown): EslintConfig | undefined {
     const entry = expectObject("eslint", raw);
     rejectUnknownKeys(entry, ESLINT_KEYS, "eslint");
     const result: EslintConfig = {};
-    const disable = optionalBoolean(entry, "disable");
+    const disable = optionalBoolean({ entry, key: "disable", where: "eslint" });
     if (disable !== undefined) {
         result.disable = disable;
     }
     if (entry.complexityMax !== undefined) {
         result.complexityMax = validateComplexityMax(entry.complexityMax);
     }
-    const requireJsdoc = optionalBoolean(entry, "requireJsdoc");
+    const requireJsdoc = optionalBoolean({
+        entry,
+        key: "requireJsdoc",
+        where: "eslint",
+    });
     if (requireJsdoc !== undefined) {
         result.requireJsdoc = requireJsdoc;
     }
-    const recommended = optionalBoolean(entry, "recommended");
+    const recommended = optionalBoolean({
+        entry,
+        key: "recommended",
+        where: "eslint",
+    });
     if (recommended !== undefined) {
         result.recommended = recommended;
     }
     // `eslint` present but nothing declared: the house step still runs.
     return Object.keys(result).length === 0 ? undefined : result;
+}
+
+const TYPECHECK_KEYS = new Set(["disable"]);
+
+function validateTypecheck(raw: unknown): TypecheckConfig | undefined {
+    if (raw === undefined || raw === null) {
+        return undefined;
+    }
+    const entry = expectObject("typecheck", raw);
+    rejectUnknownKeys(entry, TYPECHECK_KEYS, "typecheck");
+    const disable = optionalBoolean({
+        entry,
+        key: "disable",
+        where: "typecheck",
+    });
+    // `typecheck` present but nothing declared: the step still runs.
+    return disable === undefined ? undefined : { disable };
 }
 
 function validateSeedToken(where: string, raw: unknown): SeedToken {
@@ -917,6 +961,7 @@ function validateParsed(raw: unknown): DefinedConfig {
     const naming = validateNaming(obj.naming);
     const tofu = validateTofu(obj.tofu);
     const eslint = validateEslint(obj.eslint);
+    const typecheck = validateTypecheck(obj.typecheck);
     const seed = validateSeed(obj.seed);
     const dotnet = validateDotnet(obj.dotnet);
     const purity = validatePurity(obj.purity);
@@ -933,6 +978,7 @@ function validateParsed(raw: unknown): DefinedConfig {
         naming,
         tofu,
         eslint,
+        typecheck,
         seed,
         dotnet,
         purity,

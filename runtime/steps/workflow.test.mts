@@ -410,7 +410,7 @@ test("gitleaks failure fails the step", async () => {
 function reportRunner(
     report: unknown,
     options: { status?: number; stdout?: string; stderr?: string } = {},
-): { runner: typeof import("../lib/proc.mts").run; calls: string[][] } {
+): { runner: typeof import("../../lib/proc.mts").run; calls: string[][] } {
     const { runner: base, calls } = fakeRunner(
         {
             gitleaks: {
@@ -434,7 +434,7 @@ function reportRunner(
             );
         }
         return base(input);
-    }) as typeof import("../lib/proc.mts").run;
+    }) as typeof import("../../lib/proc.mts").run;
     return { runner, calls };
 }
 

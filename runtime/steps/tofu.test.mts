@@ -196,7 +196,7 @@ test("tofu.dirs restricts the module directories", async () => {
     assert.equal(inits[0]!.at(-1), `${dir}/modules/net`);
 });
 
-type Outcome = { status?: number; stdout?: string; stderr?: string };
+type Outcome = { status: number; stdout?: string; stderr?: string };
 type FailureCase = {
     name: string;
     outcomes: Record<string, Outcome>;

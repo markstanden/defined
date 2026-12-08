@@ -64,6 +64,7 @@ export const STEP_IDS: readonly string[] = [
     "purity",
     "test-hygiene",
     "node-checks",
+    "typecheck",
     "node-coverage",
     "dotnet",
     "dotnet-coverage",
@@ -207,6 +208,26 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
                       side: "n/a",
                       detail: "skips unless .defined.json declares node checks",
                   },
+    },
+    typecheck: {
+        kind: "step",
+        docRel: "typecheck.md",
+        notice: "skips unless a root tsconfig.json is tracked",
+        owner: (ctx) => {
+            if (ctx.config.typecheck?.disable === true) {
+                return {
+                    side: "consumer",
+                    detail: ".defined.json typecheck.disable",
+                };
+            }
+            if (ctx.config.seed?.includes("tsconfig")) {
+                return {
+                    side: "house",
+                    detail: "standards/tsconfig.json (seeded)",
+                };
+            }
+            return { side: "consumer", detail: "tsconfig.json (repo-owned)" };
+        },
     },
     "node-coverage": {
         kind: "step",
@@ -445,8 +466,8 @@ function unknownTopic(raw: string): Error {
 }
 
 export interface ExplainDeps {
-    /** Reads standards docs; injectable so tests need no filesystem. */
-    readFileFn?: typeof readFile;
+    /** Reads a standards doc as text; injectable so tests need no filesystem. */
+    readFileFn?: (path: string, encoding: "utf8") => Promise<string>;
     /** Resolves the standards dir inside the running image or checkout. */
     standardsDirFn?: typeof standardsDir;
     /** Loads the consumer's .defined.json; injectable for tests. */

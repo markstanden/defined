@@ -83,7 +83,7 @@ export type DetectedLockfile = (typeof LOCKFILE_INSTALLS)[number];
 
 function detectedLockfile({
     packageDir,
-    exists,
+    exists = existsSync,
 }: {
     packageDir: string;
     exists?: Exists;

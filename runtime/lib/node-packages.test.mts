@@ -10,6 +10,7 @@ import {
     existsSync,
     symlinkSync,
     writeFileSync,
+    type PathLike,
 } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -22,6 +23,7 @@ import {
     resolvePackageDir,
     restoreNodePackages,
     runWithLocalBin,
+    type RestoreTarget,
 } from "./node-packages.mts";
 import {
     cleanupTempDirs,
@@ -109,8 +111,8 @@ test("resolvePackageDir honours an explicit root dir", () => {
 
 test("defaultInstall picks the lockfile's package manager, npm as fallback", () => {
     // Arrange
-    const existsIn = (present: string[]) => (path: string) =>
-        present.some((p) => path.endsWith(p));
+    const existsIn = (present: string[]) => (path: PathLike) =>
+        present.some((p) => String(path).endsWith(p));
     const cases = [
         { present: ["package-lock.json"], expected: "npm ci" },
         {
@@ -205,7 +207,7 @@ test("packagesToRestore dedupes two declarations for the same package", () => {
 test("packagesToRestore never duplicates a declared root and honours its opt-out", () => {
     // Arrange
     // A declared root (even install:false) owns the root: no auto-added copy.
-    const declared = [{ dir: "", install: false }];
+    const declared: RestoreTarget[] = [{ dir: "", install: false }];
 
     // Act & Assert
     assert.deepEqual(
@@ -405,7 +407,7 @@ test("restoreNodePackages discards a warm copy that changes mid-copy", async () 
         return runner(input);
     };
     let first = true;
-    const copyFn: typeof cpSync = (from: string, to: string) => {
+    const copyFn: typeof cpSync = (from, to) => {
         cpSync(from, to, { recursive: true });
         if (first) {
             first = false;
@@ -434,7 +436,7 @@ test("restoreNodePackages discards a warm copy that gains an entry mid-copy", as
     const { repo, scratch } = await warmFixture();
     const { runner, calls } = fakeRunner({}, true);
     let first = true;
-    const copyFn: typeof cpSync = (from: string, to: string) => {
+    const copyFn: typeof cpSync = (from, to) => {
         cpSync(from, to, { recursive: true });
         if (first) {
             first = false;

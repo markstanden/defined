@@ -244,6 +244,7 @@ test("runGate_complyBootstrapDrift_reportsItThroughTheCanonicalResult", async ()
                     { name: "Directory.Build.props", status: "present" },
                 ],
                 agents: "present",
+                drift: [],
             }),
             trackedFilesFn: async () => [],
             runPassFn: async () => allGreen(),
@@ -799,6 +800,7 @@ test("runSmoke probes /usr/bin/git in the container", async () => {
         mode: "no-fix",
         repoRoot: "/repo",
         files: [],
+        checkFiles: [],
     });
 
     // Assert
@@ -1370,7 +1372,7 @@ test("runPass fails the scoped steps when the scope matches nothing", async () =
     assert.deepEqual(touched, ["workflow"], "gate machinery still runs");
     assert.equal(results.get("node")?.status, "error");
     assert.match(
-        results.get("node")?.errors[0]?.message ?? "",
+        results.get("node")?.errors?.[0]?.message ?? "",
         /scope: scope\.include matches no file in the git scope \(1 selector\(s\)\)/u,
     );
 });
@@ -1593,7 +1595,7 @@ test("runPass fails the scoped steps when the review files match no inventory", 
     // Assert
     assert.deepEqual(touched, ["whole-probe"], "machinery still reports");
     assert.match(
-        results.get("scoped-probe")?.errors[0]?.message ?? "",
+        results.get("scoped-probe")?.errors?.[0]?.message ?? "",
         /files: --files selection matches no file in the git scope \(1 path\(s\)\)/u,
     );
     assert.equal(results.get("whole-probe")?.status, "pass");
@@ -1671,7 +1673,7 @@ test("runGate_scan discloses the steps a file selection leaves whole", async () 
     assert.equal(result.notices?.[0]?.kind, "selection");
     assert.match(
         result.notices?.[0]?.message ?? "",
-        /still judging the whole repository: dotnet, dotnet-coverage, naming, node-checks, node-coverage, workflow$/u,
+        /still judging the whole repository: dotnet, dotnet-coverage, naming, node-checks, node-coverage, typecheck, workflow$/u,
     );
 });
 

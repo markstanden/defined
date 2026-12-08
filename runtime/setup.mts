@@ -55,6 +55,10 @@ const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile> = {
         source: "Directory.Build.props",
         target: "Directory.Build.props",
     },
+    tsconfig: {
+        source: "tsconfig.json",
+        target: "tsconfig.json",
+    },
     workflow: {
         source: "workflows/defined--verify.yml",
         target: MANAGED_WORKFLOW_FILE,

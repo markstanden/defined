@@ -36,6 +36,7 @@ import {
     createBrokenFixture,
     createFixture,
     brokenFixtureFiles,
+    FIXTURE_TSCONFIG,
 } from "./lib/fixture.mts";
 import { run } from "../lib/proc.mts";
 
@@ -185,6 +186,7 @@ test(
             for (const step of [
                 "node",
                 "eslint",
+                "typecheck",
                 "shell",
                 "yaml",
                 "workflow",
@@ -252,6 +254,11 @@ test(
                 "fail",
                 "dotnet stays red after comply (CS1591 needs written prose, not a fixer)",
             );
+            assert.equal(
+                repaired.results.typecheck,
+                "fail",
+                "typecheck stays red after comply (a type error has no fixer)",
+            );
 
             // Ignored file untouched even by comply's repair pass.
             const ignored = await readFile(
@@ -299,6 +306,7 @@ test(
             for (const step of [
                 "node",
                 "eslint",
+                "typecheck",
                 "shell",
                 "yaml",
                 "workflow",
@@ -376,6 +384,45 @@ test(
                 false,
                 "an install-less scan seeds no AGENTS block",
             );
+            assertTreeUntouched(root, before);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+);
+
+test(
+    "scan passes a clean repo whose root tsconfig type-checks",
+    { skip: !hasEngine() },
+    async () => {
+        // Arrange — the clean fixture plus a repo-owned strict project.
+        const root = await makeTemp();
+        try {
+            await createFixture({
+                root,
+                files: {
+                    ...cleanFixtureFiles(),
+                    "tsconfig.json": FIXTURE_TSCONFIG,
+                },
+            });
+            const before = hashTree(root);
+
+            // Act
+            const scan = await run({
+                cmd: gateShim(),
+                args: ["scan", "--full"],
+                cwd: root,
+            });
+
+            // Assert
+            assert.equal(
+                scan.status,
+                0,
+                `scan should pass, got:\n${scan.stdout}`,
+            );
+            const gate = parseGate(scan.stdout);
+            assert.equal(gate.status, "compliant");
+            assert.equal(gate.results.typecheck, "pass");
             assertTreeUntouched(root, before);
         } finally {
             await rm(root, { recursive: true, force: true });
@@ -530,6 +577,24 @@ test(
                     " */",
                     "export function measure(value: number): number {",
                     "    return value;",
+                    "}",
+                    "",
+                ].join("\n"),
+            );
+
+            // Repair the typecheck finding: return the value the signature
+            // promises. No fixer exists for a semantic type error.
+            await writeFile(
+                join(root, "lib/typed.mts"),
+                [
+                    "/**",
+                    " * Adds the supplied amount to the running total.",
+                    " *",
+                    " * @param amount the amount to add; any number is accepted",
+                    " * @returns the new total",
+                    " */",
+                    "export function add(amount: number): number {",
+                    "    return amount;",
                     "}",
                     "",
                 ].join("\n"),

@@ -45,6 +45,12 @@ import {
 } from "../lib/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, outcomeLabel, type CommandResult } from "../../lib/proc.mts";
+import {
+    boundedTail,
+    boundText,
+    outputBlock,
+    TAIL_CHARS,
+} from "../lib/bounded-output.mts";
 import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
 import {
@@ -325,54 +331,6 @@ function groupDiagnostics({
         }
     }
     return byFile;
-}
-
-/** Lines of output kept in a failure notice, and its hard character bound. */
-const TAIL_LINES = 6;
-const TAIL_CHARS = 360;
-
-/** Output of a result as one trimmed block: stderr first, then stdout. */
-function outputBlock({ result }: { result: CommandResult }): string {
-    return [result.stderr, result.stdout]
-        .map((stream) => stream.trim())
-        .filter((stream) => stream !== "")
-        .join("\n");
-}
-
-/**
- * The last few lines of a result's output on one line, bounded by count and
- * characters — a heap dump or stack trace names its cause at the end.
- */
-function boundedTail({ result }: { result: CommandResult }): string {
-    const text = outputBlock({ result });
-    if (text === "") {
-        return "no output";
-    }
-    const lines = text
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line !== "");
-    return boundText({ text: lines.slice(-TAIL_LINES).join(" | ") });
-}
-
-/** Truncate text to the notice byte bound, keeping its end. */
-function boundText({ text }: { text: string }): string {
-    if (Buffer.byteLength(text) <= TAIL_CHARS) {
-        return text;
-    }
-    const chars = [...text];
-    const kept: string[] = [];
-    let bytes = 0;
-    for (let index = chars.length - 1; index >= 0; index -= 1) {
-        const char = chars[index]!;
-        const width = Buffer.byteLength(char);
-        if (bytes + width > TAIL_CHARS - 3) {
-            break;
-        }
-        kept.unshift(char);
-        bytes += width;
-    }
-    return `...${kept.join("")}`;
 }
 
 /** Output markers Node prints when V8 exhausts its heap. */

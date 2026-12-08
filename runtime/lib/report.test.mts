@@ -162,6 +162,7 @@ test("buildResult_bootstrapAbsenceAndDrift_leadTheErrorsAndFailBootstrap", () =>
                 { name: "Directory.Build.props", status: "drift" },
             ],
             agents: "corrupt",
+            drift: [],
         },
         steps: [{ id: "node", result: passed({}) }],
     });

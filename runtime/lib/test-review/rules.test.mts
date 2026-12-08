@@ -4342,7 +4342,9 @@ test("reports a C# replay whose gamma is even once, naming the gamma", () => {
         propertySeedFindingsOf({
             path: "ProjectPropertyAttribute.cs",
             content,
-        }).map((finding) => [finding.rule, finding.line, finding.message]),
+        }).map(
+            (finding) => [finding.rule, finding.line, finding.message] as const,
+        ),
     );
 
     // Assert
@@ -4350,8 +4352,10 @@ test("reports a C# replay whose gamma is even once, naming the gamma", () => {
         found.map((rows) => rows.map(([rule, line]) => [rule, line])),
         [[["unrouted-property-seed", 3]], [["unrouted-property-seed", 5]]],
     );
-    assert.ok(found.every(([message]) => /even gamma/u.test(message ?? "")));
-    assert.ok(found.every(([message]) => /100/u.test(message ?? "")));
+    assert.ok(
+        found.flat().every(([, , message]) => /even gamma/u.test(message)),
+    );
+    assert.ok(found.flat().every(([, , message]) => /100/u.test(message)));
 });
 
 test("reports the property-seed lead on every surface", () => {
