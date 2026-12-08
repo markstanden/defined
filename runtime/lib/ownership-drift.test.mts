@@ -42,6 +42,17 @@ test("configDrift_dotnetDisabled_reportsOneNotice", () => {
     assert.match(notices[0]!.message, /dotnet\.disable/u);
 });
 
+test("configDrift_typecheckDisabled_reportsOneNotice", () => {
+    // Act
+    const notices = configDrift({ version: "", typecheck: { disable: true } });
+
+    // Assert
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0]!.kind, "config");
+    assert.equal(notices[0]!.file, ".defined.json");
+    assert.match(notices[0]!.message, /typecheck\.disable/u);
+});
+
 test("configDrift_coverageLineBelowHouseMinimum_reportsOneNotice", () => {
     // Act
     const notices = configDrift({
