@@ -259,6 +259,48 @@ test("runSetup restores a hand-edited seeded eslint config", async () => {
     }
 });
 
+test("the eslintConfig token installs the config and its rule module, and drift is per file", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeSeed(repo, ["eslintConfig"]);
+
+        // Act — setup installs the pair.
+        await runSetup({ startDir: repo });
+
+        // Assert
+        const installed = await checkSetup({ startDir: repo });
+        assert.deepEqual(
+            installed.files
+                .filter((file) => file.name.endsWith(".mjs"))
+                .map((file) => [file.name, file.status]),
+            [
+                ["eslint.config.mjs", "present"],
+                ["cognitive-complexity.mjs", "present"],
+            ],
+            "one token owns both files",
+        );
+
+        // Act — edit only the rule module.
+        await writeFile(join(repo, "cognitive-complexity.mjs"), "// edited\n");
+        const drifted = await checkSetup({ startDir: repo });
+
+        // Assert
+        assert.deepEqual(
+            drifted.files
+                .filter((file) => file.name.endsWith(".mjs"))
+                .map((file) => [file.name, file.status]),
+            [
+                ["eslint.config.mjs", "present"],
+                ["cognitive-complexity.mjs", "drift"],
+            ],
+            "each installed file is judged on its own content",
+        );
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
 test("runSetup stays quiet when it only installs or leaves files alone", async () => {
     // Arrange — a first run installs the absent file and must stay quiet.
     const repo = await makeTempRepo();
@@ -519,10 +561,13 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
         // Act — an untouched repo has no artefacts.
         const before = await checkSetup({ startDir: repo });
 
-        // Assert — one file per seeded token except the AGENTS block itself.
+        // Assert — one file per seeded token except the AGENTS block itself;
+        // `eslintConfig` owns a pair (the config and its rule module).
         const fileStatuses = SEED_TOKENS.filter(
             (token) => token !== "agentsBlock",
-        ).map(() => "absent");
+        ).flatMap((token) =>
+            token === "eslintConfig" ? ["absent", "absent"] : ["absent"],
+        );
         assert.deepEqual(
             before.files.map((c) => c.status),
             fileStatuses,
