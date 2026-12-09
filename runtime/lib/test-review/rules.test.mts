@@ -6886,3 +6886,38 @@ test("clause declarations tolerate spacing variants", () => {
         declarations.map(() => 1),
     );
 });
+
+test("MutationCase row parsing tolerates spacing and generics", () => {
+    // Arrange — one constructor variant per spacing/generic boundary.
+    const variants = [
+        "new  MutationCase",
+        "new MutationCase<int>",
+        "new MutationCase <int>",
+        "new MutationCase<int >",
+        "new MutationCase<int>  ",
+    ];
+    const contents = variants.map((variant) =>
+        canaryCoverageClass({
+            rows: [
+                `        ${variant}("control: the real operation restores the customer", Expected: true,`,
+                "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original))",
+            ],
+        }),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        propertyFindingsOf({
+            rule: "property-canary-clause-coverage",
+            path: "CustomerXmlPropertyTests.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        contents.map(() => 1),
+    );
+    assert.match(found[0]?.[0]?.message ?? "", /HasAName/u);
+});
