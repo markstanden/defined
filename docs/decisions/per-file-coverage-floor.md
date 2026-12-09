@@ -16,6 +16,17 @@ all.
 - **The report keeps its files.** `parseLcovReport` returns aggregate totals and
   one record per `SF:` path; `parseLcov` stays as the totals-only view. Per
   record counters are validated exactly as before.
+- **A repeated path is merged, not appended.** Node's lcov reporter writes one
+  `SF:` record per test process, so a module imported by several test files or
+  by a spawned child lands as several records. Comparing fragments failed
+  `lib/git-bin.mts` in `system-config` at 50% branch while the union was 62.5%,
+  and no test can raise a fragment. `parseLcovReport` now unions the detail
+  records (`DA` line, `BRDA` `(line, block, branch)`, `FN`/`FNDA` name) for a
+  repeated path: a line, branch or function any record covered counts as
+  covered, the file is judged once, and the aggregate counts it once. A record
+  with no detail lines falls back to its summary counters, so a summary-only
+  reporter still parses. A malformed detail line fails loudly, like a malformed
+  counter.
 - **A floor per file.** `coverage.node.fileMinimums` takes the same shape as
   `minimums`. A metric with `found === 0` is skipped, so a branch-free module
   cannot fail a branch floor; `compareMinimum` would otherwise treat it as 0%.
@@ -68,6 +79,15 @@ minimum — 13 more branch hits needed` — so a red run names the work rather
   is exempt; an absolute `SF:` path is normalised before matching; a
   branch-free file passes a branch floor; the failure list caps at ten files
   with a count.
+- Duplicate-record tests: two records with disjoint `DA` lines merge into one
+  file at 2/2 lines and 1 found line in the aggregate; a line hit by one record
+  counts; a branch taken by one record counts; a function called by one record
+  counts; a `-` branch stays untaken; a function named only by `FNDA` is
+  registered; a summary-only first record merges detail from the second; a
+  malformed `DA`/`BRDA`/`FN`/`FNDA` line throws naming the directive.
+- The `system-config` union was re-measured after the merge: `lib/git-bin.mts`
+  is one record at 100% line and 62.5% branch, the uncovered branch being the
+  not-found throw rather than a fragment of the file.
 - `runPass_runsEveryStepInTheRealPlan`: results are one per `STEP_IDS` entry, in
   plan order.
 

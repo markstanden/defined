@@ -501,6 +501,238 @@ test("parseLcovReport leaves a record without SF out of the file list", () => {
     assert.equal(report.totals.linesFound, 10);
 });
 
+test("parseLcovReport unions duplicate records for one source file", () => {
+    // Arrange — a module imported by two test processes lands as two records.
+    const content = [
+        "SF:src/a.mts",
+        "DA:1,1",
+        "LF:1",
+        "LH:1",
+        "end_of_record",
+        "SF:src/a.mts",
+        "DA:2,1",
+        "LF:1",
+        "LH:1",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.deepEqual(
+        report.files.map((file) => file.path),
+        ["src/a.mts"],
+    );
+    assert.equal(report.files[0]?.linesFound, 2);
+    assert.equal(report.files[0]?.linesHit, 2);
+    assert.equal(report.totals.linesFound, 2);
+});
+
+test("parseLcovReport counts a line covered by any duplicate record", () => {
+    // Arrange — the same line is uncovered in one process and hit in another.
+    const content = [
+        "SF:src/a.mts",
+        "DA:1,0",
+        "LF:1",
+        "LH:0",
+        "end_of_record",
+        "SF:src/a.mts",
+        "DA:1,4",
+        "LF:1",
+        "LH:1",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.linesFound, 1);
+    assert.equal(report.files[0]?.linesHit, 1);
+});
+
+test("parseLcovReport counts a branch taken by any duplicate record", () => {
+    // Arrange — the same branch is untaken in one process and taken in another.
+    const content = [
+        "SF:src/a.mts",
+        "DA:1,1",
+        "BRDA:1,0,0,0",
+        "BRF:1",
+        "BRH:0",
+        "end_of_record",
+        "SF:src/a.mts",
+        "DA:1,1",
+        "BRDA:1,0,0,3",
+        "BRF:1",
+        "BRH:1",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.branchesFound, 1);
+    assert.equal(report.files[0]?.branchesHit, 1);
+});
+
+test("parseLcovReport counts a function called by any duplicate record", () => {
+    // Arrange — the same function is uncalled in one process and called in another.
+    const content = [
+        "SF:src/a.mts",
+        "FN:3,read",
+        "FNDA:0,read",
+        "FNF:1",
+        "FNH:0",
+        "end_of_record",
+        "SF:src/a.mts",
+        "FN:3,read",
+        "FNDA:2,read",
+        "FNF:1",
+        "FNH:1",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.functionsFound, 1);
+    assert.equal(report.files[0]?.functionsHit, 1);
+});
+
+test("parseLcovReport falls back to counters when a duplicate has no detail", () => {
+    // Arrange — a summary-only reporter repeats a path with no DA records.
+    const content = [
+        "SF:src/a.mts",
+        "LF:4",
+        "LH:3",
+        "end_of_record",
+        "SF:src/a.mts",
+        "LF:6",
+        "LH:2",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.linesFound, 6);
+    assert.equal(report.files[0]?.linesHit, 3);
+});
+
+test("parseLcovReport rejects a malformed detail record", () => {
+    // Arrange
+    const content = ["SF:src/a.mts", "DA:not-a-line,1", "end_of_record"].join(
+        "\n",
+    );
+
+    // Act & Assert
+    assert.throws(() => parseLcovReport({ content }), /DA line/);
+});
+
+const MALFORMED_DETAIL = [
+    ["BRDA", "BRDA:1,0,0"],
+    ["FN", "FN:3"],
+    ["FN", "FN:3,   "],
+    ["FNDA", "FNDA:three,read"],
+    ["FNDA", "FNDA:2,   "],
+] as const;
+
+for (const [field, line] of MALFORMED_DETAIL) {
+    test(`parseLcovReport rejects a malformed ${field} line`, () => {
+        // Arrange
+        const content = ["SF:src/a.mts", line, "end_of_record"].join("\n");
+
+        // Act & Assert
+        assert.throws(() => parseLcovReport({ content }), new RegExp(field));
+    });
+}
+
+test("parseLcovReport leaves a line uncovered when no record hits it", () => {
+    // Arrange
+    const content = [
+        "SF:src/a.mts",
+        "DA:1,0",
+        "end_of_record",
+        "SF:src/a.mts",
+        "DA:1,0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.linesFound, 1);
+    assert.equal(report.files[0]?.linesHit, 0);
+});
+
+test("parseLcovReport treats a dash branch as untaken", () => {
+    // Arrange — the same branch is `-` in one record and `0` in another.
+    const content = [
+        "SF:src/a.mts",
+        "DA:1,1",
+        "BRDA:1,0,0,-",
+        "end_of_record",
+        "SF:src/a.mts",
+        "DA:1,1",
+        "BRDA:1,0,0,0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.branchesFound, 1);
+    assert.equal(report.files[0]?.branchesHit, 0);
+});
+
+test("parseLcovReport registers a function first named by FNDA", () => {
+    // Arrange — no `FN` line, so the function exists only in the hit records.
+    const content = [
+        "SF:src/a.mts",
+        "DA:1,1",
+        "FNDA:0,read",
+        "end_of_record",
+        "SF:src/a.mts",
+        "DA:1,1",
+        "FNDA:0,read",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.functionsFound, 1);
+    assert.equal(report.files[0]?.functionsHit, 0);
+});
+
+test("parseLcovReport merges detail onto a summary-only first record", () => {
+    // Arrange
+    const content = [
+        "SF:src/a.mts",
+        "LF:4",
+        "LH:3",
+        "end_of_record",
+        "SF:src/a.mts",
+        "DA:1,1",
+        "DA:2,0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.linesFound, 2);
+    assert.equal(report.files[0]?.linesHit, 1);
+});
+
 // --- checkFileMinimums ---
 
 /** One per-file lcov record, with branch and function counters optional. */

@@ -412,7 +412,11 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     An adapter's uncovered branches are the effect boundary a unit test cannot
     reach, and the aggregate still counts the file, so the whole-report floor is
     the backstop. A file whose report carries no branches is not held to a
-    branch floor.
+    branch floor. A path reported more than once — a test runner writes one
+    `SF:` record per test process, so a module imported by several tests or by a
+    spawned child lands as several records — is merged by union: a line, branch
+    or function any record covered counts as covered, and the file is judged
+    once.
 
     Nothing is installed unless it is named in the top-level `seed` allowlist.
     A named artefact is **gate-owned**: `comply` keeps it at the gate's copy and
