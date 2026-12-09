@@ -8,7 +8,12 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
-import { acquireLock, LOCK_FILE, type LockInfo } from "./lock.mts";
+import {
+    acquireLock,
+    LOCK_FILE,
+    type AcquireLockResult,
+    type LockInfo,
+} from "./lock.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -137,6 +142,7 @@ test("the holder refreshes the lock mtime so a live run is not reclaimed", async
 test("non-object JSON lock bodies are reclaimed", async () => {
     // Arrange
     const bodies = ["null", "[]", '"text"', "42"];
+    const results: AcquireLockResult[] = [];
 
     for (const body of bodies) {
         // Arrange — a lock file whose JSON is valid but not an identity object.
@@ -144,10 +150,15 @@ test("non-object JSON lock bodies are reclaimed", async () => {
         writeFileSync(join(dir, LOCK_FILE), body);
 
         // Act
-        const result = acquireLock({ gitDir: dir, info: info(), repoRoot: dir });
+        results.push(acquireLock({ gitDir: dir, info: info(), repoRoot: dir }));
+    }
 
-        // Assert
-        assert.equal(result.kind, "acquired", body);
+    // Assert
+    assert.deepEqual(
+        results.map((result) => result.kind),
+        bodies.map(() => "acquired"),
+    );
+    for (const result of results) {
         if (result.kind === "acquired") {
             result.handle.release();
         }
@@ -163,6 +174,7 @@ test("a lock with a missing or mistyped identity field is reclaimed", async () =
         { ...valid, checkout: null },
         { ...valid, command: undefined },
     ];
+    const results: AcquireLockResult[] = [];
 
     for (const body of bodies) {
         // Arrange
@@ -170,10 +182,15 @@ test("a lock with a missing or mistyped identity field is reclaimed", async () =
         writeFileSync(join(dir, LOCK_FILE), JSON.stringify(body));
 
         // Act
-        const result = acquireLock({ gitDir: dir, info: info(), repoRoot: dir });
+        results.push(acquireLock({ gitDir: dir, info: info(), repoRoot: dir }));
+    }
 
-        // Assert
-        assert.equal(result.kind, "acquired", JSON.stringify(body));
+    // Assert
+    assert.deepEqual(
+        results.map((result) => result.kind),
+        bodies.map(() => "acquired"),
+    );
+    for (const result of results) {
         if (result.kind === "acquired") {
             result.handle.release();
         }
@@ -301,8 +318,9 @@ test("release is idempotent", async () => {
     }
 
     // Act
-    result.handle.release();
-    result.handle.release();
+    for (let call = 0; call < 2; call += 1) {
+        result.handle.release();
+    }
 
     // Assert
     assert.equal(existsSync(join(dir, LOCK_FILE)), false);
