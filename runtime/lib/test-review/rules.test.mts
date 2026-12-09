@@ -944,6 +944,24 @@ test("reports a catch that only logs", () => {
     );
 });
 
+test("quotes a catch header without its opening brace", () => {
+    // Arrange
+    const content =
+        `${NODE_IMPORT}it("works", () => {\n` +
+        "    expect(sut.ready).toBe(true);\n" +
+        "    try {\n" +
+        "        sut.run();\n" +
+        "    } catch (error) {\n" +
+        "    }\n" +
+        "});";
+
+    // Act
+    const [finding] = reviewTestSources([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.match(finding?.message ?? "", /"catch \(error\)"/u);
+});
+
 test("does not treat a promise catch callback as a catch block", () => {
     // Arrange
     const contents = [
@@ -1569,6 +1587,8 @@ test("requires Arrange when a statement precedes the first label", () => {
             [
                 "    const total = add(1, 2);",
                 "    // Act",
+                "    total;",
+                "    // Assert",
                 "    assert.equal(total, 3);",
             ].join("\n"),
         ),
@@ -1580,8 +1600,36 @@ test("requires Arrange when a statement precedes the first label", () => {
     );
 
     // Assert
-    assert.match(finding?.message ?? "", /found: act\b/u);
-    assert.match(finding?.message ?? "", /Act and Assert must be labelled/u);
+    assert.match(finding?.message ?? "", /found: act, assert\b/u);
+    assert.match(finding?.message ?? "", /Arrange only when statements/u);
+});
+
+test("a line with no statement before the first label needs no Arrange", () => {
+    // Arrange
+    const sources = ["", "    "].map((blank) => ({
+        path: "a.test.ts",
+        content: declaredBody(
+            [
+                blank,
+                "    // Act",
+                "    const total = add(1, 2);",
+                "",
+                "    // Assert",
+                "    assert.equal(total, 3);",
+            ].join("\n"),
+        ),
+    }));
+
+    // Act
+    const found = sources.map((source) =>
+        structureRulesOf(reviewAll([source])),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        sources.map(() => []),
+    );
 });
 
 test("does not accept Given / When / Then as a substitute", () => {
@@ -1950,7 +1998,7 @@ test("reports an assertion inside a forEach callback", () => {
     const [finding] = findingsOf(content, "assertion-in-loop");
 
     // Assert
-    assert.match(finding?.message ?? "", /items\.forEach\(/u);
+    assert.match(finding?.message ?? "", /"items\.forEach\(/u);
 });
 
 test("stays silent when a loop holds no assertion", () => {
@@ -2579,6 +2627,24 @@ test("stays silent for a named fast-check generator", () => {
         found,
         contents.map(() => []),
     );
+});
+
+test("stays silent for a fast-check property built outside an assertion", () => {
+    // Arrange
+    const content =
+        `${NODE_IMPORT}it("works", () => {\n` +
+        "    const law = fc.property(fc.integer(), (value) => value === value);\n" +
+        "    expect(law).toBeDefined();\n" +
+        "});";
+
+    // Act
+    const findings = unnamedGeneratorFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
 });
 
 test("the inline-generator finding names the generator", () => {
@@ -3746,6 +3812,151 @@ test("a why-note suppresses the missing canary", () => {
     assert.deepEqual(findings, []);
 });
 
+test("an expected key tolerates space before the colon", () => {
+    // Arrange — no const matrix, so only the inline scanner can read it.
+    const rows = ["expected:true", "expected :true"];
+    const contents = rows.map((row) =>
+        nodeSource(
+            fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+            fastCheckCanary({
+                matrix: "",
+                body: `    judge([{ because: "control", ${row}, verdict: true }]);`,
+            }),
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) => canaryShapeFindingsOf(content));
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a module-scope matrix tolerates spacing variants", () => {
+    // Arrange
+    const matrices = [
+        [
+            "const MUTATIONS: readonly MutationCase[] = [",
+            '    { because: "control", expected: true, judge: () => true },',
+            "];",
+        ],
+        [
+            "const  MUTATIONS=[",
+            '    { because: "control", expected: true, judge: () => true },',
+            "];",
+        ],
+    ].map((matrix) => matrix.join("\n"));
+    const contents = matrices.map((matrix) =>
+        nodeSource(
+            fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+            fastCheckCanary({ matrix }),
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) => canaryShapeFindingsOf(content));
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("reports nothing for a compliant C# property class", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    private static bool ComposesToIdentity(Customer original)",
+        "    {",
+        "        Customer reparsed = CustomerXml.Parse(CustomerXml.Render(original));",
+        "        return reparsed.Name == original.Name;",
+        "    }",
+        "",
+        "    [Theory]",
+        '    [InlineData("control", true)]',
+        "    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified(string because, bool expected)",
+        "    {",
+        "        // Act",
+        "        bool restored = ComposesToIdentity(Original);",
+        "",
+        "        // Assert",
+        "        restored.ShouldBe(expected);",
+        "    }",
+        "",
+        "    /// <summary>Round-tripping any rendered customer restores its name.</summary>",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = ComposesToIdentity(original);",
+        "",
+        "        // Assert",
+        "        restored.ShouldBeTrue();",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "CustomerXmlPropertyTests.cs", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports nothing for a fully compliant property file", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'import fc from "fast-check";',
+        "",
+        "const MUTATIONS = [",
+        '    { because: "control", expected: true, judge: () => true },',
+        '    { because: "mutant", expected: false, judge: () => false },',
+        "];",
+        "",
+        "/** The law: round-tripping any source value holds. */",
+        'test("subject_ForAnyValue_HoldsTheLaw", () => {',
+        "    // Act & Assert",
+        "    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+        "",
+        "/** The canary: the law fails against a broken implementation. */",
+        'test("subject_WhenTheImplementationIsMutated_IsFalsified", () => {',
+        "    // Act",
+        "    const failed = MUTATIONS.filter(",
+        "        ({ expected, judge }) => judge() !== expected,",
+        "    ).map(({ because }) => because);",
+        "",
+        "    // Assert",
+        "    assert.deepEqual(failed, []);",
+        "});",
+        "",
+        "/** Sampling: the generator reaches its documented edges. */",
+        'test("subject_WhenSampled_ReachesTheDomainEdges", () => {',
+        "    // Act",
+        "    const samples = fc.sample(sourceArbitrary, { seed: PROPERTY_SEED, numRuns: 10 });",
+        "",
+        "    // Assert",
+        "    assert.ok(samples.length > 0);",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "subject.property.test.mts", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("reports a TypeScript canary with no mutation matrix", () => {
     // Arrange
     const content = nodeSource(
@@ -3811,6 +4022,25 @@ test("reports a TypeScript canary matrix with no control row", () => {
     // Assert
     assert.equal(findings.length, 1);
     assert.match(findings[0]?.message ?? "", /control row/u);
+    assert.match(findings[0]?.message ?? "", /matrix "MUTATIONS"/u);
+});
+
+test("an inline canary matrix with no control row is named inline", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary({
+            matrix: "",
+            body: '    judge([{ because: "mutant", expected: false, verdict: false }]);',
+        }),
+    );
+
+    // Act
+    const findings = controlRowFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /matrix "inline"/u);
 });
 
 test("a TypeScript canary matrix with a control row is silent", () => {
@@ -4408,6 +4638,58 @@ test("reports a frozen C# replay literal at its line", () => {
     assert.match(findings[0]?.message ?? "", /frozen FsCheck replay/u);
     assert.match(findings[0]?.message ?? "", /20261126,99/u);
     assert.match(findings[0]?.message ?? "", /per-class ledger/u);
+});
+
+test("reads an escaped quote inside a replay literal", () => {
+    // Arrange
+    const path = "MathTests.cs";
+    const content = replayAttribute(String.raw`"20261126,9\"9"`);
+
+    // Act
+    const findings = propertySeedFindingsOf({ path, content });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.ok((findings[0]?.message ?? "").includes(String.raw`20261126,9\"9`));
+});
+
+test("stays silent for a replay literal that never closes on its line", () => {
+    // Arrange — the value runs to a newline, so it is not a readable literal.
+    const content = [
+        "public class MathTests",
+        "{",
+        '    [Property(Replay = "20261126,1',
+        '")]',
+        "    public bool Roundtrips(int value) => value == value;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertySeedFindingsOf({
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a replay literal that runs to end of file", () => {
+    // Arrange — no newline and no closing quote, so the value cannot be read.
+    const content = [
+        "public class MathTests",
+        "{",
+        '    [Property(Replay = "20261126,1',
+    ].join("\n");
+
+    // Act
+    const findings = propertySeedFindingsOf({
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
 });
 
 test("stays silent for an interpolated C# replay with an odd literal tail", () => {
