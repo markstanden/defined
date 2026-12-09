@@ -5,7 +5,12 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 
-import { gateConfigPath, standardsDir, standardsPath } from "./config-path.mts";
+import {
+    gateConfigPath,
+    standardsDir,
+    standardsPath,
+    toolVersionsPath,
+} from "./config-path.mts";
 
 test("gateConfigPath resolves under the runtime's own config directory", () => {
     // Act
@@ -31,5 +36,14 @@ test("standardsPath resolves a file under the sibling standards directory", () =
 
     // Assert
     assert.match(path, /\/standards\/eslint\.config\.mjs$/u);
+    assert.equal(existsSync(path), true);
+});
+
+test("toolVersionsPath resolves the pinned tool versions file", () => {
+    // Act
+    const path = toolVersionsPath();
+
+    // Assert
+    assert.match(path, /\/tool-versions\.env$/u);
     assert.equal(existsSync(path), true);
 });
