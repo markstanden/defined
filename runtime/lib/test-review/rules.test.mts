@@ -6283,3 +6283,325 @@ test("stays silent for a matrix outside a property class", () => {
     // Assert
     assert.deepEqual(findings, []);
 });
+
+test("tautology patterns tolerate spaces and multi-digit numbers", () => {
+    // Arrange — whitespace around every frame token, and numbers longer than
+    // one digit, so a narrowed \s* or \d mutation stops matching.
+    const jsCalls = [
+        "expect( 3 ).toBe( 3 );",
+        "expect(300).toBe(300);",
+        "expect(3.25).toBe(3.25);",
+        "expect( response.body ).toBe( response.body );",
+        "expect(value).toBe ( value );",
+    ];
+    const contents = jsCalls.map(
+        (call) => `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "a.test.ts", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["literal-tautology"]),
+    );
+});
+
+test("C# tautology patterns tolerate spaces and multi-digit numbers", () => {
+    // Arrange
+    const lines = [
+        "        Assert.Equal( 3, 3 );",
+        "        Assert.Equal(300, 300);",
+        "        Assert.AreEqual( value, value );",
+        "        Assert.True( true );",
+        "        Assert.False( false );",
+    ];
+    const contents = lines.map((line) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["literal-tautology"]),
+    );
+});
+
+test("each JavaScript tautology pattern reports its own derivation", () => {
+    // Arrange — one call per pattern, with the derivation its message names.
+    const cases: Array<[string, RegExp]> = [
+        ["expect( 3 ).toBe( 3 );", /same literal/u],
+        ["expect( result ).toBe( result );", /same expression/u],
+    ];
+
+    // Act
+    const found = cases.map(([call]) =>
+        reviewTestSources([
+            {
+                path: "a.test.ts",
+                content: `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+            },
+        ]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings, index) =>
+            cases[index]![1].test(findings[0]?.message ?? ""),
+        ),
+        cases.map(() => true),
+    );
+});
+
+test("each C# tautology pattern reports its own derivation", () => {
+    // Arrange — one call per pattern, with the derivation its message names.
+    const cases: Array<[string, RegExp]> = [
+        ["        Assert.Equal( 3, 3 );", /same literal/u],
+        ["        Assert.AreEqual( value, value );", /same expression/u],
+        ["        Assert.True( true );", /literal true/u],
+        ["        Assert.False( false );", /literal false/u],
+    ];
+
+    // Act
+    const found = cases.map(([line]) =>
+        reviewTestSources([
+            {
+                path: "MathTests.cs",
+                content: xunitMethod(
+                    `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+                ),
+            },
+        ]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings, index) =>
+            cases[index]![1].test(findings[0]?.message ?? ""),
+        ),
+        cases.map(() => true),
+    );
+});
+
+test("a skipped test with a whitespace-only reason still reports", () => {
+    // Arrange — the reason is present but trims to empty.
+    const content = [
+        "using Xunit;",
+        "",
+        "public class MathTests",
+        "{",
+        "    [Fact]",
+        '    [Ignore("   ")]',
+        "    public void Adds()",
+        "    {",
+        "        Assert.Equal(3, Add(1, 2));",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "MathTests.cs", content }]);
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.rule),
+        ["skipped-test"],
+    );
+});
+
+test("an Act-only body is missing the Assert phase", () => {
+    // Arrange — the Act label is present, the Assert label is not.
+    const content = `${NODE_IMPORT}it("works", () => {
+    // Act
+    const value = 1;
+    expect(value).toBe(1);
+});`;
+
+    // Act
+    const findings = reviewAll([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.ok(
+        findings.some((finding) => finding.rule === "missing-structure"),
+        "an Act-only body must report its missing Assert phase",
+    );
+});
+
+test("tautology patterns survive adversarial spacing", () => {
+    // Arrange — a space at every frame boundary the patterns allow.
+    const jsCalls = [
+        "expect ( 3 ).toBe( 3 );",
+        "expect( 3 ) .toBe( 3 );",
+        "expect( 3 ).toBe ( 3 );",
+    ];
+    const csLines = [
+        "        Assert.Equal ( 3, 3 );",
+        "        Assert.AreEqual(  value, value );",
+        "        Assert.True ( true );",
+        "        Assert.False(  false);",
+    ];
+    const jsContents = jsCalls.map(
+        (call) => `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+    );
+    const csContents = csLines.map((line) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = [
+        ...jsContents.map((content) =>
+            reviewTestSources([{ path: "a.test.ts", content }]),
+        ),
+        ...csContents.map((content) =>
+            reviewTestSources([{ path: "MathTests.cs", content }]),
+        ),
+    ];
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        [...jsContents, ...csContents].map(() => ["literal-tautology"]),
+    );
+});
+
+test("tautology patterns do not widen past their operand grammar", () => {
+    // Arrange — a literal-ish tail and a longer identifier are not tautologies.
+    const jsContents = ["expect(3.!).toBe(3.!);"].map(
+        (call) => `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+    );
+    const csContents = [
+        "        Assert.AreEqual(value, valueX);",
+        "        Assert.False( falseValue );",
+        "        Assert.Equal( 3, 4 );",
+    ].map((line) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = [...jsContents, ...csContents].map((content) =>
+        reviewTestSources([
+            {
+                path: content.includes("Assert") ? "MathTests.cs" : "a.test.ts",
+                content,
+            },
+        ]).filter((finding) => finding.rule === "literal-tautology"),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        [...jsContents, ...csContents].map(() => []),
+    );
+});
+
+test("every determinism alternative is recognised", () => {
+    // Arrange — one statement per alternative in the rule table.
+    const cases = [
+        ["ambient-clock", "const a = DateTime.Now;"],
+        ["ambient-clock", "const a = DateTimeOffset.UtcNow;"],
+        ["ambient-clock", "const a = DateTime.Today;"],
+        ["ambient-clock", "const a = Instant.now();"],
+        ["ambient-clock", "const a = LocalDate.now();"],
+        ["ambient-clock", "const a = LocalDateTime.now();"],
+        ["ambient-clock", "const a = Date.now();"],
+        ["ambient-clock", "const a = performance.now();"],
+        ["ambient-clock", "const a = new Date();"],
+        ["ambient-clock", "const a = time.Now();"],
+        ["ambient-clock", "const a = time.time();"],
+        ["ambient-clock", "const a = datetime.now();"],
+        ["ambient-clock", "const a = datetime.utcnow();"],
+        ["sleep", "Thread.Sleep(1);"],
+        ["sleep", "await Task.Delay(1);"],
+        ["sleep", "time.Sleep(1);"],
+        ["sleep", "await sleep(1);"],
+        ["randomness", "const a = Math.random();"],
+        ["randomness", "const a = Random();"],
+        ["randomness", "const a = rand.Int();"],
+        ["randomness", "const a = mt_rand();"],
+        ["randomness", "const a = rand();"],
+        ["randomness", "const a = Guid.NewGuid;"],
+        ["randomness", "const a = UUID.randomUUID();"],
+        [
+            "ambient-environment",
+            'const a = Environment.GetEnvironmentVariable("X");',
+        ],
+        ["ambient-environment", "const a = Environment.CurrentDirectory;"],
+        ["ambient-environment", "const a = Environment.MachineName;"],
+        ["ambient-environment", "const a = process.env.SHELL;"],
+        ["ambient-environment", 'const a = os.environ["SHELL"];'],
+        ["ambient-environment", 'const a = os.Getenv("X");'],
+        ["ambient-environment", 'const a = getenv("X");'],
+        ["ambient-locale", "const a = CultureInfo.CurrentCulture;"],
+        ["ambient-locale", "const a = CultureInfo.CurrentUICulture;"],
+        ["ambient-locale", "const a = Locale.getDefault();"],
+        ["real-network", "const a = new HttpClient();"],
+        ["real-network", 'await axios.get("u");'],
+        ["real-network", 'await requests.get("u");'],
+        ["real-network", "const a = http.Get(u);"],
+        ["real-network", 'const a = net.Dial("t");'],
+        ["real-network", "await fetch(u);"],
+        ["real-filesystem", "const a = File.ReadAllText(p);"],
+        ["real-filesystem", "const a = Directory.Delete(p);"],
+        ["real-filesystem", "const a = Path.GetTempPath();"],
+        ["real-filesystem", "const a = Path.GetTempFileName();"],
+        ["real-filesystem", "const a = fs.readFileSync(p);"],
+        ["real-filesystem", "const a = tempfile.mkstemp();"],
+        ["process-spawn", "const a = Process.Start(info);"],
+        ["process-spawn", 'execFile("p");'],
+        ["process-spawn", 'execSync("p");'],
+        ["process-spawn", 'spawn("p");'],
+        ["process-spawn", 'spawnSync("p");'],
+        ["process-spawn", 'fork("p");'],
+        ["process-spawn", "subprocess.run([]);"],
+        ["debug-output", "Console.Write(value);"],
+        ["debug-output", "Console.WriteLine(value);"],
+        ["debug-output", "Console.Error(value);"],
+        ["debug-output", "Debug.Write(value);"],
+        ["debug-output", "Debug.WriteLine(value);"],
+        ["debug-output", "console.log(value);"],
+        ["debug-output", "console.debug(value);"],
+        ["debug-output", "console.warn(value);"],
+    ] as const;
+
+    // Act
+    const found = cases.map(([, statement]) =>
+        reviewRulesOf(
+            reviewTestSources([
+                { path: "a.test.ts", content: nodeTestBody(statement) },
+            ]),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        cases.map(([rule]) => [rule]),
+    );
+});
+
+test("an explicit date is not an ambient clock read", () => {
+    // Arrange — new Date with an argument is deterministic.
+    const content = nodeTestBody("const fixed = new Date(value);");
+
+    // Act
+    const rules = reviewRulesOf(
+        reviewTestSources([{ path: "a.test.ts", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(rules, []);
+});
