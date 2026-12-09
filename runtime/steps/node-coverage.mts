@@ -132,15 +132,230 @@ function validateRecord(record: RecordCounters): void {
     }
 }
 
+/** A record's detail lines, keyed so repeated records merge rather than add. */
+interface RecordDetail {
+    /** `DA` lines: line number → covered. */
+    lines: Map<number, boolean>;
+    /** `BRDA` branches: `line,block,branch` → taken. */
+    branches: Map<string, boolean>;
+    /** `FN`/`FNDA` functions: name → called. */
+    functions: Map<string, boolean>;
+}
+
+/** One source path's accumulated detail, across every record that names it. */
+interface PathDetail extends RecordDetail {
+    /** Summary counters to fall back on for a metric with no detail lines. */
+    fallback: LcovSummary | null;
+}
+
+/** A record's detail with nothing recorded yet. */
+function emptyDetail(): RecordDetail {
+    return { lines: new Map(), branches: new Map(), functions: new Map() };
+}
+
+/** Merge one record's detail into a path's accumulated detail. */
+function mergeDetail(target: RecordDetail, source: RecordDetail): void {
+    for (const [line, covered] of source.lines) {
+        target.lines.set(line, (target.lines.get(line) ?? false) || covered);
+    }
+    for (const [key, taken] of source.branches) {
+        target.branches.set(key, (target.branches.get(key) ?? false) || taken);
+    }
+    for (const [name, called] of source.functions) {
+        target.functions.set(
+            name,
+            (target.functions.get(name) ?? false) || called,
+        );
+    }
+}
+
+/** The larger of two summaries, field by field. */
+function maxSummary(left: LcovSummary | null, right: LcovSummary): LcovSummary {
+    if (left === null) {
+        return right;
+    }
+    return {
+        linesFound: Math.max(left.linesFound, right.linesFound),
+        linesHit: Math.max(left.linesHit, right.linesHit),
+        branchesFound: Math.max(left.branchesFound, right.branchesFound),
+        branchesHit: Math.max(left.branchesHit, right.branchesHit),
+        functionsFound: Math.max(left.functionsFound, right.functionsFound),
+        functionsHit: Math.max(left.functionsHit, right.functionsHit),
+    };
+}
+
+/** Count the covered entries in one detail map's values. */
+function covered(values: Iterable<boolean>): number {
+    let hit = 0;
+    for (const taken of values) {
+        if (taken) {
+            hit += 1;
+        }
+    }
+    return hit;
+}
+
+/** One metric's counts: the detail pair, or the summary fallback. */
+function metricCounts({
+    found,
+    hit,
+    fallbackFound,
+    fallbackHit,
+}: {
+    found: number;
+    hit: number;
+    fallbackFound: number;
+    fallbackHit: number;
+}): { found: number; hit: number } {
+    return found > 0
+        ? { found, hit }
+        : { found: fallbackFound, hit: fallbackHit };
+}
+
 /**
- * Parse an lcov string into aggregate totals and per-file records. Counters
- * are validated per record before aggregation, so a malformed value or a hit
- * count exceeding a found count anywhere fails loudly rather than producing a
- * NaN that silently passes a threshold. Throws `LcovError`; a report with no
- * counters yields zeros and no file records.
+ * The merged summary for a path: detail is the union across records, so a line,
+ * branch or function any process covered counts as covered. A metric with no
+ * detail lines falls back to the largest summary counters for that path, which
+ * keeps a summary-only reporter working.
  */
-export function parseLcovReport({ content }: { content: string }): LcovReport {
-    const totals: LcovSummary = {
+function detailSummary(detail: PathDetail): LcovSummary {
+    const fallback = detail.fallback ?? zeroSummary();
+    const line = metricCounts({
+        found: detail.lines.size,
+        hit: covered(detail.lines.values()),
+        fallbackFound: fallback.linesFound,
+        fallbackHit: fallback.linesHit,
+    });
+    const branch = metricCounts({
+        found: detail.branches.size,
+        hit: covered(detail.branches.values()),
+        fallbackFound: fallback.branchesFound,
+        fallbackHit: fallback.branchesHit,
+    });
+    const fn = metricCounts({
+        found: detail.functions.size,
+        hit: covered(detail.functions.values()),
+        fallbackFound: fallback.functionsFound,
+        fallbackHit: fallback.functionsHit,
+    });
+    return {
+        linesFound: line.found,
+        linesHit: line.hit,
+        branchesFound: branch.found,
+        branchesHit: branch.hit,
+        functionsFound: fn.found,
+        functionsHit: fn.hit,
+    };
+}
+
+/** Malformed detail lines fail loudly, like malformed summary counters. */
+function malformed(field: string, line: string): LcovError {
+    return new LcovError(`${field} line '${line}' is malformed`);
+}
+
+/** The `DA` line number and covered flag; throws when the line is malformed. */
+function lineDetail(line: string): { line: number; covered: boolean } {
+    const match = /^DA:(\d+),(\d+)(?:,.*)?$/.exec(line);
+    if (match === null) {
+        throw malformed("DA", line);
+    }
+    return { line: Number(match[1]), covered: Number(match[2]) > 0 };
+}
+
+/** The `BRDA` key and taken flag; `-` is an untaken branch. */
+function branchDetail(line: string): { key: string; taken: boolean } {
+    const match = /^BRDA:(\d+),(\d+),(\d+),(-|\d+)$/.exec(line);
+    if (match === null) {
+        throw malformed("BRDA", line);
+    }
+    const taken = match[4] === "-" ? 0 : Number(match[4]);
+    return { key: `${match[1]},${match[2]},${match[3]}`, taken: taken > 0 };
+}
+
+/** The function name on an `FN` or `FNDA` line; a blank name is malformed. */
+function functionName(field: "FN" | "FNDA", line: string): string {
+    const pattern = field === "FN" ? /^FN:\d+,(.+)$/ : /^FNDA:\d+,(.+)$/;
+    const match = pattern.exec(line);
+    const name = (match?.[1] ?? "").trim();
+    if (name === "") {
+        throw malformed(field, line);
+    }
+    return name;
+}
+
+/** `FNDA`'s call count; a malformed count is a malformed report. */
+function functionCalls(line: string): number {
+    const match = /^FNDA:(\d+),/.exec(line);
+    if (match === null) {
+        throw malformed("FNDA", line);
+    }
+    return Number(match[1]);
+}
+
+/** Read one `DA` line into the detail. */
+function readLineDetail(line: string, detail: RecordDetail): void {
+    const parsed = lineDetail(line);
+    detail.lines.set(parsed.line, parsed.covered);
+}
+
+/** Read one `BRDA` line into the detail. */
+function readBranchDetail(line: string, detail: RecordDetail): void {
+    const parsed = branchDetail(line);
+    detail.branches.set(parsed.key, parsed.taken);
+}
+
+/** Read one `FN` line into the detail: the function exists, not yet called. */
+function readFunctionDetail(line: string, detail: RecordDetail): void {
+    const name = functionName("FN", line);
+    detail.functions.set(name, detail.functions.get(name) ?? false);
+}
+
+/** Read one `FNDA` line into the detail: the function exists and was called. */
+function readFunctionHitDetail(line: string, detail: RecordDetail): void {
+    const name = functionName("FNDA", line);
+    const calls = functionCalls(line);
+    detail.functions.set(
+        name,
+        (detail.functions.get(name) ?? false) || calls > 0,
+    );
+}
+
+/** Detail directives, in the order a malformed line is reported. */
+const DETAIL_READERS = [
+    { prefix: "DA:", read: readLineDetail },
+    { prefix: "BRDA:", read: readBranchDetail },
+    { prefix: "FN:", read: readFunctionDetail },
+    { prefix: "FNDA:", read: readFunctionHitDetail },
+] as const;
+
+/**
+ * Read one detail line into `detail`, or do nothing when the line is not a
+ * detail directive. A line that starts as a detail directive but does not
+ * parse is a malformed report. Extra trailing fields are tolerated (some
+ * reporters append a checksum to `DA`).
+ */
+function readDetailLine(line: string, detail: RecordDetail): void {
+    const reader = DETAIL_READERS.find((entry) =>
+        line.startsWith(entry.prefix),
+    );
+    reader?.read(line, detail);
+}
+
+/** The summary counters a record declares. */
+function recordSummary(record: RecordCounters): LcovSummary {
+    return {
+        linesFound: record.LF ?? 0,
+        linesHit: record.LH ?? 0,
+        branchesFound: record.BRF ?? 0,
+        branchesHit: record.BRH ?? 0,
+        functionsFound: record.FNF ?? 0,
+        functionsHit: record.FNH ?? 0,
+    };
+}
+
+/** A zeroed summary. */
+function zeroSummary(): LcovSummary {
+    return {
         linesFound: 0,
         linesHit: 0,
         branchesFound: 0,
@@ -148,53 +363,121 @@ export function parseLcovReport({ content }: { content: string }): LcovReport {
         functionsFound: 0,
         functionsHit: 0,
     };
-    const files: LcovFileSummary[] = [];
-    let record: RecordCounters = {};
-    let filePath: string | null = null;
-    const flush = (): void => {
-        validateRecord(record);
-        const summary: LcovSummary = {
-            linesFound: record.LF ?? 0,
-            linesHit: record.LH ?? 0,
-            branchesFound: record.BRF ?? 0,
-            branchesHit: record.BRH ?? 0,
-            functionsFound: record.FNF ?? 0,
-            functionsHit: record.FNH ?? 0,
-        };
-        totals.linesFound += summary.linesFound;
-        totals.linesHit += summary.linesHit;
-        totals.branchesFound += summary.branchesFound;
-        totals.branchesHit += summary.branchesHit;
-        totals.functionsFound += summary.functionsFound;
-        totals.functionsHit += summary.functionsHit;
-        if (filePath !== null) {
-            files.push({ path: filePath, ...summary });
-            filePath = null;
-        }
-        record = {};
-    };
+}
 
+/** Add one summary into another, field by field. */
+function addSummary(target: LcovSummary, source: LcovSummary): void {
+    target.linesFound += source.linesFound;
+    target.linesHit += source.linesHit;
+    target.branchesFound += source.branchesFound;
+    target.branchesHit += source.branchesHit;
+    target.functionsFound += source.functionsFound;
+    target.functionsHit += source.functionsHit;
+}
+
+/** The parser's mutable state while reading a report. */
+interface ParserState {
+    /** Merged file records, in first-appearance order. */
+    files: LcovFileSummary[];
+    /** Path → index in `files`. */
+    fileIndex: Map<string, number>;
+    /** Path → accumulated detail. */
+    details: Map<string, PathDetail>;
+    /** Summaries of records with no `SF` path. */
+    unsourced: LcovSummary[];
+    /** The record being read. */
+    record: RecordCounters;
+    /** The record's detail lines. */
+    detail: RecordDetail;
+    /** The record's source path, or null. */
+    filePath: string | null;
+}
+
+/** Merge one record for `path` into the report, by first sight or by union. */
+function mergeFile(
+    state: ParserState,
+    path: string,
+    summary: LcovSummary,
+): void {
+    const index = state.fileIndex.get(path);
+    const existing = state.details.get(path);
+    if (index === undefined || existing === undefined) {
+        state.fileIndex.set(path, state.files.length);
+        state.files.push({ path, ...summary });
+        state.details.set(path, { ...state.detail, fallback: summary });
+        return;
+    }
+    mergeDetail(existing, state.detail);
+    existing.fallback = maxSummary(existing.fallback, summary);
+    state.files[index] = { path, ...detailSummary(existing) };
+}
+
+/** Finish the current record: validate, merge or keep unsourced, and reset. */
+function commitRecord(state: ParserState): void {
+    validateRecord(state.record);
+    const summary = recordSummary(state.record);
+    if (state.filePath === null) {
+        state.unsourced.push(summary);
+    } else {
+        mergeFile(state, state.filePath, summary);
+    }
+    state.record = {};
+    state.detail = emptyDetail();
+    state.filePath = null;
+}
+
+/** Aggregate totals over merged files and unsourced records. */
+function totalsOf(state: ParserState): LcovSummary {
+    const totals = zeroSummary();
+    for (const summary of [...state.files, ...state.unsourced]) {
+        addSummary(totals, summary);
+    }
+    return totals;
+}
+
+/**
+ * Parse an lcov string into aggregate totals and one record per source file.
+ * Counters are validated per record before aggregation, so a malformed value
+ * or a hit count exceeding a found count anywhere fails loudly rather than
+ * producing a NaN that silently passes a threshold. A path reported more than
+ * once (a test runner writes one record per test process) is merged by union:
+ * a line, branch or function any record covered counts as covered, and the
+ * aggregate counts it once. Throws `LcovError`; a report with no counters
+ * yields zeros and no file records.
+ */
+export function parseLcovReport({ content }: { content: string }): LcovReport {
+    const state: ParserState = {
+        files: [],
+        fileIndex: new Map(),
+        details: new Map(),
+        unsourced: [],
+        record: {},
+        detail: emptyDetail(),
+        filePath: null,
+    };
     for (const line of content.split("\n")) {
         const trimmed = line.trim();
         if (trimmed.startsWith("SF:")) {
-            filePath = trimmed.slice("SF:".length);
+            state.filePath = trimmed.slice("SF:".length);
         } else {
             const counter = COUNTERS.find((entry) =>
                 trimmed.startsWith(entry.prefix),
             );
             if (counter !== undefined) {
-                record[counter.key] = counterValue({
+                state.record[counter.key] = counterValue({
                     field: counter.key,
                     raw: trimmed.slice(counter.prefix.length),
                 });
             } else if (trimmed === "end_of_record") {
-                flush();
+                commitRecord(state);
+            } else {
+                readDetailLine(trimmed, state.detail);
             }
         }
     }
-    flush();
+    commitRecord(state);
 
-    return { totals, files };
+    return { totals: totalsOf(state), files: state.files };
 }
 
 /**
