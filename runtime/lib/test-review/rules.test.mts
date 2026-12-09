@@ -7035,3 +7035,98 @@ test("replay constants tolerate spacing variants", () => {
         contents.map(() => ["unrouted-property-seed"]),
     );
 });
+
+test("literal tautologies with negative operands isolate the literal pattern", () => {
+    // Arrange — the expression pattern cannot capture a signed number, so only
+    // the literal pattern can report these.
+    const jsCalls = [
+        "expect( -3 ).toBe( -3 );",
+        "expect( -300 ).toBe( -300 );",
+        "expect( -3.25 ).toBe( -3.25 );",
+        "expect ( -3 ).toBe( -3 );",
+        "expect( -3 ) .toBe( -3 );",
+        "expect( -3 ).toBe ( -3 );",
+    ];
+    const contents = jsCalls.map(
+        (call) => `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "a.test.ts", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["literal-tautology"]),
+    );
+});
+
+test("C# literal tautologies with signed and spaced operands still report", () => {
+    // Arrange
+    const lines = [
+        "        Assert.Equal( -3, -3 );",
+        "        Assert.Equal( -300, -300 );",
+        "        Assert.Equal ( -3, -3 );",
+        "        Assert.AreEqual(  -3, -3 );",
+    ];
+    const contents = lines.map((line) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["literal-tautology"]),
+    );
+});
+
+test("Check runner forms tolerate spacing, generics and name suffixes", () => {
+    // Arrange
+    const statements = [
+        "Check.One (Config.ThrowOnFailure, () => {});",
+        "Check.One( Config.ThrowOnFailure, () => {});",
+        "Check.One< int >(Config.ThrowOnFailure, () => {});",
+        "Check.OneAsync(Config.ThrowOnFailure, () => {});",
+    ];
+    const contents = statements.map((statement) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n        ${statement}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]).filter(
+            (finding) => finding.rule === "no-assertions",
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a braceless if without an assertion before else names only the else", () => {
+    // Arrange — the previous branch runs a call, not an assertion.
+    const content = declaredBody(
+        ["    if (ok) Do();", "    else Assert.True(b);"].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "else-branch-assertion");
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /else branch asserts/u);
+});
