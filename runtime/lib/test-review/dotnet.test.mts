@@ -913,3 +913,290 @@ test("NUnit metadata Property forms are not FsCheck laws", () => {
     // Assert
     assert.deepEqual(properties, [undefined, undefined, undefined]);
 });
+
+test("reads a test attribute with a space after the bracket", () => {
+    // Arrange
+    const content = [
+        "public class Tests",
+        "{",
+        "    [ Fact]",
+        "    public void Checks()",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "Checks");
+    assert.equal(declaration?.attributes, "[ Fact]");
+});
+
+test("reads a bare FsCheck Property with a space after the bracket", () => {
+    // Arrange
+    const content = [
+        "public class Tests",
+        "{",
+        "    [ Property]",
+        "    public bool Law(int value) => value == value;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.property, true);
+});
+
+test("a code line with an inline comment stops the attribute block", () => {
+    // Arrange
+    const content = [
+        "public class Tests",
+        "{",
+        "    [Fact]",
+        "    const int value = 1; // inline comment",
+        "    public void Checks()",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const declarations = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(declarations, []);
+});
+
+test("reads an MSTest DataTestMethod", () => {
+    // Arrange
+    const content = [
+        "public class Tests",
+        "{",
+        "    [DataTestMethod]",
+        "    [DataRow(1)]",
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.framework, "mstest");
+});
+
+test("reads a Skip reason with no space around the equals sign", () => {
+    // Arrange
+    const contents = ['    [Test, Skip="why"]', '    [Test, Skip= "why"]'].map(
+        (attribute) =>
+            [
+                "public class Tests",
+                "{",
+                attribute,
+                "    public void Checks()",
+                "    {",
+                "    }",
+                "}",
+            ].join("\n"),
+    );
+
+    // Act
+    const reasons = contents.map(
+        (content) =>
+            scanTestDeclarations({ path: "Tests.cs", content })[0]?.skipReason,
+    );
+
+    // Assert
+    assert.deepEqual(reasons, ["why", "why"]);
+});
+
+test("reads spaced NUnit Ignore forms", () => {
+    // Arrange
+    const contents = ['    [Ignore ("why")]', '    [Ignore( "why")]'].map(
+        (attribute) =>
+            [
+                "public class Tests",
+                "{",
+                "    [Test]",
+                attribute,
+                "    public void Checks()",
+                "    {",
+                "    }",
+                "}",
+            ].join("\n"),
+    );
+
+    // Act
+    const reasons = contents.map(
+        (content) =>
+            scanTestDeclarations({ path: "Tests.cs", content })[0]?.skipReason,
+    );
+
+    // Assert
+    assert.deepEqual(reasons, ["why", "why"]);
+});
+
+test("reads a spaced MemberData nameof", () => {
+    // Arrange
+    const content = [
+        "public sealed class Tests",
+        "{",
+        "    [Theory]",
+        "    [MemberData( nameof(Mutations))]",
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "",
+        "    public static TheoryData<int> Mutations() => [];",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});
+
+test("a bare Ignore marks the test skipped without a reason field", () => {
+    // Arrange
+    const content = [
+        "public class Tests",
+        "{",
+        "    [Test]",
+        "    [Ignore]",
+        "    public void Checks()",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.skipped, true);
+    assert.equal("skipReason" in (declaration ?? {}), false);
+});
+
+test("a fact without data attributes carries no data row count", () => {
+    // Arrange
+    const content = [
+        "public class Tests",
+        "{",
+        "    [Fact]",
+        "    public void Checks()",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("a dynamic data attribute wins over static rows", () => {
+    // Arrange — both attribute kinds on one theory.
+    const content = [
+        "public sealed class Tests",
+        "{",
+        "    [Theory]",
+        "    [InlineData(1)]",
+        "    [MemberData(nameof(Mutations))]",
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "",
+        "    public static TheoryData<int> Mutations() => [];",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("a MemberType data source is not read from the same file", () => {
+    // Arrange — no space after MemberType's equals sign.
+    const content = [
+        "public sealed class Tests",
+        "{",
+        "    [Theory]",
+        "    [MemberData(nameof(Mutations), MemberType=typeof(Other))]",
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "",
+        "    public static TheoryData<int> Mutations() => [];",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, false);
+});
+
+test("reads a MemberData nameof with a space before the closing paren", () => {
+    // Arrange
+    const content = [
+        "public sealed class Tests",
+        "{",
+        "    [Theory]",
+        "    [MemberData(nameof(Mutations ))]",
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "",
+        "    public static TheoryData<int> Mutations() => [];",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});
