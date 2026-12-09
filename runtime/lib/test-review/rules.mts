@@ -424,7 +424,7 @@ function matchFindings({
     return [...masked.matchAll(pattern)].map((match) => ({
         rule,
         file: source.path,
-        line: lineAt({ content: source.content, index: match.index ?? 0 }),
+        line: lineAt({ content: source.content, index: match.index! }),
         message: message(match[0].trim()),
     }));
 }
@@ -488,13 +488,17 @@ function skippedFindings({
 /**
  * Ambient state and real I/O visible in a declaration's masked body. Each
  * pattern is the scanner's, ported verbatim so parity is measurable; the
- * consequence is the doctrine's wording, not a verdict.
+ * consequence is the doctrine's wording, not a verdict. An optional `confirm`
+ * is tested against the raw body from the match offset: masking blanks a
+ * literal to whitespace, so the masked text alone cannot tell `new Date()`
+ * from `new Date("2026-12-08")`.
  */
 const DETERMINISM_RULES: ReadonlyArray<{
     readonly rule: SuppressibleRule;
     readonly pattern: RegExp;
     readonly subject: string;
     readonly consequence: string;
+    readonly confirm?: RegExp;
 }> = [
     {
         rule: "ambient-clock",
@@ -510,7 +514,14 @@ const DETERMINISM_RULES: ReadonlyArray<{
     },
     {
         rule: "ambient-clock",
-        pattern: /\bDate\.now\s*\(|\bnew Date\s*\(\s*\)/g,
+        pattern: /\bDate\.now\s*\(|\bperformance\.now\s*\(/g,
+        subject: "ambient clock read",
+        consequence: "the result depends on when the test ran",
+    },
+    {
+        rule: "ambient-clock",
+        pattern: /\bnew Date\s*\(/g,
+        confirm: /^new Date\s*\(\s*\)/u,
         subject: "ambient clock read",
         consequence: "the result depends on when the test ran",
     },
@@ -600,16 +611,25 @@ function determinismFindings({
             return DETERMINISM_RULES.flatMap((rule): TestHygieneFinding[] =>
                 suppressed.has(rule.rule)
                     ? []
-                    : [...body.matchAll(rule.pattern)].map((match) => ({
-                          rule: rule.rule,
-                          file: source.path,
-                          line: lineInBody({
-                              body,
-                              bodyLine: declaration.bodyLine,
-                              index: match.index ?? 0,
+                    : [...body.matchAll(rule.pattern)]
+                          .filter(
+                              (match) =>
+                                  rule.confirm === undefined ||
+                                  rule.confirm.test(raw.slice(match.index!)),
+                          )
+                          .map((match) => {
+                              const index = match.index!;
+                              return {
+                                  rule: rule.rule,
+                                  file: source.path,
+                                  line: lineInBody({
+                                      body,
+                                      bodyLine: declaration.bodyLine,
+                                      index,
+                                  }),
+                                  message: `${rule.subject} in test "${declaration.name}": "${collapse(raw.slice(index, index + match[0].length))}" — ${rule.consequence}`,
+                              };
                           }),
-                          message: `${rule.subject} in test "${declaration.name}": "${collapse(raw.slice(match.index ?? 0, (match.index ?? 0) + match[0].length))}" — ${rule.consequence}`,
-                      })),
             );
         },
     );
@@ -650,7 +670,7 @@ function argumentSlices(
     let depth = 0;
     let start = 0;
     for (let index = 0; index < text.length; index++) {
-        const character = text[index] ?? "";
+        const character = text[index]!;
         if (OPENERS.has(character)) {
             depth++;
         } else if (CLOSERS.has(character)) {
@@ -676,7 +696,7 @@ function fastCheckSeedMatches({
     raw: string;
 }): PropertySeedMatch[] {
     return [...masked.matchAll(FAST_CHECK_ASSERT)].flatMap((call) => {
-        const open = (call.index ?? 0) + call[0].length - 1;
+        const open = call.index! + call[0].length - 1;
         const close = matchingClose(masked, open);
         const args = masked.slice(open + 1, close);
         return argumentSlices(args).flatMap((argument) => {
@@ -684,7 +704,7 @@ function fastCheckSeedMatches({
                 return [];
             }
             return [...argument.text.matchAll(FAST_CHECK_SEED)].map((seed) => {
-                const index = open + 1 + argument.start + (seed.index ?? 0);
+                const index = open + 1 + argument.start + seed.index!;
                 return {
                     index,
                     kind: "seed" as const,
@@ -710,7 +730,7 @@ function fastCheckMissingSeedMatches({
     raw: string;
 }): PropertySeedMatch[] {
     return [...masked.matchAll(FAST_CHECK_ASSERT)].flatMap((call) => {
-        const index = call.index ?? 0;
+        const index = call.index!;
         const open = index + call[0].length - 1;
         const close = matchingClose(masked, open);
         const slices = argumentSlices(masked.slice(open + 1, close));
@@ -745,7 +765,7 @@ interface ReplayValue {
 /** Index of the first non-whitespace character at or after `from`. */
 function skipSpaces({ raw, from }: { raw: string; from: number }): number {
     let index = from;
-    while (index < raw.length && /\s/u.test(raw[index] ?? "")) {
+    while (index < raw.length && /\s/u.test(raw[index]!)) {
         index++;
     }
     return index;
@@ -834,10 +854,10 @@ function replayConstants({
 }): Map<string, ReplayValue | null> {
     const constants = new Map<string, ReplayValue | null>();
     for (const match of masked.matchAll(REPLAY_CONSTANT)) {
-        const name = match[1] ?? "";
+        const name = match[1]!;
         const value = replayValue({
             raw,
-            from: (match.index ?? 0) + match[0].length,
+            from: match.index! + match[0].length,
         });
         const literal = value !== null && !value.interpolated ? value : null;
         if (!constants.has(name)) {
@@ -930,7 +950,7 @@ function replayMatches({
 }): PropertySeedMatch[] {
     const constants = replayConstants({ masked, raw });
     return [...masked.matchAll(REPLAY_ASSIGNMENT)].flatMap((match) => {
-        const index = match.index ?? 0;
+        const index = match.index!;
         const from = index + match[0].length;
         const replay =
             replayValue({ raw, from }) ??
@@ -1183,11 +1203,11 @@ function typeScriptMatrix({
     for (const match of masked.matchAll(
         /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=/gu,
     )) {
-        const name = match[1] ?? "";
+        const name = match[1]!;
         if (!new RegExp(String.raw`\b${name}\b`, "u").test(body)) {
             continue;
         }
-        const after = (match.index ?? 0) + match[0].length;
+        const after = match.index! + match[0].length;
         const open = skipSpaces({ raw: masked, from: after });
         if (masked[open] !== "[") {
             continue;
@@ -1548,7 +1568,7 @@ function assemblyArbitraryFinding({
     match: RegExpExecArray;
     rule: SuppressibleRule;
 }): TestHygieneFinding[] {
-    const line = lineAt({ content: source.content, index: match.index ?? 0 });
+    const line = lineAt({ content: source.content, index: match.index! });
     const suppressed = readSuppressions({
         file: source.path,
         content: source.content,
@@ -1628,7 +1648,7 @@ function inlineGeneratorFinding({
     call: RegExpExecArray;
     rule: SuppressibleRule;
 }): TestHygieneFinding[] {
-    const open = (call.index ?? 0) + call[0].length - 1;
+    const open = call.index! + call[0].length - 1;
     const close = matchingClose(body, open);
     const [first] = argumentSlices(body.slice(open + 1, close));
     if (first === undefined) {
@@ -1641,7 +1661,7 @@ function inlineGeneratorFinding({
     const line = lineInBody({
         body,
         bodyLine: declaration.bodyLine,
-        index: call.index ?? 0,
+        index: call.index!,
     });
     const direct = readSuppressions({
         file: source.path,
@@ -1898,7 +1918,7 @@ function isIdentifierCharacter(character: string | undefined): boolean {
 
 /** The index before the run of whitespace ending at `index`. */
 function skipWhitespaceBackward(masked: string, index: number): number {
-    while (index >= 0 && /\s/u.test(masked[index] ?? "")) {
+    while (index >= 0 && /\s/u.test(masked[index]!)) {
         index--;
     }
     return index;
@@ -2174,7 +2194,7 @@ function clauseNameFindings({
     }
     const findings: TestHygieneFinding[] = [];
     for (const match of masked.matchAll(BOOL_CLAUSE)) {
-        const name = match[1] ?? "";
+        const name = match[1]!;
         if (name === "" || CLAUSE_VOCABULARY.test(name)) {
             continue;
         }
@@ -2187,7 +2207,7 @@ function clauseNameFindings({
         }
         const line = lineAt({
             content: source.content,
-            index: match.index ?? 0,
+            index: match.index!,
         });
         const { suppressed, faults } = readSuppressions({
             file: source.path,
@@ -2257,7 +2277,7 @@ function rowVerdict(
 /** The `MutationCase` rows in a readable member body, in source order. */
 function mutationRows(body: string): MutationRow[] {
     return [...body.matchAll(MUTATION_ROW)].map((match) => {
-        const start = match.index ?? 0;
+        const start = match.index!;
         const open = start + match[0].length - 1;
         const close = matchingClose(body, open);
         return {
@@ -2362,7 +2382,7 @@ function clauseDeclarations({
     masked: string;
 }): ReadonlyArray<{ readonly name: string; readonly line: number }> {
     return [...masked.matchAll(BOOL_CLAUSE)].flatMap((match) => {
-        const name = match[1] ?? "";
+        const name = match[1]!;
         return name === ""
             ? []
             : [
@@ -2370,7 +2390,7 @@ function clauseDeclarations({
                       name,
                       line: lineAt({
                           content: source.content,
-                          index: match.index ?? 0,
+                          index: match.index!,
                       }),
                   },
               ];
@@ -2517,7 +2537,7 @@ function typeScriptClauseDeclarations({
     masked: string;
 }): ReadonlyArray<{ readonly name: string; readonly line: number }> {
     return [...masked.matchAll(TS_BOOL_CLAUSE)].flatMap((match) => {
-        const name = match[1] ?? "";
+        const name = match[1]!;
         return name === ""
             ? []
             : [
@@ -2525,7 +2545,7 @@ function typeScriptClauseDeclarations({
                       name,
                       line: lineAt({
                           content: source.content,
-                          index: match.index ?? 0,
+                          index: match.index!,
                       }),
                   },
               ];
@@ -2822,7 +2842,7 @@ function tautologyFindings({
         return TAUTOLOGY_RULES.flatMap((rule): TestHygieneFinding[] =>
             [...body.matchAll(rule.pattern)].flatMap(
                 (match): TestHygieneFinding[] => {
-                    const index = match.index ?? 0;
+                    const index = match.index!;
                     if (claimed.has(index)) {
                         return [];
                     }
@@ -3058,7 +3078,7 @@ function unawaitedAssertionFindings({
         const raw = declaration.body ?? body;
         return [...body.matchAll(ASYNC_ASSERTION)].flatMap(
             (match): TestHygieneFinding[] => {
-                const index = match.index ?? 0;
+                const index = match.index!;
                 const start = statementStart(body, index);
                 const prefix = body.slice(start, index);
                 // A ThrowsAsync/ThrowAsync chained to a Moq setup call is mock
@@ -3150,8 +3170,7 @@ function flagThenAssert({
         return false;
     }
     return [...contents.matchAll(/\b([A-Za-z_$][\w$]*)\s*=(?!=)/gu)].some(
-        (match) =>
-            new RegExp(String.raw`\b${match[1] ?? ""}\b`, "u").test(after),
+        (match) => new RegExp(String.raw`\b${match[1]!}\b`, "u").test(after),
     );
 }
 
@@ -3173,7 +3192,7 @@ function swallowedExceptionFindings({
         }
         return [...body.matchAll(CATCH_OPEN)].flatMap(
             (match): TestHygieneFinding[] => {
-                const index = match.index ?? 0;
+                const index = match.index!;
                 const open = index + match[0].length - 1;
                 const close = matchingClose(body, open);
                 const contents = body.slice(open + 1, close);
@@ -3529,7 +3548,7 @@ function assertionBlocks({
     evidenceOf: (body: string, index: number, matchText: string) => string;
 }): Array<{ index: number; evidence: string }> {
     return [...body.matchAll(pattern)].flatMap((match) => {
-        const index = match.index ?? 0;
+        const index = match.index!;
         const open = index + match[0].length - 1;
         const close = matchingClose(body, open);
         if (!ASSERTION_VERB.test(body.slice(open + 1, close))) {
@@ -3587,7 +3606,7 @@ function conditionalAssertionFindings({
                 CONDITIONAL_BARE_PYTHON,
             ].flatMap((pattern) =>
                 [...body.matchAll(pattern)].map((match) => ({
-                    index: match.index ?? 0,
+                    index: match.index!,
                     evidence: headerText(match[0]),
                 })),
             );
@@ -3665,8 +3684,8 @@ function elseBranchFindings({
                     : "else branch asserts",
             }));
             const bare = [...body.matchAll(ELSE_BARE)].map((match) => ({
-                index: match.index ?? 0,
-                evidence: previousBranchAsserts(body, match.index ?? 0)
+                index: match.index!,
+                evidence: previousBranchAsserts(body, match.index!)
                     ? "both branches assert"
                     : "else branch asserts",
             }));
@@ -3698,7 +3717,7 @@ function compoundAssertionFindings({
             }
             return [...body.matchAll(BOOLEAN_ASSERTION)].flatMap(
                 (match): TestHygieneFinding[] => {
-                    const index = match.index ?? 0;
+                    const index = match.index!;
                     const open = index + match[0].length - 1;
                     const close = matchingClose(body, open);
                     if (!/[&|]{2}/.test(body.slice(open + 1, close))) {
