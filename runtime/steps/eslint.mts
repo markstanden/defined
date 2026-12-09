@@ -300,7 +300,7 @@ function findingsToDiagnostics({
 }: {
     findings: Finding[];
     workingRoot: string;
-}): StepDiagnostic[] {
+}): Array<StepDiagnostic & { file: string }> {
     return findings.map((finding) => ({
         kind: "finding",
         file: relative(workingRoot, finding.file),
@@ -325,9 +325,9 @@ function groupDiagnostics({
 }): Map<string, StepDiagnostic[]> {
     const byFile = new Map<string, StepDiagnostic[]>();
     for (const diagnostic of findingsToDiagnostics({ findings, workingRoot })) {
-        const existing = byFile.get(diagnostic.file ?? "");
+        const existing = byFile.get(diagnostic.file);
         if (existing === undefined) {
-            byFile.set(diagnostic.file ?? "", [diagnostic]);
+            byFile.set(diagnostic.file, [diagnostic]);
         } else {
             existing.push(diagnostic);
         }

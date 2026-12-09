@@ -93,6 +93,44 @@ test("parseYamllint handles bracket levels and ignores non-finding lines", () =>
     ]);
 });
 
+test("parseYamllint labels a finding without a rule id as yamllint", () => {
+    // Act — some yamllint versions omit the trailing `(rule)`.
+    const errors = parseYamllint({
+        stdout: "a.yml:1:2: [error] syntax error\n",
+    });
+
+    // Assert
+    assert.deepEqual(errors, [
+        {
+            kind: "finding",
+            file: "a.yml",
+            line: 1,
+            column: 2,
+            rule: "yamllint",
+            message: "syntax error",
+        },
+    ]);
+});
+
+test("runYamlStep fails with the raw detail when the output has no finding", async () => {
+    // Arrange — a non-zero exit whose stdout carries no parsable finding.
+    const { runner } = fakeRunner({
+        yamllint: { status: 2, stdout: "", stderr: "bad config" },
+    });
+
+    // Act
+    const result = await runYamlStep({
+        ctx: baseCtx,
+        trackedFiles: ["ci.yml"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /yamllint failed/u);
+    assert.match(result.notice ?? "", /bad config/u);
+});
+
 test("config travels with the gate and -s makes warnings fail", async () => {
     // Arrange
     const { runner, calls } = fakeRunner({});

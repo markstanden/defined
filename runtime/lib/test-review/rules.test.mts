@@ -1442,6 +1442,63 @@ test("does not report a determinism name quoted inside a string", () => {
     assert.deepEqual(reviewRulesOf(findings), []);
 });
 
+test("does not report a deterministically built date as ambient clock", () => {
+    // Arrange — every shape pins the instant it carries, so the result cannot
+    // depend on when the test ran:
+    const expressions = [
+        'new Date("2026-12-08T16:45:12.000Z")',
+        "new Date(`2026-12-08T16:45:12.000Z`)",
+        'Date.parse("2026-12-08T16:45:12.000Z")',
+        "new Date(FIXED_INSTANT)",
+    ];
+
+    // Act
+    const found = expressions.map((expression) =>
+        reviewRulesOf(
+            reviewTestSources([
+                {
+                    path: "a.test.ts",
+                    content: nodeTestBody(`const value = ${expression};`),
+                },
+            ]),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        expressions.map(() => []),
+    );
+});
+
+test("reports an empty-argument Date as an ambient clock read", () => {
+    // Arrange
+    const source = {
+        path: "a.test.ts",
+        content: nodeTestBody("const now = new Date();"),
+    };
+
+    // Act
+    const found = reviewRulesOf(reviewTestSources([source]));
+
+    // Assert
+    assert.deepEqual(found, ["ambient-clock"]);
+});
+
+test("reports performance.now as an ambient clock read", () => {
+    // Arrange
+    const source = {
+        path: "a.test.ts",
+        content: nodeTestBody("const elapsed = performance.now();"),
+    };
+
+    // Act
+    const found = reviewRulesOf(reviewTestSources([source]));
+
+    // Assert
+    assert.deepEqual(found, ["ambient-clock"]);
+});
+
 /** The structure rule ids a finding list holds. */
 function structureRulesOf(
     findings: ReturnType<typeof reviewTestSources>,

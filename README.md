@@ -407,6 +407,13 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     to 80% line coverage. Minimums are integers 0–100 — a fractional value is
     a config error, because the gate compares exactly in integer arithmetic.
 
+    `fileMinimums` applies the same shape per file: every instrumented file must
+    meet it, except a file declared an effect adapter in `purity.effects.allow`.
+    An adapter's uncovered branches are the effect boundary a unit test cannot
+    reach, and the aggregate still counts the file, so the whole-report floor is
+    the backstop. A file whose report carries no branches is not held to a
+    branch floor.
+
     Nothing is installed unless it is named in the top-level `seed` allowlist.
     A named artefact is **gate-owned**: `comply` keeps it at the gate's copy and
     `verify` gates its drift. An un-opted file on disk is never read, written or
@@ -697,6 +704,42 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     - **Minimums are declared only here** (`.defined.json`) — CLI-declared.
       Don't duplicate them in XML (e.g. a coverlet `Threshold`): the gate is
       the single authority.
+
+    `fileMinimums` applies the same shape per file, so one file falling inside a
+    passing average still fails:
+
+    ```jsonc
+    "coverage": {
+        "node": {
+            "command": "npm run test:coverage",
+            "minimums": { "line": 90, "branch": 90 },
+            "fileMinimums": { "line": 90, "branch": 90 },
+        },
+    }
+    ```
+
+    A red run names the file, the metric and the work needed — the failing file
+    is in the report, not the average (wrapped here; the gate prints one line):
+
+    ```json
+    {
+        "status": "not_compliant",
+        "errors": [
+            {
+                "check": "node-coverage",
+                "kind": "finding",
+                "file": "src/report.mts",
+                "line": 0,
+                "column": 0,
+                "rule": "coverage/branch",
+                "message": "branch 88.4% (708/801) < 90% minimum — 13 more branch hits needed"
+            }
+        ]
+    }
+    ```
+
+    The rule id is `coverage/<metric>` (`coverage/line`, `coverage/branch`,
+    `coverage/function`), so a downstream reader can filter the list.
 
     When the coverage command also runs your test task, tell the gate so it is
     not run twice: `satisfies` names the `node.checks` entry the coverage

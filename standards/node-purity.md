@@ -82,6 +82,13 @@ declared effect, and nothing else. When a module needs an effect to compute
 something, move the read to an adapter and pass the value in — the same remedy
 `defined/pure-module` gives.
 
+- **Coverage follows the same shape.** `coverage.node.fileMinimums` exempts
+  every file named in `allow`: the branches an adapter cannot reach are the
+  effect boundary itself. That makes a large orchestrator declared as an adapter
+  doubly wrong — it gains an effect it should not have and escapes the per-file
+  floor — so keep adapters small and injectable. The aggregate floor still
+  counts the file.
+
 - **Vocabulary.** `clock` (`Date()`, `new Date()`, `Date.now`,
   `performance.now`, `node:perf_hooks`), `timer`
   (`setTimeout`/`setInterval`/`setImmediate`, `node:timers`), `random`
@@ -272,7 +279,9 @@ execution errors, never a pass.
    frontier, start with the directories where the discipline matters (a core
    package, not the whole repo) and list the adapters that already exist —
    the sweep is an inventory of where effects actually live, so it should
-   come out small and honest rather than aspirational.
+   come out small and honest rather than aspirational. Once the frontier is
+   declared, `coverage.node.fileMinimums` can be turned on: every adapter is
+   already exempt, so the floor applies only to the pure code you own.
 3. Run `defined comply` (repair, then verification) and fix the remedy the
    diagnostic names — usually by moving the read to the caller or turning a
    query write into a command.

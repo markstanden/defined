@@ -65,6 +65,17 @@ test("commentBlockAbove stops at a code line and keeps attribute lines", () => {
     );
 });
 
+test("commentBlockAbove returns no block for an anchor past the content", () => {
+    // Arrange — a caller may hand a line the content cannot hold.
+    const content = "const after = 1;";
+
+    // Act
+    const block = commentBlockAbove({ content, line: 9 });
+
+    // Assert
+    assert.deepEqual(block, []);
+});
+
 test("readNote reads both note frames", () => {
     // Arrange
     const lines = [

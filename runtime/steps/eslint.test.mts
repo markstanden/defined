@@ -610,6 +610,84 @@ test("check mode reports each finding with its rule (verification pass)", async 
     ]);
 });
 
+test("a finding keeps its column and message", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-eslint-column-");
+    await writeTree(dir, { "src/a.ts": "export const a = 1;\n" });
+    const report = JSON.stringify([
+        {
+            filePath: join(dir, "src/a.ts"),
+            messages: [
+                {
+                    ruleId: "x/y",
+                    severity: 2,
+                    line: 3,
+                    column: 7,
+                    message: "boom",
+                },
+            ],
+        },
+    ]);
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["src/a.ts"],
+        runner: failingRunner(report),
+    });
+
+    // Assert
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "src/a.ts",
+            line: 3,
+            column: 7,
+            rule: "x/y",
+            message: "boom",
+        },
+    ]);
+});
+
+test("two findings in one file are grouped and both reported", async () => {
+    // Arrange — the cache path groups diagnostics per file, so a second
+    // finding for the same file appends to that file's verdict.
+    const root = await makeTempDir("quality-eslint-group-");
+    await writeTree(root, { "a.ts": "export const a = 1;\n" });
+    const cacheDir = await makeTempDir("quality-eslint-group-cache-");
+    const runner = (async (options: { cwd?: string }) => ({
+        status: 1,
+        stdout: JSON.stringify([
+            {
+                filePath: join(options.cwd ?? "", "a.ts"),
+                messages: [
+                    { ruleId: "test/one", severity: 2, line: 1 },
+                    { ruleId: "test/two", severity: 2, line: 2 },
+                ],
+            },
+        ]),
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root }, cacheDir },
+        trackedFiles: ["a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => error.rule),
+        ["test/one", "test/two"],
+    );
+});
+
 test("exit 2 is a config/parse error, distinct from a finding", async () => {
     // Arrange
     const root = await makeTempDir("quality-eslint-config-err-");

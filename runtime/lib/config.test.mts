@@ -118,6 +118,50 @@ test("loadConfig parses coverage entry without minimums", async () => {
     // Assert
     assert.equal(config.coverage?.node?.command, "npm run test:coverage");
     assert.equal(config.coverage?.node?.minimums, undefined);
+    assert.equal(config.coverage?.node?.fileMinimums, undefined);
+});
+
+test("loadConfig parses per-file coverage minimums", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm run test:coverage",
+                fileMinimums: { line: 90, branch: 90 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config.coverage?.node?.fileMinimums?.line, 90);
+    assert.equal(config.coverage?.node?.fileMinimums?.branch, 90);
+});
+
+test("loadConfig rejects an unknown per-file minimum metric", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm t",
+                fileMinimums: { statements: 90 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /unknown minimum metric "statements" in "coverage\.node\.fileMinimums"/u,
+    );
 });
 
 test("loadConfig rejects invalid JSON", async () => {

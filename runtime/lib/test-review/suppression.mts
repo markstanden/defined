@@ -117,8 +117,8 @@ export function readNote(text: string): SuppressionNote | null {
         return null;
     }
     return {
-        rule: match[1] ?? "",
-        reason: (match[2] ?? "").trim(),
+        rule: match[1]!,
+        reason: match[2]!.trim(),
     };
 }
 

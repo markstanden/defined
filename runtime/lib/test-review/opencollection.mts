@@ -97,7 +97,7 @@ function codeBlockHasText(
     indent: number,
 ): boolean {
     for (let index = header + 1; index < lines.length; index++) {
-        const line = lines[index] ?? "";
+        const line = lines[index]!;
         if (line.trim() === "") {
             continue;
         }
@@ -109,13 +109,13 @@ function codeBlockHasText(
 /** Whether a `type: tests` entry at `from` carries non-blank code. */
 function scriptHasCode(lines: readonly string[], from: number): boolean {
     for (let index = from + 1; index < lines.length; index++) {
-        const line = lines[index] ?? "";
+        const line = lines[index]!;
         if (/^[ \t]*-[ \t]+\w+:/u.test(line)) {
             return false;
         }
         const header = /^([ \t]+)code:[ \t]*\|-?[ \t]*$/u.exec(line);
         if (header !== null) {
-            return codeBlockHasText(lines, index, (header[1] ?? "").length);
+            return codeBlockHasText(lines, index, header[1]!.length);
         }
     }
     return false;
@@ -125,7 +125,7 @@ function scriptHasCode(lines: readonly string[], from: number): boolean {
 function readInfoLine(line: string, draft: RequestDraft): void {
     const field = /^[ \t]+name:[ \t]*(\S.*)$/u.exec(line);
     if (field !== null) {
-        draft.name = yamlValue(field[1] ?? "");
+        draft.name = yamlValue(field[1]!);
     }
 }
 
@@ -193,7 +193,7 @@ function readRuntimeLine(
     const script = /^[ \t]+-[ \t]+type:[ \t]*(\S.*)$/u.exec(line);
     if (
         script !== null &&
-        yamlValue(script[1] ?? "") === "tests" &&
+        yamlValue(script[1]!) === "tests" &&
         scriptHasCode(lines, index)
     ) {
         draft.hasTestsScript = true;
@@ -232,7 +232,7 @@ export function readCollectionRequest({
     lines.forEach((line, index) => {
         const top = TOP_SECTION.exec(line);
         if (top !== null) {
-            draft.section = top[1] ?? "";
+            draft.section = top[1]!;
             draft.authIndent = null;
             return;
         }
@@ -306,7 +306,7 @@ export function readEnvironmentVariables(
             };
             current = applyEnvironmentField({
                 current,
-                key: item[1] ?? "",
+                key: item[1]!,
                 raw: item[2] ?? "",
             });
             continue;
@@ -315,7 +315,7 @@ export function readEnvironmentVariables(
         if (field !== null) {
             current = applyEnvironmentField({
                 current,
-                key: field[1] ?? "",
+                key: field[1]!,
                 raw: field[2] ?? "",
             });
         }

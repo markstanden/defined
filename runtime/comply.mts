@@ -972,6 +972,7 @@ export async function runPass({
     signal,
     cacheDir,
     notify,
+    runner,
 }: {
     mode: StepMode;
     repoRoot: string;
@@ -1000,6 +1001,12 @@ export async function runPass({
     cacheDir?: string;
     /** Opt-in cache metric sink (`--timings`); silent without it. */
     notify?: (line: string) => void;
+    /**
+     * Command runner for tests: an injected runner lets a composition test run
+     * the real plan without host binaries. Production passes none, so the
+     * signal-aware runner applies.
+     */
+    runner?: Runner;
 }): Promise<Map<string, StepResult>> {
     const { checkFiles, failure } = resolveContentSelection({
         files,
@@ -1028,7 +1035,7 @@ export async function runPass({
         ...(reviewFiles === undefined ? {} : { reviewFiles }),
         scratch,
         repoWritable,
-        runner: cancellableRunner({ signal }),
+        runner: runner ?? cancellableRunner({ signal }),
         cacheDir,
         notify,
     };

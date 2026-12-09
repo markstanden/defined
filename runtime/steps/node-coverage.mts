@@ -1,13 +1,18 @@
 // steps/node-coverage.mts — Node/JS coverage gate: parse lcov, enforce minimums.
 //
 // Tools:    none (runs the consumer's coverage command; parses lcov)
-// Config:   .defined.json "coverage.node" — command + minimums
+// Config:   .defined.json "coverage.node" — command, aggregate minimums and
+//           optional per-file minimums. A file declared an effect adapter in
+//           "purity.effects.allow" is exempt from the per-file floor.
 // Fix:      none — coverage generation is verification, so repair skips and it
 //           runs once in the no-fix pass (#65)
 // No-fix:   runs the consumer's coverage command and validates the report. A
 //           read-only verify runs it in a /tmp scratch copy of the git scope
 //           (it cannot write into the repo); a write-capable comply keeps the
-//           report in the repo (coverage/lcov.info), where a scanner reads it
+//           report in the repo (coverage/lcov.info), where a scanner reads it.
+//           A failed per-file metric is a `coverage/<metric>` diagnostic naming
+//           the file, the pair and the hits still needed; the notice counts the
+//           files.
 // Skip:     no .defined.json entry for "node", or no coverage/lcov.info found
 //
 // Detection is config-driven: the step only activates when .defined.json
@@ -18,7 +23,7 @@
 
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 
 import {
     errored,
@@ -30,7 +35,12 @@ import {
 import { formatPercent, runScopedCommand } from "../lib/coverage.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
-import { loadConfig, type CoverageMinimums } from "../lib/config.mts";
+import {
+    loadConfig,
+    type CoverageConfig,
+    type CoverageMinimums,
+    type DefinedConfig,
+} from "../lib/config.mts";
 
 export interface NodeCoverageRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */
@@ -58,6 +68,20 @@ export interface LcovSummary {
     functionsFound: number;
     /** Functions actually executed. */
     functionsHit: number;
+}
+
+/** One sourced record: the summary's counters plus its `SF:` path. */
+export interface LcovFileSummary extends LcovSummary {
+    /** The path the report wrote, before normalisation. */
+    readonly path: string;
+}
+
+/** A parsed report: aggregate totals and the per-file records behind them. */
+export interface LcovReport {
+    /** Every record's counters summed, sourced or not. */
+    readonly totals: LcovSummary;
+    /** One record per `SF:` path, in report order. */
+    readonly files: LcovFileSummary[];
 }
 
 const LCOV_PATH = "coverage/lcov.info";
@@ -109,13 +133,13 @@ function validateRecord(record: RecordCounters): void {
 }
 
 /**
- * Parse an lcov string and aggregate coverage across all source files.
- * Counters are validated per record before aggregation, so a malformed value
- * or a hit count exceeding a found count anywhere fails loudly rather than
- * producing a NaN that silently passes a threshold. Throws `LcovError`; a
- * report with no counters yields zeros.
+ * Parse an lcov string into aggregate totals and per-file records. Counters
+ * are validated per record before aggregation, so a malformed value or a hit
+ * count exceeding a found count anywhere fails loudly rather than producing a
+ * NaN that silently passes a threshold. Throws `LcovError`; a report with no
+ * counters yields zeros and no file records.
  */
-export function parseLcov({ content }: { content: string }): LcovSummary {
+export function parseLcovReport({ content }: { content: string }): LcovReport {
     const totals: LcovSummary = {
         linesFound: 0,
         linesHit: 0,
@@ -124,35 +148,82 @@ export function parseLcov({ content }: { content: string }): LcovSummary {
         functionsFound: 0,
         functionsHit: 0,
     };
+    const files: LcovFileSummary[] = [];
     let record: RecordCounters = {};
+    let filePath: string | null = null;
     const flush = (): void => {
         validateRecord(record);
-        totals.linesFound += record.LF ?? 0;
-        totals.linesHit += record.LH ?? 0;
-        totals.branchesFound += record.BRF ?? 0;
-        totals.branchesHit += record.BRH ?? 0;
-        totals.functionsFound += record.FNF ?? 0;
-        totals.functionsHit += record.FNH ?? 0;
+        const summary: LcovSummary = {
+            linesFound: record.LF ?? 0,
+            linesHit: record.LH ?? 0,
+            branchesFound: record.BRF ?? 0,
+            branchesHit: record.BRH ?? 0,
+            functionsFound: record.FNF ?? 0,
+            functionsHit: record.FNH ?? 0,
+        };
+        totals.linesFound += summary.linesFound;
+        totals.linesHit += summary.linesHit;
+        totals.branchesFound += summary.branchesFound;
+        totals.branchesHit += summary.branchesHit;
+        totals.functionsFound += summary.functionsFound;
+        totals.functionsHit += summary.functionsHit;
+        if (filePath !== null) {
+            files.push({ path: filePath, ...summary });
+            filePath = null;
+        }
         record = {};
     };
 
     for (const line of content.split("\n")) {
         const trimmed = line.trim();
-        const counter = COUNTERS.find((entry) =>
-            trimmed.startsWith(entry.prefix),
-        );
-        if (counter !== undefined) {
-            record[counter.key] = counterValue({
-                field: counter.key,
-                raw: trimmed.slice(counter.prefix.length),
-            });
-        } else if (trimmed === "end_of_record") {
-            flush();
+        if (trimmed.startsWith("SF:")) {
+            filePath = trimmed.slice("SF:".length);
+        } else {
+            const counter = COUNTERS.find((entry) =>
+                trimmed.startsWith(entry.prefix),
+            );
+            if (counter !== undefined) {
+                record[counter.key] = counterValue({
+                    field: counter.key,
+                    raw: trimmed.slice(counter.prefix.length),
+                });
+            } else if (trimmed === "end_of_record") {
+                flush();
+            }
         }
     }
     flush();
 
-    return totals;
+    return { totals, files };
+}
+
+/**
+ * Parse an lcov string and aggregate coverage across all source files.
+ * Throws `LcovError`; a report with no counters yields zeros.
+ */
+export function parseLcov({ content }: { content: string }): LcovSummary {
+    return parseLcovReport({ content }).totals;
+}
+
+/**
+ * A report path as a repo-relative path. A reporter may write `file://`, an
+ * absolute path, or a `./`-prefixed one; the purity adapter declarations are
+ * repo-relative, so every shape is normalised before matching.
+ */
+export function normaliseCoveragePath({
+    path: rawPath,
+    root,
+}: {
+    path: string;
+    root: string;
+}): string {
+    const withoutScheme = rawPath.startsWith("file://")
+        ? rawPath.slice("file://".length)
+        : rawPath;
+    const relativePath = isAbsolute(withoutScheme)
+        ? relative(root, withoutScheme)
+        : withoutScheme;
+    return relativePath.startsWith("./") ? relativePath.slice(2) : relativePath;
 }
 
 /** The summary counter pairs, with the label used in failures. */
@@ -249,6 +320,99 @@ export function checkMinimums({
     return { pass: failures.length === 0, failures };
 }
 
+/** One file's failed metric, shaped for a step diagnostic. */
+export interface FileMinimumFailure {
+    /** Repo-relative file the metric belongs to. */
+    readonly file: string;
+    /** The metric label: `line`, `branch` or `function`. */
+    readonly metric: string;
+    /** Hits the report recorded. */
+    readonly hit: number;
+    /** Instruments the report tracked. */
+    readonly found: number;
+    /** The configured minimum percentage. */
+    readonly minimum: number;
+    /** Hits short of the minimum: the work the failure names. */
+    readonly needed: number;
+    /** One line: metric, percentage, pair, floor and the work needed. */
+    readonly message: string;
+}
+
+/**
+ * Enforce per-file minimums against the report's sourced records. A file named
+ * in `exempt` is skipped: the gate exempts declared effect adapters, whose
+ * uncovered branches are the effect boundary a unit test cannot reach. A
+ * metric with nothing to cover (`found === 0`) is skipped, so a branch-free
+ * module cannot fail a branch floor. Failures carry the file, metric, pair and
+ * the hits needed; the list is capped so one report stays readable, while
+ * `failedFiles` counts every failing file.
+ */
+export function checkFileMinimums({
+    files,
+    minimums,
+    exempt = new Set<string>(),
+}: {
+    files: readonly LcovFileSummary[];
+    minimums: CoverageMinimums;
+    /** Repo-relative paths exempt from the per-file floor. */
+    exempt?: ReadonlySet<string>;
+}): {
+    /** False when any checked file sits below a per-file minimum. */
+    pass: boolean;
+    /** Count of files below the floor, before the diagnostic cap. */
+    failedFiles: number;
+    /** One per failed metric of the first files, in report order. */
+    failures: FileMinimumFailure[];
+} {
+    const perFile = files
+        .filter((file) => !exempt.has(file.path))
+        .map((file) => fileFailures({ file, minimums }))
+        .filter((failures) => failures.length > 0);
+    return {
+        pass: perFile.length === 0,
+        failedFiles: perFile.length,
+        failures: perFile.slice(0, MAX_FILE_FAILURES).flat(),
+    };
+}
+
+/** One file's failed metrics, each naming the file and the work needed. */
+function fileFailures({
+    file,
+    minimums,
+}: {
+    file: LcovFileSummary;
+    minimums: CoverageMinimums;
+}): FileMinimumFailure[] {
+    const failures: FileMinimumFailure[] = [];
+    for (const [label, foundField, hitField, minimumKey] of SUMMARY_PAIRS) {
+        const minimum = minimums[minimumKey];
+        const found = file[foundField];
+        if (minimum === undefined || found === 0) {
+            continue;
+        }
+        const hit = file[hitField];
+        const failure = compareMinimum({ label, found, hit, minimum });
+        if (failure === null) {
+            continue;
+        }
+        const needed = Math.ceil((minimum * found) / 100) - hit;
+        const percent = formatPercent({ numerator: hit, denominator: found });
+        failures.push({
+            file: file.path,
+            metric: label,
+            hit,
+            found,
+            minimum,
+            needed,
+            message: `${label} ${percent}% (${hit}/${found}) < ${minimum}% minimum — ${needed} more ${label} hit${needed === 1 ? "" : "s"} needed`,
+        });
+    }
+    return failures;
+}
+
+/** The most failing files one per-file notice names before counting the rest. */
+const MAX_FILE_FAILURES = 10;
+
 /**
  * Effective minimums: consumer-provided minimums override the 80% line
  * default. When minimums key is absent entirely, default to 80% line only.
@@ -263,16 +427,16 @@ function effectiveMinimums(
 }
 
 /**
- * Parse the report at `lcovPath` from a working root. Returns the summary, or
+ * Parse the report at `lcovPath` from a working root. Returns the report, or
  * a step result when the report is missing, unreadable or malformed.
  */
-async function readSummary({
+async function readReport({
     workingRoot,
     readFileFn,
 }: {
     workingRoot: string;
     readFileFn: typeof readFile;
-}): Promise<LcovSummary | StepResult> {
+}): Promise<LcovReport | StepResult> {
     const lcovPath = join(workingRoot, LCOV_PATH);
     if (!existsSync(lcovPath)) {
         return failed({
@@ -281,13 +445,13 @@ async function readSummary({
     }
     const content = await readFileFn(lcovPath, "utf8");
     try {
-        const summary = parseLcov({ content });
-        if (summary.linesFound === 0) {
+        const report = parseLcovReport({ content });
+        if (report.totals.linesFound === 0) {
             return failed({
                 notice: "node-coverage: lcov report contains no line data",
             });
         }
-        return summary;
+        return report;
     } catch (err) {
         if (err instanceof LcovError) {
             return errored({
@@ -298,16 +462,76 @@ async function readSummary({
     }
 }
 
-/** A parsed summary is distinguishable from a returned step result. */
-function isSummary(value: LcovSummary | StepResult): value is LcovSummary {
-    return "linesFound" in value;
+/** A parsed report is distinguishable from a returned step result. */
+function isReport(value: LcovReport | StepResult): value is LcovReport {
+    return "totals" in value;
+}
+
+/** The aggregate floor's failure result, or null when every metric passes. */
+function aggregateFailure({
+    report,
+    config,
+}: {
+    report: LcovReport;
+    config: CoverageConfig;
+}): StepResult | null {
+    const minimums = effectiveMinimums(config.minimums);
+    const { pass, failures } = checkMinimums({
+        summary: report.totals,
+        minimums,
+    });
+    return pass
+        ? null
+        : failed({ notice: `node-coverage: ${failures.join("; ")}` });
+}
+
+/** The per-file floor's failure result, or null when every checked file passes. */
+function fileMinimumsFailure({
+    report,
+    coverage,
+    purity,
+    workingRoot,
+}: {
+    report: LcovReport;
+    coverage: CoverageConfig;
+    purity: DefinedConfig["purity"];
+    workingRoot: string;
+}): StepResult | null {
+    if (coverage.fileMinimums === undefined) {
+        return null;
+    }
+    const files = report.files.map((file) => ({
+        ...file,
+        path: normaliseCoveragePath({ path: file.path, root: workingRoot }),
+    }));
+    const exempt = new Set(Object.keys(purity?.effects?.allow ?? {}));
+    const { pass, failedFiles, failures } = checkFileMinimums({
+        files,
+        minimums: coverage.fileMinimums,
+        exempt,
+    });
+    return pass
+        ? null
+        : failed({
+              notice: `node-coverage: per-file: ${failedFiles} ${failedFiles === 1 ? "file" : "files"} below the floor`,
+              errors: failures.map((failure) => ({
+                  kind: "finding",
+                  file: failure.file,
+                  line: 0,
+                  column: 0,
+                  rule: `coverage/${failure.metric}`,
+                  message: failure.message,
+              })),
+          });
 }
 
 /**
  * Run Node.js coverage gate. Skips when no config entry. Repair (fix) skips —
  * coverage generation is verification (#65). No-fix runs the consumer's command
  * in a /tmp scratch copy of the git scope (a read-only verify cannot write a
- * report into the repo), then validates the report against configured minimums.
+ * report into the repo), then validates the report against the aggregate
+ * minimums and, when configured, the per-file minimums. A file declared an
+ * effect adapter in `purity.effects.allow` is exempt from the per-file floor.
  */
 export async function runNodeCoverageStep({
     ctx,
@@ -357,25 +581,36 @@ export async function runNodeCoverageStep({
         });
     }
 
-    const parsed = await readSummary({ workingRoot, readFileFn });
-    if (!isSummary(parsed)) {
+    const parsed = await readReport({ workingRoot, readFileFn });
+    if (!isReport(parsed)) {
         return parsed;
     }
 
-    const minimums = effectiveMinimums(coverageConfig.minimums);
-    const { pass, failures } = checkMinimums({ summary: parsed, minimums });
+    const aggregate = aggregateFailure({
+        report: parsed,
+        config: coverageConfig,
+    });
+    if (aggregate !== null) {
+        return aggregate;
+    }
 
-    if (!pass) {
-        return failed({
-            notice: `node-coverage: ${failures.join("; ")}`,
-        });
+    // An effect adapter is exempt by declaration; the purity rule already
+    // proves the declaration honest.
+    const perFile = fileMinimumsFailure({
+        report: parsed,
+        coverage: coverageConfig,
+        purity: config.purity,
+        workingRoot,
+    });
+    if (perFile !== null) {
+        return perFile;
     }
 
     const pct = formatPercent({
-        numerator: parsed.linesHit,
-        denominator: parsed.linesFound,
+        numerator: parsed.totals.linesHit,
+        denominator: parsed.totals.linesFound,
     });
     return passed({
-        notice: `node-coverage: ${pct}% line coverage (${parsed.linesHit}/${parsed.linesFound})`,
+        notice: `node-coverage: ${pct}% line coverage (${parsed.totals.linesHit}/${parsed.totals.linesFound})`,
     });
 }
