@@ -7130,3 +7130,60 @@ test("a braceless if without an assertion before else names only the else", () =
     assert.equal(findings.length, 1);
     assert.match(findings[0]?.message ?? "", /else branch asserts/u);
 });
+
+test("Check generic forms tolerate a space after the closing angle", () => {
+    // Arrange
+    const statements = [
+        "Check.One<int> (Config.ThrowOnFailure, () => {});",
+        "Check.Method<int> (Config.ThrowOnFailure, () => {});",
+    ];
+    const contents = statements.map((statement) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n        ${statement}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]).filter(
+            (finding) => finding.rule === "no-assertions",
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("unawaited evidence stops at the assertion statement's semicolon", () => {
+    // Arrange — a later statement must not leak into the quoted evidence.
+    const content = `${NODE_IMPORT}it("works", async () => {
+    expect(sut.run()).rejects.toThrow();
+    const after = 1;
+});`;
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /rejects\.toThrow\(\);/u);
+    assert.doesNotMatch(findings[0]?.message ?? "", /const after/u);
+});
+
+test("unawaited evidence quotes a final statement with no semicolon", () => {
+    // Arrange — no semicolon after the assertion, so the slice runs to the end.
+    const content = `${NODE_IMPORT}it("works", async () => {
+    const sut = build();
+    expect(sut.run()).rejects.toThrow()
+});`;
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /rejects\.toThrow/u);
+});
