@@ -6863,3 +6863,26 @@ test("a whitespace-only body has no phases to report", () => {
         false,
     );
 });
+
+test("clause declarations tolerate spacing variants", () => {
+    // Arrange — one spacing variant per boundary in the declaration regex.
+    const declarations = [
+        "export   function roundTrips(value: number): boolean {\n    return value === value;\n}",
+        "function roundTrips   (value: number): boolean {\n    return value === value;\n}",
+        "function roundTrips(value: number) : boolean {\n    return value === value;\n}",
+        "function roundTrips(value: number):  boolean {\n    return value === value;\n}",
+        "function   roundTrips(value: number): boolean {\n    return value === value;\n}",
+    ];
+    const contents = declarations.map((declaration) =>
+        nodeSource(fastCheckLawCalling("roundTrips(value)"), declaration),
+    );
+
+    // Act
+    const found = contents.map((content) => clauseNameFindingsOf(content));
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        declarations.map(() => 1),
+    );
+});
