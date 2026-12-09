@@ -37,6 +37,18 @@ test("raiseFloor keeps the stricter of two floors", () => {
     );
 });
 
+test("unknown-severity message names the valid severities", () => {
+    // Act & Assert
+    assert.throws(
+        () =>
+            raiseFloor({
+                current: "error",
+                requested: "nope" as unknown as Severity,
+            }),
+        /expected one of: info, style, warning, error/u,
+    );
+});
+
 test("unknown severities throw instead of ranking as zero", () => {
     // Act & Assert
     assert.throws(
