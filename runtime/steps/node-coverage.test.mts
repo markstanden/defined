@@ -1157,3 +1157,53 @@ test("an absolute SF path still matches its adapter declaration", async () => {
     // Assert
     assert.equal(result.status, "pass");
 });
+
+test("per-file failures name each metric and count the files", async () => {
+    // Arrange — one file short on lines, another on branches.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    minimums: { line: 70 },
+                    fileMinimums: { line: 90, branch: 90 },
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/a.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+            "SF:src/b.mts",
+            "LF:10",
+            "LH:10",
+            "BRF:4",
+            "BRH:2",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /2 files below the floor/u);
+    assert.deepEqual(
+        result.errors?.map((error) => ({ rule: error.rule, file: error.file })),
+        [
+            { rule: "coverage/line", file: "src/a.mts" },
+            { rule: "coverage/branch", file: "src/b.mts" },
+        ],
+    );
+});

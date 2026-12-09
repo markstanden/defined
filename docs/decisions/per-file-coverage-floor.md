@@ -40,8 +40,10 @@ minimum — 13 more branch hits needed` — so a red run names the work rather
   coverage, so unreachable index and `match.index` fallbacks were removed as
   dead code instead, and the few genuinely reachable guards were tested.
 - **This repo's own floor.** `.defined.json` carries `fileMinimums` 90 line and
-  90 branch per file. `standards/**` is excluded from the coverage command:
-  it holds the baked ESLint config and type declarations, not logic.
+  90 branch per file. The baked ESLint config and the type-declaration files are
+  excluded from the coverage command, not the whole `standards/` tree:
+  `standards/cognitive-complexity.mjs` is the in-house rule and the unit tests
+  import it, so it stays measured.
 - **Adapters below the floor, intentionally.** `lib/git.mts`, `lib/paths.mts`,
   `runtime/lib/explain.mts` and `runtime/lib/lock.mts` stay below 90% branch;
   their uncovered branches are the effect boundary.
