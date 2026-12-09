@@ -6827,3 +6827,39 @@ test("each determinism family names its consequence", () => {
         cases.map(() => true),
     );
 });
+
+test("property seed patterns tolerate spacing and digit grouping", () => {
+    // Arrange — every literal seed shape the pattern accepts.
+    const seeds = [
+        "{ seed: 42 }",
+        "{ seed:42 }",
+        "{ seed : 42 }",
+        "{ seed: 20_261_126 }",
+        "{ seed: 20261129 }",
+    ];
+
+    // Act
+    const found = seeds.map((seed) =>
+        findingsOf(integerProperty(`, ${seed}`), "unrouted-property-seed"),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        seeds.map(() => ["unrouted-property-seed"]),
+    );
+});
+
+test("a whitespace-only body has no phases to report", () => {
+    // Arrange — a block with no statement, only spaces.
+    const content = declaredBody("    ");
+
+    // Act
+    const findings = reviewAll([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.equal(
+        findings.some((finding) => finding.rule === "missing-structure"),
+        false,
+    );
+});
