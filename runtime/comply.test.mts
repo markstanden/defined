@@ -1896,3 +1896,28 @@ test("reviewFilesInput spreads a defined selection", () => {
     // Assert
     assert.deepEqual(input, { reviewFiles: ["a.ts"] });
 });
+
+test("runGate comply calls setup with the repo root", async () => {
+    // Arrange — capture the setup options.
+    let seen: unknown;
+
+    // Act
+    await runGate({
+        verb: "comply",
+        repoRoot: "/repo",
+        files: [],
+        deps: {
+            runSetupFn: async (options) => {
+                seen = options;
+            },
+            runPassFn: async () => allGreen(),
+            checkSetupFn: async () => cleanSetup(),
+            trackedFilesFn: async () => [],
+            printFn: () => {},
+            exitFn: () => {},
+        },
+    });
+
+    // Assert
+    assert.deepEqual(seen, { startDir: "/repo" });
+});
