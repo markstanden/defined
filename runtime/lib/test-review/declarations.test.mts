@@ -951,3 +951,78 @@ test("scanTestDeclarations skips an unterminated title literal", () => {
     // Assert
     assert.deepEqual(declarations, []);
 });
+
+test("scanTestDeclarations reads a dotted identifier title", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const titles = { name: "works" };
+test(titles.name, () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "titles.name");
+});
+
+test("scanTestDeclarations reads an identifier title containing $", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const view = { $title: "works" };
+test(view.$title, () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "view.$title");
+});
+
+test("scanTestDeclarations reads an await title as computed", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}test(await title(), () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "await title()");
+});
+
+test("scanTestDeclarations leaves an empty arrow expression without a body", () => {
+    // Arrange — the arrow's expression is empty, so there is no body span.
+    const content = `${NODE_IMPORT}test("works", () => , 500);`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.body, null);
+});
+
+test("scanTestDeclarations flags a spaced empty array table", () => {
+    // Arrange
+    const content = `import { it } from "vitest";
+it.each( [ ] )("checks %s", (value) => {
+    value;
+});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});

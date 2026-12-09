@@ -4,7 +4,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { scanTestDeclarations } from "./declarations.mts";
+import {
+    isEmptyTheoryData,
+    precedingAttributes,
+    scanTestDeclarations,
+} from "./declarations.mts";
 
 /** Read the declarations of one C# source. */
 function scan(content: string) {
@@ -551,4 +555,122 @@ test("leaves the container absent when the class braces never close", () => {
     // Assert
     assert.equal(declaration?.name, "Law");
     assert.equal(declaration?.container, undefined);
+});
+
+test("a C# declaration is never focused", () => {
+    // Arrange
+    const content = [
+        "public sealed class MathTests",
+        "{",
+        "    [Fact]",
+        "    public void AddsTwoNumbers()",
+        "    {",
+        "        Assert.Equal(3, 1 + 2);",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scan(content);
+
+    // Assert
+    assert.equal(declaration?.focused, false);
+});
+
+test("recognises empty theory data across whitespace and generic variants", () => {
+    // Arrange
+    const empty = [
+        "[]",
+        "[ ]",
+        "new TheoryData<int>()",
+        "new  TheoryData<int> { }",
+        "new TheoryData<int>  ( )",
+        "Array.Empty<int[]>()",
+        "Array . Empty<int>()",
+        "Array.Empty<int>( )",
+        "Enumerable . Empty<string>()",
+    ];
+
+    // Act
+    const empties = empty.map((expression) => isEmptyTheoryData(expression));
+
+    // Assert
+    assert.deepEqual(
+        empties,
+        empty.map(() => true),
+    );
+});
+
+test("leaves populated theory data alone", () => {
+    // Arrange
+    const populated = ["[[]]", "[1]", "new TheoryData<int>([1])", "rows"];
+
+    // Act
+    const results = populated.map((expression) =>
+        isEmptyTheoryData(expression),
+    );
+
+    // Assert
+    assert.deepEqual(
+        results,
+        populated.map(() => false),
+    );
+});
+
+test("reads a class head with repeated whitespace between modifiers", () => {
+    // Arrange
+    const content = [
+        "public  static class  SpacedTests",
+        "{",
+        "    [Fact]",
+        "    public void AddsTwoNumbers()",
+        "    {",
+        "        Assert.Equal(3, 1 + 2);",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scan(content);
+
+    // Assert
+    assert.equal(declaration?.container?.name, "SpacedTests");
+});
+
+test("precedingAttributes reads a spaced target attribute", () => {
+    // Arrange
+    const content = [
+        "[  return : MaybeNull ]",
+        "public void Checks_ForAnyRow_Holds()",
+        "{",
+        "}",
+    ].join("\n");
+
+    // Act
+    const block = precedingAttributes({
+        content,
+        masked: content,
+        declarationLine: 2,
+    });
+
+    // Assert
+    assert.equal(block.text, "[  return : MaybeNull ]");
+    assert.equal(block.startLine, 1);
+});
+
+test("precedingAttributes ignores a code line containing a bracket expression", () => {
+    // Arrange
+    const content = ["const x = [Fact];", "public void Helper() {}", "{"].join(
+        "\n",
+    );
+
+    // Act
+    const block = precedingAttributes({
+        content,
+        masked: content,
+        declarationLine: 2,
+    });
+
+    // Assert
+    assert.equal(block.text, "");
 });
