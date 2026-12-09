@@ -407,6 +407,13 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     to 80% line coverage. Minimums are integers 0–100 — a fractional value is
     a config error, because the gate compares exactly in integer arithmetic.
 
+    `fileMinimums` applies the same shape per file: every instrumented file must
+    meet it, except a file declared an effect adapter in `purity.effects.allow`.
+    An adapter's uncovered branches are the effect boundary a unit test cannot
+    reach, and the aggregate still counts the file, so the whole-report floor is
+    the backstop. A file whose report carries no branches is not held to a
+    branch floor.
+
     Nothing is installed unless it is named in the top-level `seed` allowlist.
     A named artefact is **gate-owned**: `comply` keeps it at the gate's copy and
     `verify` gates its drift. An un-opted file on disk is never read, written or

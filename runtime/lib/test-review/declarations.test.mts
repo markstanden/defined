@@ -763,3 +763,191 @@ test("scanTestDeclarations leaves a dynamic C# data source unread", () => {
         contents.map(() => undefined),
     );
 });
+
+test("scanTestDeclarations reads a title continued by +", () => {
+    // Arrange — a concatenated title is computed, not a literal.
+    const content = `${NODE_IMPORT}it("works " + suffix, () => expect(1).toBe(1));`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, '"works " + suffix');
+});
+
+test("scanTestDeclarations reads a ternary title as computed", () => {
+    // Arrange — an identifier-led title continued by `?` is computed.
+    const content = `${NODE_IMPORT}it(flag ? "on" : "off", () => expect(1).toBe(1));`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, 'flag ? "on" : "off"');
+});
+
+test("scanTestDeclarations reads an identifier title followed by a comma", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it(titleVariable, () => expect(1).toBe(1));`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "titleVariable");
+});
+
+test("scanTestDeclarations skips an async callback declaration with no title", () => {
+    // Arrange — the first argument is the body callback, not a title.
+    const content = `${NODE_IMPORT}it(async () => { expect(1).toBe(1); });`;
+
+    // Act
+    const declarations = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(declarations, []);
+});
+
+test("scanTestDeclarations reads an Ignore attribute's reason", () => {
+    // Arrange
+    const content = [
+        "public sealed class SlowTests",
+        "{",
+        "    [Fact]",
+        '    [Ignore("needs the staging database")]',
+        "    public void Runs()",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "SlowTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.skipped, true);
+    assert.equal(declaration?.skipReason, "needs the staging database");
+});
+
+test("scanTestDeclarations reads a bare Ignore attribute as no reason", () => {
+    // Arrange
+    const content = [
+        "public sealed class SlowTests",
+        "{",
+        "    [Fact]",
+        "    [Ignore]",
+        "    public void Runs()",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "SlowTests.cs",
+        content,
+    });
+
+    // Assert — the skip is recorded; an empty reason is not.
+    assert.equal(declaration?.skipped, true);
+    assert.equal(declaration?.skipReason, undefined);
+});
+
+test("scanTestDeclarations keeps a title's escaped quote", () => {
+    // Arrange — the closing quote is the one that is not escaped.
+    const content = `${NODE_IMPORT}it("says \\"yes\\" twice", () => expect(1).toBe(1));`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, 'says \\"yes\\" twice');
+});
+
+test("scanTestDeclarations reads a tagged-template title as computed", () => {
+    // Arrange — the template is data, so the title is read from the raw line.
+    const content = `${NODE_IMPORT}it(prefix\` later\`, () => expect(1).toBe(1));`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "prefix` later`");
+});
+
+test("scanTestDeclarations leaves a cast it.each table unread", () => {
+    // Arrange — only a bare literal array or `as const` is a readable table.
+    const content = `${NODE_IMPORT}it.each([1, 2] as number[])("case %i", () => expect(1).toBe(1));`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations skips an indexed expression as a title", () => {
+    // Arrange — an identifier followed by `[` is not a title.
+    const content = `${NODE_IMPORT}it(names[0], () => expect(1).toBe(1));`;
+
+    // Act
+    const declarations = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(declarations, []);
+});
+
+test("scanTestDeclarations reads a call expression as a computed title", () => {
+    // Arrange — an identifier followed by `(` is an expression, not a name.
+    const content = `${NODE_IMPORT}it(buildTitle(), () => expect(1).toBe(1));`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "buildTitle()");
+});
+
+test("scanTestDeclarations skips an unterminated title literal", () => {
+    // Arrange — the mask swallows the rest of the line, so no head is read.
+    const content = `${NODE_IMPORT}it("unterminated, () => expect(1).toBe(1));`;
+
+    // Act
+    const declarations = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(declarations, []);
+});

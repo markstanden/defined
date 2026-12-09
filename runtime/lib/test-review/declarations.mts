@@ -140,7 +140,7 @@ function inCode(content: string, masked: string, index: number): boolean {
 /** Offset of the next non-whitespace character, or the end of the text. */
 function skipWhitespace(text: string, from: number): number {
     let i = from;
-    while (i < text.length && /\s/.test(text[i] ?? "")) {
+    while (i < text.length && /\s/.test(text[i]!)) {
         i++;
     }
     return i;
@@ -249,7 +249,7 @@ function expressionEnd({
 }): number | null {
     let depth = 0;
     for (let index = start; index < masked.length; index += 1) {
-        const step = spanStep({ char: masked[index] ?? "", depth });
+        const step = spanStep({ char: masked[index]!, depth });
         depth = step.depth;
         if (step.end) {
             return index;
@@ -300,7 +300,7 @@ function bodySlice(
 function titleExpressionEnd(masked: string, start: number): number {
     let depth = 0;
     for (let i = start; i < masked.length; i++) {
-        const char = masked[i] ?? "";
+        const char = masked[i]!;
         if (isOpener(char)) {
             depth++;
         } else if (isCloser(char)) {
@@ -336,7 +336,7 @@ function titleContinues(
     masked: string,
     from: number,
 ): boolean {
-    const next = content[skipWhitespace(masked, from)] ?? "";
+    const next = content[skipWhitespace(masked, from)]!;
     return next === "+" || next === "?";
 }
 
@@ -351,8 +351,9 @@ function quotedTitle(
     if (titleContinues(content, masked, end)) {
         return computedTitle(content, masked, start);
     }
-    const closed = content[end - 1] === quote ? end - 1 : end;
-    return { name: content.slice(start + 1, closed) };
+    // The mask blanks an unterminated literal to the source end, so a title
+    // that reached here is closed; `quotedEnd` stops just past the quote.
+    return { name: content.slice(start + 1, end - 1) };
 }
 
 /** An identifier-led title, classified by what follows the chain. */
@@ -375,7 +376,7 @@ function identifierTitle(
     if (content[skipWhitespace(content, tail)] === "`") {
         return computedTitle(content, masked, start);
     }
-    const next = content[skipWhitespace(masked, tail)] ?? "";
+    const next = content[skipWhitespace(masked, tail)]!;
     if (next === ",") {
         return { name: identifier };
     }
@@ -394,7 +395,7 @@ function javascriptTitle(
     masked: string,
     start: number,
 ): TitleShape | null {
-    const first = content[start] ?? "";
+    const first = content[start]!;
     if (first === '"' || first === "'" || first === "`") {
         return quotedTitle(content, masked, start, first);
     }
@@ -454,7 +455,7 @@ const DECLARATION_HEAD = /(?<!\.)\b(it|test|specify)(?:\.\w+)?/g;
 function bracketEnd(masked: string, start: number): number | null {
     const stack: string[] = [];
     for (let i = start; i < masked.length; i++) {
-        const char = masked[i] ?? "";
+        const char = masked[i]!;
         if (isOpener(char)) {
             stack.push(char);
             continue;
@@ -497,7 +498,7 @@ function argumentList(
     from: number,
 ): ArgumentList | null {
     const start = skipWhitespace(content, from);
-    const char = content[start] ?? "";
+    const char = content[start]!;
     let spanEnd: number;
     if (char === "`") {
         spanEnd = quotedEnd(content, start, "`");
@@ -534,7 +535,7 @@ function isFastCheckProperty(body: string | null): boolean {
         return false;
     }
     return [...body.matchAll(FAST_CHECK_ASSERT_CALL)].some((call) => {
-        const open = (call.index ?? 0) + call[0].length - 1;
+        const open = call.index! + call[0].length - 1;
         const close = bracketEnd(body, open);
         return (
             close !== null &&
@@ -585,7 +586,7 @@ function arrayRowCount(array: string): number {
     let depth = 0;
     let count = 1;
     for (let index = 1; index < close; index += 1) {
-        const char = array[index] ?? "";
+        const char = array[index]!;
         if (isOpener(char)) {
             depth += 1;
         } else if (isCloser(char)) {
@@ -677,8 +678,8 @@ function loopTable(masked: string, index: number): LoopTable | null {
     const window = masked.slice(windowStart, index);
     const candidates = [...window.matchAll(LOOP_TABLE)]
         .map((match) => ({
-            start: windowStart + (match.index ?? 0),
-            afterOf: windowStart + (match.index ?? 0) + match[0].length,
+            start: windowStart + match.index!,
+            afterOf: windowStart + match.index! + match[0].length,
         }))
         .reverse();
     for (const candidate of candidates) {
@@ -732,7 +733,7 @@ function declarationAtHead({
     framework: TestFramework;
     match: RegExpExecArray;
 }): TestDeclaration | null {
-    const index = match.index ?? 0;
+    const index = match.index!;
     if (!inCode(content, masked, index)) {
         return null;
     }
@@ -849,7 +850,7 @@ const DOTNET_CLASS =
 function attributeNames(annotations: string): Set<string> {
     const names = new Set<string>();
     for (const match of annotations.matchAll(DOTNET_ATTRIBUTE_NAME)) {
-        names.add(match[1] ?? "");
+        names.add(match[1]!);
     }
     return names;
 }
@@ -1089,13 +1090,13 @@ function dotNetContainers({
 }): DotNetContainer[] {
     const containers: DotNetContainer[] = [];
     for (const match of masked.matchAll(DOTNET_CLASS)) {
-        const index = match.index ?? 0;
+        const index = match.index!;
         const span = bodySpan(masked, index + match[0].length);
         if (span === null) {
             continue;
         }
         containers.push({
-            name: match[1] ?? "",
+            name: match[1]!,
             attributes: precedingAttributes({
                 content,
                 masked,
@@ -1205,7 +1206,7 @@ function closeBracket(masked: string, open: number): number {
 function expressionToSemicolon(masked: string, from: number): string | null {
     let depth = 0;
     for (let index = from; index < masked.length; index++) {
-        const char = masked[index] ?? "";
+        const char = masked[index]!;
         if (isOpener(char)) {
             depth++;
         } else if (isCloser(char)) {
@@ -1258,10 +1259,7 @@ function memberExpressionAt(masked: string, from: number): string | null {
 function memberExpression(masked: string, name: string): string | null {
     const head = new RegExp(String.raw`\b${name}\b`, "gu");
     for (const match of masked.matchAll(head)) {
-        const body = memberExpressionAt(
-            masked,
-            (match.index ?? 0) + name.length,
-        );
+        const body = memberExpressionAt(masked, match.index! + name.length);
         if (body !== null) {
             return body;
         }
@@ -1330,7 +1328,7 @@ function dotNetDeclaration({
     containers: readonly DotNetContainer[];
     match: RegExpExecArray;
 }): TestDeclaration | null {
-    const index = match.index ?? 0;
+    const index = match.index!;
     if (!inCode(content, masked, index)) {
         return null;
     }

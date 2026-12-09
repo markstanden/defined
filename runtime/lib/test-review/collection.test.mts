@@ -335,3 +335,164 @@ test("stays silent when only the scheme is literal", () => {
     // Assert
     assert.deepEqual(findings, []);
 });
+
+test("names a request without an info name by its file", () => {
+    // Arrange
+    const content = [
+        "info:",
+        "  type: http",
+        "http:",
+        "  method: GET",
+        "  url: {{baseUrl}}/users",
+    ].join("\n");
+
+    // Act
+    const [finding] = reviewTestSources([
+        { path: "requests/users.yml", content },
+    ]);
+
+    // Assert
+    assert.equal(finding?.rule, "no-tests");
+    assert.match(finding?.message ?? "", /users\.yml/u);
+});
+
+test("keeps an auth credential inside the block across a blank line", () => {
+    // Arrange
+    const content = request([
+        "  auth:",
+        "    type: bearer",
+        "",
+        "    token: super-secret-value",
+        "runtime:",
+        "  assertions:",
+        "    - expression: res.status",
+        '      value: "200"',
+    ]);
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "requests/users.yml", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.rule),
+        ["plaintext-credential"],
+    );
+});
+
+test("reads a tests code block across a blank line", () => {
+    // Arrange
+    const content = request([
+        "runtime:",
+        "  scripts:",
+        "    - type: tests",
+        "      code: |",
+        '        test("returns users", () => {',
+        "",
+        "        });",
+    ]);
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "requests/users.yml", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a tests script whose code block is empty", () => {
+    // Arrange — the line after the header is not indented beneath it.
+    const content = request([
+        "runtime:",
+        "  scripts:",
+        "    - type: tests",
+        "      code: |",
+        "  assertions:",
+    ]);
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "requests/users.yml", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.rule),
+        ["no-tests"],
+    );
+});
+
+test("reports a tests script with no code before the next item", () => {
+    // Arrange
+    const content = request([
+        "runtime:",
+        "  scripts:",
+        "    - type: tests",
+        "    - type: before",
+        "      code: |",
+        "        console.log(1);",
+    ]);
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "requests/users.yml", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.rule),
+        ["no-tests"],
+    );
+});
+
+test("ignores an environment field before the first variable", () => {
+    // Arrange — a field outside any `- ` item declares no variable.
+    const content = ["variables:", "  name: apiToken", "  value: abc123"].join(
+        "\n",
+    );
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "environments/local.yml", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reads a second environment variable", () => {
+    // Arrange
+    const content = [
+        "variables:",
+        "  - name: baseUrl",
+        "    value: https://example.test",
+        "  - name: apiToken",
+        "    value: abc123",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "environments/local.yml", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => ({ rule: finding.rule, line: finding.line })),
+        [{ rule: "unlabelled-secret-var", line: 4 }],
+    );
+});
+
+test("reads a variable entry with no value", () => {
+    // Arrange
+    const content = ["variables:", "  - name: apiToken"].join("\n");
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "environments/local.yml", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});

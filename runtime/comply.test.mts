@@ -161,6 +161,48 @@ test("runPass_withTimings_recordsEachStepUnderItsMode", async () => {
     assert.deepEqual(labels, ["fix/node", "fix/shell"]);
 });
 
+test("runPass_runsEveryStepInTheRealPlan", async () => {
+    // Arrange — a bare repo and a runner that answers every command, so each
+    // step's wiring closure executes without a host binary. This is the
+    // composition root's own contract: the plan is complete and every step
+    // runs exactly once.
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-plan-"));
+    await writeFile(join(repoRoot, ".defined.json"), "{}\n");
+    await writeFile(join(repoRoot, "package.json"), "{}\n");
+    await writeFile(join(repoRoot, "a.mts"), "export const a = 1;\n");
+    const calls: string[] = [];
+    const runner = (async ({ cmd, args }: { cmd: string; args: string[] }) => {
+        calls.push([cmd, ...args].join(" "));
+        return {
+            status: 0,
+            stdout: "",
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    let results: ReadonlyMap<string, { status: string }>;
+    try {
+        results = await runPass({
+            mode: "no-fix",
+            repoRoot,
+            files: [".defined.json", "package.json", "a.mts"],
+            runner,
+            concurrency: 1,
+        });
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+
+    // Assert
+    assert.deepEqual([...results.keys()], [...STEP_IDS]);
+    assert.ok(calls.length > 0, "the plan invoked at least one command");
+});
+
 test("runGate_complyGreen_printsOneCompliantResultAndDoesNotExit", async () => {
     // Arrange
     const printed: string[] = [];

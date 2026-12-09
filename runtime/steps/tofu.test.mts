@@ -154,6 +154,63 @@ test("fix mode writes each tracked file and runs tflint --fix only (repair-only,
     );
 });
 
+test("fix mode fails when tofu fmt -write fails", async () => {
+    // Arrange
+    const { runner } = fakeRunner(
+        { "tofu fmt": { status: 1, stderr: "parse error" } },
+        true,
+    );
+
+    // Act
+    const result = await runTofuStep({
+        ctx: { mode: "fix", repoRoot: REPO },
+        trackedFiles: ["main.tf"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /fmt -write failed/u);
+});
+
+test("fix mode fails when tflint --init fails", async () => {
+    // Arrange
+    const { runner } = fakeRunner(
+        { "tflint --init": { status: 1, stderr: "plugin error" } },
+        true,
+    );
+
+    // Act
+    const result = await runTofuStep({
+        ctx: { mode: "fix", repoRoot: REPO },
+        trackedFiles: ["main.tf"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /tflint --init failed/u);
+});
+
+test("fix mode fails when tflint --fix exits abnormally", async () => {
+    // Arrange — 0 and 2 are the documented outcomes; 1 is an execution error.
+    const { runner } = fakeRunner(
+        { "tflint --fix": { status: 1, stderr: "plugin crash" } },
+        true,
+    );
+
+    // Act
+    const result = await runTofuStep({
+        ctx: { mode: "fix", repoRoot: REPO },
+        trackedFiles: ["main.tf"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /tflint --fix failed/u);
+});
+
 test("a validate failure names the failing directory", async () => {
     // Arrange
     const { runner } = fakeRunner(

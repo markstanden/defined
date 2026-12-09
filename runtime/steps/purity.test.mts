@@ -366,6 +366,109 @@ test("purity fails with stable diagnostics for each baked-rule finding", async (
     });
 });
 
+test("purity reports a finding that omits its location and message", async () => {
+    // Arrange — a finding with only the rule id: the optional fields fall back.
+    const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });
+    const { runner } = recordingRunner({
+        eslint: {
+            status: 1,
+            stdout: eslintResult({
+                root: dir,
+                status: 1,
+                files: ["lib/a.ts"],
+                messages: {
+                    "lib/a.ts": [
+                        { ruleId: "defined/pure-module", severity: 2 },
+                    ],
+                },
+            }).stdout,
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(result.errors?.[0], {
+        kind: "finding",
+        file: "lib/a.ts",
+        line: 0,
+        column: 0,
+        rule: "defined/pure-module",
+        message: "",
+    });
+});
+
+test("purity ignores a message whose severity is neither warning nor error", async () => {
+    // Arrange — severity 0 is informational: it is not a verdict and not a fault.
+    const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });
+    const { runner } = recordingRunner({
+        eslint: {
+            status: 0,
+            stdout: eslintResult({
+                root: dir,
+                files: ["lib/a.ts"],
+                messages: {
+                    "lib/a.ts": [{ severity: 0, ruleId: "x/info" }],
+                },
+            }).stdout,
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("purity errors when a file result carries no path", async () => {
+    // Arrange — the pathless result proves nothing about the selected file.
+    const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });
+    const { runner } = recordingRunner({
+        eslint: { status: 0, stdout: JSON.stringify([{ messages: [] }]) },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /no eslint verdict/u);
+});
+
+test("purity rejects a valid JSON payload that is not a result array", async () => {
+    // Arrange
+    const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });
+    const { runner } = recordingRunner({
+        eslint: { status: 0, stdout: "{}" },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /unreadable eslint JSON output/u);
+});
+
 test("purity treats a parse error as an execution error, not a pass", async () => {
     // Arrange
     const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });

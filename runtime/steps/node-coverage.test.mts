@@ -10,10 +10,14 @@ import { afterEach, test } from "node:test";
 
 import type { CommandResult } from "../../lib/proc.mts";
 import {
+    checkFileMinimums,
     checkMinimums,
+    normaliseCoveragePath,
     parseLcov,
+    parseLcovReport,
     runNodeCoverageStep,
 } from "./node-coverage.mts";
+import type { LcovFileSummary } from "./node-coverage.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
     cleanupTempDirs,
@@ -451,6 +455,183 @@ test("checkMinimums passes when coverage exactly meets the minimum", () => {
     assert.deepEqual(result.failures, []);
 });
 
+// --- parseLcovReport ---
+
+test("parseLcovReport keeps one record per source file", () => {
+    // Arrange
+    const content = [
+        "SF:src/a.mts",
+        "DA:1,1",
+        "LF:4",
+        "LH:4",
+        "BRF:2",
+        "BRH:1",
+        "end_of_record",
+        "SF:src/b.mts",
+        "LF:2",
+        "LH:1",
+        "BRF:0",
+        "BRH:0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.deepEqual(
+        report.files.map((file) => file.path),
+        ["src/a.mts", "src/b.mts"],
+    );
+    assert.equal(report.files[0]?.linesHit, 4);
+    assert.equal(report.files[1]?.linesFound, 2);
+    assert.equal(report.totals.linesFound, 6);
+    assert.equal(report.totals.linesHit, 5);
+});
+
+test("parseLcovReport leaves a record without SF out of the file list", () => {
+    // Arrange — an unsourced record still counts toward the aggregate.
+    const content = ["LF:10", "LH:9", "end_of_record"].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.deepEqual(report.files, []);
+    assert.equal(report.totals.linesFound, 10);
+});
+
+// --- checkFileMinimums ---
+
+/** One per-file lcov record, with branch and function counters optional. */
+function lcovFile({
+    path,
+    linesFound,
+    linesHit,
+    branchesFound = 0,
+    branchesHit = 0,
+}: {
+    path: string;
+    linesFound: number;
+    linesHit: number;
+    branchesFound?: number;
+    branchesHit?: number;
+}): LcovFileSummary {
+    return {
+        path,
+        linesFound,
+        linesHit,
+        branchesFound,
+        branchesHit,
+        functionsFound: 0,
+        functionsHit: 0,
+    };
+}
+
+test("checkFileMinimums passes when every file meets the floor", () => {
+    // Arrange
+    const files = [
+        lcovFile({ path: "src/a.mts", linesFound: 10, linesHit: 10 }),
+        lcovFile({ path: "src/b.mts", linesFound: 20, linesHit: 18 }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { line: 90 } });
+
+    // Assert
+    assert.deepEqual(result, { pass: true, failures: [] });
+});
+
+test("checkFileMinimums names the file, metric and shortfall", () => {
+    // Arrange
+    const files = [
+        lcovFile({ path: "src/a.mts", linesFound: 10, linesHit: 8 }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { line: 90 } });
+
+    // Assert
+    assert.equal(result.pass, false);
+    assert.match(
+        result.failures[0] ?? "",
+        /^src\/a\.mts line: 80\.0% \(8\/10\) < 90% minimum$/u,
+    );
+});
+
+test("checkFileMinimums exempts a declared adapter path", () => {
+    // Arrange — the adapter's uncovered branches are its effect boundary.
+    const files = [
+        lcovFile({ path: "lib/git.mts", linesFound: 10, linesHit: 5 }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({
+        files,
+        minimums: { line: 90 },
+        exempt: new Set(["lib/git.mts"]),
+    });
+
+    // Assert
+    assert.deepEqual(result, { pass: true, failures: [] });
+});
+
+test("checkFileMinimums skips a metric with nothing to cover", () => {
+    // Arrange — a branch-free module cannot fail a branch floor.
+    const files = [lcovFile({ path: "src/a.mts", linesFound: 4, linesHit: 4 })];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { branch: 90 } });
+
+    // Assert
+    assert.deepEqual(result, { pass: true, failures: [] });
+});
+
+test("checkFileMinimums caps the files it lists and counts the rest", () => {
+    // Arrange
+    const files = Array.from({ length: 12 }, (_, index) =>
+        lcovFile({
+            path: `src/f${index}.mts`,
+            linesFound: 10,
+            linesHit: 0,
+        }),
+    );
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { line: 90 } });
+
+    // Assert
+    assert.equal(result.pass, false);
+    assert.equal(
+        result.failures.filter((line) => line.startsWith("src/")).length,
+        10,
+    );
+    assert.match(result.failures.at(-1) ?? "", /^and 2 more files$/u);
+});
+
+// --- normaliseCoveragePath ---
+
+test("normaliseCoveragePath yields a repo-relative path", () => {
+    // Arrange — the shapes a coverage reporter writes, absolute first.
+    const cases: [string, string][] = [
+        ["/repo/src/a.mts", "src/a.mts"],
+        ["file:///repo/src/a.mts", "src/a.mts"],
+        ["./src/a.mts", "src/a.mts"],
+        ["src/a.mts", "src/a.mts"],
+    ];
+
+    // Act
+    const found = cases.map(([raw]) =>
+        normaliseCoveragePath({ path: raw, root: "/repo" }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        cases.map(([, expected]) => expected),
+    );
+});
+
 // --- runNodeCoverageStep ---
 
 test("skips when no coverage.node in config", async () => {
@@ -837,4 +1018,131 @@ test("no-fix runs the consumer command once", async () => {
     assert.equal(calls[0]![0], "sh");
     assert.equal(calls[0]![1], "-c");
     assert.equal(calls[0]![2], "npm run test:coverage");
+});
+
+test("per-file minimums fail a file the aggregate hides", async () => {
+    // Arrange — 18 of 20 lines passes the 80% aggregate while one file sits
+    // at 80% of its own, below the 90% per-file floor.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    minimums: { line: 80 },
+                    fileMinimums: { line: 90 },
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/a.mts",
+            "LF:10",
+            "LH:10",
+            "end_of_record",
+            "SF:src/b.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /src\/b\.mts line: 80\.0% \(8\/10\) < 90% minimum/u,
+    );
+});
+
+/** Config naming one effect adapter, as the per-file exemption reads it. */
+function adapterConfig(): Record<string, unknown> {
+    return {
+        version: TEST_SHA,
+        coverage: {
+            node: {
+                command: "npm t",
+                minimums: { line: 80 },
+                fileMinimums: { line: 90 },
+            },
+        },
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/b.mts": ["fs"] },
+            },
+        },
+    };
+}
+
+test("per-file minimums exempt a declared effect adapter", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: adapterConfig(),
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/a.mts",
+            "LF:10",
+            "LH:10",
+            "end_of_record",
+            "SF:src/b.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("an absolute SF path still matches its adapter declaration", async () => {
+    // Arrange — a reporter may write the absolute path it ran from.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: adapterConfig(),
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/a.mts",
+            "LF:10",
+            "LH:10",
+            "end_of_record",
+            `SF:${join(dir, "src/b.mts")}`,
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
 });

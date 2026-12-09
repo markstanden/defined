@@ -1,0 +1,73 @@
+---
+Area: decisions
+Keywords: coverage, lcov, per-file, fileMinimums, adapters, purity, composition root, integration test, ratchet
+Summary: Node coverage can enforce a per-file floor, with effect adapters exempt by their purity declaration and a composition root covered by an integration test rather than an exemption.
+---
+
+# Per-file coverage floor
+
+The aggregate coverage floor hides a single-file regression: a report at
+98.81% branch in one file sat inside a 99.76% repository and no check named it.
+`parseLcov` never read the `SF:` record, so the gate could not see a file at
+all.
+
+## Facts
+
+- **The report keeps its files.** `parseLcovReport` returns aggregate totals and
+  one record per `SF:` path; `parseLcov` stays as the totals-only view. Per
+  record counters are validated exactly as before.
+- **A floor per file.** `coverage.node.fileMinimums` takes the same shape as
+  `minimums`. A metric with `found === 0` is skipped, so a branch-free module
+  cannot fail a branch floor; `compareMinimum` would otherwise treat it as 0%.
+- **Adapters are exempt by declaration.** Every file named in
+  `purity.effects.allow` is skipped by the per-file check. The purity rule
+  already rejects a declared effect the file never uses, so the exemption
+  cannot be invented for a pure file. The aggregate still counts the file.
+- **A composition root needs a test, not an exemption.** `runtime/comply.mts`
+  sat at 86.6% line: its uncovered lines were the per-step wiring closures and
+  `main()`. `fileExempt` (a selector list) was built, dogfooded and removed:
+  `runPass` now takes an injected runner, and
+  `runPass_runsEveryStepInTheRealPlan` runs the real 16-step plan against a temp
+  repo with a faked command layer. The file clears 90/90 on both metrics.
+- **Node's coverage-ignore comments are unusable here.** Measured: with
+  `/* node:coverage disable */` around a block, the lcov reporter's `LF`/`LH`
+  totals still count the ignored lines and report them as hit. That inflates
+  coverage, so unreachable index and `match.index` fallbacks were removed as
+  dead code instead, and the few genuinely reachable guards were tested.
+- **This repo's own floor.** `.defined.json` carries `fileMinimums` 90 line and
+  90 branch per file. `standards/**` is excluded from the coverage command:
+  it holds the baked ESLint config and type declarations, not logic.
+- **Adapters below the floor, intentionally.** `lib/git.mts`, `lib/paths.mts`,
+  `runtime/lib/explain.mts` and `runtime/lib/lock.mts` stay below 90% branch;
+  their uncovered branches are the effect boundary.
+
+## Inferred
+
+- The right exemption is a declaration the gate already validates, not a new
+  opt-out list. A file declared impure must genuinely use its declared effect,
+  so the coverage break and the purity break are the same claim.
+- A composition root's uncovered lines are wiring, so the honest test is
+  integration: the plan is complete, each step runs once, and the runner is the
+  only seam needed.
+
+## Tested
+
+- `./runtime/comply.sh` → `{"status":"compliant"}` on 2026-12-09: the run's own
+  per-file check passed, with the four effect adapters the only files below
+  90% branch.
+- `node --test` whole suite through the gate's coverage command; the lcov
+  report has no pure file below 90% line or branch.
+- Gate tests: per-file failure names the file, metric and shortfall; an adapter
+  is exempt; an absolute `SF:` path is normalised before matching; a
+  branch-free file passes a branch floor; the failure list caps at ten files
+  with a count.
+- `runPass_runsEveryStepInTheRealPlan`: results are one per `STEP_IDS` entry, in
+  plan order.
+
+## Open questions
+
+- No changed-file ratchet: it needs a merge base, and a read-only verify runs
+  coverage in a `/tmp` scratch copy with no `.git`. A shallow clone would make
+  the check silently skip, which is worse than the aggregate-only signal.
+- The .NET coverage step still enforces aggregate minimums only; Cobertura
+  carries per-class data if parity is wanted later.

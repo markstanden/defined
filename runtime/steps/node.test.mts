@@ -61,6 +61,14 @@ test("filterMarkdownFiles finds .md files at any depth", () => {
     );
 });
 
+test("filterPrettierFiles drops a tracked file with no extension", () => {
+    // Act & Assert
+    assert.deepEqual(
+        filterPrettierFiles({ files: ["Makefile", "LICENSE", "a.md"] }),
+        ["a.md"],
+    );
+});
+
 test("filterPrettierFiles keeps parseable extensions and drops the rest", () => {
     // Act & Assert
     // The filter is extension-based: gitignored build dirs never reach the
@@ -264,6 +272,77 @@ test("a prettier --write that fails is an execution error", async () => {
 
     // Assert
     assert.equal(result.status, "error");
+});
+
+test("check mode errors when prettier fails with no parsable finding", async () => {
+    // Arrange — a non-zero exit whose output names no file is not a verdict.
+    const root = await makeTempDir("quality-node-");
+    await writeTree(root, { "package.json": "{}\n" });
+    const scratch = { dir: null };
+    const { runner } = recordingRunner({
+        prettier: { status: 1, stderr: "config barfed" },
+    });
+    try {
+        // Act
+        const result = await runNodeStep({
+            ctx: { ...baseCtx, repoRoot: root, scratch },
+            trackedFiles: ["package.json"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "error");
+        assert.match(result.notice ?? "", /prettier --check failed/u);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("a cached check errors when prettier fails with no parsable finding", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-cache-err-");
+    await writeTree(root, { "a.md": "# a\n" });
+    const cacheDir = await makeTempDir("quality-node-cache-");
+    const { runner } = recordingRunner({
+        prettier: { status: 1, stderr: "config barfed" },
+    });
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            cacheDir,
+        },
+        trackedFiles: ["a.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /prettier --check failed/u);
+});
+
+test("skips when the content scope holds no prettier-parseable file", async () => {
+    // Arrange — the inventory proves a Node project; the narrowed scope does
+    // not name a file prettier can read.
+    const root = await makeTempDir("quality-node-scope-");
+    await writeTree(root, { "package.json": "{}\n" });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["scripts/setup.sh"],
+        scratchFiles: ["package.json", "scripts/setup.sh"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "skip");
+    assert.match(result.notice ?? "", /no tracked files prettier can parse/u);
+    assert.equal(calls.length, 0);
 });
 
 test("parsePrettierFindings names each unformatted file and skips the summary", () => {

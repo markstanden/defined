@@ -46,8 +46,14 @@ export interface CoverageSatisfies {
 export interface CoverageConfig {
     /** Shell command to generate coverage reports (fix mode). */
     command: string;
-    /** Minimums to enforce. Omitted key = not checked. */
+    /** Minimums to enforce across the whole report. Omitted key = not checked. */
     minimums?: CoverageMinimums;
+    /**
+     * Per-file minimums: every instrumented file must meet them, except a file
+     * declared an effect adapter in `purity.effects.allow`. Omitted = no
+     * per-file check. The aggregate still counts exempt files.
+     */
+    fileMinimums?: CoverageMinimums;
     /**
      * Explicit relationship to a declared node check this coverage command
      * also executes (issue #66): the named check is skipped in `node-checks`
@@ -330,12 +336,13 @@ const MINIMUM_METRICS = ["line", "branch", "function"] as const;
 /** One metric entry: known name, integer percentage 0–100. */
 function validateMinimumEntry(
     key: string,
+    field: string,
     metric: string,
     value: unknown,
 ): void {
     if (!(MINIMUM_METRICS as readonly string[]).includes(metric)) {
         throw new Error(
-            `.defined.json: unknown minimum metric "${metric}" in "coverage.${key}.minimums"`,
+            `.defined.json: unknown minimum metric "${metric}" in "coverage.${key}.${field}"`,
         );
     }
     // Integers only: the gate's comparison is exact integer arithmetic, and a
@@ -348,7 +355,7 @@ function validateMinimumEntry(
         value > 100
     ) {
         throw new Error(
-            `.defined.json: "coverage.${key}.minimums.${metric}" must be an integer 0–100`,
+            `.defined.json: "coverage.${key}.${field}.${metric}" must be an integer 0–100`,
         );
     }
 }
@@ -356,14 +363,15 @@ function validateMinimumEntry(
 function validateMinimums(
     key: string,
     raw: unknown,
+    field = "minimums",
 ): CoverageMinimums | undefined {
     if (raw === undefined || raw === null) {
         return undefined;
     }
-    const entry = expectObject(`coverage.${key}.minimums`, raw);
+    const entry = expectObject(`coverage.${key}.${field}`, raw);
     const result: CoverageMinimums = {};
     for (const [metric, value] of Object.entries(entry)) {
-        validateMinimumEntry(key, metric, value);
+        validateMinimumEntry(key, field, metric, value);
         result[metric as keyof CoverageMinimums] = value as number;
     }
     return result;
@@ -401,6 +409,7 @@ function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
     return {
         command: expectNonEmptyString(`coverage.${key}.command`, entry.command),
         minimums: validateMinimums(key, entry.minimums),
+        fileMinimums: validateMinimums(key, entry.fileMinimums, "fileMinimums"),
         satisfies: validateSatisfies(key, entry.satisfies),
     };
 }
