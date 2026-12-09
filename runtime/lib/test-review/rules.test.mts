@@ -6733,3 +6733,97 @@ test("conditional evidence drops the opening brace", () => {
     assert.match(findings[0]?.message ?? "", /"if \(ready\)"/u);
     assert.doesNotMatch(findings[0]?.message ?? "", /\{/u);
 });
+
+test("a fast-check require import suppresses the property trigger", () => {
+    // Arrange — every require spacing and quote form.
+    const imports = [
+        'const fc = require("fast-check");',
+        "const fc = require('fast-check');",
+        'const fc = require( "fast-check" );',
+        "const fc = require(  'fast-check'  );",
+    ];
+    const contents = imports.map(
+        (line) =>
+            `import { test } from "node:test";\n${line}\n\n${itEachRows(4)}`,
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        triggerFindingsFor("a.test.ts", content),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a require of a similarly named package does not suppress the trigger", () => {
+    // Arrange — the module name must be exactly fast-check.
+    const content = `import { test } from "node:test";\nconst fc = require("fast-check-extra");\n\n${itEachRows(4)}`;
+
+    // Act
+    const findings = triggerFindingsFor("a.test.ts", content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("ambient clock patterns tolerate spacing before the call", () => {
+    // Arrange — a space between the callee and its argument list.
+    const calls = [
+        "const a = Instant.now ();",
+        "const a = LocalDate.now ();",
+        "const a = LocalDateTime.now ();",
+        "const a = Date.now ();",
+        "const a = performance.now ();",
+        "const a = time.Now ();",
+        "const a = time.time ();",
+        "const a = datetime.now ();",
+        "const a = datetime.utcnow ();",
+        "const a = new Date ();",
+    ];
+    const contents = calls.map((call) => nodeTestBody(call));
+
+    // Act
+    const found = contents.map((content) =>
+        reviewRulesOf(reviewTestSources([{ path: "a.test.ts", content }])),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        calls.map(() => ["ambient-clock"]),
+    );
+});
+
+test("each determinism family names its consequence", () => {
+    // Arrange
+    const cases: Array<[string, RegExp]> = [
+        ["const a = Date.now();", /depends on when the test ran/u],
+        ["await sleep(1);", /races the clock/u],
+        ["const a = Math.random();", /not reproducible/u],
+        ["const a = process.env.SHELL;", /depends on the host/u],
+        ["const a = CultureInfo.CurrentCulture;", /locale/u],
+        ["await fetch(u);", /reachable peer/u],
+        ["const a = fs.readFileSync(p);", /writable host/u],
+        ["spawn(p);", /host's binaries/u],
+        ["console.log(value);", /console output/u],
+    ];
+
+    // Act
+    const found = cases.map(([statement]) =>
+        reviewTestSources([
+            { path: "a.test.ts", content: nodeTestBody(statement) },
+        ]).filter((finding) => DETERMINISM_IDS.has(finding.rule)),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings, index) =>
+            cases[index]![1].test(findings[0]?.message ?? ""),
+        ),
+        cases.map(() => true),
+    );
+});
