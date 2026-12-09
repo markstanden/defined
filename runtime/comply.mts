@@ -271,7 +271,7 @@ const STEPS: Step[] = [
                 ctx: { mode, repoRoot },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
-                ...(reviewFiles === undefined ? {} : { reviewFiles }),
+                ...reviewFilesInput(reviewFiles),
                 runner,
             }),
     },
@@ -1032,7 +1032,7 @@ export async function runPass({
         repoRoot,
         files,
         checkFiles,
-        ...(reviewFiles === undefined ? {} : { reviewFiles }),
+        ...reviewFilesInput(reviewFiles),
         scratch,
         repoWritable,
         runner: runner ?? cancellableRunner({ signal }),
@@ -1206,7 +1206,7 @@ async function runVerify({
             repoRoot,
             files,
             scope: context.scope,
-            ...(reviewFiles === undefined ? {} : { reviewFiles }),
+            ...reviewFilesInput(reviewFiles),
             timings,
             signal,
             cacheDir,
@@ -1303,7 +1303,7 @@ async function gatePass({
     return runVerify({
         repoRoot,
         files,
-        ...(reviewFiles === undefined ? {} : { reviewFiles }),
+        ...reviewFilesInput(reviewFiles),
         checkSetupFn: resolved.checkSetupFn,
         bootstrapCheck: verb === "verify",
         runPassFn: resolved.runPassFn,
@@ -1355,7 +1355,7 @@ export async function runGate({
             verb,
             repoRoot,
             files,
-            ...(reviewFiles === undefined ? {} : { reviewFiles }),
+            ...reviewFilesInput(reviewFiles),
             signal,
             sink,
             notify,
@@ -1563,7 +1563,7 @@ async function main(): Promise<void> {
             verb: ctx.verb,
             repoRoot: ctx.repoRoot,
             files,
-            ...(reviewFiles === undefined ? {} : { reviewFiles }),
+            ...reviewFilesInput(reviewFiles),
             presentation: ctx.presentation,
             timings: ctx.timings,
             signal: controller.signal,
@@ -1591,4 +1591,15 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
     await main();
+}
+
+/**
+ * The exact-optional-property spread for a file selection: an absent selection
+ * is an absent key, never a present `undefined`. One home so every step wiring
+ * agrees.
+ */
+export function reviewFilesInput(reviewFiles: readonly string[] | undefined): {
+    reviewFiles?: readonly string[];
+} {
+    return reviewFiles === undefined ? {} : { reviewFiles };
 }

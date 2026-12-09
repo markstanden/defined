@@ -16,6 +16,7 @@ import {
     DEFAULT_CONCURRENCY,
     printUsage,
     resolveConcurrency,
+    reviewFilesInput,
     runExplain,
     runGate,
     runPass,
@@ -1877,4 +1878,21 @@ test("runPass carries reviewFiles when the selection is defined", async () => {
         (seen[0] as { reviewFiles?: readonly string[] }).reviewFiles,
         ["a.ts"],
     );
+});
+
+test("reviewFilesInput spreads nothing for an undefined selection", () => {
+    // Act
+    const input = reviewFilesInput(undefined);
+
+    // Assert
+    assert.deepEqual(input, {});
+    assert.equal("reviewFiles" in input, false);
+});
+
+test("reviewFilesInput spreads a defined selection", () => {
+    // Act
+    const input = reviewFilesInput(["a.ts"]);
+
+    // Assert
+    assert.deepEqual(input, { reviewFiles: ["a.ts"] });
 });
