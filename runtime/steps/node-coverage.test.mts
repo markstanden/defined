@@ -539,7 +539,7 @@ test("checkFileMinimums passes when every file meets the floor", () => {
     const result = checkFileMinimums({ files, minimums: { line: 90 } });
 
     // Assert
-    assert.deepEqual(result, { pass: true, failures: [] });
+    assert.deepEqual(result, { pass: true, failedFiles: 0, failures: [] });
 });
 
 test("checkFileMinimums names the file, metric and shortfall", () => {
@@ -553,10 +553,16 @@ test("checkFileMinimums names the file, metric and shortfall", () => {
 
     // Assert
     assert.equal(result.pass, false);
-    assert.match(
-        result.failures[0] ?? "",
-        /^src\/a\.mts line: 80\.0% \(8\/10\) < 90% minimum$/u,
-    );
+    assert.equal(result.failedFiles, 1);
+    assert.deepEqual(result.failures[0], {
+        file: "src/a.mts",
+        metric: "line",
+        hit: 8,
+        found: 10,
+        minimum: 90,
+        needed: 1,
+        message: "line 80.0% (8/10) < 90% minimum — 1 more line hit needed",
+    });
 });
 
 test("checkFileMinimums exempts a declared adapter path", () => {
@@ -573,7 +579,7 @@ test("checkFileMinimums exempts a declared adapter path", () => {
     });
 
     // Assert
-    assert.deepEqual(result, { pass: true, failures: [] });
+    assert.deepEqual(result, { pass: true, failedFiles: 0, failures: [] });
 });
 
 test("checkFileMinimums skips a metric with nothing to cover", () => {
@@ -584,7 +590,7 @@ test("checkFileMinimums skips a metric with nothing to cover", () => {
     const result = checkFileMinimums({ files, minimums: { branch: 90 } });
 
     // Assert
-    assert.deepEqual(result, { pass: true, failures: [] });
+    assert.deepEqual(result, { pass: true, failedFiles: 0, failures: [] });
 });
 
 test("checkFileMinimums caps the files it lists and counts the rest", () => {
@@ -602,11 +608,9 @@ test("checkFileMinimums caps the files it lists and counts the rest", () => {
 
     // Assert
     assert.equal(result.pass, false);
-    assert.equal(
-        result.failures.filter((line) => line.startsWith("src/")).length,
-        10,
-    );
-    assert.match(result.failures.at(-1) ?? "", /^and 2 more files$/u);
+    assert.equal(result.failedFiles, 12);
+    assert.equal(result.failures.length, 10);
+    assert.equal(result.failures[0]?.file, "src/f0.mts");
 });
 
 // --- normaliseCoveragePath ---
@@ -1057,12 +1061,19 @@ test("per-file minimums fail a file the aggregate hides", async () => {
         trackedFiles: ["package.json"],
     });
 
-    // Assert
+    // Assert — the failure is a named diagnostic, not a prose notice.
     assert.equal(result.status, "fail");
-    assert.match(
-        result.notice ?? "",
-        /src\/b\.mts line: 80\.0% \(8\/10\) < 90% minimum/u,
-    );
+    assert.match(result.notice ?? "", /1 file below the floor/u);
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "src/b.mts",
+            line: 0,
+            column: 0,
+            rule: "coverage/line",
+            message: "line 80.0% (8/10) < 90% minimum — 1 more line hit needed",
+        },
+    ]);
 });
 
 /** Config naming one effect adapter, as the per-file exemption reads it. */

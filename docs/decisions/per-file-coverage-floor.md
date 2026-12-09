@@ -19,6 +19,11 @@ all.
 - **A floor per file.** `coverage.node.fileMinimums` takes the same shape as
   `minimums`. A metric with `found === 0` is skipped, so a branch-free module
   cannot fail a branch floor; `compareMinimum` would otherwise treat it as 0%.
+  Each failed metric is a `coverage/<metric>` diagnostic carrying the file, the
+  pair, the floor and the hits still needed — `branch 88.4% (708/801) < 90%
+minimum — 13 more branch hits needed` — so a red run names the work rather
+  than a ratio. The notice counts every failing file; the diagnostic list caps
+  at ten files.
 - **Adapters are exempt by declaration.** Every file named in
   `purity.effects.allow` is skipped by the per-file check. The purity rule
   already rejects a declared effect the file never uses, so the exemption

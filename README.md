@@ -705,6 +705,42 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
       Don't duplicate them in XML (e.g. a coverlet `Threshold`): the gate is
       the single authority.
 
+    `fileMinimums` applies the same shape per file, so one file falling inside a
+    passing average still fails:
+
+    ```jsonc
+    "coverage": {
+        "node": {
+            "command": "npm run test:coverage",
+            "minimums": { "line": 90, "branch": 90 },
+            "fileMinimums": { "line": 90, "branch": 90 },
+        },
+    }
+    ```
+
+    A red run names the file, the metric and the work needed — the failing file
+    is in the report, not the average (wrapped here; the gate prints one line):
+
+    ```json
+    {
+        "status": "not_compliant",
+        "errors": [
+            {
+                "check": "node-coverage",
+                "kind": "finding",
+                "file": "src/report.mts",
+                "line": 0,
+                "column": 0,
+                "rule": "coverage/branch",
+                "message": "branch 88.4% (708/801) < 90% minimum — 13 more branch hits needed"
+            }
+        ]
+    }
+    ```
+
+    The rule id is `coverage/<metric>` (`coverage/line`, `coverage/branch`,
+    `coverage/function`), so a downstream reader can filter the list.
+
     When the coverage command also runs your test task, tell the gate so it is
     not run twice: `satisfies` names the `node.checks` entry the coverage
     command executes, and `node-checks` then skips it. This is explicit — the

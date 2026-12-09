@@ -9,7 +9,10 @@
 // No-fix:   runs the consumer's coverage command and validates the report. A
 //           read-only verify runs it in a /tmp scratch copy of the git scope
 //           (it cannot write into the repo); a write-capable comply keeps the
-//           report in the repo (coverage/lcov.info), where a scanner reads it
+//           report in the repo (coverage/lcov.info), where a scanner reads it.
+//           A failed per-file metric is a `coverage/<metric>` diagnostic naming
+//           the file, the pair and the hits still needed; the notice counts the
+//           files.
 // Skip:     no .defined.json entry for "node", or no coverage/lcov.info found
 //
 // Detection is config-driven: the step only activates when .defined.json
@@ -317,13 +320,32 @@ export function checkMinimums({
     return { pass: failures.length === 0, failures };
 }
 
+/** One file's failed metric, shaped for a step diagnostic. */
+export interface FileMinimumFailure {
+    /** Repo-relative file the metric belongs to. */
+    readonly file: string;
+    /** The metric label: `line`, `branch` or `function`. */
+    readonly metric: string;
+    /** Hits the report recorded. */
+    readonly hit: number;
+    /** Instruments the report tracked. */
+    readonly found: number;
+    /** The configured minimum percentage. */
+    readonly minimum: number;
+    /** Hits short of the minimum: the work the failure names. */
+    readonly needed: number;
+    /** One line: metric, percentage, pair, floor and the work needed. */
+    readonly message: string;
+}
+
 /**
  * Enforce per-file minimums against the report's sourced records. A file named
  * in `exempt` is skipped: the gate exempts declared effect adapters, whose
  * uncovered branches are the effect boundary a unit test cannot reach. A
  * metric with nothing to cover (`found === 0`) is skipped, so a branch-free
- * module cannot fail a branch floor. Failures name the file, metric and
- * shortfall; the list is capped so one notice stays readable.
+ * module cannot fail a branch floor. Failures carry the file, metric, pair and
+ * the hits needed; the list is capped so one report stays readable, while
+ * `failedFiles` counts every failing file.
  */
 export function checkFileMinimums({
     files,
@@ -337,45 +359,53 @@ export function checkFileMinimums({
 }): {
     /** False when any checked file sits below a per-file minimum. */
     pass: boolean;
-    /** One per failed file and metric, `<path> <label>: <pct>% (<hit>/<found>) < <minimum>% minimum`. */
-    failures: string[];
+    /** Count of files below the floor, before the diagnostic cap. */
+    failedFiles: number;
+    /** One per failed metric of the first files, in report order. */
+    failures: FileMinimumFailure[];
 } {
     const perFile = files
         .filter((file) => !exempt.has(file.path))
         .map((file) => fileFailures({ file, minimums }))
-        .filter((group) => group.length > 0);
-    const failures = perFile.slice(0, MAX_FILE_FAILURES).flat();
-    const hidden = perFile.length - MAX_FILE_FAILURES;
-    if (hidden > 0) {
-        failures.push(`and ${hidden} more files`);
-    }
-    return { pass: perFile.length === 0, failures };
+        .filter((failures) => failures.length > 0);
+    return {
+        pass: perFile.length === 0,
+        failedFiles: perFile.length,
+        failures: perFile.slice(0, MAX_FILE_FAILURES).flat(),
+    };
 }
 
-/** One file's failed metrics, each naming the file and the shortfall. */
+/** One file's failed metrics, each naming the file and the work needed. */
 function fileFailures({
     file,
     minimums,
 }: {
     file: LcovFileSummary;
     minimums: CoverageMinimums;
-}): string[] {
-    const failures: string[] = [];
+}): FileMinimumFailure[] {
+    const failures: FileMinimumFailure[] = [];
     for (const [label, foundField, hitField, minimumKey] of SUMMARY_PAIRS) {
         const minimum = minimums[minimumKey];
         const found = file[foundField];
         if (minimum === undefined || found === 0) {
             continue;
         }
-        const failure = compareMinimum({
-            label,
-            found,
-            hit: file[hitField],
-            minimum,
-        });
-        if (failure !== null) {
-            failures.push(`${file.path} ${failure}`);
+        const hit = file[hitField];
+        const failure = compareMinimum({ label, found, hit, minimum });
+        if (failure === null) {
+            continue;
         }
+        const needed = Math.ceil((minimum * found) / 100) - hit;
+        const percent = formatPercent({ numerator: hit, denominator: found });
+        failures.push({
+            file: file.path,
+            metric: label,
+            hit,
+            found,
+            minimum,
+            needed,
+            message: `${label} ${percent}% (${hit}/${found}) < ${minimum}% minimum — ${needed} more ${label} hit${needed === 1 ? "" : "s"} needed`,
+        });
     }
     return failures;
 }
@@ -475,7 +505,7 @@ function fileMinimumsFailure({
         path: normaliseCoveragePath({ path: file.path, root: workingRoot }),
     }));
     const exempt = new Set(Object.keys(purity?.effects?.allow ?? {}));
-    const { pass, failures } = checkFileMinimums({
+    const { pass, failedFiles, failures } = checkFileMinimums({
         files,
         minimums: coverage.fileMinimums,
         exempt,
@@ -483,7 +513,15 @@ function fileMinimumsFailure({
     return pass
         ? null
         : failed({
-              notice: `node-coverage: per-file: ${failures.join("; ")}`,
+              notice: `node-coverage: per-file: ${failedFiles} ${failedFiles === 1 ? "file" : "files"} below the floor`,
+              errors: failures.map((failure) => ({
+                  kind: "finding",
+                  file: failure.file,
+                  line: 0,
+                  column: 0,
+                  rule: `coverage/${failure.metric}`,
+                  message: failure.message,
+              })),
           });
 }
 
