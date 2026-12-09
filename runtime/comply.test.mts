@@ -1921,3 +1921,59 @@ test("runGate comply calls setup with the repo root", async () => {
     // Assert
     assert.deepEqual(seen, { startDir: "/repo" });
 });
+
+test("runPass_fix_stopsBeforeAStartedStepWhenAlreadyAborted", async () => {
+    // Arrange — a pre-aborted signal and a step that would record a run.
+    let ran = false;
+    const controller = new AbortController();
+    controller.abort();
+
+    // Act
+    const results = await runPass({
+        mode: "fix",
+        repoRoot: "/repo",
+        files: [],
+        signal: controller.signal,
+        steps: [
+            {
+                id: "first",
+                run: async () => {
+                    ran = true;
+                    return passed({});
+                },
+            },
+        ],
+    });
+
+    // Assert
+    assert.equal(ran, false, "an aborted repair runs no step");
+    assert.equal(results.get("first")?.status, "error");
+});
+
+test("runGate comply timings name the setup phase", async () => {
+    // Arrange
+    const notified: string[] = [];
+
+    // Act
+    await runGate({
+        verb: "comply",
+        repoRoot: "/repo",
+        files: [],
+        timings: true,
+        deps: {
+            runSetupFn: async () => {},
+            checkSetupFn: async () => cleanSetup(),
+            runPassFn: async () => allGreen(),
+            trackedFilesFn: async () => [],
+            printFn: () => {},
+            notifyFn: (line) => notified.push(line),
+            exitFn: () => {},
+        },
+    });
+
+    // Assert
+    assert.ok(
+        notified.some((line) => /^defined: timing setup \d+ms$/u.test(line)),
+        "the timings sink names the setup phase",
+    );
+});
