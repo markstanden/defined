@@ -709,3 +709,37 @@ test("a non-string literal key names nothing, so the unit is anonymous", () => {
         ["<anonymous>"],
     );
 });
+
+test("position metadata keys are not walked as AST children", () => {
+    // Arrange — each skipped key holds a node-shaped object that would score
+    // as a second unit if the walker treated it as a child.
+    const ghost = fnDecl("ghost", block(ret(literal(1))));
+    const fn = {
+        ...fnDecl("real", block(ret(literal(1)))),
+        loc: ghost,
+        range: ghost,
+        start: ghost,
+        end: ghost,
+    };
+
+    // Act
+    const names = cognitiveComplexities(program(fn)).map(({ name }) => name);
+
+    // Assert
+    assert.deepEqual(names, ["real"]);
+});
+
+test("non-node child values are ignored by the walker", () => {
+    // Arrange — junk in a child array and on a child property.
+    const fn = {
+        ...fnDecl("real", block(ret(literal(1)))),
+        extra: [null, 1, "text", { notAType: true }],
+        metadata: { type: 42 },
+    };
+
+    // Act
+    const names = cognitiveComplexities(program(fn)).map(({ name }) => name);
+
+    // Assert
+    assert.deepEqual(names, ["real"]);
+});
