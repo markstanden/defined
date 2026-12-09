@@ -65,6 +65,37 @@ test("commentBlockAbove stops at a code line and keeps attribute lines", () => {
     );
 });
 
+test("commentBlockAbove stops at a code line with an inline comment", () => {
+    // Arrange — a code line whose trailing comment must not extend the block.
+    const content = [
+        "const x = 1; // inline comment",
+        'test("works", () => {});',
+    ].join("\n");
+
+    // Act
+    const block = commentBlockAbove({ content, line: 2 });
+
+    // Assert
+    assert.deepEqual(block, []);
+});
+
+test("commentBlockAbove reads indented comment lines", () => {
+    // Arrange
+    const content = [
+        "    // Why use sleep here: the delay proves the polling loop gives up",
+        'test("works", () => {});',
+    ].join("\n");
+
+    // Act
+    const block = commentBlockAbove({ content, line: 2 });
+
+    // Assert
+    assert.deepEqual(
+        block.map((entry) => entry.line),
+        [1],
+    );
+});
+
 test("commentBlockAbove returns no block for an anchor past the content", () => {
     // Arrange — a caller may hand a line the content cannot hold.
     const content = "const after = 1;";
@@ -122,6 +153,56 @@ test("readNote keeps a wrong-case id for the catalogue to reject", () => {
     assert.equal(note?.rule, "Ambient-Clock");
 });
 
+test("readNote does not read a note embedded after prose", () => {
+    // Arrange — the frame is anchored to the start of the stripped line.
+
+    // Act
+    const note = readNote("// because why use sleep here: a reason");
+
+    // Assert
+    assert.equal(note, null);
+});
+
+test("readNote tolerates extra whitespace inside the frame", () => {
+    // Arrange
+    const lines = [
+        "// Why  use sleep here: two spaces before use",
+        "// Why not  use sleep here: two spaces after not",
+        "// Why use  sleep here: two spaces after use",
+        "// Why use sleep  here: two spaces before here",
+    ];
+
+    // Act
+    const notes = lines.map((text) => readNote(text));
+
+    // Assert
+    assert.deepEqual(
+        notes.map((note) => note?.rule),
+        ["sleep", "sleep", "sleep", "sleep"],
+    );
+});
+
+test("readNote accepts every documented comment marker", () => {
+    // Arrange
+    const lines = [
+        "/// Why use sleep here: triple slash",
+        "/** Why use sleep here: block star",
+        "** Why use sleep here: star star",
+        "//Why use sleep here: no space",
+        "# Why use sleep here: hash",
+        "-- Why use sleep here: sql dash",
+    ];
+
+    // Act
+    const notes = lines.map((text) => readNote(text));
+
+    // Assert
+    assert.deepEqual(
+        notes.map((note) => note?.rule),
+        ["sleep", "sleep", "sleep", "sleep", "sleep", "sleep"],
+    );
+});
+
 test("readNote tolerates whitespace before the note colon", () => {
     // Arrange
     const lines = [
@@ -152,6 +233,39 @@ test("resolveRule applies the one documented alias", () => {
         "ambient-clock",
         "property-trigger-unmet",
     ]);
+});
+
+test("every documented vacuous reason is rejected", () => {
+    // Arrange — the stop-list is part of the module's exported contract.
+    const reasons = [
+        "",
+        "legitimate",
+        "intentional",
+        "intended",
+        "required",
+        "by design",
+        "deliberate",
+        "acceptable",
+        "known",
+        "fine",
+        "ok",
+        "okay",
+        "none",
+        "n/a",
+        "na",
+        "not applicable",
+        "tbd",
+        "todo",
+    ];
+
+    // Act
+    const vacuous = reasons.map((reason) => isVacuous(reason));
+
+    // Assert
+    assert.deepEqual(
+        vacuous,
+        reasons.map(() => true),
+    );
 });
 
 test("isVacuous rejects restatements and accepts a statement of control", () => {
