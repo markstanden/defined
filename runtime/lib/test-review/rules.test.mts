@@ -7187,3 +7187,90 @@ test("unawaited evidence quotes a final statement with no semicolon", () => {
     assert.equal(findings.length, 1);
     assert.match(findings[0]?.message ?? "", /rejects\.toThrow/u);
 });
+
+test("spaced Expected labels keep a row readable for clause coverage", () => {
+    // Arrange — one uncovered clause makes a lost row visible as silence.
+    const labels = ["Expected : true", "Expected\t: true", "Expected:  true"];
+    const contents = labels.map((label) =>
+        canaryCoverageClass({
+            rows: [
+                `        new MutationCase("control", ${label},`,
+                "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original))",
+            ],
+        }),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        propertyFindingsOf({
+            rule: "property-canary-clause-coverage",
+            path: "CustomerXmlPropertyTests.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        contents.map(() => 1),
+    );
+    assert.match(found[0]?.[0]?.message ?? "", /HasAName/u);
+});
+
+test("a missing-seed message names the test it belongs to", () => {
+    // Arrange — the seed rule reports inside a declaration.
+    const content = `import { test } from "node:test";
+test("works", () => {
+    fc.assert(fc.property(fc.integer(), (value) => value === value));
+});`;
+
+    // Act
+    const [finding] = reviewTestSources([
+        { path: "a.test.ts", content },
+    ]).filter((entry) => entry.rule === "unrouted-property-seed");
+
+    // Assert
+    assert.match(finding?.message ?? "", /in test "works"/u);
+});
+
+test("a literal-seed message names the test it belongs to", () => {
+    // Arrange — the seed branch, not the missing-seed branch.
+    const content = declaredBody(
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: 20261129 });",
+    );
+
+    // Act
+    const [finding] = findingsOf(content, "unrouted-property-seed");
+
+    // Assert
+    assert.match(finding?.message ?? "", /in test "case"/u);
+});
+
+test("a spaced Expected on mutant rows still reports the missing control", () => {
+    // Arrange — no control row, and the false verdicts are spaced from the colon.
+    const contents = [
+        [
+            '        new MutationCase("a mutant", Expected : false,',
+            "            () => HasAName(Original))",
+        ],
+        [
+            '        new MutationCase("a mutant", Expected\t: false,',
+            "            () => HasAName(Original))",
+        ],
+    ].map((rows) => canaryCoverageClass({ rows }));
+
+    // Act
+    const found = contents.map((content) =>
+        propertyFindingsOf({
+            rule: "property-canary-control-row",
+            path: "CustomerXmlPropertyTests.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        contents.map(() => 1),
+    );
+});
