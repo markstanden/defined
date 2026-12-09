@@ -6921,3 +6921,117 @@ test("MutationCase row parsing tolerates spacing and generics", () => {
     );
     assert.match(found[0]?.[0]?.message ?? "", /HasAName/u);
 });
+
+test("a control row with spaced Expected still counts", () => {
+    // Arrange — the control row spaces the label from its colon.
+    const content = canaryCoverageClass({
+        rows: [
+            '        new MutationCase("control: the real operation restores the customer", Expected : true,',
+            "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original)),",
+            '        new MutationCase("a mutant must be caught by the clause", Expected: false,',
+            "            () => HasAName(Original))",
+        ],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-control-row",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a control row with leading spaces before Expected still counts", () => {
+    // Arrange — the argument text carries the source indentation.
+    const content = canaryCoverageClass({
+        rows: [
+            '        new MutationCase("control: the real customer has a name",   Expected: true,',
+            "            () => HasAName(Original))",
+        ],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-control-row",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("C# clause declarations tolerate spacing variants", () => {
+    // Arrange — one spacing variant per boundary in the private static bool head.
+    const heads = [
+        "    private  static  bool RollsOver(",
+        "    private static   bool RollsOver(",
+        "    private static bool RollsOver (",
+    ];
+    const contents = heads.map((head) =>
+        [
+            "public sealed class CustomerXmlPropertyTests",
+            "{",
+            "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+            "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+            "    {",
+            "        // Act",
+            "        bool restored = RollsOver(CustomerXml.Render, CustomerXml.Parse, original);",
+            "",
+            "        // Assert",
+            "        restored.ShouldBeTrue();",
+            "    }",
+            "",
+            head,
+            "        Func<Customer, string> render,",
+            "        Func<string, Customer> parse,",
+            "        Customer original) =>",
+            "        parse(render(original)) == original;",
+            "}",
+        ].join("\n"),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        propertyFindingsOf({
+            rule: "property-clause-name",
+            path: "CustomerXmlPropertyTests.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        contents.map(() => 1),
+    );
+});
+
+test("replay constants tolerate spacing variants", () => {
+    // Arrange — one declaration spacing per boundary in the constant regex.
+    const declarations = [
+        'private  const  string  Pin = "20261126,100";',
+        'private   static   readonly   string   Pin = "20261126,100";',
+        'private const string Pin="20261126,100";',
+    ];
+    const contents = declarations.map((declaration) =>
+        replayFromConstant({ declaration, assignment: "Pin" }),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        propertySeedFindingsOf({
+            path: "ProjectPropertyAttribute.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["unrouted-property-seed"]),
+    );
+});
