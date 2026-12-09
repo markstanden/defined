@@ -3,9 +3,12 @@
 // Run: node --test runtime/lib/coverage.test.mts
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 
-import { formatPercent } from "./coverage.mts";
+import { formatPercent, runScopedCommand } from "./coverage.mts";
+import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
+
+afterEach(cleanupTempDirs);
 
 // Why use assertion-in-loop here: the rows are one behaviour — a round ratio
 // keeps one decimal — and the row's ratio rides the assertion message, so a
@@ -70,4 +73,31 @@ test("formatPercent treats a zero denominator as zero percent", () => {
 
     // Assert
     assert.equal(shown, "0.0");
+});
+
+test("runScopedCommand names an empty failure as possibly consumed output", async () => {
+    // Arrange
+    const root = await makeTempDir("coverage-empty-");
+    const runner = (async () => ({
+        status: 1,
+        stdout: "",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "coverage",
+        runner,
+        repoWritable: true,
+    });
+
+    // Assert
+    assert.match(outcome.failure ?? "", /no diagnostics captured/u);
 });

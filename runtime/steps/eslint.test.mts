@@ -1686,3 +1686,148 @@ test("cached and uncached eslint runs agree on the verdict", async () => {
     assert.equal(cached.status, uncached.status);
     assert.deepEqual(cached.errors, uncached.errors);
 });
+
+test("a repo config check command asks for JSON and quiet ignores", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-repo-json-");
+    await writeTree(root, {
+        "eslint.config.mjs": "export default [];\n",
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, mode: "no-fix" },
+        trackedFiles: ["eslint.config.mjs", "src/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    const command = calls[0]!.args[1]!;
+    assert.match(command, /'--format' 'json'/u);
+    assert.match(command, /'--no-warn-ignored'/u);
+    assert.doesNotMatch(command, /--fix/u);
+});
+
+test("findings default missing message fields and ignore warnings", async () => {
+    // Arrange — an error message with no optional fields, and a warning.
+    const root = await makeTempDir("quality-eslint-defaults-");
+    await writeTree(root, { "a.ts": "export const a = 1;\n" });
+    const cacheDir = await makeTempDir("quality-eslint-defaults-cache-");
+    const runner = (async (options: { cwd?: string }) => ({
+        status: 1,
+        stdout: JSON.stringify([
+            {
+                filePath: join(options.cwd ?? "", "a.ts"),
+                messages: [
+                    { severity: 2, message: "boom" },
+                    { severity: 1, ruleId: "warn/only", message: "warning" },
+                ],
+            },
+        ]),
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root }, cacheDir },
+        trackedFiles: ["a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "a.ts",
+            line: 0,
+            column: 0,
+            rule: "parse error",
+            message: "boom",
+        },
+    ]);
+});
+
+test("a config crash detail prefers the error line over the stack", async () => {
+    // Arrange — status 2 with an error line buried in a stack.
+    const root = await makeTempDir("quality-eslint-error-line-");
+    await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
+    const scratch = { dir: null };
+    const stderr = [
+        "    at loadConfig (eslint.config.mjs:1:1)",
+        "TypeError: Cannot read properties of undefined",
+        "    at moreStack (eslint.config.mjs:2:2)",
+    ].join("\n");
+    const runner = crashRunner({ status: 2, stderr });
+    try {
+        // Act
+        const result = await runEslintStep({
+            ctx: { ...baseCtx, repoRoot: root, scratch },
+            trackedFiles: ["src/a.ts"],
+            runner,
+        });
+
+        // Assert
+        assert.match(result.notice ?? "", /TypeError/u);
+        assert.doesNotMatch(result.notice ?? "", /moreStack/u);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("an exit at the signal floor is a crash, not a config error", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-signal-floor-");
+    await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
+    const scratch = { dir: null };
+    const runner = crashRunner({ status: 128, stderr: "died" });
+    try {
+        // Act
+        const result = await runEslintStep({
+            ctx: { ...baseCtx, repoRoot: root, scratch },
+            trackedFiles: ["src/a.ts"],
+            runner,
+        });
+
+        // Assert
+        assert.match(result.notice ?? "", /crashed/u);
+        assert.doesNotMatch(result.notice ?? "", /config\/parse error/u);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("a crash anchors a heap line that sits outside the bounded tail", async () => {
+    // Arrange — the heap marker is followed by more than the tail budget.
+    const root = await makeTempDir("quality-eslint-heap-anchor-");
+    await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
+    const scratch = { dir: null };
+    const stderr = [
+        "FATAL ERROR: Reached heap limit Allocation failed",
+        ...Array.from(
+            { length: 400 },
+            (_value, index) => `stack line ${index}`,
+        ),
+    ].join("\n");
+    const runner = crashRunner({ status: null, signal: "SIGKILL", stderr });
+    try {
+        // Act
+        const result = await runEslintStep({
+            ctx: { ...baseCtx, repoRoot: root, scratch },
+            trackedFiles: ["src/a.ts"],
+            runner,
+        });
+
+        // Assert
+        assert.match(result.notice ?? "", /Reached heap limit/u);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});

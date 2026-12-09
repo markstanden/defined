@@ -561,3 +561,154 @@ test("explainTopic_purityOwner_isConsumerWhenDeclaredAndNotApplicableOtherwise",
     assert.equal(undeclaredExplanation.owner.side, "n/a");
     assert.equal(declaredExplanation.owner.side, "consumer");
 });
+
+test("explainTopic_ownershipBranches_matchTheConfig", async () => {
+    // Arrange — one config per branch and the owner it must produce.
+    const cases = [
+        [
+            "naming",
+            { version: "", naming: { command: "n" } },
+            { side: "mixed", detail: ".defined.json naming.command" },
+        ],
+        [
+            "node-checks",
+            { version: "" },
+            {
+                side: "n/a",
+                detail: "skips unless .defined.json declares node checks",
+            },
+        ],
+        [
+            "node-checks",
+            { version: "", node: {} },
+            { side: "consumer", detail: ".defined.json node" },
+        ],
+        [
+            "node",
+            { version: "" },
+            { side: "house", detail: "runtime/config/prettier.config.mjs" },
+        ],
+        [
+            "node-coverage",
+            { version: "" },
+            {
+                side: "n/a",
+                detail: "skips unless .defined.json declares coverage.node",
+            },
+        ],
+        [
+            "node-coverage",
+            { version: "", coverage: { node: { command: "c" } } },
+            { side: "consumer", detail: ".defined.json coverage.node" },
+        ],
+        [
+            "dotnet",
+            { version: "", dotnet: { disable: true } },
+            { side: "consumer", detail: ".defined.json dotnet.disable" },
+        ],
+        [
+            "dotnet",
+            { version: "", dotnet: { workspaces: ["a"] } },
+            { side: "consumer", detail: ".defined.json dotnet.workspaces" },
+        ],
+        [
+            "dotnet",
+            { version: "" },
+            { side: "house", detail: "auto-detected .NET projects" },
+        ],
+        [
+            "tofu",
+            { version: "" },
+            {
+                side: "n/a",
+                detail: "skips unless tracked .tf modules are present",
+            },
+        ],
+        [
+            "tofu",
+            { version: "", tofu: {} },
+            { side: "consumer", detail: ".defined.json tofu" },
+        ],
+        [
+            "bootstrap",
+            { version: "" },
+            {
+                side: "n/a",
+                detail: "installs nothing unless .defined.json seed names it",
+            },
+        ],
+    ];
+
+    // Act
+    const owners = await Promise.all(
+        cases.map(([topic, config]) =>
+            explainTopic({
+                topic: String(topic),
+                repoRoot: "/repo",
+                deps: fakeDeps({ config: config as DefinedConfig }),
+            }).then((explanation) => explanation.owner),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        owners,
+        cases.map(([, , owner]) => owner),
+    );
+});
+
+test("explainTopic_prefixAndNamedRules_routeToTheirDocs", async () => {
+    // Arrange
+    const topics = [
+        "regexp/no-super-linear-backtracking",
+        "jsdoc/require-param",
+        "@typescript-eslint/naming-convention",
+        "comments",
+        "quoted-strings",
+    ];
+
+    // Act
+    const docs = await Promise.all(
+        topics.map((topic) =>
+            explainTopic({
+                topic,
+                repoRoot: "/repo",
+                deps: fakeDeps(),
+            }).then((explanation) => explanation.doc),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(docs, [
+        "standards/node-eslint.md",
+        "standards/node-eslint.md",
+        "standards/naming/typescript.md",
+        "standards/yaml.md",
+        "standards/yaml.md",
+    ]);
+});
+
+test("explainTopic_trims the topic before resolving", async () => {
+    // Act
+    const explanation = await explainTopic({
+        topic: "  shell  ",
+        repoRoot: "/repo",
+        deps: fakeDeps(),
+    });
+
+    // Assert
+    assert.equal(explanation.topic, "shell");
+    assert.equal(explanation.kind, "step");
+});
+
+test("explainTopic_unknownMessage names the known steps and rule families", async () => {
+    // Act & Assert
+    await assert.rejects(
+        explainTopic({ topic: "nope", repoRoot: "/repo", deps: fakeDeps() }),
+        (error: Error) =>
+            error.message.includes("known steps: naming, node-deps") &&
+            error.message.includes("house/cognitive-complexity") &&
+            error.message.includes("defined/cqs-targets") &&
+            error.message.includes("test-review rule ids"),
+    );
+});

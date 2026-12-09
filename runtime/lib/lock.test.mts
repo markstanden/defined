@@ -8,7 +8,12 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
-import { acquireLock, LOCK_FILE, type LockInfo } from "./lock.mts";
+import {
+    acquireLock,
+    LOCK_FILE,
+    type AcquireLockResult,
+    type LockInfo,
+} from "./lock.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -132,6 +137,193 @@ test("the holder refreshes the lock mtime so a live run is not reclaimed", async
     } finally {
         result.handle.release();
     }
+});
+
+test("non-object JSON lock bodies are reclaimed", async () => {
+    // Arrange
+    const bodies = ["null", "[]", '"text"', "42"];
+    const results: AcquireLockResult[] = [];
+
+    for (const body of bodies) {
+        // Arrange — a lock file whose JSON is valid but not an identity object.
+        const dir = await makeTempDir("defined-lock-");
+        writeFileSync(join(dir, LOCK_FILE), body);
+
+        // Act
+        results.push(acquireLock({ gitDir: dir, info: info(), repoRoot: dir }));
+    }
+
+    // Assert
+    assert.deepEqual(
+        results.map((result) => result.kind),
+        bodies.map(() => "acquired"),
+    );
+    for (const result of results) {
+        if (result.kind === "acquired") {
+            result.handle.release();
+        }
+    }
+});
+
+test("a lock with a missing or mistyped identity field is reclaimed", async () => {
+    // Arrange — one malformed body per identity field.
+    const valid = info("2026-01-01T00:00:00.000Z");
+    const bodies = [
+        { ...valid, pid: "4321" },
+        { ...valid, startedAt: 1 },
+        { ...valid, checkout: null },
+        { ...valid, command: undefined },
+    ];
+    const results: AcquireLockResult[] = [];
+
+    for (const body of bodies) {
+        // Arrange
+        const dir = await makeTempDir("defined-lock-");
+        writeFileSync(join(dir, LOCK_FILE), JSON.stringify(body));
+
+        // Act
+        results.push(acquireLock({ gitDir: dir, info: info(), repoRoot: dir }));
+    }
+
+    // Assert
+    assert.deepEqual(
+        results.map((result) => result.kind),
+        bodies.map(() => "acquired"),
+    );
+    for (const result of results) {
+        if (result.kind === "acquired") {
+            result.handle.release();
+        }
+    }
+});
+
+test("a non-collision create error propagates instead of retrying", async () => {
+    // Arrange — a git dir that does not exist, so the exclusive create fails
+    // with ENOENT rather than EEXIST.
+    const dir = await makeTempDir("defined-lock-");
+
+    // Act & Assert
+    assert.throws(
+        () =>
+            acquireLock({
+                gitDir: join(dir, "missing"),
+                info: info(),
+                repoRoot: dir,
+            }),
+        { code: "ENOENT" },
+    );
+});
+
+test("a lock exactly at the stale boundary is still live", async (t) => {
+    // Arrange — a valid lock last touched at the epoch, with the clock frozen
+    // at exactly the stale window.
+    const dir = await makeTempDir("defined-lock-");
+    const path = join(dir, LOCK_FILE);
+    writeFileSync(path, JSON.stringify(info("1970-01-01T00:00:00.000Z")));
+    utimesSync(path, new Date(0), new Date(0));
+    t.mock.timers.enable({ apis: ["Date"], now: 5000 });
+
+    try {
+        // Act
+        const result = acquireLock({
+            gitDir: dir,
+            info: info(),
+            repoRoot: dir,
+            staleMs: 5000,
+        });
+
+        // Assert
+        assert.equal(result.kind, "busy");
+    } finally {
+        t.mock.timers.reset();
+    }
+});
+
+test("busy reports no newer files when the holder's startedAt is malformed", async () => {
+    // Arrange — a live holder whose startedAt is a string but not a date.
+    const dir = await makeTempDir("defined-lock-");
+    const held = acquireLock({
+        gitDir: dir,
+        info: info("not-a-date"),
+        repoRoot: dir,
+    });
+    assert.equal(held.kind, "acquired");
+    if (held.kind !== "acquired") {
+        return;
+    }
+    try {
+        writeFileSync(join(dir, "fresh.ts"), "fresh");
+
+        // Act
+        const busyResult = acquireLock({
+            gitDir: dir,
+            info: info(),
+            repoRoot: dir,
+            files: ["fresh.ts"],
+        });
+
+        // Assert
+        assert.equal(busyResult.kind, "busy");
+        if (busyResult.kind !== "busy") {
+            return;
+        }
+        assert.deepEqual(busyResult.newerThanRun, []);
+    } finally {
+        held.handle.release();
+    }
+});
+
+test("a file edited exactly when the run started is not reported newer", async () => {
+    // Arrange — a live holder started at epoch second 5.
+    const dir = await makeTempDir("defined-lock-");
+    const held = acquireLock({
+        gitDir: dir,
+        info: info("1970-01-01T00:00:05.000Z"),
+        repoRoot: dir,
+    });
+    assert.equal(held.kind, "acquired");
+    if (held.kind !== "acquired") {
+        return;
+    }
+    try {
+        writeFileSync(join(dir, "exact.ts"), "exact");
+        utimesSync(join(dir, "exact.ts"), new Date(5000), new Date(5000));
+
+        // Act
+        const busyResult = acquireLock({
+            gitDir: dir,
+            info: info(),
+            repoRoot: dir,
+            files: ["exact.ts"],
+        });
+
+        // Assert
+        assert.equal(busyResult.kind, "busy");
+        if (busyResult.kind !== "busy") {
+            return;
+        }
+        assert.deepEqual(busyResult.newerThanRun, []);
+    } finally {
+        held.handle.release();
+    }
+});
+
+test("release is idempotent", async () => {
+    // Arrange
+    const dir = await makeTempDir("defined-lock-");
+    const result = acquireLock({ gitDir: dir, info: info(), repoRoot: dir });
+    assert.equal(result.kind, "acquired");
+    if (result.kind !== "acquired") {
+        return;
+    }
+
+    // Act
+    for (let call = 0; call < 2; call += 1) {
+        result.handle.release();
+    }
+
+    // Assert
+    assert.equal(existsSync(join(dir, LOCK_FILE)), false);
 });
 
 // Why use ambient-clock here: the test models a run that started ten seconds ago, so the current time is the reference under test

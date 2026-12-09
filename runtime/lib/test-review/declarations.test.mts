@@ -434,6 +434,7 @@ test("scanTestDeclarations flags an empty array table as a missing data source",
 
     // Assert
     assert.equal(declaration?.dataSourceMissing, true);
+    assert.equal(declaration?.dataRowCount, 0);
 });
 
 test("scanTestDeclarations reads a block-commented empty table as empty", () => {
@@ -950,4 +951,466 @@ test("scanTestDeclarations skips an unterminated title literal", () => {
 
     // Assert
     assert.deepEqual(declarations, []);
+});
+
+test("scanTestDeclarations reads a dotted identifier title", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const titles = { name: "works" };
+test(titles.name, () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "titles.name");
+});
+
+test("scanTestDeclarations reads an identifier title containing $", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const view = { $title: "works" };
+test(view.$title, () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "view.$title");
+});
+
+test("scanTestDeclarations reads an await title as computed", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}test(await title(), () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "await title()");
+});
+
+test("scanTestDeclarations leaves an empty arrow expression without a body", () => {
+    // Arrange — the arrow's expression is empty, so there is no body span.
+    const content = `${NODE_IMPORT}test("works", () => , 500);`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.body, null);
+});
+
+test("scanTestDeclarations flags a spaced empty array table", () => {
+    // Arrange
+    const content = `import { it } from "vitest";
+it.each( [ ] )("checks %s", (value) => {
+    value;
+});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+    assert.equal(declaration?.dataRowCount, 0);
+});
+
+test("scanTestDeclarations leaves a computed loop iterable with a bracket unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for (const value of cases[0]) {
+    it("checks", () => {
+        assert.ok(value);
+    });
+}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.notEqual(declaration, undefined);
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations leaves a loop with an unbraced body unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for (const value of [1, 2]) if (enabled) {
+    it("checks", () => {
+        assert.ok(value);
+    });
+}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.notEqual(declaration, undefined);
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations does not mark a property from a bare fc.property", () => {
+    // Arrange — a property expression outside an fc.assert call is not a law.
+    const content = `${NODE_IMPORT}test("works", () => {
+    fc.assert(true);
+    prepare(fc.property());
+});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.property, undefined);
+});
+
+test("scanTestDeclarations reads a table separated by tabs", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each(\t[1, 2]\t)("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 2);
+});
+
+test("scanTestDeclarations stops an arrow body at a trailing argument", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}test("works", () => value, 500);`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.body, "value");
+});
+
+test("scanTestDeclarations reads a table with a trailing as const", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([1, 2] as const)("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 2);
+});
+
+test("scanTestDeclarations leaves a table with a junk tail unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([1, 2] junk)("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations counts nested rows as top-level rows", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([[1, 2], [3, 4]])("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 2);
+});
+
+test("scanTestDeclarations ignores a trailing comma before spaces", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([1, 2, ])("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 2);
+});
+
+test("scanTestDeclarations reads a loop written without a space after for", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for(const value of [1, 2]) {
+    it("checks", () => {});
+}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 2);
+});
+
+test("scanTestDeclarations reads a loop with extra whitespace after of", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for (const value of  [1, 2]) {
+    it("checks", () => {});
+}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 2);
+    assert.equal(declaration?.dataRowLine, 2);
+});
+
+test("scanTestDeclarations reads a loop over an as-const array", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for (const value of [1, 2] as const) {
+    it("checks", () => {});
+}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 2);
+});
+
+test("scanTestDeclarations leaves a loop with a junk header tail unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for (const value of [1, 2] junk) {
+    it("checks", () => {});
+}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("an each table does not claim the enclosing loop line", () => {
+    // Arrange — the table supplies rows, so the loop line is not the row line.
+    const content = `${NODE_IMPORT}for (const value of [1, 2]) {
+    it.each([1, 2, 3])("checks", () => {});
+}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 3);
+    assert.equal("dataRowLine" in (declaration ?? {}), false);
+});
+
+test("a declaration without rows carries no data row field", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal("dataRowCount" in (declaration ?? {}), false);
+});
+
+test("scanTestDeclarations ignores test-like text in comments and strings", () => {
+    // Arrange
+    const contents = [
+        `${NODE_IMPORT}// it("fake", () => {});
+it("real", () => {});`,
+        `${NODE_IMPORT}const source = 'it("fake", () => {})';
+it("real", () => {});`,
+    ];
+
+    // Act
+    const names = contents.map((content) =>
+        scanTestDeclarations({ path: "a.test.ts", content }).map(
+            (declaration) => declaration.name,
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(names, [["real"], ["real"]]);
+});
+
+test("scanTestDeclarations reads a spaced fc.property call", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}test("law", () => {
+    fc.assert(fc.property (value => value === value));
+});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.property, true);
+});
+
+test("an arrow body beyond the scan window falls back to a brace body", () => {
+    // Arrange — a long comment sits between the head and the arrow.
+    const padding = `/* ${"a".repeat(520)} */`;
+    const content = `${NODE_IMPORT}it("checks", ${padding} () => 42);`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.body, null);
+});
+
+test("an arrow body is read when the declaration starts late in the file", () => {
+    // Arrange — a long prefix pushes the declaration past the window midpoint.
+    const prefix = `// ${"a".repeat(600)}\n`;
+    const content = `${NODE_IMPORT}${prefix}it("checks", () => 42);`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.body, "42");
+});
+
+test("scanTestDeclarations counts object rows by top-level commas", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([{ a: 1 }, { b: 2 }])("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 2);
+});
+
+test("scanTestDeclarations leaves a table with text after as const unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([1, 2] as const junk)("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations captures a brace body with its closing brace", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}test("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.body, "{}");
+});
+
+test("scanTestDeclarations collapses a computed title to one line", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}test("a" +
+   "b", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, '"a" + "b"');
+});
+
+test("scanTestDeclarations reads a backtick title", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}test(\`quoted\`, () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "quoted");
+});
+
+test("an arrow body keeps a nested call's commas", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}test("checks", () => fn(a, b), 500);`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.body, "fn(a, b)");
 });

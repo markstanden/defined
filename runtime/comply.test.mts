@@ -16,6 +16,7 @@ import {
     DEFAULT_CONCURRENCY,
     printUsage,
     resolveConcurrency,
+    reviewFilesInput,
     runExplain,
     runGate,
     runPass,
@@ -24,6 +25,7 @@ import {
     selectReviewFiles,
     settleExit,
     STEP_IDS,
+    STEP_PLAN,
     WHOLE_REPO_STEP_IDS,
 } from "./comply.mts";
 import { STEP_IDS as EXPLAIN_STEP_IDS } from "./lib/explain.mts";
@@ -1761,4 +1763,311 @@ test("settleExit records the status without ending the process", () => {
     } finally {
         process.exitCode = previous;
     }
+});
+
+test("runPass_noFix_runsDependentsOfASkippedPrerequisite", async () => {
+    // Arrange — a clean skip lets the dependent proceed.
+    let dependentRan = false;
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        steps: [
+            {
+                id: "node-deps",
+                run: async () =>
+                    ({
+                        status: "skip",
+                        notice: "nothing to restore",
+                    }) as StepResult,
+            },
+            {
+                id: "node",
+                needs: ["node-deps"],
+                run: async () => {
+                    dependentRan = true;
+                    return passed({});
+                },
+            },
+        ],
+    });
+
+    // Assert
+    assert.equal(results.get("node-deps")?.status, "skip");
+    assert.equal(results.get("node")?.status, "pass");
+    assert.equal(dependentRan, true, "a skip is a clean prerequisite");
+});
+
+test("runSmoke names the trimmed git version in its notice", async () => {
+    // Arrange — the probe prints its version with surrounding whitespace.
+    const runner = (async () => ({
+        status: 0,
+        stdout: "  git version 2.42.0  \n",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    const result = await runSmoke({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        checkFiles: [],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(result.notice, "container exec ok (git version 2.42.0)");
+});
+
+test("runPass omits reviewFiles when the selection is undefined", async () => {
+    // Arrange — capture the step input object the pass builds.
+    const seen: unknown[] = [];
+    const step = {
+        id: "a",
+        run: async (input: unknown) => {
+            seen.push(input);
+            return passed({});
+        },
+    };
+
+    // Act
+    await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        reviewFiles: undefined,
+        steps: [step],
+    });
+
+    // Assert
+    assert.equal(
+        "reviewFiles" in (seen[0] as Record<string, unknown>),
+        false,
+        "an undefined selection must not be carried as a key",
+    );
+});
+
+test("runPass carries reviewFiles when the selection is defined", async () => {
+    // Arrange
+    const seen: unknown[] = [];
+    const step = {
+        id: "a",
+        run: async (input: unknown) => {
+            seen.push(input);
+            return passed({});
+        },
+    };
+
+    // Act
+    await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        reviewFiles: ["a.ts"],
+        steps: [step],
+    });
+
+    // Assert
+    assert.deepEqual(
+        (seen[0] as { reviewFiles?: readonly string[] }).reviewFiles,
+        ["a.ts"],
+    );
+});
+
+test("reviewFilesInput spreads nothing for an undefined selection", () => {
+    // Act
+    const input = reviewFilesInput(undefined);
+
+    // Assert
+    assert.deepEqual(input, {});
+    assert.equal("reviewFiles" in input, false);
+});
+
+test("reviewFilesInput spreads a defined selection", () => {
+    // Act
+    const input = reviewFilesInput(["a.ts"]);
+
+    // Assert
+    assert.deepEqual(input, { reviewFiles: ["a.ts"] });
+});
+
+test("runGate comply calls setup with the repo root", async () => {
+    // Arrange — capture the setup options.
+    let seen: unknown;
+
+    // Act
+    await runGate({
+        verb: "comply",
+        repoRoot: "/repo",
+        files: [],
+        deps: {
+            runSetupFn: async (options) => {
+                seen = options;
+            },
+            runPassFn: async () => allGreen(),
+            checkSetupFn: async () => cleanSetup(),
+            trackedFilesFn: async () => [],
+            printFn: () => {},
+            exitFn: () => {},
+        },
+    });
+
+    // Assert
+    assert.deepEqual(seen, { startDir: "/repo" });
+});
+
+test("runPass_fix_stopsBeforeAStartedStepWhenAlreadyAborted", async () => {
+    // Arrange — a pre-aborted signal and a step that would record a run.
+    let ran = false;
+    const controller = new AbortController();
+    controller.abort();
+
+    // Act
+    const results = await runPass({
+        mode: "fix",
+        repoRoot: "/repo",
+        files: [],
+        signal: controller.signal,
+        steps: [
+            {
+                id: "first",
+                run: async () => {
+                    ran = true;
+                    return passed({});
+                },
+            },
+        ],
+    });
+
+    // Assert
+    assert.equal(ran, false, "an aborted repair runs no step");
+    assert.equal(results.get("first")?.status, "error");
+});
+
+test("runGate comply timings name the setup phase", async () => {
+    // Arrange
+    const notified: string[] = [];
+
+    // Act
+    await runGate({
+        verb: "comply",
+        repoRoot: "/repo",
+        files: [],
+        timings: true,
+        deps: {
+            runSetupFn: async () => {},
+            checkSetupFn: async () => cleanSetup(),
+            runPassFn: async () => allGreen(),
+            trackedFilesFn: async () => [],
+            printFn: () => {},
+            notifyFn: (line) => notified.push(line),
+            exitFn: () => {},
+        },
+    });
+
+    // Assert
+    assert.ok(
+        notified.some((line) => /^defined: timing setup \d+ms$/u.test(line)),
+        "the timings sink names the setup phase",
+    );
+});
+
+test("the step plan declares its prerequisites and resources", () => {
+    // Arrange — the dependency shape the scheduler and report rely on.
+    const byId = new Map(STEP_PLAN.map((entry) => [entry.id, entry]));
+    const consumerSteps = [
+        "naming",
+        "node-checks",
+        "node-coverage",
+        "dotnet",
+        "dotnet-coverage",
+        "tofu",
+    ];
+
+    // Act
+    const observed = {
+        ids: STEP_PLAN.map((entry) => entry.id),
+        scoped: STEP_PLAN.filter((entry) => entry.scoped).map(
+            (entry) => entry.id,
+        ),
+        needs: [
+            "node",
+            "eslint",
+            "node-checks",
+            "typecheck",
+            "node-coverage",
+        ].map((id) => byId.get(id)?.needs),
+        dotnetNeeds: byId.get("dotnet-coverage")?.needs,
+        uses: consumerSteps.map((id) => byId.get(id)?.uses),
+        independentUses: ["purity", "shell", "yaml", "smoke"].map(
+            (id) => byId.get(id)?.uses,
+        ),
+    };
+
+    // Assert
+    assert.deepEqual(observed.ids, STEP_IDS);
+    assert.deepEqual([...observed.scoped].sort(), [...SCOPED_STEP_IDS].sort());
+    assert.deepEqual(observed.needs, Array(5).fill(["node-deps"]));
+    assert.deepEqual(observed.dotnetNeeds, ["dotnet"]);
+    assert.deepEqual(
+        observed.uses,
+        consumerSteps.map(() => [CONSUMER_RESOURCE]),
+    );
+    assert.deepEqual(
+        observed.independentUses,
+        observed.independentUses.map(() => []),
+    );
+});
+
+test("cancellableRunner returns the runner unchanged without a signal", () => {
+    // Arrange
+    const runner = (async () => ({
+        status: 0,
+        stdout: "",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    const wrapped = cancellableRunner({ runner });
+
+    // Assert
+    assert.equal(wrapped, runner, "no signal means no wrapper");
+});
+
+test("a scheduled pass cancelled before start names each pending step", async () => {
+    // Arrange
+    const controller = new AbortController();
+    controller.abort();
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        signal: controller.signal,
+        steps: [
+            {
+                id: "first",
+                run: async () => passed({}),
+            },
+        ],
+    });
+
+    // Assert
+    assert.equal(results.get("first")?.status, "error");
+    assert.match(
+        results.get("first")?.notice ?? "",
+        /first: cancelled before start/u,
+    );
 });

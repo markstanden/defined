@@ -944,6 +944,24 @@ test("reports a catch that only logs", () => {
     );
 });
 
+test("quotes a catch header without its opening brace", () => {
+    // Arrange
+    const content =
+        `${NODE_IMPORT}it("works", () => {\n` +
+        "    expect(sut.ready).toBe(true);\n" +
+        "    try {\n" +
+        "        sut.run();\n" +
+        "    } catch (error) {\n" +
+        "    }\n" +
+        "});";
+
+    // Act
+    const [finding] = reviewTestSources([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.match(finding?.message ?? "", /"catch \(error\)"/u);
+});
+
 test("does not treat a promise catch callback as a catch block", () => {
     // Arrange
     const contents = [
@@ -1569,6 +1587,8 @@ test("requires Arrange when a statement precedes the first label", () => {
             [
                 "    const total = add(1, 2);",
                 "    // Act",
+                "    total;",
+                "    // Assert",
                 "    assert.equal(total, 3);",
             ].join("\n"),
         ),
@@ -1580,8 +1600,36 @@ test("requires Arrange when a statement precedes the first label", () => {
     );
 
     // Assert
-    assert.match(finding?.message ?? "", /found: act\b/u);
-    assert.match(finding?.message ?? "", /Act and Assert must be labelled/u);
+    assert.match(finding?.message ?? "", /found: act, assert\b/u);
+    assert.match(finding?.message ?? "", /Arrange only when statements/u);
+});
+
+test("a line with no statement before the first label needs no Arrange", () => {
+    // Arrange
+    const sources = ["", "    "].map((blank) => ({
+        path: "a.test.ts",
+        content: declaredBody(
+            [
+                blank,
+                "    // Act",
+                "    const total = add(1, 2);",
+                "",
+                "    // Assert",
+                "    assert.equal(total, 3);",
+            ].join("\n"),
+        ),
+    }));
+
+    // Act
+    const found = sources.map((source) =>
+        structureRulesOf(reviewAll([source])),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        sources.map(() => []),
+    );
 });
 
 test("does not accept Given / When / Then as a substitute", () => {
@@ -1950,7 +1998,7 @@ test("reports an assertion inside a forEach callback", () => {
     const [finding] = findingsOf(content, "assertion-in-loop");
 
     // Assert
-    assert.match(finding?.message ?? "", /items\.forEach\(/u);
+    assert.match(finding?.message ?? "", /"items\.forEach\(/u);
 });
 
 test("stays silent when a loop holds no assertion", () => {
@@ -2579,6 +2627,24 @@ test("stays silent for a named fast-check generator", () => {
         found,
         contents.map(() => []),
     );
+});
+
+test("stays silent for a fast-check property built outside an assertion", () => {
+    // Arrange
+    const content =
+        `${NODE_IMPORT}it("works", () => {\n` +
+        "    const law = fc.property(fc.integer(), (value) => value === value);\n" +
+        "    expect(law).toBeDefined();\n" +
+        "});";
+
+    // Act
+    const findings = unnamedGeneratorFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
 });
 
 test("the inline-generator finding names the generator", () => {
@@ -3746,6 +3812,151 @@ test("a why-note suppresses the missing canary", () => {
     assert.deepEqual(findings, []);
 });
 
+test("an expected key tolerates space before the colon", () => {
+    // Arrange — no const matrix, so only the inline scanner can read it.
+    const rows = ["expected:true", "expected :true"];
+    const contents = rows.map((row) =>
+        nodeSource(
+            fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+            fastCheckCanary({
+                matrix: "",
+                body: `    judge([{ because: "control", ${row}, verdict: true }]);`,
+            }),
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) => canaryShapeFindingsOf(content));
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a module-scope matrix tolerates spacing variants", () => {
+    // Arrange
+    const matrices = [
+        [
+            "const MUTATIONS: readonly MutationCase[] = [",
+            '    { because: "control", expected: true, judge: () => true },',
+            "];",
+        ],
+        [
+            "const  MUTATIONS=[",
+            '    { because: "control", expected: true, judge: () => true },',
+            "];",
+        ],
+    ].map((matrix) => matrix.join("\n"));
+    const contents = matrices.map((matrix) =>
+        nodeSource(
+            fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+            fastCheckCanary({ matrix }),
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) => canaryShapeFindingsOf(content));
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("reports nothing for a compliant C# property class", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    private static bool ComposesToIdentity(Customer original)",
+        "    {",
+        "        Customer reparsed = CustomerXml.Parse(CustomerXml.Render(original));",
+        "        return reparsed.Name == original.Name;",
+        "    }",
+        "",
+        "    [Theory]",
+        '    [InlineData("control", true)]',
+        "    public void RenderThenParse_WhenTheImplementationIsMutated_IsFalsified(string because, bool expected)",
+        "    {",
+        "        // Act",
+        "        bool restored = ComposesToIdentity(Original);",
+        "",
+        "        // Assert",
+        "        restored.ShouldBe(expected);",
+        "    }",
+        "",
+        "    /// <summary>Round-tripping any rendered customer restores its name.</summary>",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "        // Act",
+        "        bool restored = ComposesToIdentity(original);",
+        "",
+        "        // Assert",
+        "        restored.ShouldBeTrue();",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "CustomerXmlPropertyTests.cs", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports nothing for a fully compliant property file", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'import fc from "fast-check";',
+        "",
+        "const MUTATIONS = [",
+        '    { because: "control", expected: true, judge: () => true },',
+        '    { because: "mutant", expected: false, judge: () => false },',
+        "];",
+        "",
+        "/** The law: round-tripping any source value holds. */",
+        'test("subject_ForAnyValue_HoldsTheLaw", () => {',
+        "    // Act & Assert",
+        "    fc.assert(fc.property(sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+        "",
+        "/** The canary: the law fails against a broken implementation. */",
+        'test("subject_WhenTheImplementationIsMutated_IsFalsified", () => {',
+        "    // Act",
+        "    const failed = MUTATIONS.filter(",
+        "        ({ expected, judge }) => judge() !== expected,",
+        "    ).map(({ because }) => because);",
+        "",
+        "    // Assert",
+        "    assert.deepEqual(failed, []);",
+        "});",
+        "",
+        "/** Sampling: the generator reaches its documented edges. */",
+        'test("subject_WhenSampled_ReachesTheDomainEdges", () => {',
+        "    // Act",
+        "    const samples = fc.sample(sourceArbitrary, { seed: PROPERTY_SEED, numRuns: 10 });",
+        "",
+        "    // Assert",
+        "    assert.ok(samples.length > 0);",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([
+        { path: "subject.property.test.mts", content },
+    ]);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("reports a TypeScript canary with no mutation matrix", () => {
     // Arrange
     const content = nodeSource(
@@ -3811,6 +4022,25 @@ test("reports a TypeScript canary matrix with no control row", () => {
     // Assert
     assert.equal(findings.length, 1);
     assert.match(findings[0]?.message ?? "", /control row/u);
+    assert.match(findings[0]?.message ?? "", /matrix "MUTATIONS"/u);
+});
+
+test("an inline canary matrix with no control row is named inline", () => {
+    // Arrange
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary({
+            matrix: "",
+            body: '    judge([{ because: "mutant", expected: false, verdict: false }]);',
+        }),
+    );
+
+    // Act
+    const findings = controlRowFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /matrix "inline"/u);
 });
 
 test("a TypeScript canary matrix with a control row is silent", () => {
@@ -4408,6 +4638,58 @@ test("reports a frozen C# replay literal at its line", () => {
     assert.match(findings[0]?.message ?? "", /frozen FsCheck replay/u);
     assert.match(findings[0]?.message ?? "", /20261126,99/u);
     assert.match(findings[0]?.message ?? "", /per-class ledger/u);
+});
+
+test("reads an escaped quote inside a replay literal", () => {
+    // Arrange
+    const path = "MathTests.cs";
+    const content = replayAttribute(String.raw`"20261126,9\"9"`);
+
+    // Act
+    const findings = propertySeedFindingsOf({ path, content });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.ok((findings[0]?.message ?? "").includes(String.raw`20261126,9\"9`));
+});
+
+test("stays silent for a replay literal that never closes on its line", () => {
+    // Arrange — the value runs to a newline, so it is not a readable literal.
+    const content = [
+        "public class MathTests",
+        "{",
+        '    [Property(Replay = "20261126,1',
+        '")]',
+        "    public bool Roundtrips(int value) => value == value;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertySeedFindingsOf({
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a replay literal that runs to end of file", () => {
+    // Arrange — no newline and no closing quote, so the value cannot be read.
+    const content = [
+        "public class MathTests",
+        "{",
+        '    [Property(Replay = "20261126,1',
+    ].join("\n");
+
+    // Act
+    const findings = propertySeedFindingsOf({
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
 });
 
 test("stays silent for an interpolated C# replay with an odd literal tail", () => {
@@ -6282,4 +6564,995 @@ test("stays silent for a matrix outside a property class", () => {
 
     // Assert
     assert.deepEqual(findings, []);
+});
+
+test("tautology patterns tolerate spaces and multi-digit numbers", () => {
+    // Arrange — whitespace around every frame token, and numbers longer than
+    // one digit, so a narrowed \s* or \d mutation stops matching.
+    const jsCalls = [
+        "expect( 3 ).toBe( 3 );",
+        "expect(300).toBe(300);",
+        "expect(3.25).toBe(3.25);",
+        "expect( response.body ).toBe( response.body );",
+        "expect(value).toBe ( value );",
+    ];
+    const contents = jsCalls.map(
+        (call) => `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "a.test.ts", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["literal-tautology"]),
+    );
+});
+
+test("C# tautology patterns tolerate spaces and multi-digit numbers", () => {
+    // Arrange
+    const lines = [
+        "        Assert.Equal( 3, 3 );",
+        "        Assert.Equal(300, 300);",
+        "        Assert.AreEqual( value, value );",
+        "        Assert.True( true );",
+        "        Assert.False( false );",
+    ];
+    const contents = lines.map((line) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["literal-tautology"]),
+    );
+});
+
+test("each JavaScript tautology pattern reports its own derivation", () => {
+    // Arrange — one call per pattern, with the derivation its message names.
+    const cases: Array<[string, RegExp]> = [
+        ["expect( 3 ).toBe( 3 );", /same literal/u],
+        ["expect( result ).toBe( result );", /same expression/u],
+    ];
+
+    // Act
+    const found = cases.map(([call]) =>
+        reviewTestSources([
+            {
+                path: "a.test.ts",
+                content: `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+            },
+        ]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings, index) =>
+            cases[index]![1].test(findings[0]?.message ?? ""),
+        ),
+        cases.map(() => true),
+    );
+});
+
+test("each C# tautology pattern reports its own derivation", () => {
+    // Arrange — one call per pattern, with the derivation its message names.
+    const cases: Array<[string, RegExp]> = [
+        ["        Assert.Equal( 3, 3 );", /same literal/u],
+        ["        Assert.AreEqual( value, value );", /same expression/u],
+        ["        Assert.True( true );", /literal true/u],
+        ["        Assert.False( false );", /literal false/u],
+    ];
+
+    // Act
+    const found = cases.map(([line]) =>
+        reviewTestSources([
+            {
+                path: "MathTests.cs",
+                content: xunitMethod(
+                    `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+                ),
+            },
+        ]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings, index) =>
+            cases[index]![1].test(findings[0]?.message ?? ""),
+        ),
+        cases.map(() => true),
+    );
+});
+
+test("a skipped test with a whitespace-only reason still reports", () => {
+    // Arrange — the reason is present but trims to empty.
+    const content = [
+        "using Xunit;",
+        "",
+        "public class MathTests",
+        "{",
+        "    [Fact]",
+        '    [Ignore("   ")]',
+        "    public void Adds()",
+        "    {",
+        "        Assert.Equal(3, Add(1, 2));",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "MathTests.cs", content }]);
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.rule),
+        ["skipped-test"],
+    );
+});
+
+test("an Act-only body is missing the Assert phase", () => {
+    // Arrange — the Act label is present, the Assert label is not.
+    const content = `${NODE_IMPORT}it("works", () => {
+    // Act
+    const value = 1;
+    expect(value).toBe(1);
+});`;
+
+    // Act
+    const findings = reviewAll([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.ok(
+        findings.some((finding) => finding.rule === "missing-structure"),
+        "an Act-only body must report its missing Assert phase",
+    );
+});
+
+test("tautology patterns survive adversarial spacing", () => {
+    // Arrange — a space at every frame boundary the patterns allow.
+    const jsCalls = [
+        "expect ( 3 ).toBe( 3 );",
+        "expect( 3 ) .toBe( 3 );",
+        "expect( 3 ).toBe ( 3 );",
+    ];
+    const csLines = [
+        "        Assert.Equal ( 3, 3 );",
+        "        Assert.AreEqual(  value, value );",
+        "        Assert.True ( true );",
+        "        Assert.False(  false);",
+    ];
+    const jsContents = jsCalls.map(
+        (call) => `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+    );
+    const csContents = csLines.map((line) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = [
+        ...jsContents.map((content) =>
+            reviewTestSources([{ path: "a.test.ts", content }]),
+        ),
+        ...csContents.map((content) =>
+            reviewTestSources([{ path: "MathTests.cs", content }]),
+        ),
+    ];
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        [...jsContents, ...csContents].map(() => ["literal-tautology"]),
+    );
+});
+
+test("tautology patterns do not widen past their operand grammar", () => {
+    // Arrange — a literal-ish tail and a longer identifier are not tautologies.
+    const jsContents = ["expect(3.!).toBe(3.!);"].map(
+        (call) => `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+    );
+    const csContents = [
+        "        Assert.AreEqual(value, valueX);",
+        "        Assert.False( falseValue );",
+        "        Assert.Equal( 3, 4 );",
+    ].map((line) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = [...jsContents, ...csContents].map((content) =>
+        reviewTestSources([
+            {
+                path: content.includes("Assert") ? "MathTests.cs" : "a.test.ts",
+                content,
+            },
+        ]).filter((finding) => finding.rule === "literal-tautology"),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        [...jsContents, ...csContents].map(() => []),
+    );
+});
+
+test("every determinism alternative is recognised", () => {
+    // Arrange — one statement per alternative in the rule table.
+    const cases = [
+        ["ambient-clock", "const a = DateTime.Now;"],
+        ["ambient-clock", "const a = DateTimeOffset.UtcNow;"],
+        ["ambient-clock", "const a = DateTime.Today;"],
+        ["ambient-clock", "const a = Instant.now();"],
+        ["ambient-clock", "const a = LocalDate.now();"],
+        ["ambient-clock", "const a = LocalDateTime.now();"],
+        ["ambient-clock", "const a = Date.now();"],
+        ["ambient-clock", "const a = performance.now();"],
+        ["ambient-clock", "const a = new Date();"],
+        ["ambient-clock", "const a = time.Now();"],
+        ["ambient-clock", "const a = time.time();"],
+        ["ambient-clock", "const a = datetime.now();"],
+        ["ambient-clock", "const a = datetime.utcnow();"],
+        ["sleep", "Thread.Sleep(1);"],
+        ["sleep", "await Task.Delay(1);"],
+        ["sleep", "time.Sleep(1);"],
+        ["sleep", "await sleep(1);"],
+        ["randomness", "const a = Math.random();"],
+        ["randomness", "const a = Random();"],
+        ["randomness", "const a = rand.Int();"],
+        ["randomness", "const a = mt_rand();"],
+        ["randomness", "const a = rand();"],
+        ["randomness", "const a = Guid.NewGuid;"],
+        ["randomness", "const a = UUID.randomUUID();"],
+        [
+            "ambient-environment",
+            'const a = Environment.GetEnvironmentVariable("X");',
+        ],
+        ["ambient-environment", "const a = Environment.CurrentDirectory;"],
+        ["ambient-environment", "const a = Environment.MachineName;"],
+        ["ambient-environment", "const a = process.env.SHELL;"],
+        ["ambient-environment", 'const a = os.environ["SHELL"];'],
+        ["ambient-environment", 'const a = os.Getenv("X");'],
+        ["ambient-environment", 'const a = getenv("X");'],
+        ["ambient-locale", "const a = CultureInfo.CurrentCulture;"],
+        ["ambient-locale", "const a = CultureInfo.CurrentUICulture;"],
+        ["ambient-locale", "const a = Locale.getDefault();"],
+        ["real-network", "const a = new HttpClient();"],
+        ["real-network", 'await axios.get("u");'],
+        ["real-network", 'await requests.get("u");'],
+        ["real-network", "const a = http.Get(u);"],
+        ["real-network", 'const a = net.Dial("t");'],
+        ["real-network", "await fetch(u);"],
+        ["real-filesystem", "const a = File.ReadAllText(p);"],
+        ["real-filesystem", "const a = Directory.Delete(p);"],
+        ["real-filesystem", "const a = Path.GetTempPath();"],
+        ["real-filesystem", "const a = Path.GetTempFileName();"],
+        ["real-filesystem", "const a = fs.readFileSync(p);"],
+        ["real-filesystem", "const a = tempfile.mkstemp();"],
+        ["process-spawn", "const a = Process.Start(info);"],
+        ["process-spawn", 'execFile("p");'],
+        ["process-spawn", 'execSync("p");'],
+        ["process-spawn", 'spawn("p");'],
+        ["process-spawn", 'spawnSync("p");'],
+        ["process-spawn", 'fork("p");'],
+        ["process-spawn", "subprocess.run([]);"],
+        ["debug-output", "Console.Write(value);"],
+        ["debug-output", "Console.WriteLine(value);"],
+        ["debug-output", "Console.Error(value);"],
+        ["debug-output", "Debug.Write(value);"],
+        ["debug-output", "Debug.WriteLine(value);"],
+        ["debug-output", "console.log(value);"],
+        ["debug-output", "console.debug(value);"],
+        ["debug-output", "console.warn(value);"],
+    ] as const;
+
+    // Act
+    const found = cases.map(([, statement]) =>
+        reviewRulesOf(
+            reviewTestSources([
+                { path: "a.test.ts", content: nodeTestBody(statement) },
+            ]),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        cases.map(([rule]) => [rule]),
+    );
+});
+
+test("an explicit date is not an ambient clock read", () => {
+    // Arrange — new Date with an argument is deterministic.
+    const content = nodeTestBody("const fixed = new Date(value);");
+
+    // Act
+    const rules = reviewRulesOf(
+        reviewTestSources([{ path: "a.test.ts", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(rules, []);
+});
+
+test("every .NET assertion call shape counts as an assertion", () => {
+    // Arrange — one statement per assertion shape the scanner accepts.
+    const statements = [
+        "Assert.Equal(1, 2);",
+        'StringAssert.Contains("a", "abc");',
+        "CollectionAssert.AreEqual(a, b);",
+        "MyAssert.IsTrue(value);",
+        "VerifyThat(value);",
+        "ExpectThat(value);",
+        "value.Should(x => x);",
+        "And.Some(value);",
+        "value.ShouldBe(1);",
+        "value.ShouldNotBe(2);",
+        "value.ShouldHave(x);",
+        "value.ShouldContain(x);",
+        "value.ShouldMatch(x);",
+        "value.ShouldStart(x);",
+        "value.ShouldEnd(x);",
+        "value.ShouldEqual(x);",
+        "value.ShouldSatisfy(x);",
+        "value.ShouldThrow(x);",
+        "Should.Throw(() => fail());",
+        "Should.NotThrow(() => ok());",
+        "Should.CompleteIn(() => ok(), 1);",
+        "Check.ThrowOnFailure(value);",
+        "Check.One(Config.ThrowOnFailure, () => {});",
+        "Check.Method<int>(Config.ThrowOnFailure, () => {});",
+        "Check.All(Config.ThrowOnFailure, () => {});",
+    ];
+    const contents = statements.map((statement) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n        ${statement}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]).filter(
+            (finding) => finding.rule === "no-assertions",
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a braceless asserting branch is named as both branches asserting", () => {
+    // Arrange
+    const content = declaredBody(
+        ["    if (ok) Assert.True(a);", "    else Assert.True(b);"].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "else-branch-assertion");
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /both branches assert/u);
+});
+
+test("a braceless non-asserting branch is named as the else asserting", () => {
+    // Arrange
+    const content = declaredBody(
+        ["    if (ok) Do();", "    else Assert.True(b);"].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "else-branch-assertion");
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /else branch asserts/u);
+});
+
+test("a multi-line braceless asserting branch counts as both", () => {
+    // Arrange — whitespace and newlines sit between the guard and the else.
+    const content = declaredBody(
+        [
+            "    if (ok)",
+            "        Assert.True(a);",
+            "    else",
+            "        Assert.True(b);",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "else-branch-assertion");
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /both branches assert/u);
+});
+
+test("loop evidence drops the opening brace", () => {
+    // Arrange
+    const content = declaredBody(
+        [
+            "    for (const item of items) {",
+            "        assert.ok(item);",
+            "    }",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "assertion-in-loop");
+
+    // Assert
+    assert.match(findings[0]?.message ?? "", /"for \(const item of items\)"/u);
+    assert.doesNotMatch(findings[0]?.message ?? "", /\{/u);
+});
+
+test("conditional evidence drops the opening brace", () => {
+    // Arrange
+    const content = declaredBody(
+        ["    if (ready) {", "        assert.ok(ready);", "    }"].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "conditional-assertion");
+
+    // Assert
+    assert.match(findings[0]?.message ?? "", /"if \(ready\)"/u);
+    assert.doesNotMatch(findings[0]?.message ?? "", /\{/u);
+});
+
+test("a fast-check require import suppresses the property trigger", () => {
+    // Arrange — every require spacing and quote form.
+    const imports = [
+        'const fc = require("fast-check");',
+        "const fc = require('fast-check');",
+        'const fc = require( "fast-check" );',
+        "const fc = require(  'fast-check'  );",
+    ];
+    const contents = imports.map(
+        (line) =>
+            `import { test } from "node:test";\n${line}\n\n${itEachRows(4)}`,
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        triggerFindingsFor("a.test.ts", content),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a require of a similarly named package does not suppress the trigger", () => {
+    // Arrange — the module name must be exactly fast-check.
+    const content = `import { test } from "node:test";\nconst fc = require("fast-check-extra");\n\n${itEachRows(4)}`;
+
+    // Act
+    const findings = triggerFindingsFor("a.test.ts", content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("ambient clock patterns tolerate spacing before the call", () => {
+    // Arrange — a space between the callee and its argument list.
+    const calls = [
+        "const a = Instant.now ();",
+        "const a = LocalDate.now ();",
+        "const a = LocalDateTime.now ();",
+        "const a = Date.now ();",
+        "const a = performance.now ();",
+        "const a = time.Now ();",
+        "const a = time.time ();",
+        "const a = datetime.now ();",
+        "const a = datetime.utcnow ();",
+        "const a = new Date ();",
+    ];
+    const contents = calls.map((call) => nodeTestBody(call));
+
+    // Act
+    const found = contents.map((content) =>
+        reviewRulesOf(reviewTestSources([{ path: "a.test.ts", content }])),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        calls.map(() => ["ambient-clock"]),
+    );
+});
+
+test("each determinism family names its consequence", () => {
+    // Arrange
+    const cases: Array<[string, RegExp]> = [
+        ["const a = Date.now();", /depends on when the test ran/u],
+        ["await sleep(1);", /races the clock/u],
+        ["const a = Math.random();", /not reproducible/u],
+        ["const a = process.env.SHELL;", /depends on the host/u],
+        ["const a = CultureInfo.CurrentCulture;", /locale/u],
+        ["await fetch(u);", /reachable peer/u],
+        ["const a = fs.readFileSync(p);", /writable host/u],
+        ["spawn(p);", /host's binaries/u],
+        ["console.log(value);", /console output/u],
+    ];
+
+    // Act
+    const found = cases.map(([statement]) =>
+        reviewTestSources([
+            { path: "a.test.ts", content: nodeTestBody(statement) },
+        ]).filter((finding) => DETERMINISM_IDS.has(finding.rule)),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings, index) =>
+            cases[index]![1].test(findings[0]?.message ?? ""),
+        ),
+        cases.map(() => true),
+    );
+});
+
+test("property seed patterns tolerate spacing and digit grouping", () => {
+    // Arrange — every literal seed shape the pattern accepts.
+    const seeds = [
+        "{ seed: 42 }",
+        "{ seed:42 }",
+        "{ seed : 42 }",
+        "{ seed: 20_261_126 }",
+        "{ seed: 20261129 }",
+    ];
+
+    // Act
+    const found = seeds.map((seed) =>
+        findingsOf(integerProperty(`, ${seed}`), "unrouted-property-seed"),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        seeds.map(() => ["unrouted-property-seed"]),
+    );
+});
+
+test("a whitespace-only body has no phases to report", () => {
+    // Arrange — a block with no statement, only spaces.
+    const content = declaredBody("    ");
+
+    // Act
+    const findings = reviewAll([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.equal(
+        findings.some((finding) => finding.rule === "missing-structure"),
+        false,
+    );
+});
+
+test("clause declarations tolerate spacing variants", () => {
+    // Arrange — one spacing variant per boundary in the declaration regex.
+    const declarations = [
+        "export   function roundTrips(value: number): boolean {\n    return value === value;\n}",
+        "function roundTrips   (value: number): boolean {\n    return value === value;\n}",
+        "function roundTrips(value: number) : boolean {\n    return value === value;\n}",
+        "function roundTrips(value: number):  boolean {\n    return value === value;\n}",
+        "function   roundTrips(value: number): boolean {\n    return value === value;\n}",
+    ];
+    const contents = declarations.map((declaration) =>
+        nodeSource(fastCheckLawCalling("roundTrips(value)"), declaration),
+    );
+
+    // Act
+    const found = contents.map((content) => clauseNameFindingsOf(content));
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        declarations.map(() => 1),
+    );
+});
+
+test("MutationCase row parsing tolerates spacing and generics", () => {
+    // Arrange — one constructor variant per spacing/generic boundary.
+    const variants = [
+        "new  MutationCase",
+        "new MutationCase<int>",
+        "new MutationCase <int>",
+        "new MutationCase<int >",
+        "new MutationCase<int>  ",
+    ];
+    const contents = variants.map((variant) =>
+        canaryCoverageClass({
+            rows: [
+                `        ${variant}("control: the real operation restores the customer", Expected: true,`,
+                "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original))",
+            ],
+        }),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        propertyFindingsOf({
+            rule: "property-canary-clause-coverage",
+            path: "CustomerXmlPropertyTests.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        contents.map(() => 1),
+    );
+    assert.match(found[0]?.[0]?.message ?? "", /HasAName/u);
+});
+
+test("a control row with spaced Expected still counts", () => {
+    // Arrange — the control row spaces the label from its colon.
+    const content = canaryCoverageClass({
+        rows: [
+            '        new MutationCase("control: the real operation restores the customer", Expected : true,',
+            "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original)),",
+            '        new MutationCase("a mutant must be caught by the clause", Expected: false,',
+            "            () => HasAName(Original))",
+        ],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-control-row",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a control row with leading spaces before Expected still counts", () => {
+    // Arrange — the argument text carries the source indentation.
+    const content = canaryCoverageClass({
+        rows: [
+            '        new MutationCase("control: the real customer has a name",   Expected: true,',
+            "            () => HasAName(Original))",
+        ],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-control-row",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("C# clause declarations tolerate spacing variants", () => {
+    // Arrange — one spacing variant per boundary in the private static bool head.
+    const heads = [
+        "    private  static  bool RollsOver(",
+        "    private static   bool RollsOver(",
+        "    private static bool RollsOver (",
+    ];
+    const contents = heads.map((head) =>
+        [
+            "public sealed class CustomerXmlPropertyTests",
+            "{",
+            "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+            "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal(Customer original)",
+            "    {",
+            "        // Act",
+            "        bool restored = RollsOver(CustomerXml.Render, CustomerXml.Parse, original);",
+            "",
+            "        // Assert",
+            "        restored.ShouldBeTrue();",
+            "    }",
+            "",
+            head,
+            "        Func<Customer, string> render,",
+            "        Func<string, Customer> parse,",
+            "        Customer original) =>",
+            "        parse(render(original)) == original;",
+            "}",
+        ].join("\n"),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        propertyFindingsOf({
+            rule: "property-clause-name",
+            path: "CustomerXmlPropertyTests.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        contents.map(() => 1),
+    );
+});
+
+test("replay constants tolerate spacing variants", () => {
+    // Arrange — one declaration spacing per boundary in the constant regex.
+    const declarations = [
+        'private  const  string  Pin = "20261126,100";',
+        'private   static   readonly   string   Pin = "20261126,100";',
+        'private const string Pin="20261126,100";',
+    ];
+    const contents = declarations.map((declaration) =>
+        replayFromConstant({ declaration, assignment: "Pin" }),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        propertySeedFindingsOf({
+            path: "ProjectPropertyAttribute.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["unrouted-property-seed"]),
+    );
+});
+
+test("literal tautologies with negative operands isolate the literal pattern", () => {
+    // Arrange — the expression pattern cannot capture a signed number, so only
+    // the literal pattern can report these.
+    const jsCalls = [
+        "expect( -3 ).toBe( -3 );",
+        "expect( -300 ).toBe( -300 );",
+        "expect( -3.25 ).toBe( -3.25 );",
+        "expect ( -3 ).toBe( -3 );",
+        "expect( -3 ) .toBe( -3 );",
+        "expect( -3 ).toBe ( -3 );",
+    ];
+    const contents = jsCalls.map(
+        (call) => `${NODE_IMPORT}it("works", () => {\n    ${call}\n});`,
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "a.test.ts", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["literal-tautology"]),
+    );
+});
+
+test("C# literal tautologies with signed and spaced operands still report", () => {
+    // Arrange
+    const lines = [
+        "        Assert.Equal( -3, -3 );",
+        "        Assert.Equal( -300, -300 );",
+        "        Assert.Equal ( -3, -3 );",
+        "        Assert.AreEqual(  -3, -3 );",
+    ];
+    const contents = lines.map((line) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n${line}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.map((finding) => finding.rule)),
+        contents.map(() => ["literal-tautology"]),
+    );
+});
+
+test("Check runner forms tolerate spacing, generics and name suffixes", () => {
+    // Arrange
+    const statements = [
+        "Check.One (Config.ThrowOnFailure, () => {});",
+        "Check.One( Config.ThrowOnFailure, () => {});",
+        "Check.One< int >(Config.ThrowOnFailure, () => {});",
+        "Check.OneAsync(Config.ThrowOnFailure, () => {});",
+    ];
+    const contents = statements.map((statement) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n        ${statement}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]).filter(
+            (finding) => finding.rule === "no-assertions",
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a braceless if without an assertion before else names only the else", () => {
+    // Arrange — the previous branch runs a call, not an assertion.
+    const content = declaredBody(
+        ["    if (ok) Do();", "    else Assert.True(b);"].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "else-branch-assertion");
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /else branch asserts/u);
+});
+
+test("Check generic forms tolerate a space after the closing angle", () => {
+    // Arrange
+    const statements = [
+        "Check.One<int> (Config.ThrowOnFailure, () => {});",
+        "Check.Method<int> (Config.ThrowOnFailure, () => {});",
+    ];
+    const contents = statements.map((statement) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n        ${statement}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]).filter(
+            (finding) => finding.rule === "no-assertions",
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("unawaited evidence stops at the assertion statement's semicolon", () => {
+    // Arrange — a later statement must not leak into the quoted evidence.
+    const content = `${NODE_IMPORT}it("works", async () => {
+    expect(sut.run()).rejects.toThrow();
+    const after = 1;
+});`;
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /rejects\.toThrow\(\);/u);
+    assert.doesNotMatch(findings[0]?.message ?? "", /const after/u);
+});
+
+test("unawaited evidence quotes a final statement with no semicolon", () => {
+    // Arrange — no semicolon after the assertion, so the slice runs to the end.
+    const content = `${NODE_IMPORT}it("works", async () => {
+    const sut = build();
+    expect(sut.run()).rejects.toThrow()
+});`;
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /rejects\.toThrow/u);
+});
+
+test("spaced Expected labels keep a row readable for clause coverage", () => {
+    // Arrange — one uncovered clause makes a lost row visible as silence.
+    const labels = ["Expected : true", "Expected\t: true", "Expected:  true"];
+    const contents = labels.map((label) =>
+        canaryCoverageClass({
+            rows: [
+                `        new MutationCase("control", ${label},`,
+                "            () => IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original))",
+            ],
+        }),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        propertyFindingsOf({
+            rule: "property-canary-clause-coverage",
+            path: "CustomerXmlPropertyTests.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        contents.map(() => 1),
+    );
+    assert.match(found[0]?.[0]?.message ?? "", /HasAName/u);
+});
+
+test("a missing-seed message names the test it belongs to", () => {
+    // Arrange — the seed rule reports inside a declaration.
+    const content = `import { test } from "node:test";
+test("works", () => {
+    fc.assert(fc.property(fc.integer(), (value) => value === value));
+});`;
+
+    // Act
+    const [finding] = reviewTestSources([
+        { path: "a.test.ts", content },
+    ]).filter((entry) => entry.rule === "unrouted-property-seed");
+
+    // Assert
+    assert.match(finding?.message ?? "", /in test "works"/u);
+});
+
+test("a literal-seed message names the test it belongs to", () => {
+    // Arrange — the seed branch, not the missing-seed branch.
+    const content = declaredBody(
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: 20261129 });",
+    );
+
+    // Act
+    const [finding] = findingsOf(content, "unrouted-property-seed");
+
+    // Assert
+    assert.match(finding?.message ?? "", /in test "case"/u);
+});
+
+test("a spaced Expected on mutant rows still reports the missing control", () => {
+    // Arrange — no control row, and the false verdicts are spaced from the colon.
+    const contents = [
+        [
+            '        new MutationCase("a mutant", Expected : false,',
+            "            () => HasAName(Original))",
+        ],
+        [
+            '        new MutationCase("a mutant", Expected\t: false,',
+            "            () => HasAName(Original))",
+        ],
+    ].map((rows) => canaryCoverageClass({ rows }));
+
+    // Act
+    const found = contents.map((content) =>
+        propertyFindingsOf({
+            rule: "property-canary-control-row",
+            path: "CustomerXmlPropertyTests.cs",
+            content,
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found.map((findings) => findings.length),
+        contents.map(() => 1),
+    );
 });

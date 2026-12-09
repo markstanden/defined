@@ -271,7 +271,7 @@ const STEPS: Step[] = [
                 ctx: { mode, repoRoot },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
-                ...(reviewFiles === undefined ? {} : { reviewFiles }),
+                ...reviewFilesInput(reviewFiles),
                 runner,
             }),
     },
@@ -389,6 +389,26 @@ const STEPS: Step[] = [
             }),
     },
 ];
+
+/** The run plan's shape: ids, prerequisites and resources, in plan order. */
+export interface StepPlanEntry {
+    /** The step id, as it appears in the run plan and its results. */
+    readonly id: string;
+    /** Step ids that must pass or skip before this step can run. */
+    readonly needs: readonly string[];
+    /** Shared resources this step holds while running. */
+    readonly uses: readonly string[];
+    /** Whether `.defined.json` scope narrows this step's content. */
+    readonly scoped: boolean;
+}
+
+/** The declared plan metadata a successor or a test can assert without running. */
+export const STEP_PLAN: readonly StepPlanEntry[] = STEPS.map((step) => ({
+    id: step.id,
+    needs: step.needs ?? [],
+    uses: step.uses ?? [],
+    scoped: step.scoped === true,
+}));
 
 /** The run-plan step ids, in order (the guide for `defined explain` coverage). */
 export const STEP_IDS: readonly string[] = STEPS.map((step) => step.id);
@@ -1032,7 +1052,7 @@ export async function runPass({
         repoRoot,
         files,
         checkFiles,
-        ...(reviewFiles === undefined ? {} : { reviewFiles }),
+        ...reviewFilesInput(reviewFiles),
         scratch,
         repoWritable,
         runner: runner ?? cancellableRunner({ signal }),
@@ -1206,7 +1226,7 @@ async function runVerify({
             repoRoot,
             files,
             scope: context.scope,
-            ...(reviewFiles === undefined ? {} : { reviewFiles }),
+            ...reviewFilesInput(reviewFiles),
             timings,
             signal,
             cacheDir,
@@ -1303,7 +1323,7 @@ async function gatePass({
     return runVerify({
         repoRoot,
         files,
-        ...(reviewFiles === undefined ? {} : { reviewFiles }),
+        ...reviewFilesInput(reviewFiles),
         checkSetupFn: resolved.checkSetupFn,
         bootstrapCheck: verb === "verify",
         runPassFn: resolved.runPassFn,
@@ -1355,7 +1375,7 @@ export async function runGate({
             verb,
             repoRoot,
             files,
-            ...(reviewFiles === undefined ? {} : { reviewFiles }),
+            ...reviewFilesInput(reviewFiles),
             signal,
             sink,
             notify,
@@ -1563,7 +1583,7 @@ async function main(): Promise<void> {
             verb: ctx.verb,
             repoRoot: ctx.repoRoot,
             files,
-            ...(reviewFiles === undefined ? {} : { reviewFiles }),
+            ...reviewFilesInput(reviewFiles),
             presentation: ctx.presentation,
             timings: ctx.timings,
             signal: controller.signal,
@@ -1591,4 +1611,15 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
     await main();
+}
+
+/**
+ * The exact-optional-property spread for a file selection: an absent selection
+ * is an absent key, never a present `undefined`. One home so every step wiring
+ * agrees.
+ */
+export function reviewFilesInput(reviewFiles: readonly string[] | undefined): {
+    reviewFiles?: readonly string[];
+} {
+    return reviewFiles === undefined ? {} : { reviewFiles };
 }

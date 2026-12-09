@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import type { PurityConfig } from "./config.mts";
 import {
+    compareStrings,
     purityPolicyEnv,
     selectPurityPolicy,
     selectorMatches,
@@ -426,4 +427,16 @@ test("purityPolicyEnv is stable JSON for the baked rule", () => {
         env,
         '{"pure":["lib/a.ts"],"cqs":{"lib/b.mts":{"commands":["save"],"queries":[]}}}',
     );
+});
+
+test("compareStrings orders by code unit and reports equality", () => {
+    // Act
+    const results = [
+        compareStrings("a", "b"),
+        compareStrings("b", "a"),
+        compareStrings("a", "a"),
+    ];
+
+    // Assert
+    assert.deepEqual(results, [-1, 1, 0]);
 });
