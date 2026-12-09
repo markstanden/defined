@@ -25,6 +25,7 @@ import {
     selectReviewFiles,
     settleExit,
     STEP_IDS,
+    STEP_PLAN,
     WHOLE_REPO_STEP_IDS,
 } from "./comply.mts";
 import { STEP_IDS as EXPLAIN_STEP_IDS } from "./lib/explain.mts";
@@ -1975,5 +1976,98 @@ test("runGate comply timings name the setup phase", async () => {
     assert.ok(
         notified.some((line) => /^defined: timing setup \d+ms$/u.test(line)),
         "the timings sink names the setup phase",
+    );
+});
+
+test("the step plan declares its prerequisites and resources", () => {
+    // Arrange — the dependency shape the scheduler and report rely on.
+    const byId = new Map(STEP_PLAN.map((entry) => [entry.id, entry]));
+    const consumerSteps = [
+        "naming",
+        "node-checks",
+        "node-coverage",
+        "dotnet",
+        "dotnet-coverage",
+        "tofu",
+    ];
+
+    // Act
+    const observed = {
+        ids: STEP_PLAN.map((entry) => entry.id),
+        scoped: STEP_PLAN.filter((entry) => entry.scoped).map(
+            (entry) => entry.id,
+        ),
+        needs: [
+            "node",
+            "eslint",
+            "node-checks",
+            "typecheck",
+            "node-coverage",
+        ].map((id) => byId.get(id)?.needs),
+        dotnetNeeds: byId.get("dotnet-coverage")?.needs,
+        uses: consumerSteps.map((id) => byId.get(id)?.uses),
+        independentUses: ["purity", "shell", "yaml", "smoke"].map(
+            (id) => byId.get(id)?.uses,
+        ),
+    };
+
+    // Assert
+    assert.deepEqual(observed.ids, STEP_IDS);
+    assert.deepEqual([...observed.scoped].sort(), [...SCOPED_STEP_IDS].sort());
+    assert.deepEqual(observed.needs, Array(5).fill(["node-deps"]));
+    assert.deepEqual(observed.dotnetNeeds, ["dotnet"]);
+    assert.deepEqual(
+        observed.uses,
+        consumerSteps.map(() => [CONSUMER_RESOURCE]),
+    );
+    assert.deepEqual(
+        observed.independentUses,
+        observed.independentUses.map(() => []),
+    );
+});
+
+test("cancellableRunner returns the runner unchanged without a signal", () => {
+    // Arrange
+    const runner = (async () => ({
+        status: 0,
+        stdout: "",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    const wrapped = cancellableRunner({ runner });
+
+    // Assert
+    assert.equal(wrapped, runner, "no signal means no wrapper");
+});
+
+test("a scheduled pass cancelled before start names each pending step", async () => {
+    // Arrange
+    const controller = new AbortController();
+    controller.abort();
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        signal: controller.signal,
+        steps: [
+            {
+                id: "first",
+                run: async () => passed({}),
+            },
+        ],
+    });
+
+    // Assert
+    assert.equal(results.get("first")?.status, "error");
+    assert.match(
+        results.get("first")?.notice ?? "",
+        /first: cancelled before start/u,
     );
 });

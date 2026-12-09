@@ -390,6 +390,26 @@ const STEPS: Step[] = [
     },
 ];
 
+/** The run plan's shape: ids, prerequisites and resources, in plan order. */
+export interface StepPlanEntry {
+    /** The step id, as it appears in the run plan and its results. */
+    readonly id: string;
+    /** Step ids that must pass or skip before this step can run. */
+    readonly needs: readonly string[];
+    /** Shared resources this step holds while running. */
+    readonly uses: readonly string[];
+    /** Whether `.defined.json` scope narrows this step's content. */
+    readonly scoped: boolean;
+}
+
+/** The declared plan metadata a successor or a test can assert without running. */
+export const STEP_PLAN: readonly StepPlanEntry[] = STEPS.map((step) => ({
+    id: step.id,
+    needs: step.needs ?? [],
+    uses: step.uses ?? [],
+    scoped: step.scoped === true,
+}));
+
 /** The run-plan step ids, in order (the guide for `defined explain` coverage). */
 export const STEP_IDS: readonly string[] = STEPS.map((step) => step.id);
 
