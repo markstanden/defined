@@ -57,8 +57,13 @@ audit; it does not as a per-pass gate check.
 - `./runtime/comply.sh --check-only` → `{"status":"compliant"}` on the spike
   branch with Stryker installed.
 - Full suite: 1,370 tests pass in 58.5 s.
-- Pilot report: `projects/defined/2026-12-09_mutation-pilot.md` in the
-  knowledge lake; tool guide: `testing/stryker-mutation-testing.md`.
+- Full sweep (2026-12-09): 12,221 mutants across 52 files, 2,131 survivors on
+  1,271 lines (all covered), 79.58% total, 18 m 47 s at concurrency 12. The
+  decision is unchanged.
+- Pilot report: `projects/defined/2026-12-09_mutation-pilot.md`; full-repo
+  report and survivor ledger: `projects/defined/2026-12-09_mutation-full-repo.md`
+  and `projects/defined/2026-12-09_mutation-survivors.csv`; tool guide:
+  `testing/stryker-mutation-testing.md`.
 
 ## Open questions
 
