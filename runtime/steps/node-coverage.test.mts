@@ -1158,8 +1158,8 @@ test("an absolute SF path still matches its adapter declaration", async () => {
     assert.equal(result.status, "pass");
 });
 
-test("per-file failures name each metric and count the files", async () => {
-    // Arrange — one file short on lines, another on branches.
+/** A two-file report: one short on lines, one on branches. */
+async function unevenReportRepo(): Promise<string> {
     const dir = await makeTempDir("quality-nc-");
     await setupCoverageRepo({
         root: dir,
@@ -1187,6 +1187,34 @@ test("per-file failures name each metric and count the files", async () => {
             "end_of_record",
         ].join("\n"),
     });
+    return dir;
+}
+
+test("per-file failures name each file's metric", async () => {
+    // Arrange
+    const dir = await unevenReportRepo();
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert — each metric carries its own rule id and file.
+    assert.deepEqual(
+        result.errors?.map((error) => ({ rule: error.rule, file: error.file })),
+        [
+            { rule: "coverage/line", file: "src/a.mts" },
+            { rule: "coverage/branch", file: "src/b.mts" },
+        ],
+    );
+});
+
+test("the per-file notice counts the failing files", async () => {
+    // Arrange
+    const dir = await unevenReportRepo();
 
     // Act
     const { result } = await runCoverageScenario({
@@ -1199,11 +1227,4 @@ test("per-file failures name each metric and count the files", async () => {
     // Assert
     assert.equal(result.status, "fail");
     assert.match(result.notice ?? "", /2 files below the floor/u);
-    assert.deepEqual(
-        result.errors?.map((error) => ({ rule: error.rule, file: error.file })),
-        [
-            { rule: "coverage/line", file: "src/a.mts" },
-            { rule: "coverage/branch", file: "src/b.mts" },
-        ],
-    );
 });
