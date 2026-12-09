@@ -1823,3 +1823,58 @@ test("runSmoke names the trimmed git version in its notice", async () => {
     assert.equal(result.status, "pass");
     assert.equal(result.notice, "container exec ok (git version 2.42.0)");
 });
+
+test("runPass omits reviewFiles when the selection is undefined", async () => {
+    // Arrange — capture the step input object the pass builds.
+    const seen: unknown[] = [];
+    const step = {
+        id: "a",
+        run: async (input: unknown) => {
+            seen.push(input);
+            return passed({});
+        },
+    };
+
+    // Act
+    await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        reviewFiles: undefined,
+        steps: [step],
+    });
+
+    // Assert
+    assert.equal(
+        "reviewFiles" in (seen[0] as Record<string, unknown>),
+        false,
+        "an undefined selection must not be carried as a key",
+    );
+});
+
+test("runPass carries reviewFiles when the selection is defined", async () => {
+    // Arrange
+    const seen: unknown[] = [];
+    const step = {
+        id: "a",
+        run: async (input: unknown) => {
+            seen.push(input);
+            return passed({});
+        },
+    };
+
+    // Act
+    await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        reviewFiles: ["a.ts"],
+        steps: [step],
+    });
+
+    // Assert
+    assert.deepEqual(
+        (seen[0] as { reviewFiles?: readonly string[] }).reviewFiles,
+        ["a.ts"],
+    );
+});
