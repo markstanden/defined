@@ -1762,3 +1762,64 @@ test("settleExit records the status without ending the process", () => {
         process.exitCode = previous;
     }
 });
+
+test("runPass_noFix_runsDependentsOfASkippedPrerequisite", async () => {
+    // Arrange — a clean skip lets the dependent proceed.
+    let dependentRan = false;
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        steps: [
+            {
+                id: "node-deps",
+                run: async () =>
+                    ({
+                        status: "skip",
+                        notice: "nothing to restore",
+                    }) as StepResult,
+            },
+            {
+                id: "node",
+                needs: ["node-deps"],
+                run: async () => {
+                    dependentRan = true;
+                    return passed({});
+                },
+            },
+        ],
+    });
+
+    // Assert
+    assert.equal(results.get("node-deps")?.status, "skip");
+    assert.equal(results.get("node")?.status, "pass");
+    assert.equal(dependentRan, true, "a skip is a clean prerequisite");
+});
+
+test("runSmoke names the trimmed git version in its notice", async () => {
+    // Arrange — the probe prints its version with surrounding whitespace.
+    const runner = (async () => ({
+        status: 0,
+        stdout: "  git version 2.42.0  \n",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    const result = await runSmoke({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        checkFiles: [],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(result.notice, "container exec ok (git version 2.42.0)");
+});
