@@ -585,9 +585,12 @@ test("recognises empty theory data across whitespace and generic variants", () =
         "new TheoryData<int>()",
         "new  TheoryData<int> { }",
         "new TheoryData<int>  ( )",
+        "new TheoryData()",
+        "new TheoryData<int> {  }",
         "Array.Empty<int[]>()",
         "Array . Empty<int>()",
         "Array.Empty<int>( )",
+        "Array.Empty<int> ( )",
         "Enumerable . Empty<string>()",
     ];
 
@@ -673,4 +676,240 @@ test("precedingAttributes ignores a code line containing a bracket expression", 
 
     // Assert
     assert.equal(block.text, "");
+});
+
+test("keeps attributes when comments and blank lines sit above the method", () => {
+    // Arrange — both separators are legal between an attribute and its method.
+    const contents = [
+        [
+            "public class Tests",
+            "{",
+            "    [Fact]",
+            "    // the reason this is a test",
+            "    public void Comments()",
+            "    {",
+            "    }",
+            "}",
+        ],
+        [
+            "public class Tests",
+            "{",
+            "    [Fact]",
+            "",
+            "    public void Blanks()",
+            "    {",
+            "    }",
+            "}",
+        ],
+    ];
+
+    // Act
+    const attributes = contents.map(
+        (lines) =>
+            scanTestDeclarations({
+                path: "Tests.cs",
+                content: lines.join("\n"),
+            })[0]?.attributes,
+    );
+
+    // Assert
+    assert.deepEqual(attributes, ["[Fact]", "[Fact]"]);
+});
+
+test("caps an attribute block at sixteen lines", () => {
+    // Arrange — seventeen attribute lines above one method.
+    const attributes = Array.from(
+        { length: 17 },
+        (_value, index) => `    [InlineData(${index})]`,
+    );
+    const content = [
+        "public class Tests",
+        "{",
+        "    [Theory]",
+        ...attributes,
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    const lines = declaration?.attributes?.split("\n") ?? [];
+    assert.equal(lines.length, 16);
+    assert.equal(lines[0], "[InlineData(1)]");
+});
+
+test("a commented-out class head is not the container", () => {
+    // Arrange
+    const content = [
+        "// public class Decoy",
+        "public class RealTests",
+        "{",
+        "    [Fact]",
+        "    public void AddsTwoNumbers()",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.container?.name, "RealTests");
+});
+
+test("flags an empty field-initialised MemberData table", () => {
+    // Arrange
+    const content = [
+        "public sealed class Tests",
+        "{",
+        "    [Theory]",
+        "    [MemberData(nameof(Mutations))]",
+        "    public void Checks(int value)",
+        "    {",
+        "    }",
+        "",
+        "    public static TheoryData<int> Mutations = [];",
+        "}",
+    ].join("\n");
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataSourceMissing, true);
+});
+
+test("reads a wrapped attribute across comment and blank lines", () => {
+    // Arrange — both separators sit inside one wrapped attribute block.
+    const contents = [
+        [
+            "public class Tests",
+            "{",
+            "    [Theory,",
+            "    // explains the row",
+            "    InlineData(1)]",
+            "    public void Checks(int value)",
+            "    {",
+            "    }",
+            "}",
+        ],
+        [
+            "public class Tests",
+            "{",
+            "    [Theory,",
+            "",
+            "    InlineData(1)]",
+            "    public void Checks(int value)",
+            "    {",
+            "    }",
+            "}",
+        ],
+    ];
+
+    // Act
+    const attributes = contents.map(
+        (lines) =>
+            scanTestDeclarations({
+                path: "Tests.cs",
+                content: lines.join("\n"),
+            })[0]?.attributes,
+    );
+
+    // Assert
+    assert.deepEqual(attributes, [
+        "[Theory,\nInlineData(1)]",
+        "[Theory,\nInlineData(1)]",
+    ]);
+});
+
+test("reads method heads with spaced modifiers, generic returns and spaced names", () => {
+    // Arrange
+    const methods = [
+        ["    public  static void Adds()", "    {", "    }"],
+        [
+            "    public async Task<int> Checks()",
+            "    {",
+            "        return 1;",
+            "    }",
+        ],
+        ["    public void Adds  ()", "    {", "    }"],
+        ["    public void Adds   (  )", "    {", "    }"],
+    ];
+    const contents = methods.map((method) =>
+        ["public class T", "{", "    [Fact]", ...method, "}"].join("\n"),
+    );
+
+    // Act
+    const names = contents.map(
+        (content) => scanTestDeclarations({ path: "T.cs", content })[0]?.name,
+    );
+
+    // Assert
+    assert.deepEqual(names, ["Adds", "Checks", "Adds", "Adds"]);
+});
+
+test("a commented-out method head does not become a declaration", () => {
+    // Arrange
+    const content = [
+        "public class T",
+        "{",
+        "    [Fact]",
+        "    // public void Decoy()",
+        "    public void Real()",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const names = scanTestDeclarations({
+        path: "T.cs",
+        content,
+    }).map((declaration) => declaration.name);
+
+    // Assert
+    assert.deepEqual(names, ["Real"]);
+});
+
+test("NUnit metadata Property forms are not FsCheck laws", () => {
+    // Arrange — spaced and verbatim-string forms of NUnit's metadata attribute.
+    const forms = [
+        '[ Property("Category", "Slow")]',
+        '[Property ("Category", "Slow")]',
+        '[Property(@"Category", "Slow")]',
+    ];
+    const contents = forms.map((form) =>
+        [
+            "public class T",
+            "{",
+            `    ${form}`,
+            "    public void Checks()",
+            "    {",
+            "    }",
+            "}",
+        ].join("\n"),
+    );
+
+    // Act
+    const properties = contents.map(
+        (content) =>
+            scanTestDeclarations({ path: "T.cs", content })[0]?.property,
+    );
+
+    // Assert
+    assert.deepEqual(properties, [undefined, undefined, undefined]);
 });

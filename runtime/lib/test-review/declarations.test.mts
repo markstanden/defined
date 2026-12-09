@@ -434,6 +434,7 @@ test("scanTestDeclarations flags an empty array table as a missing data source",
 
     // Assert
     assert.equal(declaration?.dataSourceMissing, true);
+    assert.equal(declaration?.dataRowCount, 0);
 });
 
 test("scanTestDeclarations reads a block-commented empty table as empty", () => {
@@ -1025,4 +1026,60 @@ it.each( [ ] )("checks %s", (value) => {
 
     // Assert
     assert.equal(declaration?.dataSourceMissing, true);
+    assert.equal(declaration?.dataRowCount, 0);
+});
+
+test("scanTestDeclarations leaves a computed loop iterable with a bracket unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for (const value of cases[0]) {
+    it("checks", () => {
+        assert.ok(value);
+    });
+}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.notEqual(declaration, undefined);
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations leaves a loop with an unbraced body unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}for (const value of [1, 2]) if (enabled) {
+    it("checks", () => {
+        assert.ok(value);
+    });
+}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.notEqual(declaration, undefined);
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations does not mark a property from a bare fc.property", () => {
+    // Arrange — a property expression outside an fc.assert call is not a law.
+    const content = `${NODE_IMPORT}test("works", () => {
+    fc.assert(true);
+    prepare(fc.property());
+});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.property, undefined);
 });
