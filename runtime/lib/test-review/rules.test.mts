@@ -6605,3 +6605,131 @@ test("an explicit date is not an ambient clock read", () => {
     // Assert
     assert.deepEqual(rules, []);
 });
+
+test("every .NET assertion call shape counts as an assertion", () => {
+    // Arrange — one statement per assertion shape the scanner accepts.
+    const statements = [
+        "Assert.Equal(1, 2);",
+        'StringAssert.Contains("a", "abc");',
+        "CollectionAssert.AreEqual(a, b);",
+        "MyAssert.IsTrue(value);",
+        "VerifyThat(value);",
+        "ExpectThat(value);",
+        "value.Should(x => x);",
+        "And.Some(value);",
+        "value.ShouldBe(1);",
+        "value.ShouldNotBe(2);",
+        "value.ShouldHave(x);",
+        "value.ShouldContain(x);",
+        "value.ShouldMatch(x);",
+        "value.ShouldStart(x);",
+        "value.ShouldEnd(x);",
+        "value.ShouldEqual(x);",
+        "value.ShouldSatisfy(x);",
+        "value.ShouldThrow(x);",
+        "Should.Throw(() => fail());",
+        "Should.NotThrow(() => ok());",
+        "Should.CompleteIn(() => ok(), 1);",
+        "Check.ThrowOnFailure(value);",
+        "Check.One(Config.ThrowOnFailure, () => {});",
+        "Check.Method<int>(Config.ThrowOnFailure, () => {});",
+        "Check.All(Config.ThrowOnFailure, () => {});",
+    ];
+    const contents = statements.map((statement) =>
+        xunitMethod(
+            `    [Fact]\n    public void Adds()\n    {\n        ${statement}\n    }`,
+        ),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "MathTests.cs", content }]).filter(
+            (finding) => finding.rule === "no-assertions",
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a braceless asserting branch is named as both branches asserting", () => {
+    // Arrange
+    const content = declaredBody(
+        ["    if (ok) Assert.True(a);", "    else Assert.True(b);"].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "else-branch-assertion");
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /both branches assert/u);
+});
+
+test("a braceless non-asserting branch is named as the else asserting", () => {
+    // Arrange
+    const content = declaredBody(
+        ["    if (ok) Do();", "    else Assert.True(b);"].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "else-branch-assertion");
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /else branch asserts/u);
+});
+
+test("a multi-line braceless asserting branch counts as both", () => {
+    // Arrange — whitespace and newlines sit between the guard and the else.
+    const content = declaredBody(
+        [
+            "    if (ok)",
+            "        Assert.True(a);",
+            "    else",
+            "        Assert.True(b);",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "else-branch-assertion");
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /both branches assert/u);
+});
+
+test("loop evidence drops the opening brace", () => {
+    // Arrange
+    const content = declaredBody(
+        [
+            "    for (const item of items) {",
+            "        assert.ok(item);",
+            "    }",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "assertion-in-loop");
+
+    // Assert
+    assert.match(findings[0]?.message ?? "", /"for \(const item of items\)"/u);
+    assert.doesNotMatch(findings[0]?.message ?? "", /\{/u);
+});
+
+test("conditional evidence drops the opening brace", () => {
+    // Arrange
+    const content = declaredBody(
+        ["    if (ready) {", "        assert.ok(ready);", "    }"].join("\n"),
+    );
+
+    // Act
+    const findings = findingsOf(content, "conditional-assertion");
+
+    // Assert
+    assert.match(findings[0]?.message ?? "", /"if \(ready\)"/u);
+    assert.doesNotMatch(findings[0]?.message ?? "", /\{/u);
+});
