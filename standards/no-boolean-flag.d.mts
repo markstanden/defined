@@ -12,6 +12,8 @@ export interface BooleanFlag {
     name: string;
     /** The reader-facing function name, or `<anonymous>`. */
     fnName: string;
+    /** The `this.<prop>` the flag selects through, when it is stored on `this`. */
+    property?: string;
 }
 
 /** Every boolean parameter read in a condition, in source order. */
@@ -23,8 +25,8 @@ export interface BooleanFlagReportDescriptor {
     node: unknown;
     /** The `meta.messages` key. */
     messageId: string;
-    /** The message placeholders. */
-    data: { name: string; fn: string };
+    /** The message placeholders; `property` only for a stored flag. */
+    data: { name: string; fn: string; property?: string };
 }
 
 /** The slice of ESLint's `context` the rule reads. */

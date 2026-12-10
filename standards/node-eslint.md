@@ -150,16 +150,42 @@ test and fixture files.
   fix is a caller branch or two named functions. A boolean only stored or
   forwarded is data and stays silent, and an inline callback passed as a call
   argument is exempt because the library owns its signature. Class methods and
-  constructors are judged like any other function. Example:
+  constructors are judged like any other function.
+
+    A flag stored on `this` in one method and read in a condition in another
+    method of the same class reports through the property
+    (`this.recursive = recursive` … `if (!this.recursive)`). A literal
+    assignment (`this.stopped = true`) is lifecycle data and stays silent, as
+    does a property with no parameter behind it. The read is same-class and
+    non-computed; an alias or a nested class is unread. Examples:
 
     ```js
     // reports: parse(input, strict)
     function parse(input, strict) {
         return strict ? JSON.parse(input) : input;
     }
-    // silent: a boolean stored as data
+    // reports through "this.recursive"
+    class Walker {
+        constructor(recursive) {
+            this.recursive = recursive;
+        }
+        walk(input) {
+            if (!this.recursive) return input;
+            return this.descend(input);
+        }
+    }
+    // silent: a boolean stored as data, with no condition reading it
     function setVisible(flag) {
         this.visible = flag;
+    }
+    // silent: literal lifecycle state
+    class Stopper {
+        stop() {
+            this.stopped = true;
+        }
+        tick() {
+            if (this.stopped) return;
+        }
     }
     ```
 
