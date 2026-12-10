@@ -288,6 +288,72 @@ test("renderResult_clampsALongSourceLineForDisplayOnly", () => {
     assert.match(rendered.errors[0]?.source ?? "", /\.\.\.$/u);
 });
 
+test("renderResult_keepsAShortSourceLineWhole", () => {
+    // Arrange
+    const source = "    if (flag) {";
+    const result = buildResult({
+        steps: [
+            {
+                id: "eslint",
+                result: failed({
+                    notice: "eslint: 1 finding",
+                    errors: [
+                        {
+                            kind: "finding",
+                            file: "src/a.ts",
+                            line: 3,
+                            rule: "house/no-boolean-flag",
+                            message: "boolean parameter",
+                            source,
+                        },
+                    ],
+                }),
+            },
+        ],
+    });
+
+    // Act
+    const rendered = JSON.parse(
+        renderResult({ result, presentation: "min" }),
+    ) as { errors: Array<{ source: string }> };
+
+    // Assert
+    assert.equal(rendered.errors[0]?.source, source);
+});
+
+test("renderResult_keepsALineOfWideCharactersWhole", () => {
+    // Arrange — 100 emoji are 200 UTF-16 units but 100 characters.
+    const source = "😀".repeat(100);
+    const result = buildResult({
+        steps: [
+            {
+                id: "eslint",
+                result: failed({
+                    notice: "eslint: 1 finding",
+                    errors: [
+                        {
+                            kind: "finding",
+                            file: "src/a.ts",
+                            line: 3,
+                            rule: "house/no-boolean-flag",
+                            message: "boolean parameter",
+                            source,
+                        },
+                    ],
+                }),
+            },
+        ],
+    });
+
+    // Act
+    const rendered = JSON.parse(
+        renderResult({ result, presentation: "min" }),
+    ) as { errors: Array<{ source: string }> };
+
+    // Assert
+    assert.equal(rendered.errors[0]?.source, source);
+});
+
 // Why use assertion-in-loop here: the loop covers both fixtures, and each
 // compares the two presentations of the same result, so it is one behaviour.
 test("renderResult_bothPresentations_agreeOnStatus", () => {

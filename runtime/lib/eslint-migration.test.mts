@@ -42,7 +42,7 @@ function finding({
     return { file, line, column, rule, message: "boolean parameter", text };
 }
 
-test("findingKey names the file, the rule and the trimmed source line", () => {
+test("findingKey identifies a finding by its trimmed source line", () => {
     // Act
     const key = findingKey(finding({ text: "    if (flag) {" }));
 

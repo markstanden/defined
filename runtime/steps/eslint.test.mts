@@ -2398,3 +2398,28 @@ test("a narrowed scope leaves a base finding to the whole run", async () => {
     assert.equal(result.status, "pass");
     assert.match(result.notice ?? "", /0 base finding\(s\) grandfathered/u);
 });
+
+test("a finding for an unreadable file reports no source line", async () => {
+    // Arrange — the linted file is gone from the working tree.
+    const dir = await makeTempDir("quality-eslint-missing-source-");
+    await writeTree(dir, { "src/a.ts": "export const a = 1;\n" });
+    const report = JSON.stringify([
+        {
+            filePath: join(dir, "src/gone.ts"),
+            messages: [
+                { ruleId: "x/y", severity: 2, line: 3, message: "boom" },
+            ],
+        },
+    ]);
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["src/a.ts"],
+        runner: failingRunner(report),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.source, undefined);
+});
