@@ -1723,6 +1723,52 @@ test("a stale migration fails when no base file is below the target", async () =
     assert.equal(result.errors?.[0]?.rule, "legacyCodebase");
 });
 
+test("a migration gap ignores an exempt adapter file", async () => {
+    // Arrange — the only base file below target is a declared adapter.
+    applyBaseFiles(["src/adapter.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: [
+            "SF:src/adapter.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+        ].join("\n"),
+        extra: {
+            purity: {
+                effects: {
+                    scope: ["src/**"],
+                    allow: { "src/adapter.mts": ["fs"] },
+                },
+            },
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert — the adapter cannot keep a stale migration alive.
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /stale migration/u);
+});
+
 /** Config naming one effect adapter, as the per-file exemption reads it. */
 function adapterConfig(): Record<string, unknown> {
     return {

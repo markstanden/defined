@@ -938,7 +938,12 @@ function evaluateFileFloors({
     const minimums: CoverageMinimums =
         coverage.fileMinimums ??
         defaultFileMinimums({ minimums: coverage.minimums });
-    const gaps = migrationGaps({ files, minimums, migrations });
+    const exempt = new Set(Object.keys(purity?.effects?.allow ?? {}));
+    const gaps = migrationGaps({
+        files: files.filter((file) => !exempt.has(file.path)),
+        minimums,
+        migrations,
+    });
     const suffix = migrationSuffix({ gaps, today });
     const failure = fileMinimumsFailure({
         files,
