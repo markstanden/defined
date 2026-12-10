@@ -140,7 +140,81 @@ reader, so the engine never emits them and they never fail a gate surface.
 | `status-only-tests`           | an endpoint whose whole contract is the status code is legitimately status-only.                                                                                                          |
 | `legacy-bru-present`          | a legacy `.bru` file beside an OpenCollection collection is a migration fact, not a broken test.                                                                                          |
 | `data-table-unpinned`         | an exported literal table with no table-shaped test: no data-vs-behaviour classifier ships, so a lexical rule finds almost nothing (37 of 38 installer specs already had a sibling test). |
-| `duplicate-body-across-roots` | the same body in two package roots: finding it needs a graph across files, which breaks the content cache's file-local ceiling.                                                           |
+| `duplicate-body-across-roots` | the same body in two files, often across package roots: finding it needs a graph across files, which breaks the content cache's file-local ceiling; two contracts can also share a shape. |
+
+### Finding a cross-root duplicate
+
+The audit is a hash over named function bodies, run when a package root is split
+or a helper looks familiar. It is textual, so it is a lead and never a verdict:
+it strips whitespace inside each body and compares only bodies it can delimit,
+so arrows, class methods and a copy that renames a local stay unread.
+
+Save as `tools/duplicate-bodies.mjs` and run it from the repo root, or declare it
+as a consumer check (`.defined.json`, `node.checks`) so it runs with the gate:
+
+```jsonc
+"node": { "checks": { "duplicate-bodies": "node tools/duplicate-bodies.mjs" } }
+```
+
+```js
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+
+const files = execSync("git ls-files '*.mts' '*.ts' '*.mjs' '*.js'", {
+    encoding: "utf8",
+})
+    .split("\n")
+    .filter((path) => path && !/\.(test|spec)\./u.test(path));
+
+const DECL =
+    /(?:^|\n)[^\S\n]*(?:export\s+)?(?:async\s+)?(?:function\s+[A-Za-z_$][\w$]*|(?:const|let)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s*)?(?:function\s*)?\()/gu;
+
+/** The balanced `{…}` starting at or after `from`, or null when unterminated. */
+function bodyAt(text, from) {
+    const open = text.indexOf("{", from);
+    if (open === -1) return null;
+    let depth = 0;
+    for (let i = open; i < text.length; i += 1) {
+        if (text[i] === "{") depth += 1;
+        else if (text[i] === "}") {
+            depth -= 1;
+            if (depth === 0) return text.slice(open, i + 1);
+        }
+    }
+    return null;
+}
+
+const seen = new Map();
+for (const path of files) {
+    const text = readFileSync(path, "utf8");
+    for (const match of text.matchAll(DECL)) {
+        const body = bodyAt(text, match.index + match[0].length);
+        if (body === null || body.length < 40) continue;
+        const key = createHash("sha256")
+            .update(body.replace(/\s+/gu, ""))
+            .digest("hex")
+            .slice(0, 10);
+        const line = text.slice(0, match.index + 1).split("\n").length;
+        if (!seen.has(key)) seen.set(key, []);
+        seen.get(key).push(`${path}:${line}`);
+    }
+}
+
+let found = 0;
+for (const [key, sites] of seen) {
+    const distinct = [...new Set(sites.map((site) => site.split(":")[0]))];
+    if (distinct.length < 2) continue;
+    found += 1;
+    console.log(`DUPLICATE ${key} ${sites.join(" ")}`);
+}
+console.log(`${found} duplicate bodies across ${files.length} files`);
+```
+
+Each `DUPLICATE` line is a site pair or group to read, not a finding to fix
+blindly: two contracts may legitimately share a body. The remedy for a copy is
+the move into the module that owns the behaviour; for a genuine twin, a
+why-note beside the second copy says so.
 
 Judgement the gate never owns: the behaviour inventory, contract authority,
 oracle independence, boundary and null/whitespace coverage, parameterisation and

@@ -39,6 +39,18 @@ guidance-ownership ladder with their measured sweep cost in this repo.
   rules (`.defined.json`): `lib/**` may not reach `runtime/**`,
   `runtime/lib/**` may not reach `runtime/steps/**`, and `runtime/steps/**` and
   `runtime/lib/**` may not reach `runtime/comply.mts`.
+- **Three duplicate bodies are measured in system-config**, a repo with two
+  package roots (`package.json` and `dotfiles/opencode/package.json`): the
+  `codepoint` helper in `lib/epub-scan.mts:465` is byte-identical to
+  `decodeCodepoint` in `lib/epub-xml.mts:67`; `isMainModuleEntry`
+  (`lib/main-module.mts:17`) is identical to `isMainEntry`
+  (`dotfiles/opencode/lib/main-entry.mts:25`); and `findBin` is written three
+  times — `dotfiles/opencode/lib/system-status-cli.mts:68`,
+  `dotfiles/opencode/lib/pr-prep-git.mts:46` and `lib/tool-bin.mts:18`
+  (`binPath`) — so this cluster crosses a root as well. The last two pairs each
+  cross a root, so "cross-root" names the worst case, not the only one, and the
+  same-root `codepoint` pair shows a package boundary is not the only place a
+  copy hides.
 - **The unowned-rule fact is now half closed**: the doctrine's worked example (a
   banned-symbols list for wall-clock time and ambient randomness,
   `practices/architecture.md:31-33`) is owned _inside a declared frontier_ and
@@ -113,6 +125,15 @@ contract is minimal, whether a docblock means anything.
 - **Rejected: parameter-write rejection in the adapter rule.** It is not an
   effect; it fired on legitimate accumulators, and `defined/pure-module`
   already owns it for files that declare purity.
+- **Rejected: cross-root duplicate bodies as a gate step.** The check needs one
+  hash graph over the whole tree, and the content cache is file-local while
+  ESLint runs one file at a time, so a gate step means a second whole-repo pass
+  with its own cache invalidation. It is also not a defect: two contracts may
+  share a body, and the remedy is a move into the module that owns the
+  behaviour, not a suppression. It stays a review lead
+  (`duplicate-body-across-roots` in `standards/testing/test-review.md`) with an
+  on-demand audit recipe, so the finding stays a work item for the reviewer and
+  never fails a conforming tree.
 
 ## Tested
 
