@@ -1,0 +1,255 @@
+// Tests for lib/migrations.mts: staged per-file coverage floors.
+// Run: node --test runtime/lib/migrations.test.mts
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { LegacyMigration } from "./config.mts";
+import {
+    coverageGap,
+    coverageMigration,
+    fileFloorsForFile,
+    isMigrationDue,
+    migrationNotice,
+} from "./migrations.mts";
+
+/** One valid coverage migration, target and deadline overridable. */
+function migration(overrides: Partial<LegacyMigration> = {}): LegacyMigration {
+    return {
+        rule: "coverage.fileMinimums.line",
+        from: 80,
+        to: 97,
+        owner: "mark",
+        ticket: "#123",
+        due: "2026-12-31",
+        ...overrides,
+    };
+}
+
+// Why use multi-statement-act here: one behaviour (the metric lookup), with the
+// failing assertion naming the metric it asked for.
+test("coverageMigration finds only the matching per-file metric", () => {
+    // Arrange
+    const migrations = [
+        migration(),
+        migration({ rule: "coverage.fileMinimums.branch", from: 60, to: 90 }),
+    ];
+
+    // Act & Assert
+    assert.equal(
+        coverageMigration({ migrations, metric: "line" })?.rule,
+        "coverage.fileMinimums.line",
+    );
+    assert.equal(coverageMigration({ migrations, metric: "branch" })?.to, 90);
+    assert.equal(
+        coverageMigration({ migrations, metric: "function" }),
+        undefined,
+    );
+});
+
+test("fileFloorsForFile applies a target with no declared floor", () => {
+    // Act — the migration adds a branch floor the config never declared.
+    const floors = fileFloorsForFile({
+        minimums: { line: 80 },
+        migrations: [
+            migration({
+                rule: "coverage.fileMinimums.branch",
+                from: 60,
+                to: 90,
+            }),
+        ],
+        isLegacyFile: false,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.deepEqual(floors, { line: 80, branch: 90 });
+});
+
+test("coverageGap is undefined when no migration covers the metric", () => {
+    // Act
+    const gap = coverageGap({
+        migrations: [migration()],
+        metric: "branch",
+        minimums: { line: 80 },
+        files: [],
+        hit: () => 0,
+        found: () => 0,
+    });
+
+    // Assert
+    assert.equal(gap, undefined);
+});
+
+// Why use multi-statement-act here: one behaviour (the due-date boundary) with
+// the two sides of the boundary named by their dates.
+test("isMigrationDue treats the due date as the last valid day", () => {
+    // Act & Assert
+    assert.equal(
+        isMigrationDue({ due: "2026-12-31", today: "2026-12-31" }),
+        false,
+    );
+    assert.equal(
+        isMigrationDue({ due: "2026-12-31", today: "2027-01-01" }),
+        true,
+    );
+});
+
+test("fileFloorsForFile leaves an unmigrated floor untouched", () => {
+    // Act
+    const floors = fileFloorsForFile({
+        minimums: { line: 90, branch: 80 },
+        migrations: undefined,
+        isLegacyFile: true,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.deepEqual(floors, { line: 90, branch: 80 });
+});
+
+test("fileFloorsForFile keeps a base file on the from floor before due", () => {
+    // Act
+    const floors = fileFloorsForFile({
+        minimums: { line: 80 },
+        migrations: [migration()],
+        isLegacyFile: true,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.deepEqual(floors, { line: 80 });
+});
+
+test("fileFloorsForFile puts a new file on the target immediately", () => {
+    // Act
+    const floors = fileFloorsForFile({
+        minimums: { line: 80 },
+        migrations: [migration()],
+        isLegacyFile: false,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.deepEqual(floors, { line: 97 });
+});
+
+test("fileFloorsForFile puts every file on the target after due", () => {
+    // Act
+    const floors = fileFloorsForFile({
+        minimums: { line: 80 },
+        migrations: [migration()],
+        isLegacyFile: true,
+        today: "2027-01-01",
+    });
+
+    // Assert
+    assert.deepEqual(floors, { line: 97 });
+});
+
+test("fileFloorsForFile never lowers a declared floor", () => {
+    // Act
+    const floors = fileFloorsForFile({
+        minimums: { line: 98 },
+        migrations: [migration()],
+        isLegacyFile: true,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.deepEqual(floors, { line: 98 });
+});
+
+test("fileFloorsForFile applies a branch migration", () => {
+    // Act
+    const floors = fileFloorsForFile({
+        minimums: { line: 80, branch: 60 },
+        migrations: [
+            migration({
+                rule: "coverage.fileMinimums.branch",
+                from: 60,
+                to: 90,
+            }),
+        ],
+        isLegacyFile: false,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.deepEqual(floors, { line: 80, branch: 90 });
+});
+
+test("coverageGap counts base files below the target", () => {
+    // Arrange — a legacy 70% file, a new 70% file and a legacy 98% file.
+    const rows = [
+        { file: "old-low.ts", hit: 7, found: 10, isLegacyFile: true },
+        { file: "new-low.ts", hit: 7, found: 10, isLegacyFile: false },
+        { file: "old-high.ts", hit: 98, found: 100, isLegacyFile: true },
+    ];
+
+    // Act
+    const gap = coverageGap({
+        migrations: [migration()],
+        metric: "line",
+        minimums: { line: 80 },
+        files: rows,
+        hit: (file) => rows.find((row) => row.file === file)?.hit ?? 0,
+        found: (file) => rows.find((row) => row.file === file)?.found ?? 0,
+    });
+
+    // Assert — only the legacy file counts; the new file is not grandfathered.
+    assert.equal(gap?.remaining, 1);
+    assert.equal(gap?.target, 97);
+});
+
+test("coverageGap reports zero when the migration is stale", () => {
+    // Arrange — every base file already meets the target.
+    const rows = [{ file: "old.ts", hit: 99, found: 100, isLegacyFile: true }];
+
+    // Act
+    const gap = coverageGap({
+        migrations: [migration()],
+        metric: "line",
+        minimums: { line: 80 },
+        files: rows,
+        hit: () => 99,
+        found: () => 100,
+    });
+
+    // Assert
+    assert.equal(gap?.remaining, 0);
+});
+
+test("migrationNotice names the remaining count and deadline", () => {
+    // Arrange
+    const gap = {
+        migration: migration(),
+        metric: "line" as const,
+        target: 97,
+        remaining: 3,
+    };
+
+    // Act
+    const notice = migrationNotice({ gap, today: "2026-12-10" });
+
+    // Assert
+    assert.match(notice, /3 base file\(s\) below the 97% target/u);
+    assert.match(notice, /due 2026-12-31/u);
+    assert.doesNotMatch(notice, /past due/u);
+});
+
+test("migrationNotice says when the deadline has passed", () => {
+    // Arrange
+    const gap = {
+        migration: migration(),
+        metric: "line" as const,
+        target: 97,
+        remaining: 3,
+    };
+
+    // Act
+    const notice = migrationNotice({ gap, today: "2027-01-01" });
+
+    // Assert
+    assert.match(notice, /past due/u);
+});

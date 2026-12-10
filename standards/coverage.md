@@ -26,8 +26,22 @@ Everything else is consumer-owned in `.defined.json` under
   0–100. Omitting the key entirely defaults to **80% line**; an absent metric
   is not checked. A fractional value is a config error: the comparison is
   exact integer arithmetic.
+- `fileMinimums` — the same shape per file. Omitting the key **no longer
+  disables the per-file check**: it defaults to `{ line: min(80, aggregate
+line) }`, so a repo at 18% aggregate gets an 18% file floor and a repo at 97%
+  gets the house 80. A metric with nothing to cover is skipped. In node, a file
+  declared an effect adapter in `purity.effects.allow` is exempt; the aggregate
+  still counts it. A `.NET` summary-only Cobertura report carries no per-file
+  data and is judged on the aggregate alone.
 - `satisfies` (node only) — names a `node.checks` entry the coverage command
   also runs, so `node-checks` skips it instead of running the suite twice.
+
+The low per-file default is a **workaround, not the standard**: it stops a repo
+opting out of per-file coverage altogether. The standard is the repo aggregate
+applied per file. A `legacyCodebase` migration stages the raise — new files meet
+the target immediately, existing files below it are grandfathered until the
+due date — and the migration is removed once the gap reaches zero. An explicit
+lower `fileMinimums` is a reviewed base-level exception, never a branch tweak.
 
 The gate is the single threshold authority: declare minimums here only, never
 duplicate them in XML (for example a coverlet `Threshold`).

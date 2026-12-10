@@ -107,6 +107,16 @@ test("the block points at the knowledge-docs convention", async () => {
     assert.match(text, /standards\/documentation\.md/u);
 });
 
+test("the block points at mutation-friendly design and the ratchet rule", async () => {
+    // Act
+    const text = await block();
+
+    // Assert
+    assert.match(text, /defined explain mutation-friendly/u);
+    assert.match(text, /Never weaken a ratchet/u);
+    assert.match(text, /never a lowering/u);
+});
+
 test("the block preserves project content above and below on re-install", async () => {
     // Arrange
     const template = await block();

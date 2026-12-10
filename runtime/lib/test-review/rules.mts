@@ -247,6 +247,7 @@ export const SUPPRESSIBLE_RULES = [
     "property-docblock",
     "property-sampling-missing",
     "property-trigger-unmet",
+    "test-discovery-parity",
 ] as const;
 
 /** The Bucket C intent lead ids the engine never emits; a note naming one is inert. */

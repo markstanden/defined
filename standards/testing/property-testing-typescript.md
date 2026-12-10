@@ -536,6 +536,7 @@ property. Surface it to the owner; do not let a generated test settle it.
 - `property-sampling-missing` reports a `.property.test` file with a law and
   no `fc.sample`; a why-note above the first law records a generator with no
   documented edge. PT16's overlap judgement and PT17's model fit stay review
-  leads.
+  leads. The survivor families a mutation audit finds, and the test shape that
+  kills them, are in [`mutation-friendly.md`](mutation-friendly.md).
 - `fc.assert` contains `assert(`, so it counts as an assertion for
   `no-assertions`; no exemption is needed for a property test.

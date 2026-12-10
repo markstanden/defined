@@ -519,7 +519,9 @@ The family is one `[Theory]` over a matrix of those rows:
   matrix is the shape, so convert it, or carry a why-note saying why this canary
   is a single case.
 - Mutation testing tools can complement the canary, but they do not replace a
-  per-law guard that runs in the normal suite.
+  per-law guard that runs in the normal suite. Why survivors remain when the
+  canary passes, and how to write a test that kills them, is
+  [`mutation-friendly.md`](mutation-friendly.md).
 
 Shapes tried and retired; do not reinstate them:
 

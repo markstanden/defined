@@ -434,6 +434,76 @@ test("explainTopic_propertyTestingConventionsGuide_routesToTheSharedDoc", async 
     });
 });
 
+test("explainTopic_mutationFriendlyGuide_routesToTheMutationDoc", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "mutation-friendly",
+        repoRoot: "/repo",
+        deps: fakeDeps({ doc: "# Mutation friendly\n" }),
+    });
+
+    // Assert
+    assert.deepEqual(e, {
+        topic: "mutation-friendly",
+        kind: "guide",
+        owner: {
+            side: "house",
+            detail: "standards/testing/mutation-friendly.md",
+        },
+        doc: "standards/testing/mutation-friendly.md",
+        guidance: "# Mutation friendly\n",
+        notice: "mutation-friendly code and tests: the five predictors, code and test rules, non-vacuity, and the staged-migration contract",
+    });
+});
+
+test("explainTopic_legacyCodebaseGuide_reportsTheDeclaredMigration", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "legacyCodebase",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: {
+                version: "",
+                legacyCodebase: {
+                    migrations: [
+                        {
+                            rule: "coverage.fileMinimums.line",
+                            from: 80,
+                            to: 97,
+                            owner: "mark",
+                            ticket: "#123",
+                            due: "2026-12-31",
+                        },
+                    ],
+                },
+            },
+        }),
+    });
+
+    // Assert
+    assert.equal(e.kind, "guide");
+    assert.deepEqual(e.owner, {
+        side: "consumer",
+        detail: ".defined.json legacyCodebase.migrations",
+    });
+    assert.equal(e.doc, "standards/testing/mutation-friendly.md");
+});
+
+test("explainTopic_legacyCodebaseGuide_reportsNoDeclaredMigration", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "legacyCodebase",
+        repoRoot: "/repo",
+        deps: fakeDeps(),
+    });
+
+    // Assert
+    assert.deepEqual(e.owner, {
+        side: "n/a",
+        detail: "no staged migration declared",
+    });
+});
+
 test("renderExplanation_isOneCompactJsonLine", async () => {
     // Arrange — an explanation to render.
     const e = await explainTopic({
