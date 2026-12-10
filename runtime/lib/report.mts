@@ -237,6 +237,9 @@ const SOURCE_DISPLAY_CHARS = 160;
  * cannot collide two findings in the gate.
  */
 function displaySource(source: string): string {
+    if (source.length <= SOURCE_DISPLAY_CHARS) {
+        return source;
+    }
     const characters = Array.from(source);
     return characters.length <= SOURCE_DISPLAY_CHARS
         ? source
