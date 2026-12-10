@@ -45,13 +45,12 @@ import {
     type LegacyMigration,
 } from "../lib/config.mts";
 import {
-    COVERAGE_METRICS,
-    coverageGap,
     coverageMigration,
     fileFloorsForFile,
-    migrationNotice,
+    migrationGaps,
+    migrationSuffix,
+    staleMigrationFailure,
     type CoverageMetric,
-    type MigrationGap,
 } from "../lib/migrations.mts";
 
 export interface DotNetCoverageRunContext {
@@ -211,7 +210,7 @@ function normaliseCoberturaPath(raw: string | undefined): string {
     const withoutScheme = raw.startsWith("file://")
         ? raw.slice("file://".length)
         : raw;
-    const forward = withoutScheme.replace(/\\/gu, "/");
+    const forward = withoutScheme.replaceAll("\\", "/");
     return forward.startsWith("./") ? forward.slice(2) : forward;
 }
 
@@ -602,70 +601,6 @@ function reportMetricCounts(
     return { hit: 0, found: 0 };
 }
 
-/** Every coverage migration's gap, for the run notice and the stale check. */
-function migrationGaps({
-    files,
-    minimums,
-    migrations,
-}: {
-    files: readonly CoberturaFileSummary[];
-    minimums: CoverageMinimums;
-    migrations: readonly LegacyMigration[] | undefined;
-}): MigrationGap[] {
-    const rows = files.map((file) => ({
-        file: file.path,
-        isLegacyFile: isBaseFile(file.path),
-    }));
-    const byPath = new Map(files.map((file) => [file.path, file]));
-    return COVERAGE_METRICS.flatMap((metric) => {
-        const gap = coverageGap({
-            migrations,
-            metric,
-            minimums,
-            files: rows,
-            hit: (file) => reportMetricCounts(byPath.get(file)!, metric).hit,
-            found: (file) =>
-                reportMetricCounts(byPath.get(file)!, metric).found,
-        });
-        return gap === undefined ? [] : [gap];
-    });
-}
-
-/** Append every migration's run notice to a step notice. */
-function migrationSuffix({
-    gaps,
-    today,
-}: {
-    gaps: readonly MigrationGap[];
-    today: string;
-}): string {
-    return gaps.length === 0
-        ? ""
-        : `; ${gaps.map((gap) => migrationNotice({ gap, today })).join("; ")}`;
-}
-
-/** Fail a migration that has no base file left below its target. */
-function staleMigrationFailure(
-    gaps: readonly MigrationGap[],
-): StepResult | null {
-    const stale = gaps.filter((gap) => gap.remaining === 0);
-    return stale.length === 0
-        ? null
-        : failed({
-              notice: `dotnet-coverage: stale migration: ${stale
-                  .map((gap) => gap.migration.rule)
-                  .join(", ")} — no base file is below the target`,
-              errors: stale.map((gap) => ({
-                  kind: "finding" as const,
-                  file: ".defined.json",
-                  line: 0,
-                  column: 0,
-                  rule: "legacyCodebase",
-                  message: `stale migration ${gap.migration.rule}: no base file is below the ${gap.target}% target — remove it`,
-              })),
-          });
-}
-
 /**
  * The per-file floor's failure result, or null when every checked file passes.
  * The floor is the declared `fileMinimums`, else the low
@@ -911,7 +846,14 @@ async function evaluateCobertura({
         coverageConfig.fileMinimums ??
         defaultFileMinimums({ minimums: coverageConfig.minimums });
     const gaps = migrationGaps({
-        files: normalised,
+        files: normalised.map((file) => ({
+            file: file.path,
+            isLegacyFile: isBaseFile(file.path),
+            hit: (metric: CoverageMetric) =>
+                reportMetricCounts(file, metric).hit,
+            found: (metric: CoverageMetric) =>
+                reportMetricCounts(file, metric).found,
+        })),
         minimums: floors,
         migrations,
     });
@@ -928,7 +870,7 @@ async function evaluateCobertura({
             notice: `${perFile.notice ?? ""}${migrationSuffix({ gaps, today })}`,
         };
     }
-    const stale = staleMigrationFailure(gaps);
+    const stale = staleMigrationFailure({ prefix: "dotnet-coverage", gaps });
     if (stale !== null) {
         return stale;
     }

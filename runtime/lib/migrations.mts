@@ -7,6 +7,7 @@
 // treats a migration with no gap left as stale.
 
 import type { CoverageMinimums, LegacyMigration } from "./config.mts";
+import { failed, type StepResult } from "./step-result.mts";
 
 /** The per-file coverage metrics a migration can stage. */
 export const COVERAGE_METRICS = ["line", "branch", "function"] as const;
@@ -153,6 +154,50 @@ export function coverageGap({
     return { migration, metric, target, remaining };
 }
 
+/** One report file, exposed to the migration gap by metric. */
+export interface MigrationFile {
+    /** Repo-relative path. */
+    readonly file: string;
+    /** Whether the path existed at the base revision. */
+    readonly isLegacyFile: boolean;
+    /** The file's hit count for a metric. */
+    readonly hit: (metric: CoverageMetric) => number;
+    /** The file's found count for a metric. */
+    readonly found: (metric: CoverageMetric) => number;
+}
+
+/**
+ * Every coverage migration's gap over one report.
+ *
+ * @param input The migrations, declared floors and report rows.
+ * @param input.migrations The effective migrations.
+ * @param input.minimums The declared per-file minimums.
+ * @param input.files The report's files with their metric counters.
+ * @returns One gap per migrated metric, in metric order.
+ */
+export function migrationGaps({
+    migrations,
+    minimums,
+    files,
+}: {
+    migrations: readonly LegacyMigration[] | undefined;
+    minimums: CoverageMinimums;
+    files: readonly MigrationFile[];
+}): MigrationGap[] {
+    const byFile = new Map(files.map((file) => [file.file, file]));
+    return COVERAGE_METRICS.flatMap((metric) => {
+        const gap = coverageGap({
+            migrations,
+            metric,
+            minimums,
+            files,
+            hit: (file) => byFile.get(file)!.hit(metric),
+            found: (file) => byFile.get(file)!.found(metric),
+        });
+        return gap === undefined ? [] : [gap];
+    });
+}
+
 /**
  * One migration's run notice: target, remaining base files and deadline.
  *
@@ -172,4 +217,50 @@ export function migrationNotice({
     return `migration ${gap.migration.rule}: ${gap.remaining} base file(s) below the ${gap.target}% target, due ${gap.migration.due}${
         due ? " (past due: the target applies to every file)" : ""
     }`;
+}
+
+/** Append every migration's run notice to a step notice. */
+export function migrationSuffix({
+    gaps,
+    today,
+}: {
+    gaps: readonly MigrationGap[];
+    today: string;
+}): string {
+    return gaps.length === 0
+        ? ""
+        : `; ${gaps.map((gap) => migrationNotice({ gap, today })).join("; ")}`;
+}
+
+/**
+ * Fail a migration that has no base file left below its target.
+ *
+ * @param root0 the parameter object
+ * @param root0.prefix The step name for the notice (`node-coverage`).
+ * @param root0.gaps Every migration's gap.
+ * @returns The failure, or null when every migration still has a gap.
+ */
+export function staleMigrationFailure({
+    prefix,
+    gaps,
+}: {
+    prefix: string;
+    gaps: readonly MigrationGap[];
+}): StepResult | null {
+    const stale = gaps.filter((gap) => gap.remaining === 0);
+    return stale.length === 0
+        ? null
+        : failed({
+              notice: `${prefix}: stale migration: ${stale
+                  .map((gap) => gap.migration.rule)
+                  .join(", ")} — no base file is below the target`,
+              errors: stale.map((gap) => ({
+                  kind: "finding" as const,
+                  file: ".defined.json",
+                  line: 0,
+                  column: 0,
+                  rule: "legacyCodebase",
+                  message: `stale migration ${gap.migration.rule}: no base file is below the ${gap.target}% target — remove it`,
+              })),
+          });
 }

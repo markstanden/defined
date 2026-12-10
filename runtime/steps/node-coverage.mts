@@ -47,12 +47,11 @@ import {
     type LegacyMigration,
 } from "../lib/config.mts";
 import {
-    COVERAGE_METRICS,
-    coverageGap,
     fileFloorsForFile,
-    migrationNotice,
+    migrationGaps,
+    migrationSuffix,
+    staleMigrationFailure,
     type CoverageMetric,
-    type MigrationGap,
 } from "../lib/migrations.mts";
 
 export interface NodeCoverageRunContext {
@@ -843,70 +842,6 @@ function reportMetricCounts(
     return { hit: file.functionsHit, found: file.functionsFound };
 }
 
-/** Every coverage migration's gap, for the run notice and the stale check. */
-function migrationGaps({
-    files,
-    minimums,
-    migrations,
-}: {
-    files: readonly LcovFileSummary[];
-    minimums: CoverageMinimums;
-    migrations: readonly LegacyMigration[] | undefined;
-}): MigrationGap[] {
-    const rows = files.map((file) => ({
-        file: file.path,
-        isLegacyFile: isBaseFile(file.path),
-    }));
-    const byPath = new Map(files.map((file) => [file.path, file]));
-    return COVERAGE_METRICS.flatMap((metric) => {
-        const gap = coverageGap({
-            migrations,
-            metric,
-            minimums,
-            files: rows,
-            hit: (file) => reportMetricCounts(byPath.get(file)!, metric).hit,
-            found: (file) =>
-                reportMetricCounts(byPath.get(file)!, metric).found,
-        });
-        return gap === undefined ? [] : [gap];
-    });
-}
-
-/** Append every migration's run notice to a step notice. */
-function migrationSuffix({
-    gaps,
-    today,
-}: {
-    gaps: readonly MigrationGap[];
-    today: string;
-}): string {
-    return gaps.length === 0
-        ? ""
-        : `; ${gaps.map((gap) => migrationNotice({ gap, today })).join("; ")}`;
-}
-
-/** Fail a migration that has no base file left below its target. */
-function staleMigrationFailure(
-    gaps: readonly MigrationGap[],
-): StepResult | null {
-    const stale = gaps.filter((gap) => gap.remaining === 0);
-    return stale.length === 0
-        ? null
-        : failed({
-              notice: `node-coverage: stale migration: ${stale
-                  .map((gap) => gap.migration.rule)
-                  .join(", ")} — no base file is below the target`,
-              errors: stale.map((gap) => ({
-                  kind: "finding" as const,
-                  file: ".defined.json",
-                  line: 0,
-                  column: 0,
-                  rule: "legacyCodebase",
-                  message: `stale migration ${gap.migration.rule}: no base file is below the ${gap.target}% target — remove it`,
-              })),
-          });
-}
-
 /** The per-file verdict and the migration suffix for the pass notice. */
 interface FileFloorOutcome {
     /** The failing result, or null when every checked file passes. */
@@ -939,11 +874,17 @@ function evaluateFileFloors({
         coverage.fileMinimums ??
         defaultFileMinimums({ minimums: coverage.minimums });
     const exempt = new Set(Object.keys(purity?.effects?.allow ?? {}));
-    const gaps = migrationGaps({
-        files: files.filter((file) => !exempt.has(file.path)),
-        minimums,
-        migrations,
-    });
+    const rows = files
+        .filter((file) => !exempt.has(file.path))
+        .map((file) => ({
+            file: file.path,
+            isLegacyFile: isBaseFile(file.path),
+            hit: (metric: CoverageMetric) =>
+                reportMetricCounts(file, metric).hit,
+            found: (metric: CoverageMetric) =>
+                reportMetricCounts(file, metric).found,
+        }));
+    const gaps = migrationGaps({ files: rows, minimums, migrations });
     const suffix = migrationSuffix({ gaps, today });
     const failure = fileMinimumsFailure({
         files,
@@ -961,7 +902,10 @@ function evaluateFileFloors({
             suffix,
         };
     }
-    return { failure: staleMigrationFailure(gaps), suffix };
+    return {
+        failure: staleMigrationFailure({ prefix: "node-coverage", gaps }),
+        suffix,
+    };
 }
 
 /** One run's parsed report and the working root it came from, or a failure. */
@@ -1001,7 +945,7 @@ async function readAndCheckAggregate({
         return parsed;
     }
     const aggregate = aggregateFailure({ report: parsed, config: coverage });
-    return aggregate === null ? { report: parsed, workingRoot } : aggregate;
+    return aggregate ?? { report: parsed, workingRoot };
 }
 
 /**
