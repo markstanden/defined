@@ -1024,6 +1024,232 @@ export const cqsTargetsRule = {
 };
 
 /**
+ * Classify the effect one AST node carries.
+ *
+ * One grammar home: the adapter rule asks "is this file's effect declared?",
+ * and any rule that asks "does this code reach an effect?" reads the same
+ * answer instead of growing a second detector. `capability` is a policy
+ * capability name, or `"loader"` for a dynamic loader, which no declaration
+ * permits.
+ *
+ * @param root0 the classifier's inputs
+ * @param root0.sourceCode ESLint's source accessor for the file
+ * @param root0.references Identifier references, so an ambient global can be
+ *   told from a parameter of the same name
+ * @returns A function from a node to `{ capability, detail }`, or null when
+ *   the node carries no effect
+ */
+export function effectClassifier({ sourceCode, references }) {
+    const ambient = (identifier) =>
+        isAmbientReference(references.get(identifier));
+    const effect = (capability, detail) => ({ capability, detail });
+    const loader = (detail) => effect("loader", detail);
+
+    /**
+     * The static key prefix above `node`, and whether the chain then
+     * continues through a computed link. A fully static chain belongs to
+     * `memberEffect`, which reports once at its outermost link; a dynamic
+     * one would otherwise be invisible, so the root is reported with the
+     * prefix it does carry (`process.env[name]` → `env`).
+     */
+    function staticMemberPrefix(node) {
+        const keys = [];
+        let current = node;
+        while (
+            current.parent?.type === "MemberExpression" &&
+            current.parent.object === current
+        ) {
+            const key = staticMemberKey(current.parent);
+            if (key === null) {
+                return { keys, dynamic: true };
+            }
+            keys.push(key);
+            current = current.parent;
+        }
+        return { keys, dynamic: false };
+    }
+
+    /**
+     * The keys a computed member chain contributes, or null when the chain
+     * is fully static and belongs to `memberEffect`.
+     */
+    function dynamicPrefixKeys(node) {
+        if (
+            node.parent?.type !== "MemberExpression" ||
+            node.parent.object !== node
+        ) {
+            return [];
+        }
+        const prefix = staticMemberPrefix(node);
+        return prefix.dynamic ? prefix.keys : null;
+    }
+
+    function importEffect(node) {
+        if (isTypeOnlyImport(node)) {
+            return null;
+        }
+        const specifier = node.source.value;
+        const capability = builtinEffect(specifier);
+        return capability === null
+            ? null
+            : effect(capability, `imports "${specifier}"`);
+    }
+
+    function exportNamedEffect(node) {
+        if (
+            node.source === null ||
+            node.source === undefined ||
+            isTypeOnlyExportNamed(node)
+        ) {
+            return null;
+        }
+        const capability = builtinEffect(node.source.value);
+        return capability === null
+            ? null
+            : effect(capability, `re-exports "${node.source.value}"`);
+    }
+
+    function exportAllEffect(node) {
+        if (isTypeOnlyExportAll(node)) {
+            return null;
+        }
+        const capability = builtinEffect(node.source.value);
+        return capability === null
+            ? null
+            : effect(capability, `re-exports all of "${node.source.value}"`);
+    }
+
+    /** The clock read a bare `Date` callee names, when it is ambient. */
+    function ambientDateCallEffect(callee) {
+        return isAmbientDate(callee, ambient)
+            ? effect("clock", "calls Date()")
+            : null;
+    }
+
+    function callEffect(node) {
+        const callee = unwrap(node.callee);
+        if (callee?.type === "Identifier") {
+            if (callee.name === "require" && ambient(callee)) {
+                return loader("uses the ambient require() loader");
+            }
+            return ambientDateCallEffect(callee);
+        }
+        if (isGlobalThisMember(callee, "Date", ambient)) {
+            return effect("clock", "calls globalThis.Date()");
+        }
+        return null;
+    }
+
+    function newEffect(node) {
+        if (node.arguments.length !== 0) {
+            return null;
+        }
+        const callee = unwrap(node.callee);
+        if (
+            callee?.type === "Identifier" &&
+            callee.name === "Date" &&
+            ambient(callee)
+        ) {
+            return effect("clock", "reads the clock via new Date()");
+        }
+        if (isGlobalThisMember(callee, "Date", ambient)) {
+            return effect("clock", "reads the clock via new globalThis.Date()");
+        }
+        return null;
+    }
+
+    function identifierEffect(node) {
+        if (isInTypeQuery(sourceCode, node)) {
+            return null;
+        }
+        const keys = dynamicPrefixKeys(node);
+        if (keys === null) {
+            return null;
+        }
+        const capability = ambientEffect(node.name, keys);
+        if (capability === null || !ambient(node)) {
+            return null;
+        }
+        return effect(capability, `reads "${node.name}"`);
+    }
+
+    function globalThisEffect(node, keys) {
+        const inner = keys[0];
+        if (inner === undefined) {
+            return null;
+        }
+        const rest = keys.slice(1);
+        if (inner === "Date" && rest.join(".") === "now") {
+            return effect("clock", "reads globalThis.Date.now()");
+        }
+        if (inner === "Math" && rest.join(".") === "random") {
+            return effect("random", "calls globalThis.Math.random()");
+        }
+        const capability = ambientEffect(inner, rest);
+        return capability === null
+            ? null
+            : effect(capability, `reads "globalThis.${inner}"`);
+    }
+
+    function namedMemberEffect(base, keys) {
+        const dotted = keys.join(".");
+        if (base.name === "Date" && dotted === "now") {
+            return effect("clock", "reads Date.now()");
+        }
+        if (base.name === "Math" && dotted === "random") {
+            return effect("random", "calls Math.random()");
+        }
+        const capability = ambientEffect(base.name, keys);
+        return capability === null
+            ? null
+            : effect(capability, `reads "${base.name}"`);
+    }
+
+    function memberEffect(node) {
+        if (isMemberLink(node) || isInTypeQuery(sourceCode, node)) {
+            return null;
+        }
+        const path = memberPath(node);
+        if (path === null || !ambient(path.base)) {
+            return null;
+        }
+        if (path.base.name === "globalThis") {
+            return globalThisEffect(node, path.keys);
+        }
+        return namedMemberEffect(path.base, path.keys);
+    }
+
+    const BY_NODE_TYPE = new Map([
+        ["ImportDeclaration", importEffect],
+        ["ExportNamedDeclaration", exportNamedEffect],
+        ["ExportAllDeclaration", exportAllEffect],
+        ["ImportExpression", () => loader("uses dynamic import()")],
+        [
+            "TSImportEqualsDeclaration",
+            (node) =>
+                node.importKind === "type"
+                    ? null
+                    : loader("uses a runtime import-equals loader"),
+        ],
+        ["CallExpression", callEffect],
+        ["NewExpression", newEffect],
+        ["Identifier", identifierEffect],
+        ["MemberExpression", memberEffect],
+    ]);
+
+    return function effectAt(node) {
+        const classify = BY_NODE_TYPE.get(node.type);
+        return classify === undefined ? null : classify(node);
+    };
+}
+
+/** True when this member is the object of a longer chain. */
+function isMemberLink(node) {
+    const parent = node.parent;
+    return parent?.type === "MemberExpression" && parent.object === node;
+}
+
+/**
  * The adapter rule: a file inside the effect frontier uses no effect that its
  * `purity.effects.allow` entry does not name. Any other effect, and any dynamic
  * loader, is a finding; a declared effect the file never exercises is dead
@@ -1056,8 +1282,7 @@ export const effectAdapterRule = {
         const used = new Set();
         const sourceCode = context.sourceCode;
         const references = referenceIndex(sourceCode);
-        const ambient = (identifier) =>
-            isAmbientReference(references.get(identifier));
+        const effectAt = effectClassifier({ sourceCode, references });
 
         function reportEffect(node, capability, detail) {
             used.add(capability);
@@ -1077,199 +1302,17 @@ export const effectAdapterRule = {
             });
         }
 
-        function checkImport(node) {
-            if (isTypeOnlyImport(node)) {
+        /** Report the effect a node carries, if any; the loader has its own text. */
+        function visit(node) {
+            const site = effectAt(node);
+            if (site === null) {
                 return;
             }
-            const specifier = node.source.value;
-            const capability = builtinEffect(specifier);
-            if (capability !== null) {
-                reportEffect(node, capability, `imports "${specifier}"`);
-            }
-        }
-
-        function checkExportNamed(node) {
-            if (
-                node.source === null ||
-                node.source === undefined ||
-                isTypeOnlyExportNamed(node)
-            ) {
+            if (site.capability === "loader") {
+                reportLoader(node, site.detail);
                 return;
             }
-            const capability = builtinEffect(node.source.value);
-            if (capability !== null) {
-                reportEffect(
-                    node,
-                    capability,
-                    `re-exports "${node.source.value}"`,
-                );
-            }
-        }
-
-        function checkExportAll(node) {
-            if (isTypeOnlyExportAll(node)) {
-                return;
-            }
-            const capability = builtinEffect(node.source.value);
-            if (capability !== null) {
-                reportEffect(
-                    node,
-                    capability,
-                    `re-exports all of "${node.source.value}"`,
-                );
-            }
-        }
-
-        function checkCall(node) {
-            const callee = unwrap(node.callee);
-            if (callee?.type === "Identifier") {
-                if (isAmbientDate(callee, ambient)) {
-                    reportEffect(node, "clock", "calls Date()");
-                } else if (callee.name === "require" && ambient(callee)) {
-                    reportLoader(node, "uses the ambient require() loader");
-                }
-                return;
-            }
-            if (isGlobalThisMember(callee, "Date", ambient)) {
-                reportEffect(node, "clock", "calls globalThis.Date()");
-            }
-        }
-
-        function checkNew(node) {
-            if (node.arguments.length !== 0) {
-                return;
-            }
-            const callee = unwrap(node.callee);
-            if (
-                callee?.type === "Identifier" &&
-                callee.name === "Date" &&
-                ambient(callee)
-            ) {
-                reportEffect(node, "clock", "reads the clock via new Date()");
-            } else if (isGlobalThisMember(callee, "Date", ambient)) {
-                reportEffect(
-                    node,
-                    "clock",
-                    "reads the clock via new globalThis.Date()",
-                );
-            }
-        }
-
-        /**
-         * The static key prefix above `node`, and whether the chain then
-         * continues through a computed link. A fully static chain belongs to
-         * `checkMember`, which reports once at its outermost link; a dynamic
-         * one would otherwise be invisible, so the root is reported with the
-         * prefix it does carry (`process.env[name]` → `env`).
-         */
-        function staticMemberPrefix(node) {
-            const keys = [];
-            let current = node;
-            while (
-                current.parent?.type === "MemberExpression" &&
-                current.parent.object === current
-            ) {
-                const key = staticMemberKey(current.parent);
-                if (key === null) {
-                    return { keys, dynamic: true };
-                }
-                keys.push(key);
-                current = current.parent;
-            }
-            return { keys, dynamic: false };
-        }
-
-        /**
-         * The keys a computed member chain contributes, or null when the chain
-         * is fully static and belongs to checkMember.
-         */
-        function dynamicPrefixKeys(node) {
-            if (
-                node.parent?.type !== "MemberExpression" ||
-                node.parent.object !== node
-            ) {
-                return [];
-            }
-            const prefix = staticMemberPrefix(node);
-            return prefix.dynamic ? prefix.keys : null;
-        }
-
-        function checkIdentifier(node) {
-            if (isInTypeQuery(sourceCode, node)) {
-                return;
-            }
-            const keys = dynamicPrefixKeys(node);
-            if (keys === null) {
-                return;
-            }
-            const capability = ambientEffect(node.name, keys);
-            if (capability === null || !ambient(node)) {
-                return;
-            }
-            reportEffect(node, capability, `reads "${node.name}"`);
-        }
-
-        function checkGlobalThis(node, keys) {
-            const inner = keys[0];
-            if (inner === undefined) {
-                return;
-            }
-            const rest = keys.slice(1);
-            if (inner === "Date" && rest.join(".") === "now") {
-                reportEffect(node, "clock", "reads globalThis.Date.now()");
-                return;
-            }
-            if (inner === "Math" && rest.join(".") === "random") {
-                reportEffect(node, "random", "calls globalThis.Math.random()");
-                return;
-            }
-            const capability = ambientEffect(inner, rest);
-            if (capability !== null) {
-                reportEffect(node, capability, `reads "globalThis.${inner}"`);
-            }
-        }
-
-        function checkMember(node) {
-            if (isMemberLink(node) || isInTypeQuery(sourceCode, node)) {
-                return;
-            }
-            const path = memberPath(node);
-            if (path === null || !ambient(path.base)) {
-                return;
-            }
-            reportMemberPath(node, path);
-        }
-
-        /** True when this member is the object of a longer chain. */
-        function isMemberLink(node) {
-            const parent = node.parent;
-            return (
-                parent?.type === "MemberExpression" && parent.object === node
-            );
-        }
-
-        function reportMemberPath(node, { base, keys }) {
-            if (base.name === "globalThis") {
-                checkGlobalThis(node, keys);
-                return;
-            }
-            reportNamedMember(node, base, keys);
-        }
-
-        function reportNamedMember(node, base, keys) {
-            const dotted = keys.join(".");
-            if (base.name === "Date" && dotted === "now") {
-                reportEffect(node, "clock", "reads Date.now()");
-                return;
-            }
-            if (base.name === "Math" && dotted === "random") {
-                reportEffect(node, "random", "calls Math.random()");
-                return;
-            }
-            const capability = ambientEffect(base.name, keys);
-            if (capability !== null) {
-                reportEffect(node, capability, `reads "${base.name}"`);
-            }
+            reportEffect(node, site.capability, site.detail);
         }
 
         function reportUnused() {
@@ -1283,24 +1326,16 @@ export const effectAdapterRule = {
                 });
             }
         }
-
         return {
-            ["ImportDeclaration"]: checkImport,
-            ["ExportNamedDeclaration"]: checkExportNamed,
-            ["ExportAllDeclaration"]: checkExportAll,
-            ["ImportExpression"]: (node) => {
-                reportLoader(node, "uses dynamic import()");
-            },
-            ["TSImportEqualsDeclaration"]: (node) => {
-                if (node.importKind === "type") {
-                    return;
-                }
-                reportLoader(node, "uses a runtime import-equals loader");
-            },
-            ["CallExpression"]: checkCall,
-            ["NewExpression"]: checkNew,
-            ["Identifier"]: checkIdentifier,
-            ["MemberExpression"]: checkMember,
+            ["ImportDeclaration"]: visit,
+            ["ExportNamedDeclaration"]: visit,
+            ["ExportAllDeclaration"]: visit,
+            ["ImportExpression"]: visit,
+            ["TSImportEqualsDeclaration"]: visit,
+            ["CallExpression"]: visit,
+            ["NewExpression"]: visit,
+            ["Identifier"]: visit,
+            ["MemberExpression"]: visit,
             ["Program:exit"]: reportUnused,
         };
     },
