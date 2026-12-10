@@ -129,16 +129,18 @@ inject the effect.
 These stay with the review pass; they need the contract, the intent or the
 reader, so the engine never emits them and they never fail a gate surface.
 
-| rule id                    | why it is a measurement, not a defect                                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identical-body-shape`     | normalised bodies collide, and two contracts can share a shape. Similarity is never a deletion finding.                                      |
-| `single-row-parameterised` | a one-row table can be ceremony, or the one boundary case that matters.                                                                      |
-| `literal-expectation`      | a bare literal can be idiomatic arithmetic or a business value that lost its name.                                                           |
-| `computed-expectation`     | the expectation can derive from the contract or copy the implementation's own formula; ask where it came from.                               |
-| `computed-title`           | a call or template title can resolve to one stable, descriptive name; a title built at run time is invisible to name search. No suppression. |
-| `single-line-summary`      | a one-line C# `<summary>` can restate the member or say something useful; judge the text, not the length.                                    |
-| `status-only-tests`        | an endpoint whose whole contract is the status code is legitimately status-only.                                                             |
-| `legacy-bru-present`       | a legacy `.bru` file beside an OpenCollection collection is a migration fact, not a broken test.                                             |
+| rule id                       | why it is a measurement, not a defect                                                                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identical-body-shape`        | normalised bodies collide, and two contracts can share a shape. Similarity is never a deletion finding.                                                                                   |
+| `single-row-parameterised`    | a one-row table can be ceremony, or the one boundary case that matters.                                                                                                                   |
+| `literal-expectation`         | a bare literal can be idiomatic arithmetic or a business value that lost its name.                                                                                                        |
+| `computed-expectation`        | the expectation can derive from the contract or copy the implementation's own formula; ask where it came from.                                                                            |
+| `computed-title`              | a call or template title can resolve to one stable, descriptive name; a title built at run time is invisible to name search. No suppression.                                              |
+| `single-line-summary`         | a one-line C# `<summary>` can restate the member or say something useful; judge the text, not the length.                                                                                 |
+| `status-only-tests`           | an endpoint whose whole contract is the status code is legitimately status-only.                                                                                                          |
+| `legacy-bru-present`          | a legacy `.bru` file beside an OpenCollection collection is a migration fact, not a broken test.                                                                                          |
+| `data-table-unpinned`         | an exported literal table with no table-shaped test: no data-vs-behaviour classifier ships, so a lexical rule finds almost nothing (37 of 38 installer specs already had a sibling test). |
+| `duplicate-body-across-roots` | the same body in two package roots: finding it needs a graph across files, which breaks the content cache's file-local ceiling.                                                           |
 
 Judgement the gate never owns: the behaviour inventory, contract authority,
 oracle independence, boundary and null/whitespace coverage, parameterisation and

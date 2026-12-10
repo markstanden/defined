@@ -171,6 +171,9 @@ A change is mutation-friendly when:
   is not a contract; a table literal is not branch logic.
 - **No CLI entry shell as a unit.** Argument parsing is a decision worth
   testing; process startup is wiring.
+- **No temp cleanup by proxy.** A temp root created inside a helper is the same
+  leak; the lexical read cannot see it, so the helper owns its own cleanup or a
+  why-note says why it need not.
 
 ## Running the audit
 
@@ -185,6 +188,29 @@ A survivor on a covered line means the test executed the line without pinning
 its result. Classify it as a missing assertion, a boundary never crossed, an
 equivalent mutant (with the argument) or wiring that belongs in an integration
 test. Fix the test or delete the dead code; do not exclude the module.
+
+### Reading a round
+
+Compare module survivor counts and decision sites, not the percentage. A score
+moves for reasons that have nothing to do with the tests: a timeout conversion,
+a wider selection, a generated file.
+
+- **Record the run's net time** (the dry-run wall clock) with the totals, and
+  report kills excluding timeouts alongside them; a timeout that becomes a
+  survivor is a test-shape change, not a new gap.
+- **Relocation is neutral; collapse is the lever.** Moving a decision into a
+  helper keeps its mutants. Only a decision that stops existing — a table, a
+  predicate, a named result — removes them.
+- **Compare like with like.** Diff survivors per module by file, mutator and
+  replacement text, not by line number: an insertion shifts every line.
+- **The shape floor is a readability ratchet.** It proves a shape, never an
+  oracle. A killed mutant proves the oracle; a green shape gate does not.
+- **Decision sites need a caller graph.** Counting them is an audit measure,
+  not a gate: the content cache is file-local.
+
+A round earns its cost when the module table shows fewer survivors in the same
+module and the same decision family — not when the total moves by a fraction of
+a percent.
 
 ## Ratchets and staged migrations
 

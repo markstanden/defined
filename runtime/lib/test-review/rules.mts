@@ -278,6 +278,8 @@ export const INTENT_LEAD_RULES = [
     "single-line-summary",
     "status-only-tests",
     "legacy-bru-present",
+    "data-table-unpinned",
+    "duplicate-body-across-roots",
 ] as const;
 
 /** One defect rule id. */

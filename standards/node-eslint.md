@@ -157,7 +157,9 @@ test and fixture files.
     (`this.recursive = recursive` … `if (!this.recursive)`). A literal
     assignment (`this.stopped = true`) is lifecycle data and stays silent, as
     does a property with no parameter behind it. The read is same-class and
-    non-computed; an alias or a nested class is unread. Examples:
+    non-computed; an alias or a nested class is unread. A boolean added to an
+    options bag is still a flag: the same second decision, one property deeper.
+    Examples:
 
     ```js
     // reports: parse(input, strict)
@@ -207,8 +209,10 @@ test and fixture files.
   dense literal bound to a named constant, class property or array table is
   already a grammar home and is exempt: the rule reports only an **inline**
   dense literal, where the grammar is buried in the decision that consumes it.
-  A string passed to `new RegExp(...)` is not read. This rule sits above the
-  existing `regexp/*` super-linear floor; it is about the grammar a reader
+  A string passed to `new RegExp(...)` is not read. Hoisting a single-use
+  literal into a named constant is documentation, not a win: the named-home
+  exemption is for a grammar read in more than one place. This rule sits above
+  the existing `regexp/*` super-linear floor; it is about the grammar a reader
   meets, not backtracking.
 
 ### How a code-shape rule is staged
