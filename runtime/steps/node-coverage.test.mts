@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import type { CommandResult } from "../../lib/proc.mts";
+import { applyBaseFiles, resetBaseFiles } from "../lib/config.mts";
 import {
     checkFileMinimums,
     checkMinimums,
@@ -28,6 +29,7 @@ import {
 } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+afterEach(resetBaseFiles);
 
 /**
  * A runner that simulates the consumer's coverage command: on `sh` it writes
@@ -1532,6 +1534,193 @@ test("the default file floor still exempts a declared effect adapter", async () 
 
     // Assert
     assert.equal(result.status, "pass");
+});
+
+test("a migration keeps a base file low while new code meets the target", async () => {
+    // Arrange — the legacy file is at 80; the new file is also at 80.
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: [
+            "SF:src/legacy.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+            "",
+            "SF:src/new.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+        ].join("\n"),
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert — only the new file is below its 97% target.
+    assert.equal(result.status, "fail");
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "src/new.mts",
+            line: 0,
+            column: 0,
+            rule: "coverage/line",
+            message:
+                "line 80.0% (8/10) < 97% minimum — 2 more line hits needed",
+        },
+    ]);
+});
+
+test("a migration passes with the base file low and reports the remaining gap", async () => {
+    // Arrange — the legacy file at 80 is the only gap.
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: [
+            "SF:src/legacy.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+            "",
+            "SF:src/new.mts",
+            "LF:10",
+            "LH:10",
+            "end_of_record",
+        ].join("\n"),
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 base file\(s\) below the 97% target/u);
+    assert.match(result.notice ?? "", /due 2099-12-31/u);
+});
+
+test("a past-due migration applies the target to the base file too", async () => {
+    // Arrange
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: [
+            "SF:src/legacy.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+            "",
+            "SF:src/new.mts",
+            "LF:10",
+            "LH:10",
+            "end_of_record",
+        ].join("\n"),
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2020-01-01",
+                    },
+                ],
+            },
+        },
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert — src/legacy is now held to 97 despite being a base file.
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 97% minimum/u);
+});
+
+test("a stale migration fails when no base file is below the target", async () => {
+    // Arrange — the base file already meets the 97% target.
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: [
+            "SF:src/legacy.mts",
+            "LF:10",
+            "LH:10",
+            "end_of_record",
+        ].join("\n"),
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /stale migration/u);
+    assert.equal(result.errors?.[0]?.rule, "legacyCodebase");
 });
 
 /** Config naming one effect adapter, as the per-file exemption reads it. */

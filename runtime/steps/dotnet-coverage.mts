@@ -37,10 +37,21 @@ import { defaultFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
+    isBaseFile,
     loadConfig,
     type CoverageConfig,
     type CoverageMinimums,
+    type DefinedConfig,
+    type LegacyMigration,
 } from "../lib/config.mts";
+import {
+    COVERAGE_METRICS,
+    coverageGap,
+    fileFloorsForFile,
+    migrationNotice,
+    type CoverageMetric,
+    type MigrationGap,
+} from "../lib/migrations.mts";
 
 export interface DotNetCoverageRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */
@@ -530,9 +541,12 @@ function compareFileMetric({
 function checkPerFile({
     files,
     minimums,
+    minimumsForFile = () => minimums,
 }: {
     files: readonly CoberturaFileSummary[];
     minimums: CoverageMinimums;
+    /** Override the floor per file, for a staged migration. */
+    minimumsForFile?: (file: CoberturaFileSummary) => CoverageMinimums;
 }): {
     /** False when any checked file sits below a per-file minimum. */
     pass: boolean;
@@ -542,34 +556,113 @@ function checkPerFile({
     failures: PerFileFailure[];
 } {
     const perFile = files
-        .map((file) =>
-            [
-                minimums.line === undefined
+        .map((file) => {
+            const floors = minimumsForFile(file);
+            return [
+                floors.line === undefined
                     ? null
                     : compareFileMetric({
                           file: file.path,
                           metric: "line",
                           hit: file.linesHit,
                           found: file.linesFound,
-                          minimum: minimums.line,
+                          minimum: floors.line,
                       }),
-                minimums.branch === undefined
+                floors.branch === undefined
                     ? null
                     : compareFileMetric({
                           file: file.path,
                           metric: "branch",
                           hit: file.branchesHit,
                           found: file.branchesFound,
-                          minimum: minimums.branch,
+                          minimum: floors.branch,
                       }),
-            ].filter((failure): failure is PerFileFailure => failure !== null),
-        )
+            ].filter((failure): failure is PerFileFailure => failure !== null);
+        })
         .filter((failures) => failures.length > 0);
     return {
         pass: perFile.length === 0,
         failedFiles: perFile.length,
         failures: perFile.slice(0, MAX_FILE_FAILURES).flat(),
     };
+}
+
+/** The count pair a per-file record carries for a coverage metric. */
+function reportMetricCounts(
+    file: CoberturaFileSummary,
+    metric: CoverageMetric,
+): { hit: number; found: number } {
+    if (metric === "line") {
+        return { hit: file.linesHit, found: file.linesFound };
+    }
+    if (metric === "branch") {
+        return { hit: file.branchesHit, found: file.branchesFound };
+    }
+    return { hit: 0, found: 0 };
+}
+
+/** Every coverage migration's gap, for the run notice and the stale check. */
+function migrationGaps({
+    files,
+    minimums,
+    migrations,
+}: {
+    files: readonly CoberturaFileSummary[];
+    minimums: CoverageMinimums;
+    migrations: readonly LegacyMigration[] | undefined;
+}): MigrationGap[] {
+    const rows = files.map((file) => ({
+        file: file.path,
+        isLegacyFile: isBaseFile(file.path),
+    }));
+    const byPath = new Map(files.map((file) => [file.path, file]));
+    return COVERAGE_METRICS.flatMap((metric) => {
+        const gap = coverageGap({
+            migrations,
+            metric,
+            minimums,
+            files: rows,
+            hit: (file) => reportMetricCounts(byPath.get(file)!, metric).hit,
+            found: (file) =>
+                reportMetricCounts(byPath.get(file)!, metric).found,
+        });
+        return gap === undefined ? [] : [gap];
+    });
+}
+
+/** Append every migration's run notice to a step notice. */
+function migrationSuffix({
+    gaps,
+    today,
+}: {
+    gaps: readonly MigrationGap[];
+    today: string;
+}): string {
+    return gaps.length === 0
+        ? ""
+        : `; ${gaps.map((gap) => migrationNotice({ gap, today })).join("; ")}`;
+}
+
+/** Fail a migration that has no base file left below its target. */
+function staleMigrationFailure(
+    gaps: readonly MigrationGap[],
+): StepResult | null {
+    const stale = gaps.filter((gap) => gap.remaining === 0);
+    return stale.length === 0
+        ? null
+        : failed({
+              notice: `dotnet-coverage: stale migration: ${stale
+                  .map((gap) => gap.migration.rule)
+                  .join(", ")} — no base file is below the target`,
+              errors: stale.map((gap) => ({
+                  kind: "finding" as const,
+                  file: ".defined.json",
+                  line: 0,
+                  column: 0,
+                  rule: "legacyCodebase",
+                  message: `stale migration ${gap.migration.rule}: no base file is below the ${gap.target}% target — remove it`,
+              })),
+          });
 }
 
 /**
@@ -583,10 +676,14 @@ function perFileFailure({
     files,
     coverage,
     workingRoot,
+    migrations,
+    today,
 }: {
     files: readonly CoberturaFileSummary[];
     coverage: CoverageConfig;
     workingRoot: string;
+    migrations: readonly LegacyMigration[] | undefined;
+    today: string;
 }): StepResult | null {
     const minimums: CoverageMinimums =
         coverage.fileMinimums ??
@@ -603,6 +700,13 @@ function perFileFailure({
     const { pass, failedFiles, failures } = checkPerFile({
         files: normalised,
         minimums,
+        minimumsForFile: (file) =>
+            fileFloorsForFile({
+                minimums,
+                migrations,
+                isLegacyFile: isBaseFile(file.path),
+                today,
+            }),
     });
     return pass
         ? null
@@ -671,6 +775,21 @@ async function loadCoberturaSummary({
     return { summary, files: parseCoberturaFiles({ content }) };
 }
 
+/** The effective coverage entry, or the clean skip when there is none. */
+function coverageEntry(config: DefinedConfig): CoverageConfig | StepResult {
+    if (config.dotnet?.disable === true) {
+        return skipped({
+            notice: "dotnet-coverage: disabled by .defined.json",
+        });
+    }
+    return (
+        config.coverage?.dotnet ??
+        skipped({
+            notice: "dotnet-coverage: no coverage.dotnet entry in .defined.json",
+        })
+    );
+}
+
 /**
  * Run the .NET coverage step (see the module header): the consumer's command
  * runs in fix mode only, writing the report into the repo; no-fix parses the
@@ -683,31 +802,28 @@ async function loadCoberturaSummary({
  * @param root0.trackedFiles the gate's git-scoped file list
  * @param root0.runner the process runner; injectable for tests
  * @param root0.readFileFn reads the Cobertura XML; injectable for tests
+ * @param root0.today the ISO run date for a migration deadline; injectable for tests
  */
 export async function runDotNetCoverageStep({
     ctx,
     trackedFiles,
     runner = run,
     readFileFn = readFile,
+    today = new Date().toISOString().slice(0, 10),
 }: {
     ctx: DotNetCoverageRunContext;
     trackedFiles: string[];
     runner?: Runner;
     readFileFn?: typeof readFile;
+    /** ISO date the gate is running, for a migration deadline. */
+    today?: string;
 }): Promise<StepResult> {
     const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
-    if (config.dotnet?.disable === true) {
-        return skipped({
-            notice: "dotnet-coverage: disabled by .defined.json",
-        });
+    const entry = coverageEntry(config);
+    if (!("command" in entry)) {
+        return entry;
     }
-    if (!config.coverage?.dotnet) {
-        return skipped({
-            notice: "dotnet-coverage: no coverage.dotnet entry in .defined.json",
-        });
-    }
-
-    const coverageConfig = config.coverage.dotnet;
+    const coverageConfig = entry;
 
     // Repair (#65): coverage generation is verification, not mutation; it runs
     // once, in the authoritative no-fix pass.
@@ -736,7 +852,13 @@ export async function runDotNetCoverageStep({
         });
     }
 
-    return evaluateCobertura({ workingRoot, coverageConfig, readFileFn });
+    return evaluateCobertura({
+        workingRoot,
+        coverageConfig,
+        migrations: config.legacyCodebase?.migrations,
+        today,
+        readFileFn,
+    });
 }
 
 /**
@@ -750,10 +872,14 @@ export async function runDotNetCoverageStep({
 async function evaluateCobertura({
     workingRoot,
     coverageConfig,
+    migrations,
+    today,
     readFileFn,
 }: {
     workingRoot: string;
     coverageConfig: CoverageConfig;
+    migrations: readonly LegacyMigration[] | undefined;
+    today: string;
     readFileFn: typeof readFile;
 }): Promise<StepResult> {
     const loaded = await loadCoberturaSummary({ workingRoot, readFileFn });
@@ -771,16 +897,39 @@ async function evaluateCobertura({
         });
     }
 
+    const normalised = files.map((file) => ({
+        ...file,
+        path: reportPath({ path: file.path, root: workingRoot }),
+    }));
+    const floors: CoverageMinimums =
+        coverageConfig.fileMinimums ??
+        defaultFileMinimums({ minimums: coverageConfig.minimums });
+    const gaps = migrationGaps({
+        files: normalised,
+        minimums: floors,
+        migrations,
+    });
     const perFile = perFileFailure({
         files,
         coverage: coverageConfig,
         workingRoot,
+        migrations,
+        today,
     });
     if (perFile !== null) {
-        return perFile;
+        return {
+            ...perFile,
+            notice: `${perFile.notice ?? ""}${migrationSuffix({ gaps, today })}`,
+        };
+    }
+    const stale = staleMigrationFailure(gaps);
+    if (stale !== null) {
+        return stale;
     }
 
     return passed({
-        notice: `dotnet-coverage: ${formatRate(summary.lineRate)}% line coverage`,
+        notice: `dotnet-coverage: ${formatRate(summary.lineRate)}% line coverage${migrationSuffix(
+            { gaps, today },
+        )}`,
     });
 }

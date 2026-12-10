@@ -18,8 +18,10 @@ import {
 } from "./base-tree.mts";
 import {
     applyBaseConfig,
+    applyBaseFiles,
     parseConfigText,
     resetBaseConfig,
+    resetBaseFiles,
     type DefinedConfig,
 } from "./config.mts";
 import type { DriftNotice } from "./ownership-drift.mts";
@@ -88,10 +90,12 @@ export async function openRatchet({
                 ? undefined
                 : parseBaseConfig(tree.configText);
         applyBaseConfig(base);
+        applyBaseFiles(tree.files);
         return {
             notices: base === undefined ? [adoptionNotice()] : [],
             dispose: async () => {
                 resetBaseConfig();
+                resetBaseFiles();
                 await tree.dispose();
             },
         };

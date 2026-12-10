@@ -1420,6 +1420,36 @@ let baseConfig: DefinedConfig | undefined;
 /** True once a base config (even an absent one) has been registered. */
 let baseApplied = false;
 
+/** The base revision's tracked files, while a ratchet session is open. */
+let baseFiles: ReadonlySet<string> | null = null;
+
+/**
+ * Register the base revision's tracked files so a migration can tell a
+ * pre-existing file from new code. Run-scoped, like the base config.
+ *
+ * @param files Repo-relative paths at the base revision.
+ */
+export function applyBaseFiles(files: readonly string[]): void {
+    baseFiles = new Set(files);
+}
+
+/** Forget the registered base file set (end of a gate run). */
+export function resetBaseFiles(): void {
+    baseFiles = null;
+}
+
+/**
+ * True when `file` existed at the base revision. With no base file set
+ * registered (a direct step call in a test), every file reads as new, which is
+ * the stricter direction: no grandfathering without evidence.
+ *
+ * @param file Repo-relative path to test.
+ * @returns True when the path is in the registered base inventory.
+ */
+export function isBaseFile(file: string): boolean {
+    return baseFiles?.has(file) ?? false;
+}
+
 /**
  * Register the base revision's config: every later `loadConfig` returns the
  * strictest merge of it and the working tree (lib/ratchet.mts). `undefined`

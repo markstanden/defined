@@ -18,6 +18,7 @@ import {
     type CoberturaRate,
 } from "./dotnet-coverage.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
+import { applyBaseFiles, resetBaseFiles } from "../lib/config.mts";
 import {
     cleanupTempDirs,
     makeTempDir,
@@ -27,6 +28,7 @@ import {
 } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+afterEach(resetBaseFiles);
 
 /**
  * A runner that simulates the consumer's coverage command: on `sh` it writes
@@ -715,9 +717,11 @@ test("gates line coverage against the minimum", async () => {
 async function nestedFloorRepo({
     minimums,
     fileMinimums,
+    extra = {},
 }: {
     minimums?: { line?: number; branch?: number; function?: number };
     fileMinimums?: { line?: number; branch?: number; function?: number };
+    extra?: Record<string, unknown>;
 }): Promise<string> {
     const dir = await makeTempDir("quality-dc-");
     const dotnet: Record<string, unknown> = { command: "dotnet test" };
@@ -729,7 +733,7 @@ async function nestedFloorRepo({
     }
     await setupCoverageRepo({
         root: dir,
-        config: { version: TEST_SHA, coverage: { dotnet } },
+        config: { version: TEST_SHA, coverage: { dotnet }, ...extra },
     });
     await writeFile(join(dir, "App.csproj"), "<Project/>");
     return dir;
@@ -963,6 +967,116 @@ test("a dotnet report with no coverage data fails before the per-file check", as
     // Assert
     assert.equal(result.status, "fail");
     assert.match(result.notice ?? "", /contains no coverage data/u);
+});
+
+test("a dotnet migration keeps a base file low while new code meets the target", async () => {
+    // Arrange — the legacy class is at 80, the new class at 100.
+    applyBaseFiles(["src/legacy.cs"]);
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+    const classes = [
+        { file: "src/legacy.cs", hits: [...Array(8).fill(1), 0, 0] },
+        { file: "src/new.cs", hits: Array(10).fill(1) },
+    ];
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({ lineRate: "0.9", classes }),
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 base file\(s\) below the 97% target/u);
+});
+
+test("a dotnet migration fails a new file below the target", async () => {
+    // Arrange — the new class is below 97 while the legacy class is grandfathered.
+    applyBaseFiles(["src/legacy.cs"]);
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+    const classes = [
+        { file: "src/legacy.cs", hits: [...Array(8).fill(1), 0, 0] },
+        { file: "src/new.cs", hits: [...Array(8).fill(1), 0, 0] },
+    ];
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({ lineRate: "0.8", classes }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => error.file),
+        ["src/new.cs"],
+    );
+});
+
+test("a stale dotnet migration fails when no base file is below the target", async () => {
+    // Arrange
+    applyBaseFiles(["src/legacy.cs"]);
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({
+            lineRate: "1",
+            classes: [{ file: "src/legacy.cs", hits: Array(10).fill(1) }],
+        }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /stale migration/u);
 });
 
 test("no-fix runs the coverage command in a scratch workspace, isolated from the repo", async () => {

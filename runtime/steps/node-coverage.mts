@@ -39,11 +39,21 @@ import { defaultFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
+    isBaseFile,
     loadConfig,
     type CoverageConfig,
     type CoverageMinimums,
     type DefinedConfig,
+    type LegacyMigration,
 } from "../lib/config.mts";
+import {
+    COVERAGE_METRICS,
+    coverageGap,
+    fileFloorsForFile,
+    migrationNotice,
+    type CoverageMetric,
+    type MigrationGap,
+} from "../lib/migrations.mts";
 
 export interface NodeCoverageRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */
@@ -636,10 +646,13 @@ export interface FileMinimumFailure {
 export function checkFileMinimums({
     files,
     minimums,
+    minimumsForFile = () => minimums,
     exempt = new Set<string>(),
 }: {
     files: readonly LcovFileSummary[];
     minimums: CoverageMinimums;
+    /** Override the floor per file, for a staged migration. */
+    minimumsForFile?: (file: LcovFileSummary) => CoverageMinimums;
     /** Repo-relative paths exempt from the per-file floor. */
     exempt?: ReadonlySet<string>;
 }): {
@@ -652,7 +665,7 @@ export function checkFileMinimums({
 } {
     const perFile = files
         .filter((file) => !exempt.has(file.path))
-        .map((file) => fileFailures({ file, minimums }))
+        .map((file) => fileFailures({ file, minimums: minimumsForFile(file) }))
         .filter((failures) => failures.length > 0);
     return {
         pass: perFile.length === 0,
@@ -773,27 +786,32 @@ function aggregateFailure({
 
 /** The per-file floor's failure result, or null when every checked file passes. */
 function fileMinimumsFailure({
-    report,
+    files,
     coverage,
     purity,
-    workingRoot,
+    migrations,
+    today,
 }: {
-    report: LcovReport;
+    files: readonly LcovFileSummary[];
     coverage: CoverageConfig;
     purity: DefinedConfig["purity"];
-    workingRoot: string;
+    migrations: readonly LegacyMigration[] | undefined;
+    today: string;
 }): StepResult | null {
-    const minimums =
+    const minimums: CoverageMinimums =
         coverage.fileMinimums ??
         defaultFileMinimums({ minimums: coverage.minimums });
-    const files = report.files.map((file) => ({
-        ...file,
-        path: normaliseCoveragePath({ path: file.path, root: workingRoot }),
-    }));
     const exempt = new Set(Object.keys(purity?.effects?.allow ?? {}));
     const { pass, failedFiles, failures } = checkFileMinimums({
         files,
         minimums,
+        minimumsForFile: (file) =>
+            fileFloorsForFile({
+                minimums,
+                migrations,
+                isLegacyFile: isBaseFile(file.path),
+                today,
+            }),
         exempt,
     });
     return pass
@@ -811,6 +829,176 @@ function fileMinimumsFailure({
           });
 }
 
+/** The count pair a report row carries for a coverage metric. */
+function reportMetricCounts(
+    file: LcovFileSummary,
+    metric: CoverageMetric,
+): { hit: number; found: number } {
+    if (metric === "line") {
+        return { hit: file.linesHit, found: file.linesFound };
+    }
+    if (metric === "branch") {
+        return { hit: file.branchesHit, found: file.branchesFound };
+    }
+    return { hit: file.functionsHit, found: file.functionsFound };
+}
+
+/** Every coverage migration's gap, for the run notice and the stale check. */
+function migrationGaps({
+    files,
+    minimums,
+    migrations,
+}: {
+    files: readonly LcovFileSummary[];
+    minimums: CoverageMinimums;
+    migrations: readonly LegacyMigration[] | undefined;
+}): MigrationGap[] {
+    const rows = files.map((file) => ({
+        file: file.path,
+        isLegacyFile: isBaseFile(file.path),
+    }));
+    const byPath = new Map(files.map((file) => [file.path, file]));
+    return COVERAGE_METRICS.flatMap((metric) => {
+        const gap = coverageGap({
+            migrations,
+            metric,
+            minimums,
+            files: rows,
+            hit: (file) => reportMetricCounts(byPath.get(file)!, metric).hit,
+            found: (file) =>
+                reportMetricCounts(byPath.get(file)!, metric).found,
+        });
+        return gap === undefined ? [] : [gap];
+    });
+}
+
+/** Append every migration's run notice to a step notice. */
+function migrationSuffix({
+    gaps,
+    today,
+}: {
+    gaps: readonly MigrationGap[];
+    today: string;
+}): string {
+    return gaps.length === 0
+        ? ""
+        : `; ${gaps.map((gap) => migrationNotice({ gap, today })).join("; ")}`;
+}
+
+/** Fail a migration that has no base file left below its target. */
+function staleMigrationFailure(
+    gaps: readonly MigrationGap[],
+): StepResult | null {
+    const stale = gaps.filter((gap) => gap.remaining === 0);
+    return stale.length === 0
+        ? null
+        : failed({
+              notice: `node-coverage: stale migration: ${stale
+                  .map((gap) => gap.migration.rule)
+                  .join(", ")} — no base file is below the target`,
+              errors: stale.map((gap) => ({
+                  kind: "finding" as const,
+                  file: ".defined.json",
+                  line: 0,
+                  column: 0,
+                  rule: "legacyCodebase",
+                  message: `stale migration ${gap.migration.rule}: no base file is below the ${gap.target}% target — remove it`,
+              })),
+          });
+}
+
+/** The per-file verdict and the migration suffix for the pass notice. */
+interface FileFloorOutcome {
+    /** The failing result, or null when every checked file passes. */
+    failure: StepResult | null;
+    /** The migration notices, appended to a pass. */
+    suffix: string;
+}
+
+/** Check the per-file floors, including every staged migration. */
+function evaluateFileFloors({
+    report,
+    workingRoot,
+    coverage,
+    purity,
+    migrations,
+    today,
+}: {
+    report: LcovReport;
+    workingRoot: string;
+    coverage: CoverageConfig;
+    purity: DefinedConfig["purity"];
+    migrations: readonly LegacyMigration[] | undefined;
+    today: string;
+}): FileFloorOutcome {
+    const files = report.files.map((file) => ({
+        ...file,
+        path: normaliseCoveragePath({ path: file.path, root: workingRoot }),
+    }));
+    const minimums: CoverageMinimums =
+        coverage.fileMinimums ??
+        defaultFileMinimums({ minimums: coverage.minimums });
+    const gaps = migrationGaps({ files, minimums, migrations });
+    const suffix = migrationSuffix({ gaps, today });
+    const failure = fileMinimumsFailure({
+        files,
+        coverage,
+        purity,
+        migrations,
+        today,
+    });
+    if (failure !== null) {
+        return {
+            failure: {
+                ...failure,
+                notice: `${failure.notice ?? ""}${suffix}`,
+            },
+            suffix,
+        };
+    }
+    return { failure: staleMigrationFailure(gaps), suffix };
+}
+
+/** One run's parsed report and the working root it came from, or a failure. */
+type ReadCoverageOutcome =
+    { report: LcovReport; workingRoot: string } | StepResult;
+
+/** Run the command, read the report and enforce the aggregate floor. */
+async function readAndCheckAggregate({
+    ctx,
+    trackedFiles,
+    coverage,
+    runner,
+    readFileFn,
+}: {
+    ctx: NodeCoverageRunContext;
+    trackedFiles: string[];
+    coverage: CoverageConfig;
+    runner: Runner;
+    readFileFn: typeof readFile;
+}): Promise<ReadCoverageOutcome> {
+    const { workingRoot, failure } = await runScopedCommand({
+        mode: ctx.mode,
+        repoRoot: ctx.repoRoot,
+        scratch: ctx.scratch,
+        trackedFiles,
+        command: coverage.command,
+        runner,
+        repoWritable: ctx.repoWritable,
+    });
+    if (failure !== null) {
+        return failed({
+            notice: `node-coverage: coverage command failed: ${failure}`,
+        });
+    }
+    const parsed = await readReport({ workingRoot, readFileFn });
+    if (!isReport(parsed)) {
+        return parsed;
+    }
+    const aggregate = aggregateFailure({ report: parsed, config: coverage });
+    return aggregate === null ? { report: parsed, workingRoot } : aggregate;
+}
+
 /**
  * Run Node.js coverage gate. Skips when no config entry. Repair (fix) skips —
  * coverage generation is verification (#65). No-fix runs the consumer's command
@@ -825,11 +1013,14 @@ export async function runNodeCoverageStep({
     trackedFiles,
     runner = run,
     readFileFn = readFile,
+    today = new Date().toISOString().slice(0, 10),
 }: {
     ctx: NodeCoverageRunContext;
     trackedFiles: string[];
     runner?: Runner;
     readFileFn?: typeof readFile;
+    /** ISO date the gate is running, for a migration deadline. */
+    today?: string;
 }): Promise<StepResult> {
     const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
     if (!config.coverage?.node) {
@@ -853,51 +1044,37 @@ export async function runNodeCoverageStep({
     // the dotnet steps via ctx.scratch) and validates the scratch report. A
     // write-capable comply instead keeps the report in the repo (the artifact
     // SonarQube reads).
-    const { workingRoot, failure } = await runScopedCommand({
-        mode: ctx.mode,
-        repoRoot: ctx.repoRoot,
-        scratch: ctx.scratch,
+    const outcome = await readAndCheckAggregate({
+        ctx,
         trackedFiles,
-        command: coverageConfig.command,
+        coverage: coverageConfig,
         runner,
-        repoWritable: ctx.repoWritable,
+        readFileFn,
     });
-    if (failure !== null) {
-        return failed({
-            notice: `node-coverage: coverage command failed: ${failure}`,
-        });
+    if (!("report" in outcome)) {
+        return outcome;
     }
-
-    const parsed = await readReport({ workingRoot, readFileFn });
-    if (!isReport(parsed)) {
-        return parsed;
-    }
-
-    const aggregate = aggregateFailure({
-        report: parsed,
-        config: coverageConfig,
-    });
-    if (aggregate !== null) {
-        return aggregate;
-    }
+    const { report, workingRoot } = outcome;
 
     // An effect adapter is exempt by declaration; the purity rule already
     // proves the declaration honest.
-    const perFile = fileMinimumsFailure({
-        report: parsed,
+    const floors = evaluateFileFloors({
+        report,
+        workingRoot,
         coverage: coverageConfig,
         purity: config.purity,
-        workingRoot,
+        migrations: config.legacyCodebase?.migrations,
+        today,
     });
-    if (perFile !== null) {
-        return perFile;
+    if (floors.failure !== null) {
+        return floors.failure;
     }
 
     const pct = formatPercent({
-        numerator: parsed.totals.linesHit,
-        denominator: parsed.totals.linesFound,
+        numerator: report.totals.linesHit,
+        denominator: report.totals.linesFound,
     });
     return passed({
-        notice: `node-coverage: ${pct}% line coverage (${parsed.totals.linesHit}/${parsed.totals.linesFound})`,
+        notice: `node-coverage: ${pct}% line coverage (${report.totals.linesHit}/${report.totals.linesFound})${floors.suffix}`,
     });
 }

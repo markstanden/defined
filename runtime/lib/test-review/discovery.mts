@@ -178,6 +178,57 @@ function selectorsFromTokens({
     return { selectors, unproven: null };
 }
 
+/** The selectors one script body declares, or the reason they are unreadable. */
+function selectorsFromScript({
+    script,
+    command,
+    path,
+}: {
+    script: string;
+    command: SuiteCommand;
+    path: string;
+}): Selector[] | string {
+    const selectors: Selector[] = [];
+    for (const [index, line] of withoutShellComments(script)
+        .split("\n")
+        .entries()) {
+        const found = selectorsFromTokens({
+            tokens: commandTokens(line),
+            dir: command.dir,
+            source: path,
+            line: index + 1,
+        });
+        if (found.unproven !== null) {
+            return found.unproven;
+        }
+        selectors.push(...found.selectors);
+    }
+    return selectors;
+}
+
+/** The selectors one script token contributes, or why it contributes none. */
+function scriptTokenSelectors({
+    token,
+    command,
+    scripts,
+}: {
+    token: string;
+    command: SuiteCommand;
+    scripts: ReadonlyMap<string, string>;
+}): Selector[] | string | null {
+    const path = rootedSelector(token, command.dir);
+    if (isTestSelector(token)) {
+        return null;
+    }
+    const script = scripts.get(path);
+    if (script === undefined) {
+        return SCRIPT_FILE_RE.test(token) && !SHELL_EXPANSION_RE.test(token)
+            ? `suite script "${path}" was not read; test discovery is unproven`
+            : null;
+    }
+    return selectorsFromScript({ script, command, path });
+}
+
 /**
  * The selectors a tracked script named by a command declares, or the reason it
  * cannot be read.
@@ -191,31 +242,14 @@ function scriptSelectors({
 }): Selector[] | string {
     const selectors: Selector[] = [];
     for (const token of commandTokens(command.command)) {
-        const path = rootedSelector(token, command.dir);
-        if (isTestSelector(token)) {
+        const found = scriptTokenSelectors({ token, command, scripts });
+        if (found === null) {
             continue;
         }
-        const script = scripts.get(path);
-        if (script === undefined) {
-            if (SCRIPT_FILE_RE.test(token) && !SHELL_EXPANSION_RE.test(token)) {
-                return `suite script "${path}" was not read; test discovery is unproven`;
-            }
-            continue;
+        if (typeof found === "string") {
+            return found;
         }
-        for (const [index, line] of withoutShellComments(script)
-            .split("\n")
-            .entries()) {
-            const found = selectorsFromTokens({
-                tokens: commandTokens(line),
-                dir: command.dir,
-                source: path,
-                line: index + 1,
-            });
-            if (found.unproven !== null) {
-                return found.unproven;
-            }
-            selectors.push(...found.selectors);
-        }
+        selectors.push(...found);
     }
     return selectors;
 }
