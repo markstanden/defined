@@ -90,7 +90,9 @@ Four rules are gated in the house ESLint config, not just advised:
 `house/no-boolean-flag`, `house/duplicate-conditionals`,
 `house/optional-spread-duplication` and `house/regex-density`.
 `test-hygiene` gates `temp-cleanup-after` for a temp root whose only cleanup
-is a file-level `after()`. Each has a `defined explain` entry and a pre-existing
+is a file-level `after()`, and `temp-cleanup-missing` for a root with no
+prompt cleanup at all (no try/finally removal, no `t.after`, no removing
+`afterEach`). Each has a `defined explain` entry and a pre-existing
 finding can be staged only by a dated `legacyCodebase` migration; new code
 meets the rule from day one. Non-total results, the CLI shell budget and the
 data-table contract stay **review-only** until a decidable detector exists: a

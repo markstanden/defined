@@ -126,6 +126,14 @@
 // prompt and silent, as is a `t.after` registration in the test or an
 // `afterEach`. A suite-shared root carries a why-note; a temp created through
 // a helper the lexical read cannot see is unread.
+//
+// `temp-cleanup-missing` is the sibling debt: the same direct creation with
+// no prompt cleanup anywhere — no try/finally removal, no `t.after` inside
+// the test, no `afterEach` that removes the root. The after-only shape above
+// stays `temp-cleanup-after`; a file-level after hook that cleans therefore
+// keeps this rule silent. The same why-note and helper ceiling apply, plus
+// one scope ceiling: an `afterEach` anywhere in the file is read as prompt,
+// so a hook nested in another `describe` still silences the file.
 
 //
 // The tautology patterns cover the Jest/Vitest `expect` shapes and the
@@ -257,6 +265,7 @@ export const SUPPRESSIBLE_RULES = [
     "property-trigger-unmet",
     "test-discovery-parity",
     "temp-cleanup-after",
+    "temp-cleanup-missing",
 ] as const;
 
 /** The Bucket C intent lead ids the engine never emits; a note naming one is inert. */
@@ -3812,6 +3821,9 @@ const TEST_SCOPED_CLEANUP = /\b(?:t|test|this)\.after\s*\(/u;
 /** A file-level after hook; `afterEach` is prompt and deliberately excluded. */
 const SUITE_AFTER = /(?<!\.)\b(?:after|afterAll)\s*\(/gu;
 
+/** A prompt per-test hook; its body must remove the root to count. */
+const AFTER_EACH = /\bafterEach\s*\(/gu;
+
 const OPEN_BRACKETS = "([{";
 const CLOSE_BRACKETS = ")]}";
 
@@ -3832,9 +3844,9 @@ function closeOf(text: string, open: number): number {
     return text.length;
 }
 
-/** True when a file-level after hook contains a cleanup call. */
-function suiteAfterCleans(masked: string): boolean {
-    for (const match of masked.matchAll(SUITE_AFTER)) {
+/** True when any hook matching `hook` contains a cleanup call. */
+function hookCleans(masked: string, hook: RegExp): boolean {
+    for (const match of masked.matchAll(hook)) {
         const open = masked.indexOf("(", match.index ?? 0);
         if (open === -1) {
             continue;
@@ -3845,6 +3857,34 @@ function suiteAfterCleans(masked: string): boolean {
         }
     }
     return false;
+}
+
+/** True when a file-level after hook contains a cleanup call. */
+function suiteAfterCleans(masked: string): boolean {
+    return hookCleans(masked, SUITE_AFTER);
+}
+
+/**
+ * Declarations that create a temp directory directly and provide no prompt
+ * cleanup: no removal in the body and no test-scoped `after` registration.
+ * A why-note naming `rule` silences its declaration.
+ */
+function leakingTempDeclarations(
+    entries: readonly ReviewedDeclaration[],
+    rule: SuppressibleRule,
+): ReviewedDeclaration[] {
+    return entries.filter(({ declaration, suppressed }) => {
+        if (suppressed.has(rule)) {
+            return false;
+        }
+        const body = declaration.maskedBody;
+        return (
+            body !== null &&
+            TEMP_CREATE.test(body) &&
+            !TEMP_CLEANUP.test(body) &&
+            !TEST_SCOPED_CLEANUP.test(body)
+        );
+    });
 }
 
 /**
@@ -3866,26 +3906,44 @@ function tempCleanupFindings({
     if (!suiteAfterCleans(masked)) {
         return [];
     }
-    return entries.flatMap(({ declaration, suppressed }) => {
-        if (suppressed.has("temp-cleanup-after")) {
-            return [];
-        }
-        const body = declaration.maskedBody;
-        if (body === null || !TEMP_CREATE.test(body)) {
-            return [];
-        }
-        if (TEMP_CLEANUP.test(body) || TEST_SCOPED_CLEANUP.test(body)) {
-            return [];
-        }
-        return [
-            {
-                rule: "temp-cleanup-after" as const,
-                file: source.path,
-                line: declaration.line,
-                message: `temp directory created in "${declaration.name}" is cleaned only in a file-level after() hook: a failing test leaks it until the suite ends — clean it in the test (try/finally or t.after)`,
-            },
-        ];
-    });
+    return leakingTempDeclarations(entries, "temp-cleanup-after").map(
+        ({ declaration }) => ({
+            rule: "temp-cleanup-after" as const,
+            file: source.path,
+            line: declaration.line,
+            message: `temp directory created in "${declaration.name}" is cleaned only in a file-level after() hook: a failing test leaks it until the suite ends — clean it in the test (try/finally or t.after)`,
+        }),
+    );
+}
+
+/**
+ * A test that creates a temp directory with no prompt cleanup anywhere leaks it
+ * until the process ends. A `try/finally` removal, a `t.after` registered
+ * inside the test, or an `afterEach` that removes the root is silent. The
+ * after-only shape is `temp-cleanup-after`; a file-level after hook that cleans
+ * keeps this rule silent, and the shared-root why-note and helper ceiling are
+ * the same.
+ */
+function tempCleanupMissingFindings({
+    source,
+    entries,
+    masked,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+    masked: string;
+}): TestHygieneFinding[] {
+    if (suiteAfterCleans(masked) || hookCleans(masked, AFTER_EACH)) {
+        return [];
+    }
+    return leakingTempDeclarations(entries, "temp-cleanup-missing").map(
+        ({ declaration }) => ({
+            rule: "temp-cleanup-missing" as const,
+            file: source.path,
+            line: declaration.line,
+            message: `temp directory created in "${declaration.name}" has no prompt cleanup: a failing test leaks it until the process ends — remove it in the test (try/finally or t.after) or in an afterEach`,
+        }),
+    );
 }
 
 function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
@@ -3970,6 +4028,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         }),
         ...propertyTriggerFindings({ source, masked, entries }),
         ...tempCleanupFindings({ source, entries, masked }),
+        ...tempCleanupMissingFindings({ source, entries, masked }),
     ];
 }
 

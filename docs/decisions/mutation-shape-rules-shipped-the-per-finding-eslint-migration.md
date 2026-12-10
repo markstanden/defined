@@ -1,7 +1,7 @@
 ---
 Area: decisions
-Keywords: mutation testing, shape gates, eslint rules, legacyCodebase, per-finding migration, boolean flag, duplicate conditionals, optional spread, regex density, temp cleanup
-Summary: The 2026-12-10 shape-rule PR ships house/no-boolean-flag, duplicate-conditionals, optional-spread-duplication and regex-density in the house ESLint config, and temp-cleanup-after in test-hygiene. An ESLint migration grandfathers a finding by path:line:column:rule, derived by linting the materialised base tree; a new line, file or rule fails, a stale or past-due migration is a finding.
+Keywords: mutation testing, shape gates, eslint rules, legacyCodebase, per-finding migration, boolean flag, duplicate conditionals, optional spread, regex density, temp cleanup, temp cleanup missing
+Summary: The 2026-12-10 shape-rule PR ships house/no-boolean-flag, duplicate-conditionals, optional-spread-duplication and regex-density in the house ESLint config, and the temp-cleanup pair in test-hygiene. An ESLint migration grandfathers a finding derived by linting the materialised base tree (keyed `path:rule:<trimmed source line>` since the WS0 supersession), and a new finding, file or rule fails; a stale or past-due migration is a finding.
 ---
 
 # Mutation shape rules shipped: the per-finding ESLint migration
@@ -19,6 +19,7 @@ _2026-12-10. Implementation record for the rulebook phases 3–4; the contract i
 - **`house/optional-spread-duplication`** flags `...(x !== undefined ? { x } : {})` from the second occurrence in a file; the consequent must be one shorthand object and the alternate empty.
 - **`house/regex-density`** scores alternations, optional quantifiers and classes; over 6 reports. A dense literal bound to a named constant, class property or array table is a grammar home and is exempt: only an **inline** dense literal reports. All nine dense literals in `defined` were named parser grammars, so the inline-only rule cleared the gate without changing them.
 - **`test-hygiene/temp-cleanup-after`** flags a direct `mkdtemp`/`mkdtempSync` in a test whose only cleanup is a file-level `after()`/`afterAll()`. A try/finally, `t.after`, or `afterEach` is prompt; a why-note records a suite-shared root.
+- **`test-hygiene/temp-cleanup-missing`** flags the same direct creation with no prompt cleanup anywhere: no try/finally removal, no `t.after` in the test, no `afterEach` that removes the root. The after-only shape stays the sibling rule, so a file-level after hook that cleans keeps this one silent; the why-note and helper ceiling are the same.
 - **Review-only stays explicit.** Non-total results, the CLI shell budget and the data-table contract are not gated: a lexical non-total detector would flag legitimate void helpers, the gate's own 2,673-line CLI has no safe budget inside the PR, and no data-vs-behaviour classifier exists. The status is documented in `standards/testing/mutation-friendly.md`; the proposed detectors stay in the plan.
 
 ## Inferred

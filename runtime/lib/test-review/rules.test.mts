@@ -7735,3 +7735,246 @@ test("a why-note suppresses the temp-cleanup finding", () => {
     // Assert
     assert.deepEqual(findings, []);
 });
+
+// --- temp cleanup missing entirely ------------------------------------------
+
+test("a temp dir with no cleanup anywhere reports temp-cleanup-missing", () => {
+    // Arrange — no after() hook at all: the leak is not the after-only shape.
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtemp } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("leaks", async () => {',
+        '    await mkdtemp(join(tmpdir(), "case-"));',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 6);
+    assert.match(findings[0]?.message ?? "", /no prompt cleanup/u);
+});
+
+test("an after()-only cleanup stays temp-cleanup-after, not the missing rule", () => {
+    // Arrange
+    const content = [
+        TEMP_IMPORT,
+        'it("creates", async () => {',
+        '    await mkdtemp(join(tmpdir(), "case-"));',
+        "});",
+        "",
+        "after(async () => {",
+        '    await rm(join(tmpdir(), "case-"), { recursive: true });',
+        "});",
+    ].join("\n");
+
+    // Act — one fixture, both rules in scope.
+    const rules = reviewTestSources([{ path: "a.test.ts", content }])
+        .map((finding) => finding.rule)
+        .filter((rule) => rule.startsWith("temp-cleanup"));
+
+    // Assert
+    assert.deepEqual(rules, ["temp-cleanup-after"]);
+});
+
+test("a try/finally cleanup with no after hook is silent", () => {
+    // Arrange
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtemp, rm } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("cleans", async () => {',
+        '    const dir = await mkdtemp(join(tmpdir(), "case-"));',
+        "    try {",
+        '        await writeFile(join(dir, "a"), "x");',
+        "    } finally {",
+        "        await rm(dir, { recursive: true });",
+        "    }",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a t.after() registered inside the test is prompt for the missing rule", () => {
+    // Arrange — no file-level after hook to confuse the partition.
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtemp, rm } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("scopes", async (t) => {',
+        '    const dir = await mkdtemp(join(tmpdir(), "case-"));',
+        "    t.after(async () => rm(dir, { recursive: true }));",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("an afterEach that removes the root is prompt for the missing rule", () => {
+    // Arrange
+    const content = [
+        'import { it, afterEach } from "node:test";',
+        'import { mkdtemp, rm } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("creates", async () => {',
+        '    await mkdtemp(join(tmpdir(), "case-"));',
+        "});",
+        "",
+        "afterEach(async () => {",
+        '    await rm(join(tmpdir(), "case-"), { recursive: true });',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("an afterEach that removes nothing does not excuse the leak", () => {
+    // Arrange — a hook that only resets a flag is not a cleanup.
+    const content = [
+        'import { it, afterEach } from "node:test";',
+        'import { mkdtemp } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("creates", async () => {',
+        '    await mkdtemp(join(tmpdir(), "case-"));',
+        "});",
+        "",
+        "afterEach(() => {",
+        "    completed = true;",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("a why-note suppresses temp-cleanup-missing", () => {
+    // Arrange — the suite deliberately shares one root created per test.
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtemp } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        "// Why use temp-cleanup-missing here: the harness reaps the shared root",
+        "// when the process exits.",
+        'it("leaks on purpose", async () => {',
+        '    await mkdtemp(join(tmpdir(), "case-"));',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a temp root created through a helper stays unread", () => {
+    // Arrange — `createRoot` is opaque to the lexical read.
+    const content = [
+        'import { it } from "node:test";',
+        "",
+        'it("creates", async () => {',
+        "    const root = await createRoot();",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("mkdtempSync with no cleanup reports temp-cleanup-missing", () => {
+    // Arrange
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtempSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("creates", () => {',
+        '    mkdtempSync(join(tmpdir(), "case-"));',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("only the leaking test in a mixed file reports", () => {
+    // Arrange — one test removes its root, its sibling does not.
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtemp, rm } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("cleans", async () => {',
+        '    const dir = await mkdtemp(join(tmpdir(), "clean-"));',
+        "    await rm(dir, { recursive: true });",
+        "});",
+        "",
+        'it("leaks", async () => {',
+        '    await mkdtemp(join(tmpdir(), "leak-"));',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 11);
+});
