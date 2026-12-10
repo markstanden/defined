@@ -14,6 +14,12 @@ import {
     runEslintStep,
     shellQuote,
 } from "./eslint.mts";
+import {
+    applyBaseFiles,
+    applyBaseTreeDir,
+    resetBaseFiles,
+    resetBaseTreeDir,
+} from "../lib/config.mts";
 import { ESLINT_EXAMPLE_NAME } from "../lib/eslint-config.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
@@ -24,6 +30,10 @@ import {
 } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+afterEach(() => {
+    resetBaseFiles();
+    resetBaseTreeDir();
+});
 
 async function writeTree(
     root: string,
@@ -1830,4 +1840,434 @@ test("a crash anchors a heap line that sits outside the bounded tail", async () 
     } finally {
         cleanupScratch(scratch);
     }
+});
+
+// --- ESLint toggle migrations: the per-finding base set --------------------
+
+interface FakeFinding {
+    file: string;
+    line: number;
+    column: number;
+    rule: string;
+}
+
+/** A runner that answers the base-tree lint and the working lint separately. */
+function migrationRunner({
+    baseDir,
+    base,
+    working,
+}: {
+    baseDir: string;
+    base: FakeFinding[];
+    working: FakeFinding[];
+}) {
+    const calls: Array<{ cwd?: string; args: string[] }> = [];
+    const runner = (async (input: { cwd?: string; args?: string[] }) => {
+        calls.push({ cwd: input.cwd, args: input.args ?? [] });
+        const findings = input.cwd === baseDir ? base : working;
+        const byFile = new Map<string, FakeFinding[]>();
+        for (const finding of findings) {
+            byFile.set(finding.file, [
+                ...(byFile.get(finding.file) ?? []),
+                finding,
+            ]);
+        }
+        const report = [...byFile.entries()].map(([file, entries]) => ({
+            filePath: join(input.cwd ?? "", file),
+            messages: entries.map((entry) => ({
+                severity: 2,
+                ruleId: entry.rule,
+                line: entry.line,
+                column: entry.column,
+                message: "boolean parameter selects behaviour",
+            })),
+        }));
+        return {
+            status: findings.length > 0 ? 1 : 0,
+            stdout: JSON.stringify(report),
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof import("../../lib/proc.mts").run;
+    return { runner, calls };
+}
+
+function migrationConfig({
+    rule = "house/no-boolean-flag",
+    due = "2026-12-31",
+    owner = "mark",
+}: {
+    rule?: string;
+    due?: string;
+    owner?: string;
+} = {}): string {
+    return JSON.stringify({
+        legacyCodebase: {
+            migrations: [
+                {
+                    rule,
+                    from: "off",
+                    to: "on",
+                    owner,
+                    ticket: "#200",
+                    due,
+                },
+            ],
+        },
+    });
+}
+
+async function migrationRepo(config: string): Promise<string> {
+    const root = await makeTempDir("quality-eslint-migration-");
+    await writeTree(root, {
+        ".defined.json": `${config}\n`,
+        "src/a.mts": "export const a = 1;\n",
+    });
+    return root;
+}
+
+test("a base flag is grandfathered by its migration", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig());
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    const legacy = {
+        file: "src/a.mts",
+        line: 3,
+        column: 11,
+        rule: "house/no-boolean-flag",
+    };
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const { runner } = migrationRunner({
+        baseDir,
+        base: [legacy],
+        working: [legacy],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 base finding\(s\) grandfathered/u);
+});
+
+test("a new flag beside a grandfathered one fails", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig());
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    const legacy = {
+        file: "src/a.mts",
+        line: 3,
+        column: 11,
+        rule: "house/no-boolean-flag",
+    };
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const { runner } = migrationRunner({
+        baseDir,
+        base: [legacy],
+        working: [legacy, { ...legacy, line: 9 }],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => [error.rule, error.line]),
+        [["house/no-boolean-flag", 9]],
+    );
+});
+
+test("a flag in a new file fails", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig());
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    const legacy = {
+        file: "src/a.mts",
+        line: 3,
+        column: 11,
+        rule: "house/no-boolean-flag",
+    };
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const { runner } = migrationRunner({
+        baseDir,
+        base: [legacy],
+        working: [{ ...legacy, file: "src/new.mts" }],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/new.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    const newFileFinding = result.errors?.find(
+        (error) => error.file === "src/new.mts",
+    );
+    assert.equal(newFileFinding?.rule, "house/no-boolean-flag");
+});
+
+test("a past-due migration grandfathers nothing", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig({ due: "2026-12-09" }));
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    const legacy = {
+        file: "src/a.mts",
+        line: 3,
+        column: 11,
+        rule: "house/no-boolean-flag",
+    };
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const { runner } = migrationRunner({
+        baseDir,
+        base: [legacy],
+        working: [legacy],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /past due/u);
+});
+
+test("a migration with no finding left is a stale finding", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig());
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const { runner } = migrationRunner({
+        baseDir,
+        base: [],
+        working: [],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => [error.file, error.rule]),
+        [[".defined.json", "legacyCodebase"]],
+    );
+});
+
+test("a migration with no owner is a config error", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig({ owner: "" }));
+
+    // Act & Assert
+    await assert.rejects(
+        runEslintStep({
+            ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+            trackedFiles: ["src/a.mts"],
+            runner: migrationRunner({
+                baseDir: root,
+                base: [],
+                working: [],
+            }).runner,
+            today: "2026-12-10",
+        }),
+        /owner/u,
+    );
+});
+
+test("cached findings are still filtered through the base set", async () => {
+    // Arrange — prime the cache with both findings
+    const root = await migrationRepo(migrationConfig());
+    const cacheDir = await makeTempDir("quality-eslint-cache-");
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    const legacy = {
+        file: "src/a.mts",
+        line: 3,
+        column: 11,
+        rule: "house/no-boolean-flag",
+    };
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    await runEslintStep({
+        ctx,
+        trackedFiles: ["src/a.mts"],
+        runner: migrationRunner({
+            baseDir,
+            base: [legacy],
+            working: [legacy, { ...legacy, line: 9 }],
+        }).runner,
+        today: "2026-12-10",
+    });
+
+    // Arrange — every working file is served from the cache
+    const second = migrationRunner({
+        baseDir,
+        base: [legacy],
+        working: [legacy, { ...legacy, line: 9 }],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx,
+        trackedFiles: ["src/a.mts"],
+        runner: second.runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => [error.rule, error.line]),
+        [["house/no-boolean-flag", 9]],
+    );
+});
+
+test("a base-tree lint crash is an execution error", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig());
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const runner = (async (input: { cwd?: string }) =>
+        input.cwd === baseDir
+            ? {
+                  status: 2,
+                  stdout: "",
+                  stderr: "TypeError: boom",
+                  signal: null,
+                  timedOut: false,
+                  cancelled: false,
+                  truncated: false,
+              }
+            : {
+                  status: 0,
+                  stdout: "[]",
+                  stderr: "",
+                  signal: null,
+                  timedOut: false,
+                  cancelled: false,
+                  truncated: false,
+              }) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /base-tree lint failed/u);
+});
+
+test("a base-tree lint with no parseable finding is an execution error", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig());
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const runner = (async (input: { cwd?: string }) =>
+        input.cwd === baseDir
+            ? {
+                  status: 1,
+                  stdout: "not json",
+                  stderr: "",
+                  signal: null,
+                  timedOut: false,
+                  cancelled: false,
+                  truncated: false,
+              }
+            : {
+                  status: 0,
+                  stdout: "[]",
+                  stderr: "",
+                  signal: null,
+                  timedOut: false,
+                  cancelled: false,
+                  truncated: false,
+              }) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /base-tree lint failed/u);
+});
+
+test("a narrowed scope leaves a base finding to the whole run", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig());
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    const legacy = {
+        file: "src/a.mts",
+        line: 3,
+        column: 11,
+        rule: "house/no-boolean-flag",
+    };
+    applyBaseFiles(["src/a.mts", "src/b.mts"]);
+    applyBaseTreeDir(baseDir);
+    const { runner } = migrationRunner({
+        baseDir,
+        base: [legacy],
+        working: [],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        scratchFiles: ["src/a.mts", "src/b.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /0 base finding\(s\) grandfathered/u);
 });

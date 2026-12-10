@@ -1198,8 +1198,7 @@ async function runVerify({
     repoRoot,
     files,
     reviewFiles,
-    checkSetupFn,
-    bootstrapCheck = true,
+    setupCheck,
     runPassFn,
     timings,
     signal,
@@ -1211,9 +1210,8 @@ async function runVerify({
     files: string[];
     /** `scan --files` only: the exact files the pass is narrowed to. */
     reviewFiles?: readonly string[];
-    checkSetupFn: typeof checkSetup;
-    /** False for `scan`: the bootstrap check is reported skipped, never run. */
-    bootstrapCheck?: boolean;
+    /** The read-only bootstrap check; absent for `scan`, which never adopts. */
+    setupCheck?: typeof checkSetup;
     runPassFn: typeof runPass;
     timings?: Timings;
     signal?: AbortSignal;
@@ -1221,11 +1219,12 @@ async function runVerify({
     notify?: (line: string) => void;
     ratchetNotices?: DriftNotice[];
 }): Promise<GateResult> {
-    const setup = bootstrapCheck
-        ? await measure(timings, "setup check", () =>
-              checkSetupFn({ startDir: repoRoot }),
-          )
-        : undefined;
+    const setup =
+        setupCheck === undefined
+            ? undefined
+            : await measure(timings, "setup check", () =>
+                  setupCheck({ startDir: repoRoot }),
+              );
     // Read the consumer config once for both jobs: the content scope (used by
     // every verb) and the advisory drift `scan` must still surface.
     const context = await configContext({ repoRoot });
@@ -1338,8 +1337,7 @@ async function gatePass({
         repoRoot,
         files,
         ...reviewFilesInput(reviewFiles),
-        checkSetupFn: resolved.checkSetupFn,
-        bootstrapCheck: verb === "verify",
+        setupCheck: verb === "verify" ? resolved.checkSetupFn : undefined,
         runPassFn: resolved.runPassFn,
         timings: sink,
         signal,
@@ -1363,7 +1361,7 @@ export async function runGate({
     files,
     reviewFiles,
     presentation = "min",
-    timings = false,
+    diagnostics,
     signal,
     deps = {},
 }: {
@@ -1373,18 +1371,22 @@ export async function runGate({
     /** `scan --files` only: the exact files the pass is narrowed to. */
     reviewFiles?: readonly string[];
     presentation?: Presentation;
-    /** Opt-in monotonic phase/step durations on stderr (#71). */
-    timings?: boolean;
+    /**
+     * Opt-in diagnostics sink: when present, monotonic phase/step durations
+     * (#71) and cache metrics (#68) ride it. The caller branches on `--timings`
+     * and supplies the sink, so this function has no mode flag.
+     */
+    diagnostics?: (line: string) => void;
     /** Cancels the run: pending steps stop, running children are killed (#70). */
     signal?: AbortSignal;
     deps?: RunGateDeps;
 }): Promise<void> {
     const resolved = resolveDeps(deps);
-    const sink = timings
-        ? createTimings({ sink: resolved.notifyFn })
-        : undefined;
-    // Cache metrics ride the same opt-in channel as timings (#68).
-    const notify = timings ? resolved.notifyFn : undefined;
+    const sink =
+        diagnostics === undefined
+            ? undefined
+            : createTimings({ sink: diagnostics });
+    const notify = diagnostics;
     const result = await measure(sink, `${verb} total`, () =>
         gatePass({
             verb,
@@ -1558,6 +1560,34 @@ export function guardFailure(error: unknown): GateResult {
     };
 }
 
+/**
+ * The git inventory, plus the validated `scan --files` selection. A path
+ * outside the inventory (ignored, or generated since the inventory was taken)
+ * is a usage error, reported before any step runs so it never silently
+ * narrows or widens the run.
+ */
+async function inventorySelection(ctx: RunContext): Promise<{
+    files: string[];
+    reviewFiles?: readonly string[];
+}> {
+    const files = await trackedFiles({ repoRoot: ctx.repoRoot });
+    if (ctx.files === undefined) {
+        return { files };
+    }
+    try {
+        return {
+            files,
+            reviewFiles: selectReviewFiles({
+                files,
+                selection: ctx.files,
+            }),
+        };
+    } catch (err) {
+        console.error(String(err));
+        process.exit(2);
+    }
+}
+
 async function main(): Promise<void> {
     const positional = process.argv.slice(2);
 
@@ -1599,22 +1629,7 @@ async function main(): Promise<void> {
         settleExit(1);
         return;
     }
-    const files = await trackedFiles({ repoRoot: ctx.repoRoot });
-    // A `--files` path outside the inventory (ignored, or generated since the
-    // inventory was taken) is a usage error, reported before any step runs so
-    // it never silently narrows or widens the run.
-    let reviewFiles: string[] | undefined;
-    if (ctx.files !== undefined) {
-        try {
-            reviewFiles = selectReviewFiles({
-                files,
-                selection: ctx.files,
-            });
-        } catch (err) {
-            console.error(String(err));
-            process.exit(2);
-        }
-    }
+    const { files, reviewFiles } = await inventorySelection(ctx);
     // A cancellation (Ctrl-C / SIGTERM) stops pending steps and kills running
     // children through the runner's AbortSignal (#70); the gate then reports and
     // exits non-zero rather than dying mid-run.
@@ -1642,7 +1657,9 @@ async function main(): Promise<void> {
             files,
             ...reviewFilesInput(reviewFiles),
             presentation: ctx.presentation,
-            timings: ctx.timings,
+            diagnostics: ctx.timings
+                ? (line) => process.stderr.write(`${line}\n`)
+                : undefined,
             signal: controller.signal,
             // Capture the exit code rather than letting runGate call
             // process.exit: that would skip this finally and strand the lock

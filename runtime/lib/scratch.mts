@@ -205,26 +205,26 @@ function copyStable({
  * pass has exactly one working root and dependency restore lands where the
  * commands that need it will look (issue #40).
  *
- * `repoWritable` overrides the no-fix scratch for a write-capable invocation
- * (`comply`): a report the consumer must keep — the coverage artifact SonarQube
- * reads — is written into the repo, not a scratch that is discarded. A
- * read-only `verify` leaves it false, so the repo mount is never written.
+ * A caller that must keep a report in the repo (the coverage artifact SonarQube
+ * reads, on a write-capable `comply`) branches to `repoRoot` itself, so this
+ * function has no mode flag beyond fix/no-fix.
  */
 export function resolveWorkingRoot({
     mode,
     repoRoot,
     scratch,
     files,
-    repoWritable = false,
+    target,
 }: {
     mode: "fix" | "no-fix";
     repoRoot: string;
     scratch?: Scratch;
     files: string[];
-    /** Work in the repo even in no-fix (a write-capable invocation). */
-    repoWritable?: boolean;
+    /** Explicit working tree; absent follows the mode (fix in the repo). */
+    target?: "repo" | "scratch";
 }): string {
-    return mode === "fix" || repoWritable
+    const chosen = target ?? (mode === "fix" ? "repo" : "scratch");
+    return chosen === "repo"
         ? repoRoot
         : ensureScratch({ scratch, repoRoot, files });
 }

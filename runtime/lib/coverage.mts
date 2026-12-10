@@ -38,7 +38,7 @@ export async function runScopedCommand({
     trackedFiles,
     command,
     runner,
-    repoWritable = false,
+    target,
 }: {
     mode: "fix" | "no-fix";
     repoRoot: string;
@@ -46,15 +46,15 @@ export async function runScopedCommand({
     trackedFiles: string[];
     command: string;
     runner: Runner;
-    /** Work in the repo even in no-fix (a write-capable invocation). */
-    repoWritable?: boolean;
+    /** `"repo"` for a write-capable no-fix pass; absent follows the mode. */
+    target?: "repo" | "scratch";
 }): Promise<ScopedCommandOutcome> {
     const workingRoot = resolveWorkingRoot({
         mode,
         repoRoot,
         scratch,
         files: trackedFiles,
-        repoWritable,
+        target,
     });
 
     const result = await runner({

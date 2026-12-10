@@ -35,10 +35,11 @@ import {
 } from "../lib/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
-import { loadConfig } from "../lib/config.mts";
+import { loadConfig, type DefinedConfig } from "../lib/config.mts";
 import {
     packagesToRestore,
     restoreNodePackages,
+    type RestoreTarget,
 } from "../lib/node-packages.mts";
 
 export interface NodeDepsRunContext {
@@ -52,6 +53,24 @@ export interface NodeDepsRunContext {
 
 type Runner = typeof run;
 type Exists = typeof existsSync;
+
+/** The restore targets the consumer config implies; a disabled ESLint omits it. */
+function configRestoreTargets({
+    config,
+    trackedFiles,
+}: {
+    config: DefinedConfig;
+    trackedFiles: string[];
+}): RestoreTarget[] {
+    return packagesToRestore({
+        declared: config.node?.packages ?? [],
+        trackedFiles,
+        rootConfigs:
+            config.eslint?.disable === true
+                ? ["prettier"]
+                : ["prettier", "eslint"],
+    });
+}
 
 type RestoreSummary = {
     failures: string[];
@@ -108,11 +127,7 @@ export async function runNodeDepsStep({
     copyFn?: typeof cpSync;
 }): Promise<StepResult> {
     const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
-    const packages = packagesToRestore({
-        declared: config.node?.packages ?? [],
-        trackedFiles,
-        eslintEnabled: config.eslint?.disable !== true,
-    });
+    const packages = configRestoreTargets({ config, trackedFiles });
     if (packages.length === 0) {
         return skipped({ notice: "node-deps: no dependencies to restore" });
     }

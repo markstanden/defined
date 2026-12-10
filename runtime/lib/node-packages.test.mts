@@ -184,7 +184,7 @@ test("packagesToRestore skips the ESLint-triggered root when ESLint is disabled"
         packagesToRestore({
             declared: [],
             trackedFiles: ["package.json", "eslint.config.mjs"],
-            eslintEnabled: false,
+            rootConfigs: ["prettier"],
         }),
         [],
     );
