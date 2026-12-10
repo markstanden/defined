@@ -1039,7 +1039,7 @@ export const cqsTargetsRule = {
  * @returns A function from a node to `{ capability, detail }`, or null when
  *   the node carries no effect
  */
-export function effectClassifier({ sourceCode, references }) {
+function effectClassifier({ sourceCode, references }) {
     const ambient = (identifier) =>
         isAmbientReference(references.get(identifier));
     const effect = (capability, detail) => ({ capability, detail });
