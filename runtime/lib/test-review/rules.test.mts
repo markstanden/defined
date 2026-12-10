@@ -8028,3 +8028,27 @@ test("an afterEach nested in a describe is read as prompt", () => {
     // Assert
     assert.deepEqual(findings, []);
 });
+
+test("a removal in the body without try/finally is read as prompt", () => {
+    // Arrange — the read is any removal in the test body; try/finally is the
+    // shape the message recommends, not the only accepted one.
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtemp, rm } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("cleans", async () => {',
+        '    const dir = await mkdtemp(join(tmpdir(), "case-"));',
+        "    await rm(dir, { recursive: true });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const rules = reviewTestSources([{ path: "a.test.ts", content }])
+        .map((finding) => finding.rule)
+        .filter((rule) => rule.startsWith("temp-cleanup"));
+
+    // Assert
+    assert.deepEqual(rules, []);
+});

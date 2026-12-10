@@ -128,12 +128,12 @@
 // a helper the lexical read cannot see is unread.
 //
 // `temp-cleanup-missing` is the sibling debt: the same direct creation with
-// no prompt cleanup anywhere — no try/finally removal, no `t.after` inside
-// the test, no `afterEach` that removes the root. The after-only shape above
-// stays `temp-cleanup-after`; a file-level after hook that cleans therefore
-// keeps this rule silent. The same why-note and helper ceiling apply, plus
-// one scope ceiling: an `afterEach` anywhere in the file is read as prompt,
-// so a hook nested in another `describe` still silences the file.
+// no prompt cleanup anywhere — no removal in the test body, no `t.after`
+// inside the test, no `afterEach` that removes the root. The after-only shape
+// above stays `temp-cleanup-after`; a file-level after hook that cleans
+// therefore keeps this rule silent. The same why-note and helper ceiling
+// apply, plus one scope ceiling: an `afterEach` anywhere in the file is read
+// as prompt, so a hook nested in another `describe` still silences the file.
 
 //
 // The tautology patterns cover the Jest/Vitest `expect` shapes and the
