@@ -1244,12 +1244,12 @@ function integerTargets({
     to: unknown;
 }): { from: number; to: number } {
     if (typeof from !== "number" || typeof to !== "number") {
-        throw new Error(
+        throw new TypeError(
             `.defined.json: "${where}" rule "${rule}" needs integer "from" and "to" values`,
         );
     }
     if (!Number.isInteger(from) || !Number.isInteger(to)) {
-        throw new Error(
+        throw new TypeError(
             `.defined.json: "${where}" rule "${rule}" needs integer "from" and "to" values`,
         );
     }

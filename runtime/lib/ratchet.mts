@@ -259,15 +259,18 @@ function mergeCeiling(
     return values.length === 0 ? false : Math.min(...values);
 }
 
+/** The ESLint complexity-ceiling keys. */
+type CeilingKey = "complexityMax" | "cognitiveComplexityMax";
+
+/** The ESLint opt-out switches. */
+type SwitchKey = "disable" | "requireJsdoc" | "recommended";
+
 /** Merge the complexity ceilings: lower wins, `false` is the weakest. */
 function mergeEslintCeilings(
     left: EslintConfig,
     right: EslintConfig,
-): Pick<EslintConfig, "complexityMax" | "cognitiveComplexityMax"> {
-    const merged: Pick<
-        EslintConfig,
-        "complexityMax" | "cognitiveComplexityMax"
-    > = {};
+): Pick<EslintConfig, CeilingKey> {
+    const merged: Pick<EslintConfig, CeilingKey> = {};
     for (const key of ["complexityMax", "cognitiveComplexityMax"] as const) {
         const value = mergeCeiling(left[key], right[key]);
         if (value !== undefined) {
@@ -281,11 +284,8 @@ function mergeEslintCeilings(
 function mergeEslintSwitches(
     left: EslintConfig,
     right: EslintConfig,
-): Pick<EslintConfig, "disable" | "requireJsdoc" | "recommended"> {
-    const merged: Pick<
-        EslintConfig,
-        "disable" | "requireJsdoc" | "recommended"
-    > = {};
+): Pick<EslintConfig, SwitchKey> {
+    const merged: Pick<EslintConfig, SwitchKey> = {};
     if (left.disable === true && right.disable === true) {
         merged.disable = true;
     }
