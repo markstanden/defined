@@ -7978,3 +7978,53 @@ test("only the leaking test in a mixed file reports", () => {
     assert.equal(findings.length, 1);
     assert.equal(findings[0]?.line, 11);
 });
+
+test("an after() hook that removes nothing leaves the missing rule reporting", () => {
+    // Arrange — the sibling rule needs a cleaning hook; this one does not clean.
+    const content = [
+        TEMP_IMPORT,
+        'it("creates", async () => {',
+        '    await mkdtemp(join(tmpdir(), "case-"));',
+        "});",
+        "",
+        "after(() => {",
+        "    completed = true;",
+        "});",
+    ].join("\n");
+
+    // Act
+    const rules = reviewTestSources([{ path: "a.test.ts", content }])
+        .map((finding) => finding.rule)
+        .filter((rule) => rule.startsWith("temp-cleanup"));
+
+    // Assert
+    assert.deepEqual(rules, ["temp-cleanup-missing"]);
+});
+
+test("an afterEach nested in a describe is read as prompt", () => {
+    // Arrange — the scope ceiling: nesting does not hide a cleaning hook.
+    const content = [
+        'import { describe, it, afterEach } from "node:test";',
+        'import { mkdtemp, rm } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'describe("suite", () => {',
+        "    afterEach(async () => {",
+        '        await rm(join(tmpdir(), "case-"), { recursive: true });',
+        "    });",
+        "",
+        '    it("creates", async () => {',
+        '        await mkdtemp(join(tmpdir(), "case-"));',
+        "    });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
