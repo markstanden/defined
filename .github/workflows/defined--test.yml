@@ -94,6 +94,10 @@ jobs:
 
             - name: Run the gate on itself (bootstrap + repair + verify, with coverage)
               shell: bash
+              env:
+                  # The ratchet's base revision: the PR base, or the previous
+                  # main tip on a push. The checkout above keeps full history.
+                  DEFINED_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
               run: ./runtime/comply.sh
 
             - name: SonarQube Cloud Scan

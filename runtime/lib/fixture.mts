@@ -135,7 +135,7 @@ export async function createFixture({
         });
         await writeFile(join(root, path), content);
     }
-    await run({ cmd: "git", args: ["init", "-q"], cwd: root });
+    await run({ cmd: "git", args: ["init", "-q", "-b", "main"], cwd: root });
     await run({
         cmd: "git",
         args: ["config", "user.email", "fixture@test"],
@@ -167,6 +167,14 @@ export async function createFixture({
     await run({
         cmd: "git",
         args: ["commit", "-qm", "fixture"],
+        cwd: root,
+    });
+    // A fixture stands in for a real checkout, which has a remote: publish
+    // origin/HEAD at the fixture commit so the gate's base-resolution finds a
+    // baseline (first adoption, since the fixture commits no .defined.json).
+    await run({
+        cmd: "git",
+        args: ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/main"],
         cwd: root,
     });
     return root;

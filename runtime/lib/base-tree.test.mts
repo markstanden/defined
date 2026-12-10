@@ -8,12 +8,12 @@
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { run } from "../../lib/proc.mts";
-import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
+import { cleanupTempDirs, makeGitFixture } from "../test-helpers.mts";
 import {
     BASE_REF_ENV,
     materialiseBaseTree,
@@ -22,76 +22,12 @@ import {
 
 afterEach(cleanupTempDirs);
 
-/** Git in a fixture repo: signing and identity pinned, failures loud. */
-async function git({
-    dir,
-    args,
-}: {
-    dir: string;
-    args: string[];
-}): Promise<string> {
-    const result = await run({
-        cmd: "git",
-        args: [
-            "-c",
-            "user.name=Gate Test",
-            "-c",
-            "user.email=gate@example.com",
-            "-c",
-            "commit.gpgsign=false",
-            ...args,
-        ],
-        cwd: dir,
-    });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim();
-}
-
-async function writeRepoFile({
-    dir,
-    path,
-    content,
-}: {
-    dir: string;
-    path: string;
-    content: string;
-}): Promise<void> {
-    await mkdir(join(dir, dirname(path)), { recursive: true });
-    await writeFile(join(dir, path), content);
-}
-
-/** A fresh repo with one commit, optionally publishing origin/HEAD. */
-async function makeRepo({
-    files,
-    originHead = false,
-}: {
-    files: Record<string, string>;
-    originHead?: boolean;
-}): Promise<{ dir: string; commit: string }> {
-    const dir = await makeTempDir("defined-base-");
-    await git({ dir, args: ["init", "-q", "-b", "main"] });
-    for (const [path, content] of Object.entries(files)) {
-        await writeRepoFile({ dir, path, content });
-    }
-    await git({ dir, args: ["add", "-A"] });
-    await git({ dir, args: ["commit", "-qm", "base"] });
-    const commit = await git({ dir, args: ["rev-parse", "HEAD"] });
-    if (originHead) {
-        await git({
-            dir,
-            args: [
-                "symbolic-ref",
-                "refs/remotes/origin/HEAD",
-                "refs/heads/main",
-            ],
-        });
-    }
-    return { dir, commit };
-}
-
 test("resolveBaseRef resolves an explicit base ref to a commit", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({ files: { "a.txt": "a\n" } });
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
 
     // Act
     const resolved = await resolveBaseRef({
@@ -105,7 +41,8 @@ test("resolveBaseRef resolves an explicit base ref to a commit", async () => {
 
 test("resolveBaseRef falls back to origin/HEAD", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
         files: { "a.txt": "a\n" },
         originHead: true,
     });
@@ -119,7 +56,10 @@ test("resolveBaseRef falls back to origin/HEAD", async () => {
 
 test("resolveBaseRef reports no base when neither ref exists", async () => {
     // Arrange
-    const { dir } = await makeRepo({ files: { "a.txt": "a\n" } });
+    const { dir } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
 
     // Act
     const resolved = await resolveBaseRef({ repoRoot: dir, env: {} });
@@ -130,7 +70,10 @@ test("resolveBaseRef reports no base when neither ref exists", async () => {
 
 test("resolveBaseRef refuses an explicit ref that does not resolve", async () => {
     // Arrange
-    const { dir } = await makeRepo({ files: { "a.txt": "a\n" } });
+    const { dir } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
 
     // Act & Assert
     await assert.rejects(
@@ -145,7 +88,8 @@ test("resolveBaseRef refuses an explicit ref that does not resolve", async () =>
 
 test("materialiseBaseTree exposes the base .defined.json", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
         files: { ".defined.json": '{"seed":["editorconfig"]}\n' },
     });
 
@@ -159,7 +103,10 @@ test("materialiseBaseTree exposes the base .defined.json", async () => {
 
 test("materialiseBaseTree reports an absent .defined.json as null", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({ files: { "a.txt": "a\n" } });
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
 
     // Act
     const tree = await materialiseBaseTree({ repoRoot: dir, commit });
@@ -171,7 +118,8 @@ test("materialiseBaseTree reports an absent .defined.json as null", async () => 
 
 test("materialiseBaseTree lists the base revision's tracked files", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
         files: { "a.txt": "a\n", "src/b.ts": "b\n" },
     });
 
@@ -185,7 +133,10 @@ test("materialiseBaseTree lists the base revision's tracked files", async () => 
 
 test("materialiseBaseTree reads a base file's content", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({ files: { "a.txt": "base\n" } });
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "base\n" },
+    });
 
     // Act
     const tree = await materialiseBaseTree({ repoRoot: dir, commit });
@@ -197,7 +148,10 @@ test("materialiseBaseTree reads a base file's content", async () => {
 
 test("materialiseBaseTree reads the base content, not the working tree", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({ files: { "a.txt": "base\n" } });
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "base\n" },
+    });
     await writeFile(join(dir, "a.txt"), "working\n");
 
     // Act
@@ -210,7 +164,10 @@ test("materialiseBaseTree reads the base content, not the working tree", async (
 
 test("materialiseBaseTree reports a file absent from the base as null", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({ files: { "a.txt": "a\n" } });
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
 
     // Act
     const tree = await materialiseBaseTree({ repoRoot: dir, commit });
@@ -222,7 +179,10 @@ test("materialiseBaseTree reports a file absent from the base as null", async ()
 
 test("materialiseBaseTree refuses a path outside the tracked base tree", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({ files: { "a.txt": "a\n" } });
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
 
     // Act
     const tree = await materialiseBaseTree({ repoRoot: dir, commit });
@@ -234,7 +194,10 @@ test("materialiseBaseTree refuses a path outside the tracked base tree", async (
 
 test("materialiseBaseTree fails loudly on an unresolvable commit", async () => {
     // Arrange
-    const { dir } = await makeRepo({ files: { "a.txt": "a\n" } });
+    const { dir } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
 
     // Act & Assert
     await assert.rejects(
@@ -245,7 +208,10 @@ test("materialiseBaseTree fails loudly on an unresolvable commit", async () => {
 
 test("materialiseBaseTree records the resolved commit", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({ files: { "a.txt": "a\n" } });
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
 
     // Act
     const tree = await materialiseBaseTree({ repoRoot: dir, commit: "HEAD" });
@@ -257,7 +223,10 @@ test("materialiseBaseTree records the resolved commit", async () => {
 
 test("materialiseBaseTree disposes its extraction directory", async () => {
     // Arrange
-    const { dir, commit } = await makeRepo({ files: { "a.txt": "a\n" } });
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
     const tree = await materialiseBaseTree({ repoRoot: dir, commit });
 
     // Act
@@ -352,7 +321,8 @@ test("materialiseBaseTree reads an export-ignored base path as null", async () =
     // Arrange: `git archive` honours export-ignore, so the path stays tracked
     // but has no extracted content; the guard must read it as absent, never
     // crash (the stricter direction — no base findings are grandfathered).
-    const { dir, commit } = await makeRepo({
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
         files: {
             ".gitattributes": "hidden.txt export-ignore\n",
             "hidden.txt": "secret\n",

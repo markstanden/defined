@@ -40,26 +40,58 @@
 // rather than trusted. The image `version` follows the working tree: the
 // launcher resolves it and the gate never uses it.
 
-import {
-    migrationDirection,
-    type CoverageConfig,
-    type CoverageMinimums,
-    type DefinedConfig,
-    type DotnetConfig,
-    type EslintConfig,
-    type LegacyCodebaseConfig,
-    type LegacyMigration,
-    type NodeCheck,
-    type NodeChecksConfig,
-    type NodePackageConfig,
-    type PurityBoundaryRule,
-    type PurityConfig,
-    type PurityEffect,
-    type PurityTarget,
-    type ScopeConfig,
-    type TofuConfig,
-    type TypecheckConfig,
+import type {
+    CoverageConfig,
+    CoverageMinimums,
+    DefinedConfig,
+    DotnetConfig,
+    EslintConfig,
+    LegacyCodebaseConfig,
+    LegacyMigration,
+    NodeCheck,
+    NodeChecksConfig,
+    NodePackageConfig,
+    PurityBoundaryRule,
+    PurityConfig,
+    PurityEffect,
+    PurityTarget,
+    ScopeConfig,
+    TofuConfig,
+    TypecheckConfig,
 } from "./config.mts";
+
+/** The direction a migration rule moves a setting. */
+export type MigrationDirection = "higher" | "lower" | "toggle";
+
+/** A migration over a numeric ratchet that higher values make stricter. */
+const COVERAGE_MIGRATION_RE =
+    /^coverage\.(minimums|fileMinimums)\.(line|branch|function)$/u;
+
+/** Migration rules whose numeric ratchet is a ceiling (lower is stricter). */
+const ESLINT_CEILING_MIGRATIONS: ReadonlySet<string> = new Set([
+    "eslint.complexityMax",
+    "eslint.cognitiveComplexityMax",
+]);
+
+/**
+ * The direction a migration rule moves: a coverage percentage rises, an ESLint
+ * complexity ceiling falls, and any other rule id is a gate toggle
+ * (`from: "off"`, `to: "on"`). An unknown rule therefore takes the toggle
+ * form, and a mistyped threshold fails its shape check rather than passing as
+ * an unenforceable promise.
+ *
+ * @param rule The migration's rule name, exactly as `.defined.json` spells it.
+ * @returns `"higher"`, `"lower"` or `"toggle"`.
+ */
+export function migrationDirection(rule: string): MigrationDirection {
+    if (COVERAGE_MIGRATION_RE.test(rule)) {
+        return "higher";
+    }
+    if (ESLINT_CEILING_MIGRATIONS.has(rule)) {
+        return "lower";
+    }
+    return "toggle";
+}
 
 /** The house line floor when `.defined.json` declares no aggregate minimum. */
 export const HOUSE_COVERAGE_LINE = 80;

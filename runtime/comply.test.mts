@@ -16,6 +16,7 @@ import {
     DEFAULT_CONCURRENCY,
     printUsage,
     resolveConcurrency,
+    guardFailure,
     reviewFilesInput,
     runExplain,
     runGate,
@@ -2070,4 +2071,50 @@ test("a scheduled pass cancelled before start names each pending step", async ()
         results.get("first")?.notice ?? "",
         /first: cancelled before start/u,
     );
+});
+
+test("runGate reports the ratchet notices resolved before the pass", async () => {
+    // Arrange
+    const printed: string[] = [];
+    const notice = {
+        kind: "config" as const,
+        file: ".defined.json",
+        message: "first adoption: the working config is the baseline",
+    };
+
+    // Act
+    await runGate({
+        verb: "verify",
+        repoRoot: "/repo",
+        files: [],
+        presentation: "full",
+        deps: {
+            checkSetupFn: async () => cleanSetup(),
+            runPassFn: async () => allGreen(),
+            printFn: (line) => printed.push(line),
+            ratchetNotices: [notice],
+            exitFn: () => undefined,
+        },
+    });
+
+    // Assert
+    assert.deepEqual(parsePrinted(printed).notices, [notice]);
+});
+
+test("guardFailure renders a blocked run as a ratchet execution error", () => {
+    // Act
+    const result = guardFailure(new Error("no base revision"));
+
+    // Assert
+    assert.deepEqual(result, {
+        status: "not_compliant",
+        results: { ratchet: "error" },
+        errors: [
+            {
+                check: "ratchet",
+                kind: "execution",
+                message: "no base revision",
+            },
+        ],
+    });
 });

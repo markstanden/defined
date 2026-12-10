@@ -78,6 +78,7 @@ import {
 } from "./lib/step-result.mts";
 import { cleanupScratch, type Scratch } from "./lib/scratch.mts";
 import { loadConfig } from "./lib/config.mts";
+import { openRatchet, type RatchetSession } from "./lib/ratchet-run.mts";
 import { resolveScope } from "./lib/scope.mts";
 import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";
 import { acquireLock, type LockHandle } from "./lib/lock.mts";
@@ -1110,6 +1111,8 @@ export interface RunGateDeps {
     notifyFn?: (line: string) => void;
     /** Process exit; injected so tests observe the exit code. */
     exitFn?: (code: number) => void;
+    /** Ratchet notices resolved before the pass (production: `main`). */
+    ratchetNotices?: DriftNotice[];
 }
 
 /** The comply flow: bootstrap → repair (fix) pass → fresh no-fix pass → result. */
@@ -1123,6 +1126,7 @@ async function runComply({
     signal,
     cacheDir,
     notify,
+    ratchetNotices = [],
 }: {
     repoRoot: string;
     runSetupFn: typeof runSetup;
@@ -1133,6 +1137,7 @@ async function runComply({
     signal?: AbortSignal;
     cacheDir?: string;
     notify?: (line: string) => void;
+    ratchetNotices?: DriftNotice[];
 }): Promise<GateResult> {
     await measure(timings, "setup", () => runSetupFn({ startDir: repoRoot }));
     // Bootstrap writes the artefacts `.defined.json` seed names plus a pinned
@@ -1180,6 +1185,7 @@ async function runComply({
     return buildResult({
         setup,
         steps: mergeRepairErrors({ repair, verify }),
+        notices: ratchetNotices,
     });
 }
 
@@ -1198,6 +1204,7 @@ async function runVerify({
     signal,
     cacheDir,
     notify,
+    ratchetNotices = [],
 }: {
     repoRoot: string;
     files: string[];
@@ -1211,6 +1218,7 @@ async function runVerify({
     signal?: AbortSignal;
     cacheDir?: string;
     notify?: (line: string) => void;
+    ratchetNotices?: DriftNotice[];
 }): Promise<GateResult> {
     const setup = bootstrapCheck
         ? await measure(timings, "setup check", () =>
@@ -1238,15 +1246,17 @@ async function runVerify({
     // The consumer's own config drift still surfaces, and so do the steps a
     // `--files` selection left whole: a narrowed scope is the operator's
     // decision and must be visible where they run the gate.
-    const notices =
-        setup === undefined
+    const notices = [
+        ...ratchetNotices,
+        ...(setup === undefined
             ? [
                   ...context.notices,
                   ...(reviewFiles === undefined
                       ? []
                       : [fileSelectionNotice({ files: reviewFiles })]),
               ]
-            : [];
+            : []),
+    ];
     const steps: ReportedStep[] = [
         ...(setup === undefined
             ? [
@@ -1274,6 +1284,7 @@ function resolveDeps(deps: RunGateDeps): Required<RunGateDeps> {
         printFn = (line) => console.log(line),
         notifyFn = (line) => process.stderr.write(`${line}\n`),
         exitFn = (code) => process.exit(code),
+        ratchetNotices = [],
     } = deps;
     return {
         runSetupFn,
@@ -1284,6 +1295,7 @@ function resolveDeps(deps: RunGateDeps): Required<RunGateDeps> {
         printFn,
         notifyFn,
         exitFn,
+        ratchetNotices,
     };
 }
 
@@ -1318,6 +1330,7 @@ async function gatePass({
             signal,
             cacheDir: resolved.cacheDir,
             notify,
+            ratchetNotices: resolved.ratchetNotices,
         });
     }
     return runVerify({
@@ -1331,6 +1344,7 @@ async function gatePass({
         signal,
         cacheDir: resolved.cacheDir,
         notify,
+        ratchetNotices: resolved.ratchetNotices,
     });
 }
 
@@ -1397,6 +1411,8 @@ export interface ComplyLockDeps {
     printFn?: (line: string) => void;
     /** Process exit; injected so tests observe the exit code. */
     exitFn?: (code: number) => void;
+    /** Ratchet notices resolved before the pass (production: `main`). */
+    ratchetNotices?: DriftNotice[];
 }
 
 /**
@@ -1456,6 +1472,8 @@ export interface RunExplainDeps {
     errorFn?: (line: string) => void;
     /** Process exit; injected so tests observe the exit code. */
     exitFn?: (code: number) => void;
+    /** Ratchet notices resolved before the pass (production: `main`). */
+    ratchetNotices?: DriftNotice[];
 }
 
 /**
@@ -1521,6 +1539,24 @@ export function settleExit(exitCode: number): void {
     process.exitCode = exitCode;
 }
 
+/**
+ * The canonical result for a run the guard blocked before any step: no base
+ * revision, or a base config the schema rejects. One execution diagnostic
+ * under the synthetic `ratchet` check, so the caller prints the usual JSON
+ * line and exits non-zero — never a stack trace.
+ *
+ * @param error The guard failure.
+ * @returns A not-compliant result naming the ratchet.
+ */
+export function guardFailure(error: unknown): GateResult {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+        status: "not_compliant",
+        results: { ratchet: "error" },
+        errors: [{ check: "ratchet", kind: "execution", message }],
+    };
+}
+
 async function main(): Promise<void> {
     const positional = process.argv.slice(2);
 
@@ -1540,6 +1576,26 @@ async function main(): Promise<void> {
     const ctx = await createContextOrExit(parsed!);
     if (ctx.verb === "explain") {
         await runExplain({ topic: parsed!.topic!, repoRoot: ctx.repoRoot });
+        return;
+    }
+    // The ratchet compares the base revision's config with the working tree,
+    // so every result verb opens it before any step runs. A missing base is a
+    // blocked run, never a silent skip: otherwise a shallow checkout would
+    // disable the anti-weakening guard without saying so.
+    let session: RatchetSession;
+    try {
+        session = await openRatchet({
+            repoRoot: ctx.repoRoot,
+            env: process.env,
+        });
+    } catch (err) {
+        console.log(
+            renderResult({
+                result: guardFailure(err),
+                presentation: ctx.presentation,
+            }),
+        );
+        settleExit(1);
         return;
     }
     const files = await trackedFiles({ repoRoot: ctx.repoRoot });
@@ -1594,9 +1650,11 @@ async function main(): Promise<void> {
                 exitFn: (code) => {
                     exitCode = code;
                 },
+                ratchetNotices: session.notices,
             },
         });
     } finally {
+        await session.dispose();
         lock?.release();
         process.off("SIGINT", onSignal);
         process.off("SIGTERM", onSignal);

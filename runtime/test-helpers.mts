@@ -271,6 +271,88 @@ export function parseGate(stdout: string): GateResult {
     return JSON.parse(line!) as GateResult;
 }
 
+/** A committed fixture repository, plus the tooling a base-ref test needs. */
+export interface GitFixture {
+    /** The fixture root (registered for `cleanupTempDirs`). */
+    dir: string;
+    /** The fixture commit's SHA. */
+    commit: string;
+    /**
+     * Run git in the fixture with identity and signing pinned.
+     *
+     * @param args Git arguments.
+     * @returns Trimmed stdout.
+     */
+    git(args: string[]): Promise<string>;
+}
+
+/**
+ * Write a fixture tree into a fresh temp dir and commit it as `main`.
+ * Identity and signing are pinned repo-locally: an expired gpg-agent on the
+ * host otherwise turns the fixture's commit into a pinentry prompt and a 60s
+ * timeout. With `originHead`, a symbolic `refs/remotes/origin/HEAD` is set so
+ * the `origin/HEAD` fallback resolves without a remote.
+ *
+ * @param input The fixture's files and its prefix.
+ * @param input.files Repo-relative path → content, written before the commit.
+ * @param input.prefix Temp-dir prefix, so fixtures stay identifiable.
+ * @param input.originHead Publish `origin/HEAD` → `main` in the fixture.
+ * @returns The root, the commit SHA and a pinned git runner.
+ */
+export async function makeGitFixture({
+    files,
+    prefix,
+    originHead = false,
+}: {
+    files: Record<string, string>;
+    prefix: string;
+    originHead?: boolean;
+}): Promise<GitFixture> {
+    const root = await makeTempDir(prefix);
+    for (const [path, content] of Object.entries(files)) {
+        const parent = path.split("/").slice(0, -1).join("/");
+        if (parent !== "") {
+            await mkdir(join(root, parent), { recursive: true });
+        }
+        await writeFile(join(root, path), content);
+    }
+    const git = async (args: string[]): Promise<string> => {
+        const result = await run({
+            cmd: "git",
+            args: [
+                "-c",
+                "user.name=Gate Test",
+                "-c",
+                "user.email=gate@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                ...args,
+            ],
+            cwd: root,
+        });
+        assert.equal(
+            result.status,
+            0,
+            `git ${args.join(" ")}: ${result.stderr}`,
+        );
+        return result.stdout.trim();
+    };
+    await git(["init", "-q", "-b", "main"]);
+    await git(["config", "maintenance.auto", "false"]);
+    await git(["config", "gc.auto", "0"]);
+    await git(["add", "-A"]);
+    await git(["commit", "-qm", "fixture"]);
+    const commit = await git(["rev-parse", "HEAD"]);
+    if (originHead) {
+        await git([
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/heads/main",
+        ]);
+    }
+    return { dir: root, commit, git };
+}
+
 /**
  * Write a fixture tree into a fresh temp dir and commit it, returning the root.
  * The prefix keeps each fixture's temp dirs identifiable while they run.
@@ -282,32 +364,10 @@ export async function makeGitRepo({
     files: Record<string, string>;
     prefix: string;
 }): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), prefix));
-    for (const [path, content] of Object.entries(files)) {
-        const dir = path.split("/").slice(0, -1).join("/");
-        if (dir !== "") {
-            await mkdir(join(root, dir), { recursive: true });
-        }
-        await writeFile(join(root, path), content);
-    }
-    for (const args of [
-        ["init", "-q"],
-        ["config", "user.email", "fixture@test"],
-        ["config", "user.name", "fixture"],
-        // Never inherit the host's signing policy: an expired gpg-agent turns
-        // this commit into a pinentry prompt and a 60s timeout.
-        ["config", "commit.gpgsign", "false"],
-        ["config", "maintenance.auto", "false"],
-        ["config", "gc.auto", "0"],
-        ["add", "-A"],
-        ["commit", "-qm", "fixture"],
-    ]) {
-        const result = await run({ cmd: "git", args, cwd: root });
-        assert.equal(
-            result.status,
-            0,
-            `git ${args.join(" ")}: ${result.stderr}`,
-        );
-    }
-    return root;
+    // Fixtures stand in for real checkouts, which have a remote: publishing
+    // origin/HEAD gives the gate a base revision to resolve (the fixture
+    // commit), so a run without a committed .defined.json is first adoption
+    // rather than a blocked run.
+    const fixture = await makeGitFixture({ files, prefix, originHead: true });
+    return fixture.dir;
 }
