@@ -119,6 +119,14 @@ if [[ "${VERB}" != "explain" ]]; then
     fi
 fi
 
+# The ratchet compares the working config with the base revision's. A caller
+# that names one (CI passes the PR base, or the previous main tip) has it
+# forwarded; otherwise the gate falls back to origin/HEAD inside the mount.
+BASE_ARGS=()
+if [[ -n "${DEFINED_BASE_REF:-}" ]]; then
+    BASE_ARGS=(-e "DEFINED_BASE_REF=${DEFINED_BASE_REF}")
+fi
+
 # Not exec: an empty mount point is removed whichever way the run ends, and the
 # gate's status is the shim's status.
 STATUS=0
@@ -133,6 +141,7 @@ STATUS=0
     -v "defined-nuget:/home/node/.nuget/packages" \
     -v "defined-cache-${PINHASH}-${REPO_HASH}:/home/node/.cache/defined" \
     -e "NUGET_PACKAGES=/home/node/.nuget/packages" \
+    "${BASE_ARGS[@]}" \
     --workdir /repo \
     "${IMAGE}" "${VERB}" "$@" || STATUS=$?
 

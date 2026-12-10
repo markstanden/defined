@@ -128,13 +128,18 @@ async function withFixture(
 }
 
 /** Invoke the shim with the fakes ahead of the real PATH. */
-async function runShim(fixture: Fixture, args: string[]): Promise<ShimRun> {
+async function runShim(
+    fixture: Fixture,
+    args: string[],
+    env: Record<string, string> = {},
+): Promise<ShimRun> {
     const result = spawnSync(SHIM, args, {
         cwd: fixture.repo,
         encoding: "utf8",
         env: {
             ...process.env,
             PATH: [fixture.bin, process.env.PATH ?? ""].join(":"),
+            ...env,
         },
     });
     const read = async (name: string): Promise<string[]> => {
@@ -328,5 +333,35 @@ test("warns when an existing deps mount point is not writable", async (t) => {
         } finally {
             await chmod(deps, 0o755);
         }
+    });
+});
+
+test("forwards DEFINED_BASE_REF to the engine when the caller names one", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, [], { DEFINED_BASE_REF: "abc1234" });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e DEFINED_BASE_REF=abc1234( |$)/u);
+    });
+});
+
+test("forwards no base env when the caller names none", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, [], { DEFINED_BASE_REF: "" });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.doesNotMatch(run!, /DEFINED_BASE_REF/u);
     });
 });

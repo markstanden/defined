@@ -1,0 +1,102 @@
+// lib/ratchet-run.mts — open the base revision's config for a gate run.
+//
+// The CLI resolves the base revision once per run, registers its config on the
+// config module (so every step's unchanged `loadConfig` returns the strictest
+// merge), and disposes the session at the end. Resolution and extraction live
+// in lib/base-tree.mts; this module is the run-scoped lifecycle around them.
+//
+// A missing base revision is an error, never a skip: a shallow checkout or an
+// unset `DEFINED_BASE_REF` would otherwise silently disable the anti-weakening
+// guard. First adoption (the base tracks no `.defined.json`) is the one
+// legitimate absence, and it reports a notice so the baseline is visible.
+
+import { run } from "../../lib/proc.mts";
+import {
+    materialiseBaseTree,
+    resolveBaseRef,
+    type BaseTreeRunner,
+} from "./base-tree.mts";
+import {
+    applyBaseConfig,
+    parseConfigText,
+    resetBaseConfig,
+    type DefinedConfig,
+} from "./config.mts";
+import type { DriftNotice } from "./ownership-drift.mts";
+
+/** One open ratchet: the applied base config and its post-run cleanup. */
+export interface RatchetSession {
+    /** Notices for the run's result (first adoption names the baseline). */
+    notices: DriftNotice[];
+    /** Reset the effective config and remove the extracted base tree. */
+    dispose(): Promise<void>;
+}
+
+/** The first-adoption notice: the working config is the baseline this run. */
+function adoptionNotice(): DriftNotice {
+    return {
+        kind: "config",
+        file: ".defined.json",
+        message:
+            "first adoption: no .defined.json at the base revision, so the working config is the baseline",
+    };
+}
+
+/** Parse the base copy, naming the revision when it is malformed. */
+function parseBaseConfig(content: string): DefinedConfig {
+    try {
+        return parseConfigText({ content });
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // The schema's messages already name `.defined.json`; this error names
+        // the revision instead, so the prefix moves rather than repeating.
+        const detail = message.replace(/^\.defined\.json: /u, "");
+        throw new Error(`base .defined.json: ${detail}`, { cause: error });
+    }
+}
+
+/**
+ * Resolve the base revision, materialise it and apply its config to the run.
+ *
+ * @param input The checkout and the ref source.
+ * @param input.repoRoot The checkout to gate.
+ * @param input.env The environment naming `DEFINED_BASE_REF` (the CLI passes
+ *   the process environment; it stays the caller's effect, not this module's).
+ * @param input.runner The git/tar runner; defaults to the real one.
+ * @returns The open session; the caller must `dispose` it.
+ * @throws When no base revision resolves, or the base config is malformed.
+ */
+export async function openRatchet({
+    repoRoot,
+    env,
+    runner = run,
+}: {
+    repoRoot: string;
+    env: NodeJS.ProcessEnv;
+    runner?: BaseTreeRunner;
+}): Promise<RatchetSession> {
+    const ref = await resolveBaseRef({ repoRoot, env, runner });
+    if (ref === null) {
+        throw new Error(
+            "no base revision: set DEFINED_BASE_REF, or fetch origin/HEAD, so the gate can compare the base config",
+        );
+    }
+    const tree = await materialiseBaseTree({ repoRoot, commit: ref, runner });
+    try {
+        const base =
+            tree.configText === null
+                ? undefined
+                : parseBaseConfig(tree.configText);
+        applyBaseConfig(base);
+        return {
+            notices: base === undefined ? [adoptionNotice()] : [],
+            dispose: async () => {
+                resetBaseConfig();
+                await tree.dispose();
+            },
+        };
+    } catch (error) {
+        await tree.dispose();
+        throw error;
+    }
+}

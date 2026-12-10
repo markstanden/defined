@@ -23,6 +23,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { hasJsTsExtension } from "./js-files.mts";
+import { migrationDirection, ratchetConfig } from "./ratchet.mts";
 
 const CONFIG_FILE = ".defined.json";
 
@@ -310,9 +311,6 @@ export interface LegacyCodebaseConfig {
     /** The staged migrations; each is a promise, never an allowance. */
     migrations: LegacyMigration[];
 }
-
-/** The direction a migration rule moves a setting. */
-export type MigrationDirection = "higher" | "lower" | "toggle";
 
 export interface DefinedConfig {
     /**
@@ -1181,36 +1179,6 @@ function validatePurity(raw: unknown): PurityConfig | undefined {
     return result;
 }
 
-/** A migration over a numeric ratchet that higher values make stricter. */
-const COVERAGE_MIGRATION_RE =
-    /^coverage\.(minimums|fileMinimums)\.(line|branch|function)$/u;
-
-/** Migration rules whose numeric ratchet is a ceiling (lower is stricter). */
-const ESLINT_CEILING_MIGRATIONS: ReadonlySet<string> = new Set([
-    "eslint.complexityMax",
-    "eslint.cognitiveComplexityMax",
-]);
-
-/**
- * The direction a migration rule moves: a coverage percentage rises, an ESLint
- * complexity ceiling falls, and any other rule id is a gate toggle
- * (`from: "off"`, `to: "on"`). An unknown rule therefore takes the toggle
- * form, and a mistyped threshold fails its shape check rather than passing as
- * an unenforceable promise.
- *
- * @param rule The migration's rule name, exactly as `.defined.json` spells it.
- * @returns `"higher"`, `"lower"` or `"toggle"`.
- */
-export function migrationDirection(rule: string): MigrationDirection {
-    if (COVERAGE_MIGRATION_RE.test(rule)) {
-        return "higher";
-    }
-    if (ESLINT_CEILING_MIGRATIONS.has(rule)) {
-        return "lower";
-    }
-    return "toggle";
-}
-
 /** A gate toggle is one shape: the rule is off, and the migration turns it on. */
 function validateToggleTargets({
     where,
@@ -1244,12 +1212,12 @@ function integerTargets({
     to: unknown;
 }): { from: number; to: number } {
     if (typeof from !== "number" || typeof to !== "number") {
-        throw new Error(
+        throw new TypeError(
             `.defined.json: "${where}" rule "${rule}" needs integer "from" and "to" values`,
         );
     }
     if (!Number.isInteger(from) || !Number.isInteger(to)) {
-        throw new Error(
+        throw new TypeError(
             `.defined.json: "${where}" rule "${rule}" needs integer "from" and "to" values`,
         );
     }
@@ -1444,9 +1412,62 @@ function validateParsed(raw: unknown): DefinedConfig {
     };
 }
 
+/** The base revision's config registered for this run; `undefined` = adoption. */
+let baseConfig: DefinedConfig | undefined;
+
+/** True once a base config (even an absent one) has been registered. */
+let baseApplied = false;
+
+/**
+ * Register the base revision's config: every later `loadConfig` returns the
+ * strictest merge of it and the working tree (lib/ratchet.mts). `undefined`
+ * means the base has no `.defined.json` (first adoption), so the working
+ * config is the baseline.
+ *
+ * This is run-scoped state: the CLI applies it once before the passes and
+ * resets it afterwards, so steps keep calling `loadConfig` unchanged.
+ *
+ * @param base The validated base config, or `undefined` at first adoption.
+ */
+export function applyBaseConfig(base: DefinedConfig | undefined): void {
+    baseConfig = base;
+    baseApplied = true;
+}
+
+/** Forget the registered base config (end of a gate run). */
+export function resetBaseConfig(): void {
+    baseConfig = undefined;
+    baseApplied = false;
+}
+
+/**
+ * Parse and validate `.defined.json` text. The base revision's copy comes from
+ * the base tree rather than the working filesystem, so the reader is shared.
+ *
+ * @param input The file's text.
+ * @param input.content Raw JSON, exactly as committed.
+ * @returns The validated config.
+ * @throws On invalid JSON or a schema violation.
+ */
+export function parseConfigText({
+    content,
+}: {
+    content: string;
+}): DefinedConfig {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(content);
+    } catch {
+        throw new Error(`.defined.json: invalid JSON`);
+    }
+    return validateParsed(parsed);
+}
+
 /**
  * Read and validate .defined.json from repoRoot. Returns empty config when the
- * file is absent (coverage steps skip). Throws on malformed content.
+ * file is absent (coverage steps skip). With a base config registered the
+ * result is the strictest merge of the base and the working tree, so a branch
+ * cannot weaken a ratchet. Throws on malformed content.
  */
 export async function loadConfig({
     repoRoot,
@@ -1456,15 +1477,8 @@ export async function loadConfig({
     readFileFn?: typeof readFile;
 }): Promise<DefinedConfig> {
     const path = join(repoRoot, CONFIG_FILE);
-    if (!existsSync(path)) {
-        return EMPTY;
-    }
-    const content = await readFileFn(path, "utf8");
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(content);
-    } catch {
-        throw new Error(`.defined.json: invalid JSON`);
-    }
-    return validateParsed(parsed);
+    const working = existsSync(path)
+        ? parseConfigText({ content: await readFileFn(path, "utf8") })
+        : EMPTY;
+    return baseApplied ? ratchetConfig({ base: baseConfig, working }) : working;
 }
