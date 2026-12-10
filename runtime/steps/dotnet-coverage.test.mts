@@ -1079,6 +1079,40 @@ test("a stale dotnet migration fails when no base file is below the target", asy
     assert.match(result.notice ?? "", /stale migration/u);
 });
 
+test("a dotnet function migration fails loudly as unsupported", async () => {
+    // Arrange — Cobertura carries no per-file function metric.
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.function",
+                        from: 21,
+                        to: 98,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /no per-file function coverage/u);
+});
+
 test("no-fix runs the coverage command in a scratch workspace, isolated from the repo", async () => {
     // Arrange
     const dir = await makeTempDir("quality-dc-");

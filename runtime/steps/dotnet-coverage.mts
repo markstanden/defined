@@ -47,6 +47,7 @@ import {
 import {
     COVERAGE_METRICS,
     coverageGap,
+    coverageMigration,
     fileFloorsForFile,
     migrationNotice,
     type CoverageMetric,
@@ -688,9 +689,14 @@ function perFileFailure({
     const minimums: CoverageMinimums =
         coverage.fileMinimums ??
         defaultFileMinimums({ minimums: coverage.minimums });
-    if (minimums.function !== undefined) {
+    const functionMigration = coverageMigration({
+        migrations,
+        metric: "function",
+    });
+    if (minimums.function !== undefined || functionMigration !== undefined) {
+        const floor = minimums.function ?? Number(functionMigration?.to ?? 0);
         return failed({
-            notice: `dotnet-coverage: per-file function: report format has no per-file function coverage (minimum ${minimums.function}%)`,
+            notice: `dotnet-coverage: per-file function: report format has no per-file function coverage (minimum ${floor}%)`,
         });
     }
     const normalised = files.map((file) => ({
