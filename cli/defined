@@ -82,8 +82,8 @@ usage() {
 # fix instead of recursing.
 is_windows_mounted() {
     case "$1" in
-        /mnt/*) return 0 ;;
-        *) return 1 ;;
+    /mnt/*) return 0 ;;
+    *) return 1 ;;
     esac
 }
 
@@ -288,9 +288,9 @@ remote_image_state() {
         return 0
     fi
     case "${err,,}" in
-        *"manifest unknown"* | *"no such manifest"* | *"not found"*)
-            return 1
-            ;;
+    *"manifest unknown"* | *"no such manifest"* | *"not found"*)
+        return 1
+        ;;
     esac
     return 2
 }
@@ -324,20 +324,20 @@ print_version_report() {
     else
         pin_token="$(read_pin "${root}" soft)" || true
         case "${pin_token}" in
-            invalid:*)
-                report_line "pin" "${CONFIG_FILE} (invalid pin '${pin_token#invalid:}')"
-                report_line "image" "n/a"
-                ;;
-            latest)
-                report_line "pin" "${CONFIG_FILE} (omitted -> latest)"
-                image_ref="${IMAGE_REPO}:latest"
-                report_line "image" "${image_ref}"
-                ;;
-            *)
-                report_line "pin" "${CONFIG_FILE} -> ${pin_token}"
-                image_ref="${IMAGE_REPO}:${pin_token}"
-                report_line "image" "${image_ref}"
-                ;;
+        invalid:*)
+            report_line "pin" "${CONFIG_FILE} (invalid pin '${pin_token#invalid:}')"
+            report_line "image" "n/a"
+            ;;
+        latest)
+            report_line "pin" "${CONFIG_FILE} (omitted -> latest)"
+            image_ref="${IMAGE_REPO}:latest"
+            report_line "image" "${image_ref}"
+            ;;
+        *)
+            report_line "pin" "${CONFIG_FILE} -> ${pin_token}"
+            image_ref="${IMAGE_REPO}:${pin_token}"
+            report_line "image" "${image_ref}"
+            ;;
         esac
     fi
 
@@ -364,9 +364,9 @@ print_version_report() {
         local remote_state="unknown" remote_code=0
         remote_image_state "${engine}" "${image_ref}" || remote_code=$?
         case "${remote_code}" in
-            0) remote_state="present" ;;
-            1) remote_state="absent" ;;
-            *) remote_state="unknown" ;;
+        0) remote_state="present" ;;
+        1) remote_state="absent" ;;
+        *) remote_state="unknown" ;;
         esac
         report_line "  remote" "${remote_state}"
     fi
@@ -447,9 +447,9 @@ is_source_repo() {
     while IFS= read -r name; do
         url="$(git -C "${root}" remote get-url "${name}" 2>/dev/null)" || true
         case "${url}" in
-            *"${IMAGE_OWNER}/${IMAGE_NAME}" | *"${IMAGE_OWNER}/${IMAGE_NAME}.git")
-                return 0
-                ;;
+        *"${IMAGE_OWNER}/${IMAGE_NAME}" | *"${IMAGE_OWNER}/${IMAGE_NAME}.git")
+            return 0
+            ;;
         esac
     done < <(git -C "${root}" remote 2>/dev/null || true)
     return 1
@@ -568,32 +568,32 @@ volume_class() {
         return 0
     fi
     case "${family}" in
-        npm | nuget)
-            if [[ "${global_store}" == "1" ]]; then
-                echo LEGACY
-            else
-                echo LIVE
-            fi
+    npm | nuget)
+        if [[ "${global_store}" == "1" ]]; then
+            echo LEGACY
+        else
+            echo LIVE
+        fi
+        ;;
+    *)
+        case "${repo_pin}" in
+        "" | latest | invalid:*)
+            # ponytail: a versionless checkout has no concrete pin to
+            # call anyone's cache stale, so every pin-keyed volume for
+            # it is kept. Bounded by one path per checkout; the
+            # alternative deletes the source shim's tool-versions
+            # volume on every prune.
+            echo LIVE
             ;;
         *)
-            case "${repo_pin}" in
-                "" | latest | invalid:*)
-                    # ponytail: a versionless checkout has no concrete pin to
-                    # call anyone's cache stale, so every pin-keyed volume for
-                    # it is kept. Bounded by one path per checkout; the
-                    # alternative deletes the source shim's tool-versions
-                    # volume on every prune.
-                    echo LIVE
-                    ;;
-                *)
-                    if [[ "${pin}" == "${repo_pin}" ]]; then
-                        echo LIVE
-                    else
-                        echo ORPHAN-PIN
-                    fi
-                    ;;
-            esac
+            if [[ "${pin}" == "${repo_pin}" ]]; then
+                echo LIVE
+            else
+                echo ORPHAN-PIN
+            fi
             ;;
+        esac
+        ;;
     esac
 }
 
@@ -666,9 +666,9 @@ run_update() {
         local remote_state=0
         remote_image_state "${engine}" "${image}" || remote_state=$?
         case "${remote_state}" in
-            0) ;;
-            1) die "no published image for ${image} — refusing to pin a revision whose gate image is missing" ;;
-            *) die "cannot confirm ${image} is published — check your network" ;;
+        0) ;;
+        1) die "no published image for ${image} — refusing to pin a revision whose gate image is missing" ;;
+        *) die "cannot confirm ${image} is published — check your network" ;;
         esac
     fi
 
@@ -710,11 +710,23 @@ run_update() {
 volume_name_fields() {
     local name="$1" family rest pin hash
     case "${name}" in
-        defined-node-*) family=node; rest="${name#defined-node-}" ;;
-        defined-cache-*) family=cache; rest="${name#defined-cache-}" ;;
-        defined-npm-*) family=npm; rest="${name#defined-npm-}" ;;
-        defined-nuget-*) family=nuget; rest="${name#defined-nuget-}" ;;
-        *) return 0 ;;
+    defined-node-*)
+        family=node
+        rest="${name#defined-node-}"
+        ;;
+    defined-cache-*)
+        family=cache
+        rest="${name#defined-cache-}"
+        ;;
+    defined-npm-*)
+        family=npm
+        rest="${name#defined-npm-}"
+        ;;
+    defined-nuget-*)
+        family=nuget
+        rest="${name#defined-nuget-}"
+        ;;
+    *) return 0 ;;
     esac
     hash="${rest##*-}"
     [[ "${hash}" =~ ^[0-9a-f]{12}$ ]] || return 0
@@ -758,10 +770,10 @@ volume_inventory() {
     while IFS= read -r name; do
         [[ -n "${name}" ]] || continue
         case "${name}" in
-            defined-npm | defined-nuget)
-                printf 'G|%s\n' "${name}"
-                continue
-                ;;
+        defined-npm | defined-nuget)
+            printf 'G|%s\n' "${name}"
+            continue
+            ;;
         esac
         fields="$(volume_name_fields "${name}")"
         [[ -n "${fields}" ]] || continue
@@ -800,14 +812,14 @@ volume_classes() {
     local kind rest
     while IFS='|' read -r kind rest; do
         case "${kind}" in
-            G)
-                if [[ "${rest}" == "defined-npm" ]]; then
-                    has_npm=1
-                elif [[ "${rest}" == "defined-nuget" ]]; then
-                    has_nuget=1
-                fi
-                ;;
-            V) rows+=("${rest}") ;;
+        G)
+            if [[ "${rest}" == "defined-npm" ]]; then
+                has_npm=1
+            elif [[ "${rest}" == "defined-nuget" ]]; then
+                has_nuget=1
+            fi
+            ;;
+        V) rows+=("${rest}") ;;
         esac
     done <<<"${inventory}"
 
@@ -845,8 +857,8 @@ volume_classes() {
         fi
         global_store=0
         case "${family}" in
-            npm) [[ -n "${has_npm}" ]] && global_store=1 ;;
-            nuget) [[ -n "${has_nuget}" ]] && global_store=1 ;;
+        npm) [[ -n "${has_npm}" ]] && global_store=1 ;;
+        nuget) [[ -n "${has_nuget}" ]] && global_store=1 ;;
         esac
         class="$(volume_class "${family}" "${pin}" "${path}" \
             "${repo_pin}" "${global_store}")"
@@ -860,12 +872,12 @@ volume_classes() {
 run_prune() {
     local dry_run=""
     case "${1:-}" in
-        "") ;;
-        --dry-run) dry_run=1 ;;
-        *)
-            usage
-            return 2
-            ;;
+    "") ;;
+    --dry-run) dry_run=1 ;;
+    *)
+        usage
+        return 2
+        ;;
     esac
     local engine
     engine="$(pick_engine)" || return 1
@@ -1109,6 +1121,14 @@ main() {
         fi
     fi
 
+    # The ratchet's base revision: forwarded when the caller names one (CI, or
+    # an agent comparing against a branch), so the container sees the same base
+    # the host does. Unset, the gate falls back to origin/HEAD inside the mount.
+    local -a base_args=()
+    if [[ -n "${DEFINED_BASE_REF:-}" ]]; then
+        base_args=(-e "DEFINED_BASE_REF=${DEFINED_BASE_REF}")
+    fi
+
     # Not exec: the mount point is cleaned up whichever way the run ends, and
     # the engine's status is the launcher's status.
     local status=0
@@ -1118,6 +1138,7 @@ main() {
         "${net_args[@]}" \
         ${mount_arg} \
         "${cache_args[@]}" \
+        "${base_args[@]}" \
         --workdir /repo \
         "${image}" "${verb}" "${forward[@]}" || status=$?
 
