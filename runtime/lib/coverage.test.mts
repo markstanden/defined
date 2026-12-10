@@ -95,7 +95,7 @@ test("runScopedCommand names an empty failure as possibly consumed output", asyn
         trackedFiles: [],
         command: "coverage",
         runner,
-        repoWritable: true,
+        target: "repo",
     });
 
     // Assert

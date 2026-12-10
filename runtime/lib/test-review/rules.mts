@@ -118,6 +118,14 @@
 // matrix of mutants alone proves a law can fail but never that the real
 // implementation passes. A computed verdict leaves the matrix unread, and a
 // why-note above the canary records a matrix that deliberately carries none.
+//
+// `temp-cleanup-after` reads a test body's direct temp creation (`mkdtemp`,
+// `mkdtempSync`) against the file's after hooks: a temp root whose only
+// cleanup sits in a file-level `after()`/`afterAll()` leaks until the suite
+// ends when the test fails. A same-body cleanup (`try/finally`, `rm`) is
+// prompt and silent, as is a `t.after` registration in the test or an
+// `afterEach`. A suite-shared root carries a why-note; a temp created through
+// a helper the lexical read cannot see is unread.
 
 //
 // The tautology patterns cover the Jest/Vitest `expect` shapes and the
@@ -248,6 +256,7 @@ export const SUPPRESSIBLE_RULES = [
     "property-sampling-missing",
     "property-trigger-unmet",
     "test-discovery-parity",
+    "temp-cleanup-after",
 ] as const;
 
 /** The Bucket C intent lead ids the engine never emits; a note naming one is inert. */
@@ -1507,6 +1516,15 @@ function dotNetArbitraryFindings({
     ];
 }
 
+/** True when a property-family rule does not apply: no law, or suppressed. */
+function propertyRuleSilent(
+    declaration: TestDeclaration,
+    suppressed: ReadonlySet<string>,
+    rule: SuppressibleRule,
+): boolean {
+    return declaration.property !== true || suppressed.has(rule);
+}
+
 /** The arbitrary-registration finding for one law, or none when registered. */
 function arbitraryFindings({
     source,
@@ -1519,7 +1537,7 @@ function arbitraryFindings({
     suppressed: ReadonlySet<string>;
     rule: SuppressibleRule;
 }): TestHygieneFinding[] {
-    if (declaration.property !== true || suppressed.has(rule)) {
+    if (propertyRuleSilent(declaration, suppressed, rule)) {
         return [];
     }
     if (!registersArbitrary(declaration)) {
@@ -1626,7 +1644,7 @@ function inlineGeneratorFindingsFor({
     suppressed: ReadonlySet<string>;
     rule: SuppressibleRule;
 }): TestHygieneFinding[] {
-    if (declaration.property !== true || suppressed.has(rule)) {
+    if (propertyRuleSilent(declaration, suppressed, rule)) {
         return [];
     }
     const body = declaration.maskedBody ?? "";
@@ -1697,7 +1715,7 @@ function oneLawFindings({
     const rule: SuppressibleRule = "property-one-law";
     return entries.flatMap(
         ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (declaration.property !== true || suppressed.has(rule)) {
+            if (propertyRuleSilent(declaration, suppressed, rule)) {
                 return [];
             }
             const body = declaration.maskedBody ?? "";
@@ -3781,6 +3799,95 @@ function structureFindings({
 }
 
 /** All findings from one source, in line order. */
+/** A temp directory created directly in a JavaScript test. */
+const TEMP_CREATE = /\bmkdtemp(?:Sync)?\s*\(/u;
+
+/** A cleanup call that can remove a temp directory. */
+const TEMP_CLEANUP =
+    /\b(?:rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync|remove|removeSync|cleanupTempDirs)\s*\(/u;
+
+/** A cleanup scoped to the test itself (`t.after`, `test.after`, `this.after`). */
+const TEST_SCOPED_CLEANUP = /\b(?:t|test|this)\.after\s*\(/u;
+
+/** A file-level after hook; `afterEach` is prompt and deliberately excluded. */
+const SUITE_AFTER = /(?<!\.)\b(?:after|afterAll)\s*\(/gu;
+
+const OPEN_BRACKETS = "([{";
+const CLOSE_BRACKETS = ")]}";
+
+/** The closing bracket index for the bracket at `open`, or the text's end. */
+function closeOf(text: string, open: number): number {
+    let depth = 0;
+    for (let index = open; index < text.length; index += 1) {
+        const character = text[index]!;
+        if (OPEN_BRACKETS.includes(character)) {
+            depth += 1;
+        } else if (CLOSE_BRACKETS.includes(character)) {
+            depth -= 1;
+            if (depth === 0) {
+                return index;
+            }
+        }
+    }
+    return text.length;
+}
+
+/** True when a file-level after hook contains a cleanup call. */
+function suiteAfterCleans(masked: string): boolean {
+    for (const match of masked.matchAll(SUITE_AFTER)) {
+        const open = masked.indexOf("(", match.index ?? 0);
+        if (open === -1) {
+            continue;
+        }
+        const body = masked.slice(open + 1, closeOf(masked, open));
+        if (TEMP_CLEANUP.test(body)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * A test that creates a temp directory and leaves cleanup to a file-level
+ * `after()`/`afterAll()` hook leaks it until the suite ends when the test
+ * fails. A test-scoped cleanup (try/finally, `t.after`) is silent; so is a
+ * temp root the suite intentionally shares and a call through a helper the
+ * lexical read cannot see.
+ */
+function tempCleanupFindings({
+    source,
+    entries,
+    masked,
+}: {
+    source: TestReviewSource;
+    entries: readonly ReviewedDeclaration[];
+    masked: string;
+}): TestHygieneFinding[] {
+    if (!suiteAfterCleans(masked)) {
+        return [];
+    }
+    return entries.flatMap(({ declaration, suppressed }) => {
+        if (suppressed.has("temp-cleanup-after")) {
+            return [];
+        }
+        const body = declaration.maskedBody;
+        if (body === null || !TEMP_CREATE.test(body)) {
+            return [];
+        }
+        if (TEMP_CLEANUP.test(body) || TEST_SCOPED_CLEANUP.test(body)) {
+            return [];
+        }
+        return [
+            {
+                rule: "temp-cleanup-after" as const,
+                file: source.path,
+                line: declaration.line,
+                message: `temp directory created in "${declaration.name}" is cleaned only in a file-level after() hook: a failing test leaks it until the suite ends — clean it in the test (try/finally or t.after)`,
+            },
+        ];
+    });
+}
+
 function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
     const masked = maskTestSource(source.content);
     const declarations = scanTestDeclarations({
@@ -3862,6 +3969,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
             masked,
         }),
         ...propertyTriggerFindings({ source, masked, entries }),
+        ...tempCleanupFindings({ source, entries, masked }),
     ];
 }
 

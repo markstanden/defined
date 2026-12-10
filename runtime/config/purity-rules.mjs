@@ -58,6 +58,11 @@ const POLICY_OPTIONS = [
     },
 ];
 
+/** True when a callee is the ambient `Date` constructor or call. */
+function isAmbientDate(callee, ambient) {
+    return callee?.name === "Date" && ambient(callee);
+}
+
 /** Resolve a node through the TypeScript wrapper expressions that keep a value. */
 function unwrap(node) {
     let current = node;
@@ -603,7 +608,7 @@ export const pureModuleRule = {
         function checkClockCall(node) {
             const callee = unwrap(node.callee);
             if (callee?.type === "Identifier") {
-                if (callee.name === "Date" && ambient(callee)) {
+                if (isAmbientDate(callee, ambient)) {
                     report(node, clockMessage("Date()"));
                 }
                 return;
@@ -707,7 +712,7 @@ export const pureModuleRule = {
                 }
                 const callee = unwrap(node.callee);
                 if (callee?.type === "Identifier") {
-                    if (callee.name === "Date" && ambient(callee)) {
+                    if (isAmbientDate(callee, ambient)) {
                         report(node, clockMessage("new Date()"));
                     }
                     return;
@@ -1118,7 +1123,7 @@ export const effectAdapterRule = {
         function checkCall(node) {
             const callee = unwrap(node.callee);
             if (callee?.type === "Identifier") {
-                if (callee.name === "Date" && ambient(callee)) {
+                if (isAmbientDate(callee, ambient)) {
                     reportEffect(node, "clock", "calls Date()");
                 } else if (callee.name === "require" && ambient(callee)) {
                     reportLoader(node, "uses the ambient require() loader");

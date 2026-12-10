@@ -7556,3 +7556,182 @@ test("a spaced Expected on mutant rows still reports the missing control", () =>
         contents.map(() => 1),
     );
 });
+
+// --- after()-only temp cleanup ---------------------------------------------
+
+const TEMP_IMPORT = [
+    'import { it, after } from "node:test";',
+    'import { mkdtemp, rm } from "node:fs/promises";',
+    'import { tmpdir } from "node:os";',
+    'import { join } from "node:path";',
+    "",
+].join("\n");
+
+test("a temp dir created in a test and cleaned only in after() reports", () => {
+    // Arrange
+    const content = [
+        TEMP_IMPORT,
+        'it("creates", async () => {',
+        '    const dir = await mkdtemp(join(tmpdir(), "case-"));',
+        '    await writeFile(join(dir, "a"), "x");',
+        "});",
+        "",
+        "after(async () => {",
+        '    await rm(join(tmpdir(), "case-"), { recursive: true });',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 6);
+    assert.match(findings[0]?.message ?? "", /after\(\)/u);
+});
+
+test("a temp dir cleaned in the test itself is silent", () => {
+    // Arrange
+    const content = [
+        TEMP_IMPORT,
+        'it("cleans", async () => {',
+        '    const dir = await mkdtemp(join(tmpdir(), "case-"));',
+        "    try {",
+        "        await rm(dir, { recursive: true });",
+        "    } finally {",
+        "        await rm(dir, { recursive: true });",
+        "    }",
+        "});",
+        "",
+        "after(async () => {",
+        '    await rm(join(tmpdir(), "other-"), { recursive: true });',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a t.after() registered inside the test is silent", () => {
+    // Arrange
+    const content = [
+        TEMP_IMPORT,
+        'it("scopes", async (t) => {',
+        '    const dir = await mkdtemp(join(tmpdir(), "case-"));',
+        "    t.after(async () => rm(dir, { recursive: true }));",
+        "});",
+        "",
+        "after(async () => {",
+        '    await rm(join(tmpdir(), "other-"), { recursive: true });',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("an afterEach() cleanup is prompt and silent", () => {
+    // Arrange
+    const content = [
+        'import { it, afterEach } from "node:test";',
+        'import { mkdtemp, rm } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("creates", async () => {',
+        '    await mkdtemp(join(tmpdir(), "case-"));',
+        "});",
+        "",
+        "afterEach(async () => {",
+        '    await rm(join(tmpdir(), "case-"), { recursive: true });',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a temp dir with no cleanup anywhere is out of the rule's scope", () => {
+    // Arrange
+    const content = [
+        TEMP_IMPORT,
+        'it("leaks", async () => {',
+        '    await mkdtemp(join(tmpdir(), "case-"));',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("mkdtempSync is read too", () => {
+    // Arrange
+    const content = [
+        'import { it, after } from "node:test";',
+        'import { mkdtempSync, rmSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("creates", () => {',
+        '    mkdtempSync(join(tmpdir(), "case-"));',
+        "});",
+        "",
+        "after(() => {",
+        '    rmSync(join(tmpdir(), "case-"), { recursive: true });',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("a why-note suppresses the temp-cleanup finding", () => {
+    // Arrange
+    const content = [
+        TEMP_IMPORT,
+        "// Why use temp-cleanup-after here: the suite shares one fixture root",
+        "// and removes it once the whole file has finished.",
+        'it("creates", async () => {',
+        '    await mkdtemp(join(tmpdir(), "case-"));',
+        "});",
+        "",
+        "after(async () => {",
+        '    await rm(join(tmpdir(), "case-"), { recursive: true });',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});

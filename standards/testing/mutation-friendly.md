@@ -43,7 +43,11 @@ Coverage and mutation score do not track each other.
 - **One grammar home.** Parse a format (path, message, command line) in one
   module. A second parser is a second set of survivors.
 - **Named predicates.** Extract `isX`/`hasX` when a condition has a name; the
-  test asserts the name, not the expression.
+  test asserts the name, not the expression. A composite condition repeated
+  three or more times in one file has a name already — use it.
+- **A dense regex is a named grammar.** Alternatives, optional groups and
+  character classes belong in a named constant or a table, not inline in the
+  decision that consumes them.
 - **No boolean flags.** A boolean parameter that selects behaviour is two
   decisions with one name; branch at the caller or provide two named functions.
   A boolean stored as data is not a flag.
@@ -79,6 +83,19 @@ Extract by **decision or grammar**, never by line count. After an extraction:
 If extraction only moves the same condition into a helper, the mutant set is
 unchanged. Pair a complexity ratchet with duplicate-conditional detection so
 the condition leaves, rather than relocating.
+
+### What the gate checks today (2026-12-10)
+
+Four rules are gated in the house ESLint config, not just advised:
+`house/no-boolean-flag`, `house/duplicate-conditionals`,
+`house/optional-spread-duplication` and `house/regex-density`.
+`test-hygiene` gates `temp-cleanup-after` for a temp root whose only cleanup
+is a file-level `after()`. Each has a `defined explain` entry and a pre-existing
+finding can be staged only by a dated `legacyCodebase` migration; new code
+meets the rule from day one. Non-total results, the CLI shell budget and the
+data-table contract stay **review-only** until a decidable detector exists: a
+lexical rule would flag legitimate void helpers, the gate's own 2,673-line CLI
+has no safe budget yet, and no data-vs-behaviour classifier is shipped.
 
 ## Test rules
 

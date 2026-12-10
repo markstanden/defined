@@ -48,8 +48,8 @@ import { deriveRepoRoot } from "../lib/paths.mts";
 
 /**
  * The `seed` tokens that install files, and where each lands. A token may own
- * several files: `eslintConfig` installs the config and its in-house rule
- * module, which the config imports relatively, so both must travel together.
+ * several files: `eslintConfig` installs the config and every in-house rule
+ * module it imports relatively, so all of them must travel together.
  */
 const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile[]> = {
     editorconfig: [{ source: ".editorconfig", target: ".editorconfig" }],
@@ -60,6 +60,10 @@ const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile[]> = {
             source: "cognitive-complexity.mjs",
             target: "cognitive-complexity.mjs",
         },
+        { source: "no-boolean-flag.mjs", target: "no-boolean-flag.mjs" },
+        { source: "duplicate-shapes.mjs", target: "duplicate-shapes.mjs" },
+        { source: "regex-density.mjs", target: "regex-density.mjs" },
+        { source: "ast-walk.mjs", target: "ast-walk.mjs" },
     ],
     dotnetProps: [
         {

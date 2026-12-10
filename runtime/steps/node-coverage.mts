@@ -933,7 +933,7 @@ async function readAndCheckAggregate({
         trackedFiles,
         command: coverage.command,
         runner,
-        repoWritable: ctx.repoWritable,
+        target: ctx.repoWritable === true ? "repo" : undefined,
     });
     if (failure !== null) {
         return failed({

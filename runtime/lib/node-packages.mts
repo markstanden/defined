@@ -148,6 +148,9 @@ export function detail(result: CommandResult): string {
     return failureDetail({ result });
 }
 
+/** A consumer config kind that can trigger a root dependency restore. */
+export type RootConfigKind = "prettier" | "eslint";
+
 /**
  * The packages to restore for a pass: every declared package, plus the repo
  * root when a consumer Prettier or ESLint config is tracked and the root is
@@ -164,18 +167,24 @@ export function detail(result: CommandResult): string {
 export function packagesToRestore({
     declared,
     trackedFiles,
-    eslintEnabled = true,
+    rootConfigs = ["prettier", "eslint"],
 }: {
     declared: RestoreTarget[];
     trackedFiles: string[];
-    /** False when `.defined.json` disables the ESLint step. */
-    eslintEnabled?: boolean;
+    /**
+     * The consumer config kinds that trigger a root restore. The caller names
+     * the decision (a disabled ESLint step omits `"eslint"`) rather than
+     * passing a boolean mode.
+     */
+    rootConfigs?: readonly RootConfigKind[];
 }): RestoreTarget[] {
     const result = [...declared];
     const rootDeclared = declared.some((pkg) => pkg.dir === "");
     const configTriggersRoot =
-        hasConsumerPrettierConfig({ files: trackedFiles }) ||
-        (eslintEnabled && hasConsumerEslintConfig({ files: trackedFiles }));
+        (rootConfigs.includes("prettier") &&
+            hasConsumerPrettierConfig({ files: trackedFiles })) ||
+        (rootConfigs.includes("eslint") &&
+            hasConsumerEslintConfig({ files: trackedFiles }));
     if (
         !rootDeclared &&
         trackedFiles.includes("package.json") &&

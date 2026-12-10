@@ -658,12 +658,11 @@ test("runGate_timings_writesDurationsToStderrAndLeavesStdoutAlone", async () => 
         verb: "verify",
         repoRoot: "/repo",
         files: [],
-        timings: true,
+        diagnostics: (line) => notified.push(line),
         deps: {
             checkSetupFn: async () => cleanSetup(),
             runPassFn: async () => allGreen(),
             printFn: (line) => printed.push(line),
-            notifyFn: (line) => notified.push(line),
             exitFn: () => undefined,
         },
     });
@@ -727,15 +726,17 @@ test("runGate threads the cache dir into the no-fix pass", async () => {
     assert.deepEqual(captured, [{ cacheDir: "/caches/defined" }]);
 });
 
-test("runGate passes the notify sink only under --timings", async () => {
+test("runGate passes the diagnostics sink only when the caller supplies it", async () => {
     // Arrange
-    const runVerifyWith = async (timings: boolean): Promise<boolean> => {
+    const runVerifyWith = async (
+        diagnostics?: (line: string) => void,
+    ): Promise<boolean> => {
         let received: ((line: string) => void) | undefined;
         await runGate({
             verb: "verify",
             repoRoot: "/repo",
             files: [],
-            timings,
+            diagnostics,
             deps: {
                 checkSetupFn: async () => cleanSetup(),
                 runPassFn: async ({ notify }) => {
@@ -750,10 +751,13 @@ test("runGate passes the notify sink only under --timings", async () => {
         return received !== undefined;
     };
 
-    // Act — run once without --timings and once with it.
-    const received = [await runVerifyWith(false), await runVerifyWith(true)];
+    // Act — run once without the sink and once with it.
+    const received = [
+        await runVerifyWith(undefined),
+        await runVerifyWith(() => undefined),
+    ];
 
-    // Assert — the sink reaches the steps only under --timings.
+    // Assert — the sink reaches the steps only when supplied.
     assert.deepEqual(received, [false, true]);
 });
 
@@ -1961,14 +1965,13 @@ test("runGate comply timings name the setup phase", async () => {
         verb: "comply",
         repoRoot: "/repo",
         files: [],
-        timings: true,
+        diagnostics: (line) => notified.push(line),
         deps: {
             runSetupFn: async () => {},
             checkSetupFn: async () => cleanSetup(),
             runPassFn: async () => allGreen(),
             trackedFilesFn: async () => [],
             printFn: () => {},
-            notifyFn: (line) => notified.push(line),
             exitFn: () => {},
         },
     });

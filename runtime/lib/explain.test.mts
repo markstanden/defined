@@ -758,6 +758,32 @@ test("explainTopic_prefixAndNamedRules_routeToTheirDocs", async () => {
     ]);
 });
 
+test("explainTopic_everyHouseCodeShapeRule_routesToNodeEslint", async () => {
+    // Arrange
+    const topics = [
+        "house/no-boolean-flag",
+        "house/duplicate-conditionals",
+        "house/optional-spread-duplication",
+        "house/regex-density",
+    ];
+
+    // Act
+    const explanations = await Promise.all(
+        topics.map((topic) =>
+            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        explanations.map((explanation) => [explanation.kind, explanation.doc]),
+        topics.map(() => ["rule", "standards/node-eslint.md"]),
+    );
+    assert.ok(
+        explanations.every((explanation) => explanation.owner.side === "house"),
+    );
+});
+
 test("explainTopic_trims the topic before resolving", async () => {
     // Act
     const explanation = await explainTopic({

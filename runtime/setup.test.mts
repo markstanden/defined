@@ -260,7 +260,7 @@ test("runSetup restores a hand-edited seeded eslint config", async () => {
     }
 });
 
-test("the eslintConfig token installs the config and its rule module, and drift is per file", async () => {
+test("the eslintConfig token installs the config and its rule modules, and drift is per file", async () => {
     // Arrange
     const repo = await makeTempRepo();
     try {
@@ -278,8 +278,12 @@ test("the eslintConfig token installs the config and its rule module, and drift 
             [
                 ["eslint.config.mjs", "present"],
                 ["cognitive-complexity.mjs", "present"],
+                ["no-boolean-flag.mjs", "present"],
+                ["duplicate-shapes.mjs", "present"],
+                ["regex-density.mjs", "present"],
+                ["ast-walk.mjs", "present"],
             ],
-            "one token owns both files",
+            "one token owns every file",
         );
 
         // Act — edit only the rule module.
@@ -294,6 +298,10 @@ test("the eslintConfig token installs the config and its rule module, and drift 
             [
                 ["eslint.config.mjs", "present"],
                 ["cognitive-complexity.mjs", "drift"],
+                ["no-boolean-flag.mjs", "present"],
+                ["duplicate-shapes.mjs", "present"],
+                ["regex-density.mjs", "present"],
+                ["ast-walk.mjs", "present"],
             ],
             "each installed file is judged on its own content",
         );
@@ -346,7 +354,14 @@ test("a repo seeded before the rule module existed gains it on the next run", as
         await runSetup({ startDir: repo, notifyFn: () => {} });
 
         // Assert
-        for (const name of ["eslint.config.mjs", "cognitive-complexity.mjs"]) {
+        for (const name of [
+            "eslint.config.mjs",
+            "cognitive-complexity.mjs",
+            "no-boolean-flag.mjs",
+            "duplicate-shapes.mjs",
+            "regex-density.mjs",
+            "ast-walk.mjs",
+        ]) {
             assert.equal(
                 await readFile(join(repo, name), "utf8"),
                 await readFile(
@@ -622,11 +637,13 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
         const before = await checkSetup({ startDir: repo });
 
         // Assert — one file per seeded token except the AGENTS block itself;
-        // `eslintConfig` owns a pair (the config and its rule module).
+        // `eslintConfig` owns the config and its four in-house rule modules.
         const fileStatuses = SEED_TOKENS.filter(
             (token) => token !== "agentsBlock",
         ).flatMap((token) =>
-            token === "eslintConfig" ? ["absent", "absent"] : ["absent"],
+            token === "eslintConfig"
+                ? ["absent", "absent", "absent", "absent", "absent", "absent"]
+                : ["absent"],
         );
         assert.deepEqual(
             before.files.map((c) => c.status),

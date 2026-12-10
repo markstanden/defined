@@ -366,6 +366,11 @@ export interface DefinedConfig {
 /** Empty config: all coverage steps skip, version is empty. */
 const EMPTY: DefinedConfig = { version: "" };
 
+/** True for a JSON value the schema treats as absent. */
+function isAbsent(raw: unknown): raw is null | undefined {
+    return raw === undefined || raw === null;
+}
+
 const SHA_RE = /^[0-9a-f]{7,40}$/u;
 
 function validateVersion(version: unknown): string {
@@ -411,7 +416,7 @@ function validateMinimums(
     raw: unknown,
     field = "minimums",
 ): CoverageMinimums | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject(`coverage.${key}.${field}`, raw);
@@ -427,7 +432,7 @@ function validateSatisfies(
     key: string,
     raw: unknown,
 ): CoverageSatisfies | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject(`coverage.${key}.satisfies`, raw);
@@ -461,7 +466,7 @@ function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
 }
 
 function validateCoverage(raw: unknown): DefinedConfig["coverage"] {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const coverage = expectObject("coverage", raw);
@@ -594,7 +599,7 @@ function validateNodePackages(raw: unknown): NodeChecksConfig {
 }
 
 function validateNode(raw: unknown): NodeChecksConfig | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject("node", raw);
@@ -630,7 +635,7 @@ function validateNode(raw: unknown): NodeChecksConfig | undefined {
 const NAMING_KEYS = new Set(["command", "fix"]);
 
 function validateNaming(raw: unknown): NamingConfig | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject("naming", raw);
@@ -673,7 +678,7 @@ function validateTofuDir(where: string, raw: unknown): string {
 }
 
 function validateTofu(raw: unknown): TofuConfig | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     if (typeof raw !== "object" || Array.isArray(raw)) {
@@ -745,7 +750,7 @@ function optionalBoolean({
 }
 
 function validateEslint(raw: unknown): EslintConfig | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject("eslint", raw);
@@ -790,7 +795,7 @@ function validateEslint(raw: unknown): EslintConfig | undefined {
 const TYPECHECK_KEYS = new Set(["disable"]);
 
 function validateTypecheck(raw: unknown): TypecheckConfig | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject("typecheck", raw);
@@ -818,7 +823,7 @@ function validateSeedToken(where: string, raw: unknown): SeedToken {
 
 /** The opted-in artefacts in first-seen order; undefined when none is. */
 function validateSeed(raw: unknown): SeedToken[] | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     return dedupeBy(
@@ -868,7 +873,7 @@ function validateDotnetDisable(value: unknown): boolean {
 }
 
 function validateDotnet(raw: unknown): DotnetConfig | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject("dotnet", raw);
@@ -914,7 +919,7 @@ function validateScopeSelector(where: string, raw: unknown): string {
 }
 
 function validateScope(raw: unknown): ScopeConfig | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject("scope", raw);
@@ -1021,7 +1026,7 @@ function validateEffectList({
 
 /** The adapter map: exact JS/TS files, each naming at least one effect. */
 function validateEffectAllow(raw: unknown): Record<string, PurityEffect[]> {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         throw new Error(
             `.defined.json: "purity.effects.allow" must be a non-empty object`,
         );
@@ -1149,7 +1154,7 @@ function rejectPurityConflict(result: PurityConfig): void {
 }
 
 function validatePurity(raw: unknown): PurityConfig | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject("purity", raw);
@@ -1338,7 +1343,7 @@ const LEGACY_KEYS = new Set(["purpose", "migrations"]);
 function validateLegacyCodebase(
     raw: unknown,
 ): LegacyCodebaseConfig | undefined {
-    if (raw === undefined || raw === null) {
+    if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject("legacyCodebase", raw);
@@ -1423,6 +1428,35 @@ let baseApplied = false;
 /** The base revision's tracked files, while a ratchet session is open. */
 let baseFiles: ReadonlySet<string> | null = null;
 
+/** The extracted base tree, while a ratchet session is open. */
+let baseTreeDirPath: string | null = null;
+
+/**
+ * Register the materialised base tree's directory so a rule that needs the base
+ * source (the ESLint per-finding migration set) can lint it. Run-scoped, like
+ * the base file inventory.
+ *
+ * @param dir Absolute path of the extracted base tree.
+ */
+export function applyBaseTreeDir(dir: string): void {
+    baseTreeDirPath = dir;
+}
+
+/** Forget the registered base tree directory (end of a gate run). */
+export function resetBaseTreeDir(): void {
+    baseTreeDirPath = null;
+}
+
+/**
+ * The extracted base tree's directory, or null when no ratchet session is open
+ * (a direct step call: the stricter direction — there is no base to grandfather).
+ *
+ * @returns The absolute base tree path, or null.
+ */
+export function baseTreeDir(): string | null {
+    return baseTreeDirPath;
+}
+
 /**
  * Register the base revision's tracked files so a migration can tell a
  * pre-existing file from new code. Run-scoped, like the base config.
@@ -1436,6 +1470,15 @@ export function applyBaseFiles(files: readonly string[]): void {
 /** Forget the registered base file set (end of a gate run). */
 export function resetBaseFiles(): void {
     baseFiles = null;
+}
+
+/**
+ * The base revision's tracked paths, or null when no ratchet session is open.
+ *
+ * @returns A snapshot of the base inventory, or null.
+ */
+export function baseFileInventory(): readonly string[] | null {
+    return baseFiles === null ? null : [...baseFiles];
 }
 
 /**

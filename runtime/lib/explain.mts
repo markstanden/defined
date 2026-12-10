@@ -403,6 +403,14 @@ const TEST_REVIEW_RULES: ReadonlySet<string> = new Set([
     ...INTENT_LEAD_RULES,
 ]);
 
+/** The in-house ESLint rule ids documented in standards/node-eslint.md. */
+const HOUSE_ESLINT_RULES: ReadonlySet<string> = new Set([
+    "house/no-boolean-flag",
+    "house/duplicate-conditionals",
+    "house/optional-spread-duplication",
+    "house/regex-density",
+]);
+
 const SHELLCHECK_RE = /^SC\d{3,4}$/u;
 const REGEXP_RE = /^regexp\/.+$/u;
 const JSDOC_RE = /^jsdoc\/.+$/u;
@@ -422,6 +430,26 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
     },
     complexity: { kind: "rule", docRel: "node-eslint.md", owner: eslintOwner },
     "house/cognitive-complexity": {
+        kind: "rule",
+        docRel: "node-eslint.md",
+        owner: eslintOwner,
+    },
+    "house/no-boolean-flag": {
+        kind: "rule",
+        docRel: "node-eslint.md",
+        owner: eslintOwner,
+    },
+    "house/duplicate-conditionals": {
+        kind: "rule",
+        docRel: "node-eslint.md",
+        owner: eslintOwner,
+    },
+    "house/optional-spread-duplication": {
+        kind: "rule",
+        docRel: "node-eslint.md",
+        owner: eslintOwner,
+    },
+    "house/regex-density": {
         kind: "rule",
         docRel: "node-eslint.md",
         owner: eslintOwner,
@@ -450,19 +478,31 @@ function directEntry(topic: string): TopicEntry | undefined {
     return STEP_ENTRIES[topic] ?? GUIDE_ENTRIES[topic];
 }
 
-/** The rule entry a topic's spelling selects, or undefined. */
-function matchedRuleEntry(topic: string): TopicEntry | undefined {
+/** The tool-owned rule a topic names, or undefined. */
+function toolRuleEntry(topic: string): TopicEntry | undefined {
     if (SHELLCHECK_RE.test(topic)) {
         return RULE_ENTRIES.shellcheck;
     }
     if (YAMLLINT_RULES.has(topic)) {
         return RULE_ENTRIES.yamllint;
     }
+    return undefined;
+}
+
+/** The rule entry a topic's spelling selects, or undefined. */
+function matchedRuleEntry(topic: string): TopicEntry | undefined {
+    const tool = toolRuleEntry(topic);
+    if (tool !== undefined) {
+        return tool;
+    }
     if (topic === "complexity") {
         return RULE_ENTRIES.complexity;
     }
     if (topic === "house/cognitive-complexity") {
         return RULE_ENTRIES["house/cognitive-complexity"];
+    }
+    if (HOUSE_ESLINT_RULES.has(topic)) {
+        return RULE_ENTRIES[topic];
     }
     if (REGEXP_RE.test(topic)) {
         return RULE_ENTRIES.regexp;
@@ -499,8 +539,10 @@ function unknownTopic(raw: string): Error {
             "property-testing-typescript, property-testing-conventions; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
             "(line-length, document-start, truthy, comments, …), eslint " +
-            "complexity, house/cognitive-complexity, regexp/<rule>, " +
-            "jsdoc/<rule>, " +
+            "complexity, house/cognitive-complexity, house/no-boolean-flag, " +
+            "house/duplicate-conditionals, " +
+            "house/optional-spread-duplication, house/regex-density, " +
+            "regexp/<rule>, jsdoc/<rule>, " +
             "@typescript-eslint/naming-convention, defined/pure-module, " +
             "defined/cqs-command, defined/cqs-query, defined/cqs-targets, " +
             "and the test-review rule ids (standards/testing/test-review.md)",

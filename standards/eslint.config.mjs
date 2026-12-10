@@ -21,10 +21,13 @@
 // opencode-docs-plugin's repo config so that repo (and any repo like it) can
 // drop its own eslint.config.*. The cognitive-complexity floor (2026-12-08)
 // adds Sonar typescript:S3776's metric at 10, owned in-house so the gate needs
-// no third-party package. Add rules as they earn their place, and date each
-// addition. A repo is expected to be brought into line rather than the
-// floor held back; a rule with a per-repo tunable carries an env-door opt-out
-// (see below) for a deliberate, temporary exception.
+// no third-party package. The code-shape floor (2026-12-10) adds the boolean
+// flag, duplicate conditional, optional spread and regex density rules, staged
+// per finding through `legacyCodebase` rather than a rule-level off switch. Add
+// rules as they earn their place, and date each addition. A repo is expected to
+// be brought into line rather than the floor held back; a rule with a per-repo
+// tunable carries an env-door opt-out (see below) for a deliberate, temporary
+// exception.
 //
 // Canonical copy:
 // https://github.com/markstanden/defined/blob/main/standards/eslint.config.mjs
@@ -36,6 +39,12 @@ import jsdoc from "eslint-plugin-jsdoc";
 import prettierConfig from "eslint-config-prettier";
 
 import { cognitiveComplexityRule } from "./cognitive-complexity.mjs";
+import { noBooleanFlagRule } from "./no-boolean-flag.mjs";
+import {
+    duplicateConditionalsRule,
+    optionalSpreadDuplicationRule,
+} from "./duplicate-shapes.mjs";
+import { regexDensityRule } from "./regex-density.mjs";
 
 // The cyclomatic-complexity ceiling (2026-10-01): every function max 10 by
 // default, so a branchy function surfaces at review time with its name and
@@ -124,6 +133,17 @@ const recommended = recommendedFromEnv();
 // of cases, a fixture driver) is not a design smell. Sonar takes the same
 // view — it does not gate complexity or docs on test code either.
 const TEST_FILES = ["**/*.test.*", "**/*.spec.*"];
+
+// Fixtures are test data too: a fixture helper's boolean flag has no
+// production caller, and a deliberately repetitive fixture is there to be
+// read, not extracted. Kept narrow so a `test/` directory of shipping code is
+// still judged.
+const FIXTURE_FILES = [
+    "**/*.fixture.*",
+    "**/fixtures/**",
+    "**/__fixtures__/**",
+    "**/test-helpers.*",
+];
 
 // The extensions the gate lints. An ESLint config object needs a `files` match
 // before ESLint will consider a non-JS file such as .mts at all; the step
@@ -293,7 +313,14 @@ export default [
             jsdoc,
             "@typescript-eslint": tseslint.plugin,
             house: {
-                rules: { "cognitive-complexity": cognitiveComplexityRule },
+                rules: {
+                    "cognitive-complexity": cognitiveComplexityRule,
+                    "no-boolean-flag": noBooleanFlagRule,
+                    "duplicate-conditionals": duplicateConditionalsRule,
+                    "optional-spread-duplication":
+                        optionalSpreadDuplicationRule,
+                    "regex-density": regexDensityRule,
+                },
             },
         },
         rules: {
@@ -316,6 +343,18 @@ export default [
                           { max: cognitiveMax },
                       ],
                   }),
+            // 2026-12-10: a boolean parameter never selects behaviour — the
+            // caller branch or two named functions is the honest shape. No
+            // rule-level off switch: a staged `legacyCodebase` migration is
+            // the sanctioned path and cannot exempt new code. See
+            // standards/no-boolean-flag.mjs for the exemptions.
+            "house/no-boolean-flag": "error",
+            // 2026-12-10: the duplicate-shape and regex-density floor. A
+            // condition asked twice is a named predicate; two optional spreads
+            // are one helper; a dense literal is a grammar wanting a name.
+            "house/duplicate-conditionals": "error",
+            "house/optional-spread-duplication": "error",
+            "house/regex-density": ["error", { max: 6 }],
             // 2026-10-03: the public-API documentation floor (see the header
             // and FUNCTION_CONTEXTS above).
             ...(requireJsdoc ? JSDOC_RULES : {}),
@@ -346,14 +385,18 @@ export default [
     // driver) is not a design smell, and undocumented test-only helpers are
     // not surface a future consumer calls into (see TEST_FILES above). Later
     // objects override earlier ones for matching files; prettier stays last.
-    {
-        files: TEST_FILES,
+    ...TEST_FILES.concat(FIXTURE_FILES).map((files) => ({
+        files: [files],
         rules: {
             complexity: "off",
             "house/cognitive-complexity": "off",
+            "house/no-boolean-flag": "off",
+            "house/duplicate-conditionals": "off",
+            "house/optional-spread-duplication": "off",
+            "house/regex-density": "off",
             ...JSDOC_OFF,
         },
-    },
+    })),
     // eslint-config-prettier must be last: formatting is prettier's job, so
     // switch off every ESLint rule that would fight it.
     { ...prettierConfig, files: LINT_FILES },

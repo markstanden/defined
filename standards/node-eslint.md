@@ -11,9 +11,11 @@ repo.
 - Name `eslintConfig` in `.defined.json` `seed` and the same copy installs at
   the repo root as a gate-owned file: `comply` keeps it at the gate copy,
   `verify` reports a hand-edit as drift, and a pin bump refreshes it. The token
-  installs a pair — `eslint.config.mjs` and the in-house
-  `cognitive-complexity.mjs` it imports — and each file is drift-judged on its
-  own content. Your own `eslint .` then runs the same file the gate does —
+  installs the config and every in-house rule module it imports
+  (`cognitive-complexity.mjs`, `no-boolean-flag.mjs`,
+  `duplicate-shapes.mjs`, `regex-density.mjs`, `ast-walk.mjs`), and each file
+  is drift-judged on its own content. Your own `eslint .` then runs the same
+  file the gate does —
   through your restored ESLint and plugins, so the gate's verdict is your
   toolchain's verdict. That needs the config's external imports in your
   `package.json`; the gate installs files, never a dependency.
@@ -68,6 +70,11 @@ opt-out its entry names so a repo can take a deliberate, temporary exception.
   cyclomatic ceiling. Per-repo tunable:
   `"eslint": { "cognitiveComplexityMax": 12 }` raises it, `false` drops the
   rule; the step forwards it as `DEFINED_ESLINT_COGNITIVE_MAX`;
+- the **code-shape floor** (2026-12-10): `house/no-boolean-flag`,
+  `house/duplicate-conditionals`, `house/optional-spread-duplication` and
+  `house/regex-density` (see the section below). Test and fixture files are
+  exempt; a staged `legacyCodebase` migration is the only way to grandfather a
+  pre-existing finding, and it cannot exempt new code;
 - the **public-API documentation floor** (2026-10-03): the `jsdoc/*` rules
   below. Per-repo tunable: `"eslint": { "requireJsdoc": false }` drops the
   floor (forwarded as `DEFINED_ESLINT_REQUIRE_JSDOC=off`);
@@ -130,6 +137,86 @@ Adopting the `eslint.config.defined.mjs` example sidecar by hand needs
 
 Every unit in this repo was brought under 10 in the same change — the honest
 cost of adopting the floor.
+
+## The code-shape floor (2026-12-10)
+
+Four in-house rules remove the survivor families a mutation audit keeps
+finding. Each is an AST rule in `standards/`, imports nothing, and is exempt in
+test and fixture files.
+
+- **`house/no-boolean-flag`.** A boolean parameter typed `boolean` (or
+  defaulting to a boolean literal) that is read in a condition — `if`,
+  ternary, `!`, `&&`/`||`, loop test — is two decisions behind one name. The
+  fix is a caller branch or two named functions. A boolean only stored or
+  forwarded is data and stays silent, and an inline callback passed as a call
+  argument is exempt because the library owns its signature. Class methods and
+  constructors are judged like any other function. Example:
+
+    ```js
+    // reports: parse(input, strict)
+    function parse(input, strict) {
+        return strict ? JSON.parse(input) : input;
+    }
+    // silent: a boolean stored as data
+    function setVisible(flag) {
+        this.visible = flag;
+    }
+    ```
+
+- **`house/duplicate-conditionals`.** A **composite** condition (one carrying
+  `&&` or `||`) that occurs three or more times in a file is one decision
+  written repeatedly. The second and later occurrences report, naming the first
+  line. A simple guard repeated across independent functions is ordinary code,
+  and a literal loop test (`while (true)`) is an idiom; both stay silent.
+  Example: three `if (a && b)` tests become one `isReady()` predicate.
+
+- **`house/optional-spread-duplication`.** The shape
+  `...(x !== undefined ? { x } : {})` is a local idiom once and a missing
+  helper twice. From the second occurrence, each spread reports. The consequent
+  must be a single shorthand object for the tested name and the alternate an
+  empty object; anything else is a different expression and stays silent.
+
+- **`house/regex-density`.** Alternatives (`|`), optional quantifiers and
+  character classes each score one; a literal over the budget (6) reports. A
+  dense literal bound to a named constant, class property or array table is
+  already a grammar home and is exempt: the rule reports only an **inline**
+  dense literal, where the grammar is buried in the decision that consumes it.
+  A string passed to `new RegExp(...)` is not read. This rule sits above the
+  existing `regexp/*` super-linear floor; it is about the grammar a reader
+  meets, not backtracking.
+
+### How a code-shape rule is staged
+
+A pre-existing finding is grandfathered only by a `legacyCodebase` toggle
+migration:
+
+```json
+"legacyCodebase": {
+  "migrations": [
+    {
+      "rule": "house/no-boolean-flag",
+      "from": "off",
+      "to": "on",
+      "owner": "mark",
+      "ticket": "#200",
+      "due": "2026-12-31"
+    }
+  ]
+}
+```
+
+The eslint step lints the materialised base tree with the same baked config and
+derives a key per finding (`path:line:column:rule`). A working finding with a
+base key, before the due date, is grandfathered. The same finding on a new
+line, a new file, or a new rule has no base key and fails. A migration with no
+base finding left is stale and must be removed; a past-due migration
+grandfathers nothing. There is deliberately no rule-level off switch: the
+migration is the sanctioned path, and it cannot exempt new code. A repo-owned
+ESLint config governs itself and sees no migration.
+
+The report names the rule, the grandfathered count and the deadline on every
+run. A base finding that is a false positive is a rule defect to fix before the
+pin bump, never a migration entry.
 
 ## The naming floor (2026-10-12)
 

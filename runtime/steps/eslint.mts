@@ -54,7 +54,19 @@ import {
     TAIL_CHARS,
 } from "../lib/bounded-output.mts";
 import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
-import { loadConfig, type DefinedConfig } from "../lib/config.mts";
+import {
+    baseFileInventory,
+    baseTreeDir,
+    loadConfig,
+    type DefinedConfig,
+    type LegacyMigration,
+} from "../lib/config.mts";
+import {
+    applyEslintMigrations,
+    houseMigrations,
+    migrationStatusSuffix,
+    type LocatedFinding,
+} from "../lib/eslint-migration.mts";
 import {
     conflictingEslintConfigs,
     hasConsumerEslintConfig,
@@ -576,6 +588,7 @@ export async function runEslintStep({
     scratchFiles = trackedFiles,
     runner = run,
     notifyFn = (line) => process.stderr.write(`${line}\n`),
+    today = new Date().toISOString().slice(0, 10),
 }: {
     ctx: EslintRunContext;
     /** The content-check scope: the files eslint reports on. */
@@ -584,31 +597,19 @@ export async function runEslintStep({
     scratchFiles?: string[];
     runner?: Runner;
     notifyFn?: (line: string) => void;
+    /** The run's ISO date for a migration deadline; injectable for tests. */
+    today?: string;
 }): Promise<StepResult> {
-    const config = await loadConfig({ repoRoot: ctx.repoRoot });
-    if (config.eslint?.disable === true) {
-        return skipped({ notice: "eslint: disabled by .defined.json" });
-    }
-
-    const files = filterEslintFiles({ files: trackedFiles });
-    if (files.length === 0) {
-        return skipped({ notice: "eslint: no tracked JS/TS files" });
-    }
-
-    const choice = chooseConfig({ config, files: scratchFiles });
-    if ("error" in choice) {
-        return errored({ message: choice.error });
-    }
-    const kind = choice.kind;
-    const workingRoot = resolveWorkingRoot({
-        mode: ctx.mode,
-        repoRoot: ctx.repoRoot,
-        scratch: ctx.scratch,
-        files: scratchFiles,
+    const prepared = await prepareEslint({
+        ctx,
+        trackedFiles,
+        scratchFiles,
+        notifyFn,
     });
-
-    await manageExample({ mode: ctx.mode, kind, workingRoot, notifyFn });
-
+    if ("result" in prepared) {
+        return prepared.result;
+    }
+    const { config, files, kind, workingRoot } = prepared;
     const configPath = standardsPath({ name: "eslint.config.mjs" });
     const env = kind === "repo" ? undefined : houseConfigEnv(config);
     // Repair (#65): mutate only — eslint --fix. The lint check is the single
@@ -624,7 +625,8 @@ export async function runEslintStep({
         });
     }
     // Verification: one authoritative lint, per-file cached where the house
-    // config lets it (#68).
+    // config lets it (#68). A narrowed `--files` scope cannot prove a migration
+    // is stale, so it judges only the base's own findings.
     return verifyEslint({
         ctx,
         kind,
@@ -634,7 +636,67 @@ export async function runEslintStep({
         workingRoot,
         runner,
         env,
+        today,
+        scope:
+            files.length >= filterEslintFiles({ files: scratchFiles }).length
+                ? "whole"
+                : "narrowed",
     });
+}
+
+/** The active config, scope and working root for one pass. */
+interface PreparedEslint {
+    config: DefinedConfig;
+    files: string[];
+    kind: ConfigKind;
+    workingRoot: string;
+}
+
+/**
+ * Resolve the pass: a skipped step, a config policy error, or the active
+ * config, lintable scope and working root. Every early exit is one place so
+ * the entry point reads as the pass it runs.
+ */
+async function prepareEslint({
+    ctx,
+    trackedFiles,
+    scratchFiles,
+    notifyFn,
+}: {
+    ctx: EslintRunContext;
+    trackedFiles: string[];
+    scratchFiles: string[];
+    notifyFn: (line: string) => void;
+}): Promise<PreparedEslint | { result: StepResult }> {
+    const config = await loadConfig({ repoRoot: ctx.repoRoot });
+    if (config.eslint?.disable === true) {
+        return {
+            result: skipped({ notice: "eslint: disabled by .defined.json" }),
+        };
+    }
+    const files = filterEslintFiles({ files: trackedFiles });
+    if (files.length === 0) {
+        return {
+            result: skipped({ notice: "eslint: no tracked JS/TS files" }),
+        };
+    }
+    const choice = chooseConfig({ config, files: scratchFiles });
+    if ("error" in choice) {
+        return { result: errored({ message: choice.error }) };
+    }
+    const workingRoot = resolveWorkingRoot({
+        mode: ctx.mode,
+        repoRoot: ctx.repoRoot,
+        scratch: ctx.scratch,
+        files: scratchFiles,
+    });
+    await manageExample({
+        mode: ctx.mode,
+        kind: choice.kind,
+        workingRoot,
+        notifyFn,
+    });
+    return { config, files, kind: choice.kind, workingRoot };
 }
 
 /**
@@ -643,16 +705,33 @@ export async function runEslintStep({
  * is in file order so cached and uncached verdicts agree. Caching off (a
  * repo-owned config, or no cache dir) falls back to one whole-scope lint.
  */
-async function verifyEslint({
-    ctx,
-    kind,
-    config,
-    configPath,
-    files,
-    workingRoot,
-    runner,
-    env,
-}: {
+async function verifyEslint(pass: VerifyPass): Promise<StepResult> {
+    const migrations =
+        pass.kind === "repo"
+            ? []
+            : houseMigrations(pass.config.legacyCodebase?.migrations);
+    const base = await baseTreeFindings({
+        enabled: migrations.length > 0,
+        configPath: pass.configPath,
+        runner: pass.runner,
+        env: pass.env,
+    });
+    if ("failure" in base) {
+        return base.failure;
+    }
+    const cache = eslintFileCache({
+        ctx: pass.ctx,
+        kind: pass.kind,
+        config: pass.config,
+    });
+    const run = { ...pass, baseFindings: base.findings, migrations };
+    return cache === undefined
+        ? verifyWholeRun({ run })
+        : verifyCachedRun({ run, cache });
+}
+
+/** One authoritative verify pass, with the base set already derived. */
+interface VerifyPass {
     ctx: EslintRunContext;
     kind: ConfigKind;
     config: DefinedConfig;
@@ -661,45 +740,106 @@ async function verifyEslint({
     workingRoot: string;
     runner: Runner;
     env?: NodeJS.ProcessEnv;
-}): Promise<StepResult> {
-    const cache = eslintFileCache({ ctx, kind, config });
-    if (cache === undefined) {
-        const check = await invokeEslint({
-            kind,
-            configPath,
-            files,
-            fix: false,
-            workingRoot,
-            runner,
-            env,
-        });
-        if (check.status === 0) {
-            return passed({
-                notice: `eslint: ${files.length} file(s) clean (${KIND_LABEL[kind]})`,
-            });
-        }
-        return lintFailure({ check, kind, workingRoot });
-    }
+    today: string;
+    scope: "whole" | "narrowed";
+}
 
+/** A verify pass plus the base findings and house migrations it applies. */
+interface VerifyRun extends VerifyPass {
+    baseFindings: StepDiagnostic[];
+    migrations: readonly LegacyMigration[];
+}
+
+/** Render one run's findings and migration verdicts as a step result. */
+function verdict({
+    run,
+    diagnostics,
+    counts,
+}: {
+    run: VerifyRun;
+    diagnostics: StepDiagnostic[];
+    counts: string;
+}): StepResult {
+    return concludeEslint({
+        diagnostics,
+        baseFindings: run.baseFindings,
+        migrations: run.migrations,
+        today: run.today,
+        scope: run.scope,
+        label: KIND_LABEL[run.kind],
+        counts,
+        scopeSize: run.files.length,
+    });
+}
+
+/** The whole-scope (uncached) lint. */
+async function verifyWholeRun({
+    run,
+}: {
+    run: VerifyRun;
+}): Promise<StepResult> {
+    const check = await invokeEslint({
+        kind: run.kind,
+        configPath: run.configPath,
+        files: run.files,
+        fix: false,
+        workingRoot: run.workingRoot,
+        runner: run.runner,
+        env: run.env,
+    });
+    if (check.status !== 0 && check.status !== 1) {
+        return lintFailure({
+            check,
+            kind: run.kind,
+            workingRoot: run.workingRoot,
+        });
+    }
+    const findings =
+        check.status === 0 ? [] : parseFindings({ stdout: check.stdout });
+    if (check.status === 1 && findings.length === 0) {
+        return lintFailure({
+            check,
+            kind: run.kind,
+            workingRoot: run.workingRoot,
+        });
+    }
+    return verdict({
+        run,
+        diagnostics: findingsToDiagnostics({
+            findings,
+            workingRoot: run.workingRoot,
+        }),
+        counts: "",
+    });
+}
+
+/** The content-cached lint: misses reach eslint, hits are merged in order. */
+async function verifyCachedRun({
+    run,
+    cache,
+}: {
+    run: VerifyRun;
+    cache: FileCache<StepDiagnostic[]>;
+}): Promise<StepResult> {
     const { cached, missing, hashes } = partitionByHash<StepDiagnostic[]>({
-        paths: files,
-        workingRoot,
+        paths: run.files,
+        workingRoot: run.workingRoot,
         cache,
     });
     if (missing.length > 0) {
         const check = await invokeEslint({
-            kind,
-            configPath,
+            kind: run.kind,
+            configPath: run.configPath,
             files: missing,
             fix: false,
-            workingRoot,
-            runner,
-            env,
+            workingRoot: run.workingRoot,
+            runner: run.runner,
+            env: run.env,
         });
         const failure = collectFindings({
             check,
-            kind,
-            workingRoot,
+            kind: run.kind,
+            workingRoot: run.workingRoot,
             cache,
             hashes,
             missing,
@@ -710,18 +850,125 @@ async function verifyEslint({
         }
     }
     cache.flush();
-    reportCacheMetric({ notify: ctx.notify, step: "eslint", cache });
+    reportCacheMetric({ notify: run.ctx.notify, step: "eslint", cache });
+    return verdict({
+        run,
+        diagnostics: run.files.flatMap((file) => cached.get(file) ?? []),
+        counts: `; ${cache.hits} cached, ${missing.length} checked`,
+    });
+}
 
-    const errors = files.flatMap((file) => cached.get(file) ?? []);
-    const counts = `${cache.hits} cached, ${missing.length} checked`;
+async function baseTreeFindings({
+    enabled,
+    configPath,
+    runner,
+    env,
+}: {
+    enabled: boolean;
+    configPath: string;
+    runner: Runner;
+    env?: NodeJS.ProcessEnv;
+}): Promise<{ findings: StepDiagnostic[] } | { failure: StepResult }> {
+    const dir = baseTreeDir();
+    const inventory = baseFileInventory();
+    if (!enabled || dir === null || inventory === null) {
+        return { findings: [] };
+    }
+    const files = filterEslintFiles({ files: [...inventory] });
+    if (files.length === 0) {
+        return { findings: [] };
+    }
+    // The same baked config that judges the working tree derives the legacy
+    // set: a seeded consumer still stages a gate-owned rule, and a repo-owned
+    // config never reaches here (it governs itself).
+    const check = await runner({
+        cmd: "eslint",
+        args: houseArgs({ configPath, files, fix: false }),
+        cwd: dir,
+        env,
+    });
+    if (check.status === 0) {
+        return { findings: [] };
+    }
+    const findings =
+        check.status === 1 ? parseFindings({ stdout: check.stdout }) : [];
+    if (check.status !== 1 || findings.length === 0) {
+        return {
+            failure: errored({
+                message: `eslint: base-tree lint failed (migration set): ${configDetail(
+                    { result: check },
+                )}`,
+            }),
+        };
+    }
+    return { findings: findingsToDiagnostics({ findings, workingRoot: dir }) };
+}
+
+/** A diagnostic always carries the location fields a finding key needs. */
+function locatedFindings(
+    diagnostics: readonly StepDiagnostic[],
+): LocatedFinding[] {
+    return diagnostics.map((diagnostic) => ({
+        file: diagnostic.file ?? "",
+        line: diagnostic.line ?? 0,
+        column: diagnostic.column ?? 0,
+        rule: diagnostic.rule ?? "eslint",
+        message: diagnostic.message,
+    }));
+}
+
+/** Apply the house migrations to the run's findings and render the verdict. */
+function concludeEslint({
+    diagnostics,
+    baseFindings,
+    migrations,
+    today,
+    scope,
+    label,
+    counts,
+    scopeSize,
+}: {
+    diagnostics: StepDiagnostic[];
+    baseFindings: StepDiagnostic[];
+    migrations: readonly LegacyMigration[];
+    today: string;
+    scope: "whole" | "narrowed";
+    label: string;
+    counts: string;
+    scopeSize: number;
+}): StepResult {
+    const outcome = applyEslintMigrations({
+        findings: locatedFindings(diagnostics),
+        baseFindings: locatedFindings(baseFindings),
+        migrations,
+        today,
+        scope,
+    });
+    const stale: StepDiagnostic[] = outcome.stale.map((migration) => ({
+        kind: "finding",
+        file: ".defined.json",
+        line: 0,
+        column: 0,
+        rule: "legacyCodebase",
+        message: `stale migration ${migration.rule}: no base finding is left — remove the entry`,
+    }));
+    const errors: StepDiagnostic[] = [
+        ...outcome.findings.map((finding) => ({
+            kind: "finding" as const,
+            ...finding,
+        })),
+        ...stale,
+    ];
+    const suffix = migrationStatusSuffix(outcome.statuses);
+    const joined = suffix === "" ? "" : `; ${suffix}`;
     if (errors.length > 0) {
         return failed({
-            notice: `eslint: ${errors.length} finding(s) (${KIND_LABEL[kind]}; ${counts})`,
+            notice: `eslint: ${errors.length} finding(s) (${label}${counts})${joined}`,
             errors,
         });
     }
     return passed({
-        notice: `eslint: ${files.length} file(s) clean (${KIND_LABEL[kind]}; ${counts})`,
+        notice: `eslint: ${scopeSize} file(s) clean (${label}${counts})${joined}`,
     });
 }
 
@@ -831,12 +1078,34 @@ function eslintFileCache({
                 hashFile({
                     path: standardsPath({ name: "eslint.config.mjs" }),
                 }) ?? "unknown",
-            ruleHash:
-                hashFile({
-                    path: standardsPath({ name: "cognitive-complexity.mjs" }),
-                }) ?? "unknown",
+            ruleHash: houseRulesHash(),
             config,
         }),
+    });
+}
+
+/**
+ * Every in-house rule module the config imports. A rule edit changes a verdict
+ * while `eslint.config.mjs` stays byte-identical, so the cache identity hashes
+ * all of them (#68).
+ */
+const HOUSE_RULE_MODULES = [
+    "cognitive-complexity.mjs",
+    "no-boolean-flag.mjs",
+    "duplicate-shapes.mjs",
+    "regex-density.mjs",
+    "ast-walk.mjs",
+];
+
+/** The combined content hash of the in-house rule modules. */
+function houseRulesHash(): string {
+    return identityHash({
+        parts: Object.fromEntries(
+            HOUSE_RULE_MODULES.map((name) => [
+                name,
+                hashFile({ path: standardsPath({ name }) }) ?? "unknown",
+            ]),
+        ),
     });
 }
 

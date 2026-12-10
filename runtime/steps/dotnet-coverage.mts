@@ -785,7 +785,7 @@ export async function runDotNetCoverageStep({
         trackedFiles,
         command: coverageConfig.command,
         runner,
-        repoWritable: ctx.repoWritable,
+        target: ctx.repoWritable === true ? "repo" : undefined,
     });
     if (failure !== null) {
         return failed({
