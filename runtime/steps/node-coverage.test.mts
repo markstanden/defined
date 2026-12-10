@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
@@ -1306,6 +1306,232 @@ test("per-file minimums fail a file the aggregate hides", async () => {
             message: "line 80.0% (8/10) < 90% minimum — 1 more line hit needed",
         },
     ]);
+});
+
+/** A report whose second file falls below a floor the aggregate hides. */
+function hiddenGapReport({ secondHit }: { secondHit: number }): string {
+    return [
+        "SF:src/a.mts",
+        "LF:10",
+        "LH:10",
+        "end_of_record",
+        "",
+        "SF:src/b.mts",
+        "LF:10",
+        `LH:${secondHit}`,
+        "end_of_record",
+    ].join("\n");
+}
+
+/**
+ * A repo with one aggregate minimum and no `fileMinimums`: the per-file floor
+ * must default to `min(80, aggregate line)`.
+ */
+async function defaultFloorRepo({
+    minimums,
+    reportContent,
+    extra = {},
+}: {
+    minimums?: { line?: number; branch?: number; function?: number };
+    reportContent: string;
+    extra?: Record<string, unknown>;
+}): Promise<string> {
+    const dir = await makeTempDir("quality-nc-");
+    const node: Record<string, unknown> = { command: "npm t" };
+    if (minimums !== undefined) {
+        node.minimums = minimums;
+    }
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: { node },
+            ...extra,
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent,
+    });
+    return dir;
+}
+
+test("an absent fileMinimums defaults the file floor to the house 80", async () => {
+    // Arrange — src/b sits exactly on 80%, the low default; the aggregate passes.
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: hiddenGapReport({ secondHit: 8 }),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("an absent fileMinimums fails a file below the house 80", async () => {
+    // Arrange — 7/10 is below the default floor while the aggregate still passes.
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: hiddenGapReport({ secondHit: 7 }),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "src/b.mts",
+            line: 0,
+            column: 0,
+            rule: "coverage/line",
+            message: "line 70.0% (7/10) < 80% minimum — 1 more line hit needed",
+        },
+    ]);
+});
+
+test("an absent fileMinimums caps the default floor at a low aggregate", async () => {
+    // Arrange — an 18% aggregate gives an 18% file floor, not the house 80.
+    const dir = await defaultFloorRepo({
+        minimums: { line: 18 },
+        reportContent: [
+            "SF:src/a.mts",
+            "LF:20",
+            "LH:18",
+            "end_of_record",
+            "",
+            "SF:src/b.mts",
+            "LF:80",
+            "LH:0",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert — the 18/100 report passes 18%, and src/b fails the 18% file floor.
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 18% minimum/u);
+});
+
+test("an absent fileMinimums keeps the house floor below a high aggregate", async () => {
+    // Arrange — a 97% aggregate caps the file floor at 80, not 97.
+    const dir = await defaultFloorRepo({
+        minimums: { line: 97 },
+        reportContent: [
+            "SF:src/a.mts",
+            "LF:100",
+            "LH:79",
+            "end_of_record",
+            "",
+            "SF:src/b.mts",
+            "LF:3000",
+            "LH:3000",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert — 3079/3100 passes 97%, and src/a fails the 80% file floor.
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 80% minimum/u);
+});
+
+test("an absent aggregate minimum still applies the house file floor", async () => {
+    // Arrange — no minimums key: the aggregate defaults to 80, so does the file floor.
+    const dir = await defaultFloorRepo({
+        reportContent: hiddenGapReport({ secondHit: 7 }),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 80% minimum/u);
+});
+
+test("an explicit fileMinimums overrides the default floor", async () => {
+    // Arrange — 8/10 passes the default 80 but fails the declared 90.
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: hiddenGapReport({ secondHit: 8 }),
+    });
+    const configPath = join(dir, ".defined.json");
+    const config = JSON.parse(await readFile(configPath, "utf8")) as {
+        coverage: { node: { fileMinimums?: { line: number } } };
+    };
+    config.coverage.node.fileMinimums = { line: 90 };
+    await writeFile(configPath, `${JSON.stringify(config)}\n`);
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 90% minimum/u);
+});
+
+test("the default file floor still exempts a declared effect adapter", async () => {
+    // Arrange — src/b is the declared adapter and sits below the default floor.
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: hiddenGapReport({ secondHit: 7 }),
+        extra: {
+            purity: {
+                effects: {
+                    scope: ["src/**"],
+                    allow: { "src/b.mts": ["fs"] },
+                },
+            },
+        },
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
 });
 
 /** Config naming one effect adapter, as the per-file exemption reads it. */

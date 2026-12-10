@@ -51,8 +51,10 @@ export interface CoverageConfig {
     minimums?: CoverageMinimums;
     /**
      * Per-file minimums: every instrumented file must meet them, except a file
-     * declared an effect adapter in `purity.effects.allow`. Omitted = no
-     * per-file check. The aggregate still counts exempt files.
+     * declared an effect adapter in `purity.effects.allow`. Omitted defaults to
+     * `{ line: min(80, aggregate line) }`, so it never disables the per-file
+     * check; a `legacyCodebase` migration raises the target toward the repo
+     * aggregate. The aggregate still counts exempt files.
      */
     fileMinimums?: CoverageMinimums;
     /**

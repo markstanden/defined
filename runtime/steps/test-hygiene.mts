@@ -8,7 +8,9 @@
 // Scope:    a scoped step — `.defined.json` `scope.include` narrows the files,
 //           exactly as it narrows every other step that judges consumer
 //           content. A `scan --files` selection narrows it the same way; the
-//           rule set is the same on every surface.
+//           rule set is the same on every surface. Discovery parity is
+//           repo-level: it always compares the suite command with the whole git
+//           inventory, so a scoped run still catches an orphan test file.
 //
 // A defect here is a test that silently does not run, does not assert, or
 // cannot fail; a rule with a legitimate shape is silenced by a why-note beside
@@ -19,8 +21,16 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { loadConfig, type DefinedConfig } from "../lib/config.mts";
+import {
+    isTestFilePath,
+    reviewDiscovery,
+    suiteScriptPaths,
+    type SuiteCommand,
+} from "../lib/test-review/discovery.mts";
 import {
     reviewTestSources,
+    type TestHygieneFinding,
     type TestReviewSource,
 } from "../lib/test-review/rules.mts";
 import {
@@ -77,7 +87,7 @@ async function readSources({
     reader,
 }: {
     repoRoot: string;
-    files: string[];
+    files: readonly string[];
     reader: Reader;
 }): Promise<TestReviewSource[] | string> {
     const sources: TestReviewSource[] = [];
@@ -97,48 +107,174 @@ async function readSources({
 }
 
 /**
- * Run the test-hygiene rules over the scoped sources.
- *
- * @param root0 the parameter object
- * @param root0.ctx the run mode and repo root
- * @param root0.trackedFiles the scoped files to judge
- * @param root0.reader source reader, injected so tests need no checkout
- * @returns skip when there is nothing to read, pass when clean, fail with one
- *   diagnostic per finding, or error when a source cannot be read
+ * The suite commands a repo declares: the coverage command that claims the
+ * suite, else a `node.checks` entry named `test`/`tests`. A .NET-only coverage
+ * entry defers with a reason; an absent command is left for the detector to
+ * report as unproven.
  */
-export async function runTestHygieneStep({
-    ctx,
-    trackedFiles,
-    reader = (path) => readFile(path, "utf8"),
+function suiteCommands(config: DefinedConfig): {
+    commands: SuiteCommand[];
+    unproven: string | null;
+} {
+    const coverage = config.coverage?.node?.command;
+    if (coverage !== undefined) {
+        return {
+            commands: [{ command: coverage, source: ".defined.json" }],
+            unproven: null,
+        };
+    }
+    const checks = (config.node?.packages ?? []).flatMap((pkg) =>
+        pkg.checks
+            .filter((check) => check.name === "test" || check.name === "tests")
+            .map((check) => ({
+                command: check.command,
+                dir: pkg.dir,
+                source: ".defined.json",
+            })),
+    );
+    if (checks.length > 0) {
+        return { commands: checks, unproven: null };
+    }
+    if (config.coverage?.dotnet !== undefined) {
+        return {
+            commands: [],
+            unproven:
+                "dotnet test discovery is not yet supported; test discovery is unproven",
+        };
+    }
+    return { commands: [], unproven: null };
+}
+
+/** A reader that reads each path once for the content rules and discovery. */
+function cachedReader(reader: Reader): Reader {
+    const cache = new Map<string, string>();
+    return async (path) => {
+        const hit = cache.get(path);
+        if (hit !== undefined) {
+            return hit;
+        }
+        const content = await reader(path);
+        cache.set(path, content);
+        return content;
+    };
+}
+
+/** Read every named path, or the first failure. */
+async function readNamed({
+    repoRoot,
+    paths,
+    reader,
 }: {
-    ctx: TestHygieneRunContext;
-    trackedFiles: string[];
-    reader?: Reader;
-}): Promise<StepResult> {
-    if (ctx.mode === "fix") {
-        return skipped({
-            notice: "test-hygiene: read-only; checked in the verification pass",
-        });
+    repoRoot: string;
+    paths: readonly string[];
+    reader: Reader;
+}): Promise<Map<string, string> | string> {
+    const contents = new Map<string, string>();
+    for (const path of paths) {
+        try {
+            contents.set(path, await reader(join(repoRoot, path)));
+        } catch (err) {
+            return `test-hygiene: could not read "${path}": ${
+                err instanceof Error ? err.message : String(err)
+            }`;
+        }
     }
-    const files = filterTestHygieneFiles({ files: trackedFiles });
-    if (files.length === 0) {
-        return skipped({ notice: "test-hygiene: no sources to read" });
+    return contents;
+}
+
+/** Deterministic ordering by file, then line, then rule. */
+function compareFindings(
+    left: TestHygieneFinding,
+    right: TestHygieneFinding,
+): number {
+    if (left.file !== right.file) {
+        return left.file < right.file ? -1 : 1;
     }
-    const sources = await readSources({
-        repoRoot: ctx.repoRoot,
-        files,
+    if (left.line !== right.line) {
+        return left.line - right.line;
+    }
+    if (left.rule === right.rule) {
+        return 0;
+    }
+    return left.rule < right.rule ? -1 : 1;
+}
+
+/** Everything read for one test-hygiene pass. */
+interface HygieneInputs {
+    /** The scoped content sources. */
+    sources: TestReviewSource[];
+    /** The suite scripts the discovery check reads. */
+    scripts: Map<string, string>;
+    /** Candidate test sources, for the file-level why-note. */
+    fileContents: Map<string, string>;
+}
+
+/** Read the content sources, suite scripts and candidate test sources. */
+async function readHygieneInputs({
+    repoRoot,
+    files,
+    suite,
+    inventoryFiles,
+    reader,
+}: {
+    repoRoot: string;
+    files: readonly string[];
+    suite: { commands: SuiteCommand[] };
+    inventoryFiles: readonly string[];
+    reader: Reader;
+}): Promise<HygieneInputs | string> {
+    const sources = await readSources({ repoRoot, files, reader });
+    if (typeof sources === "string") {
+        return sources;
+    }
+    const scripts = await readNamed({
+        repoRoot,
+        paths: suiteScriptPaths({
+            commands: suite.commands,
+            trackedFiles: inventoryFiles,
+        }),
         reader,
     });
-    if (typeof sources === "string") {
-        return errored({ message: sources });
+    if (typeof scripts === "string") {
+        return scripts;
     }
-    const findings = reviewTestSources(sources);
-    if (findings.length === 0) {
-        return passed({
-            notice: `test-hygiene: ${files.length} file(s) clean`,
-        });
+    const candidateFiles =
+        suite.commands.length === 0
+            ? []
+            : inventoryFiles.filter((file) => isTestFilePath(file));
+    const fileContents = await readNamed({
+        repoRoot,
+        paths: candidateFiles,
+        reader,
+    });
+    if (typeof fileContents === "string") {
+        return fileContents;
     }
-    const errors: StepDiagnostic[] = findings.map((finding) => ({
+    return { sources, scripts, fileContents };
+}
+
+/** The pass notice: files checked, or discovery clean, plus an unproven reason. */
+function cleanNotice({
+    files,
+    unproven,
+}: {
+    files: readonly string[];
+    unproven: string | null;
+}): string {
+    const clean =
+        files.length === 0
+            ? "test-hygiene: discovery clean"
+            : `test-hygiene: ${files.length} file(s) clean`;
+    return unproven === null
+        ? clean
+        : `${clean}; discovery unproven: ${unproven}`;
+}
+
+/** One step diagnostic per finding. */
+function diagnostics(
+    findings: readonly TestHygieneFinding[],
+): StepDiagnostic[] {
+    return findings.map((finding) => ({
         kind: "finding",
         file: finding.file,
         line: finding.line,
@@ -146,8 +282,87 @@ export async function runTestHygieneStep({
         rule: finding.rule,
         message: finding.message,
     }));
+}
+
+/** The pass notice when findings failed it. */
+function failureNotice({
+    count,
+    unproven,
+}: {
+    count: number;
+    unproven: string | null;
+}): string {
+    return unproven === null
+        ? `test-hygiene: ${count} finding(s)`
+        : `test-hygiene: ${count} finding(s); discovery unproven: ${unproven}`;
+}
+
+/**
+ * Run the test-hygiene rules over the scoped sources, then the discovery check
+ * over the whole tracked inventory.
+ *
+ * @param root0 the parameter object
+ * @param root0.ctx the run mode and repo root
+ * @param root0.trackedFiles the scoped files the content rules judge
+ * @param root0.inventoryFiles the whole git inventory discovery sees
+ * @param root0.reader source reader, injected so tests need no checkout
+ * @param root0.config the loaded config, injected so tests need no file
+ * @returns skip when there is nothing to read, pass when clean, fail with one
+ *   diagnostic per finding, or error when a source cannot be read. A pass whose
+ *   discovery check could not be proven says so in its notice.
+ */
+export async function runTestHygieneStep({
+    ctx,
+    trackedFiles,
+    inventoryFiles = trackedFiles,
+    reader = (path) => readFile(path, "utf8"),
+    config,
+}: {
+    ctx: TestHygieneRunContext;
+    trackedFiles: string[];
+    inventoryFiles?: string[];
+    reader?: Reader;
+    config?: DefinedConfig;
+}): Promise<StepResult> {
+    if (ctx.mode === "fix") {
+        return skipped({
+            notice: "test-hygiene: read-only; checked in the verification pass",
+        });
+    }
+    const loadedConfig =
+        config ?? (await loadConfig({ repoRoot: ctx.repoRoot }));
+    const suite = suiteCommands(loadedConfig);
+    const files = filterTestHygieneFiles({ files: trackedFiles });
+    if (files.length === 0 && suite.commands.length === 0) {
+        return skipped({ notice: "test-hygiene: no sources to read" });
+    }
+    const inputs = await readHygieneInputs({
+        repoRoot: ctx.repoRoot,
+        files,
+        suite,
+        inventoryFiles,
+        reader: cachedReader(reader),
+    });
+    if (typeof inputs === "string") {
+        return errored({ message: inputs });
+    }
+    const discovery = reviewDiscovery({
+        trackedFiles: inventoryFiles,
+        commands: suite.commands,
+        scripts: inputs.scripts,
+        fileContents: inputs.fileContents,
+    });
+    const findings = [
+        ...reviewTestSources(inputs.sources),
+        ...discovery.findings,
+    ].sort(compareFindings);
+    const unproven = suite.unproven ?? discovery.unproven;
+    if (findings.length === 0) {
+        return passed({ notice: cleanNotice({ files, unproven }) });
+    }
+    const errors = diagnostics(findings);
     return failed({
-        notice: `test-hygiene: ${errors.length} finding(s)`,
+        notice: failureNotice({ count: errors.length, unproven }),
         errors,
     });
 }

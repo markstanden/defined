@@ -8,6 +8,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { runTestHygieneStep } from "./test-hygiene.mts";
+import type { DefinedConfig } from "../lib/config.mts";
+
+/** The empty config keeps a test independent of the checkout's .defined.json. */
+const EMPTY_CONFIG = { version: "" } as DefinedConfig;
+
+/** Run the step with an explicit config, so the real repo config never leaks in. */
+function runHygiene(
+    args: Parameters<typeof runTestHygieneStep>[0],
+): ReturnType<typeof runTestHygieneStep> {
+    return runTestHygieneStep({ config: EMPTY_CONFIG, ...args });
+}
 
 /** A reader that serves the given sources by repo-relative path. */
 function readerFor(sources: Record<string, string>) {
@@ -26,7 +37,7 @@ test("skips in fix mode", async () => {
     const sources = { "a.test.ts": 'it.only("works", () => {});' };
 
     // Act
-    const result = await runTestHygieneStep({
+    const result = await runHygiene({
         ctx: { mode: "fix", repoRoot: "/repo" },
         trackedFiles: ["a.test.ts"],
         reader: readerFor(sources),
@@ -38,7 +49,7 @@ test("skips in fix mode", async () => {
 
 test("skips when no tracked file is a source", async () => {
     // Act
-    const result = await runTestHygieneStep({
+    const result = await runHygiene({
         ctx: { mode: "no-fix", repoRoot: "/repo" },
         trackedFiles: ["README.md", "assets/logo.png"],
         reader: readerFor({}),
@@ -56,7 +67,7 @@ test("passes when the sources are clean", async () => {
     };
 
     // Act
-    const result = await runTestHygieneStep({
+    const result = await runHygiene({
         ctx: { mode: "no-fix", repoRoot: "/repo" },
         trackedFiles: ["a.test.ts"],
         reader: readerFor(sources),
@@ -75,7 +86,7 @@ test("fails with one diagnostic per finding", async () => {
     };
 
     // Act
-    const result = await runTestHygieneStep({
+    const result = await runHygiene({
         ctx: { mode: "no-fix", repoRoot: "/repo" },
         trackedFiles: ["a.test.ts"],
         reader: readerFor(sources),
@@ -107,6 +118,144 @@ test("fails with one diagnostic per finding", async () => {
     );
 });
 
+test("reports a test file no declared suite command reaches", async () => {
+    // Arrange — the scoped content file is clean; the inventory holds an orphan.
+    const config = {
+        version: "",
+        coverage: {
+            node: { command: "node --test 'unit/*.test.ts'" },
+        },
+    } as DefinedConfig;
+    const sources = {
+        "README.md": "# Repo\n",
+        "src/orphan.test.ts": 'import { test } from "node:test";\n',
+        "unit/b.test.ts": 'import { test } from "node:test";\n',
+    };
+
+    // Act — the scoped run names no test file, so discovery must see inventory.
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: ["README.md"],
+        inventoryFiles: ["README.md", "src/orphan.test.ts", "unit/b.test.ts"],
+        reader: readerFor(sources),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => ({
+            rule: error.rule,
+            file: error.file,
+            line: error.line,
+        })),
+        [
+            {
+                rule: "test-discovery-parity",
+                file: "src/orphan.test.ts",
+                line: 1,
+            },
+        ],
+    );
+});
+
+test("passes discovery when every test file is reached", async () => {
+    // Arrange
+    const config = {
+        version: "",
+        coverage: {
+            node: { command: "node --test 'unit/**/*.test.ts'" },
+        },
+    } as DefinedConfig;
+    const sources = {
+        "unit/a.test.ts": 'import { test } from "node:test";\n',
+    };
+
+    // Act
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: [],
+        inventoryFiles: ["unit/a.test.ts"],
+        reader: readerFor(sources),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /discovery clean/u);
+});
+
+test("an opaque suite command passes with an unproven notice", async () => {
+    // Arrange
+    const config = {
+        version: "",
+        coverage: { node: { command: "npm test" } },
+    } as DefinedConfig;
+    const sources = {
+        "a.test.ts":
+            'import { it } from "node:test";\nimport assert from "node:assert/strict";\n\nit("works", () => {\n    // Act & Assert\n    assert.equal(value(), 1);\n});\n',
+    };
+
+    // Act
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: ["a.test.ts"],
+        inventoryFiles: ["a.test.ts"],
+        reader: readerFor(sources),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /discovery unproven/u);
+    assert.match(result.notice ?? "", /opaque/u);
+});
+
+test("errors when a declared suite script cannot be read", async () => {
+    // Arrange
+    const config = {
+        version: "",
+        coverage: { node: { command: "quality/tests.sh" } },
+    } as DefinedConfig;
+
+    // Act — the reader has no script source for the named path.
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: [],
+        inventoryFiles: ["quality/tests.sh"],
+        reader: readerFor({}),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /could not read "quality\/tests\.sh"/u);
+});
+
+test("an unreadable orphan source is an execution error", async () => {
+    // Arrange
+    const config = {
+        version: "",
+        coverage: { node: { command: "node --test 'unit/*.test.ts'" } },
+    } as DefinedConfig;
+
+    // Act — the orphan is not in the reader, so discovery cannot read its note.
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: [],
+        inventoryFiles: ["src/orphan.test.ts"],
+        reader: readerFor({}),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(
+        result.notice ?? "",
+        /could not read "src\/orphan\.test\.ts"/u,
+    );
+});
+
 test("reports a collection finding through the step", async () => {
     // Arrange
     const sources = {
@@ -121,7 +270,7 @@ test("reports a collection finding through the step", async () => {
     };
 
     // Act
-    const result = await runTestHygieneStep({
+    const result = await runHygiene({
         ctx: { mode: "no-fix", repoRoot: "/repo" },
         trackedFiles: ["requests/users.yml"],
         reader: readerFor(sources),
@@ -142,7 +291,7 @@ test("errors when a source cannot be read", async () => {
     };
 
     // Act
-    const result = await runTestHygieneStep({
+    const result = await runHygiene({
         ctx: { mode: "no-fix", repoRoot: "/repo" },
         trackedFiles: ["a.test.ts"],
         reader,
@@ -162,7 +311,7 @@ test("reads the scoped files, untracked ones included", async () => {
     };
 
     // Act
-    const result = await runTestHygieneStep({
+    const result = await runHygiene({
         ctx: { mode: "no-fix", repoRoot: "/repo" },
         trackedFiles: ["fresh.test.ts"],
         reader: readerFor(sources),
@@ -187,7 +336,7 @@ test("reports a lead with no file selection", async () => {
             'import { it } from "node:test";\nimport assert from "node:assert/strict";\n\nit("waits", async () => {\n    await sleep(5);\n    assert.equal(value(), 1);\n});\n',
     };
     const run = (reviewFiles?: string[]) =>
-        runTestHygieneStep({
+        runHygiene({
             ctx: { mode: "no-fix", repoRoot: "/repo" },
             trackedFiles: ["lead.test.ts"],
             ...(reviewFiles === undefined ? {} : { reviewFiles }),
@@ -224,7 +373,7 @@ test("reads a named file from disk", async () => {
     );
     try {
         // Act
-        const result = await runTestHygieneStep({
+        const result = await runHygiene({
             ctx: { mode: "no-fix", repoRoot },
             trackedFiles: ["tests/bad.test.ts"],
         });

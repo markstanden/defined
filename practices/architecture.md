@@ -80,6 +80,12 @@ are enforced by the gate.
   source shim stays thin too.
 - **Testability by injection**: anything that shells out accepts a runner
   parameter; pure logic is extracted and table-tested.
+- **Mutation-friendly by shape**: design by decision, not line count. Prefer
+  total results, decisions as data, one grammar home, presence as a `Set`,
+  named predicates and no boolean behaviour flags; keep effects in the shell and
+  test through in-process seams. One behaviour per assertion, an exact message
+  contract, and a boundary row either side. The full code and test rules are in
+  [`standards/testing/mutation-friendly.md`](../standards/testing/mutation-friendly.md).
 - **Floors are exact**: every installed artefact is gate-owned and must stay
   byte-identical to the image-baked copy (drift fails `verify`; `comply`
   updates it). Nothing is installed unless `.defined.json` `seed` names it, and

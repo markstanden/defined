@@ -283,10 +283,11 @@ const STEPS: Step[] = [
         // is the only judge.
         id: "test-hygiene",
         scoped: true,
-        run: ({ mode, repoRoot, checkFiles }) =>
+        run: ({ mode, repoRoot, files, checkFiles }) =>
             runTestHygieneStep({
                 ctx: { mode, repoRoot },
                 trackedFiles: checkFiles,
+                inventoryFiles: files,
             }),
     },
     {

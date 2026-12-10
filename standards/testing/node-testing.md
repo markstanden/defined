@@ -45,6 +45,11 @@ rule:
 - **Colocation**: tests live next to the module as `<module>.test.mts`.
 - **No test grab-bags**: one test file per module.
 
+The code and test shapes that let a mutation audit kill every reasonable
+mutant — total results, one grammar home, one behaviour per assertion, exact
+message contracts and boundary rows — are in
+[`mutation-friendly.md`](mutation-friendly.md).
+
 ## Module conventions (gate-internal, law)
 
 These are conventions for the gate's own `runtime/` and `lib/` TypeScript

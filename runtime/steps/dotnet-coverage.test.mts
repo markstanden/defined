@@ -12,6 +12,7 @@ import type { CommandResult } from "../../lib/proc.mts";
 import {
     checkMinimums,
     parseCobertura,
+    parseCoberturaFiles,
     parseRate,
     runDotNetCoverageStep,
     type CoberturaRate,
@@ -60,8 +61,32 @@ function reportWriterRunner({
     }) as typeof import("../../lib/proc.mts").run;
 }
 
-const SAMPLE_XML = `<?xml version="1.0" encoding="utf-8"?>
-<coverage line-rate="0.85" branch-rate="0.7" version="1.9" timestamp="1234" lines-covered="85" lines-valid="100" branches-covered="35" branches-valid="50">
+/**
+ * A Cobertura report with one class per file. `hits` is the per-line hit count,
+ * so a zero is an uncovered line and a positive value a covered one.
+ */
+function classReport({
+    lineRate,
+    classes,
+}: {
+    lineRate: string;
+    classes: { file: string; hits: number[] }[];
+}): string {
+    const classXml = classes
+        .map(
+            ({ file, hits }) =>
+                `<class name="${file}" filename="${file}" line-rate="1" branch-rate="1"><lines>${hits
+                    .map(
+                        (hit, index) =>
+                            `<line number="${index + 1}" hits="${hit}"/>`,
+                    )
+                    .join("")}</lines></class>`,
+        )
+        .join("");
+    return `<coverage line-rate="${lineRate}" branch-rate="1"><packages><package name="P" line-rate="${lineRate}" branch-rate="1"><classes>${classXml}</classes></package></packages></coverage>`;
+}
+
+const SAMPLE_XML = `<?xml version="1.0" encoding="utf-8"?><coverage line-rate="0.85" branch-rate="0.7" version="1.9" timestamp="1234" lines-covered="85" lines-valid="100" branches-covered="35" branches-valid="50">
   <sources><source>/src</source></sources>
   <packages>
     <package name="MyLib" line-rate="0.85" branch-rate="0.7" complexity="10">
@@ -135,6 +160,151 @@ test("parseCobertura returns zero for empty content", () => {
     assert.equal(summary.branchRate, undefined);
 });
 
+test("parseCoberturaFiles merges classes by filename", () => {
+    // Arrange — two classes in one file, plus a second file.
+    const xml = `
+        <coverage line-rate="0.75" branch-rate="1">
+          <packages><package name="P" line-rate="0.75" branch-rate="1">
+            <classes>
+              <class name="A" filename="src/a.cs" line-rate="1" branch-rate="1">
+                <lines>
+                  <line number="1" hits="1"/>
+                  <line number="2" hits="1"/>
+                </lines>
+              </class>
+              <class name="A.Nested" filename="src/a.cs" line-rate="0.5" branch-rate="1">
+                <lines>
+                  <line number="3" hits="1"/>
+                  <line number="4" hits="0"/>
+                </lines>
+              </class>
+              <class name="B" filename="src/b.cs" line-rate="1" branch-rate="1">
+                <lines><line number="1" hits="2"/></lines>
+              </class>
+            </classes>
+          </package></packages>
+        </coverage>`;
+
+    // Act
+    const files = parseCoberturaFiles({ content: xml });
+
+    // Assert
+    assert.deepEqual(files, [
+        {
+            path: "src/a.cs",
+            linesFound: 4,
+            linesHit: 3,
+            branchesFound: 0,
+            branchesHit: 0,
+        },
+        {
+            path: "src/b.cs",
+            linesFound: 1,
+            linesHit: 1,
+            branchesFound: 0,
+            branchesHit: 0,
+        },
+    ]);
+});
+
+test("parseCoberturaFiles reads a line's condition coverage as branches", () => {
+    // Arrange — one line carries a 1/2 condition; the other is branch-free.
+    const xml = `
+        <coverage line-rate="1" branch-rate="0.5">
+          <packages><package name="P" line-rate="1" branch-rate="0.5">
+            <classes>
+              <class name="A" filename="src/a.cs" line-rate="1" branch-rate="0.5">
+                <lines>
+                  <line number="1" hits="1" branch="True" condition-coverage="50% (1/2)"/>
+                  <line number="2" hits="1" branch="False"/>
+                </lines>
+              </class>
+            </classes>
+          </package></packages>
+        </coverage>`;
+
+    // Act
+    const files = parseCoberturaFiles({ content: xml });
+
+    // Assert
+    assert.deepEqual(files, [
+        {
+            path: "src/a.cs",
+            linesFound: 2,
+            linesHit: 2,
+            branchesFound: 2,
+            branchesHit: 1,
+        },
+    ]);
+});
+
+test("parseCoberturaFiles returns no files for a summary-only report", () => {
+    // Act
+    const files = parseCoberturaFiles({
+        content: '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
+    });
+
+    // Assert
+    assert.deepEqual(files, []);
+});
+
+test("parseCoberturaFiles normalises a file URL and a relative path", () => {
+    // Arrange — a `file://` name, a `./` name and a class with no filename.
+    const xml = `
+        <coverage line-rate="1" branch-rate="1">
+          <packages><package name="P" line-rate="1" branch-rate="1">
+            <classes>
+              <class name="A" filename="file://src/a.cs" line-rate="1" branch-rate="1"><lines><line number="1" hits="1"/></lines></class>
+              <class name="B" filename="./src/b.cs" line-rate="1" branch-rate="1"><lines><line number="1" hits="1"/></lines></class>
+              <class name="Nameless" line-rate="1" branch-rate="1"><lines><line number="1" hits="1"/></lines></class>
+              <class name="Empty" filename="src/c.cs" line-rate="0" branch-rate="0"></class>
+            </classes>
+          </package></packages>
+        </coverage>`;
+
+    // Act
+    const files = parseCoberturaFiles({ content: xml });
+
+    // Assert
+    assert.deepEqual(
+        files.map((file) => file.path),
+        ["src/a.cs", "src/b.cs", "src/c.cs"],
+    );
+    assert.equal(files[2]?.linesFound, 0);
+});
+
+test("parseCoberturaFiles tolerates a line with no number or hits", () => {
+    // Arrange — a bare line, a missing hits attribute and an unreadable condition.
+    const xml = `
+        <coverage line-rate="1" branch-rate="1">
+          <packages><package name="P" line-rate="1" branch-rate="1">
+            <classes>
+              <class name="A" filename="src/a.cs" line-rate="1" branch-rate="1">
+                <lines>
+                  <line/>
+                  <line number="2"/>
+                  <line number="3" hits="1" condition-coverage="none"/>
+                </lines>
+              </class>
+            </classes>
+          </package></packages>
+        </coverage>`;
+
+    // Act
+    const files = parseCoberturaFiles({ content: xml });
+
+    // Assert
+    assert.deepEqual(files, [
+        {
+            path: "src/a.cs",
+            linesFound: 2,
+            linesHit: 1,
+            branchesFound: 0,
+            branchesHit: 0,
+        },
+    ]);
+});
+
 // --- checkMinimums ---
 
 test("checkMinimums passes when above line minimum", () => {
@@ -160,6 +330,41 @@ test("checkMinimums fails when below line minimum", () => {
     assert.equal(result.pass, false);
     assert.equal(result.failures.length, 1);
     assert.match(result.failures[0]!, /line:.*70\.0%.*80%/u);
+});
+
+test("checkMinimums passes when no line minimum is declared", () => {
+    // Act
+    const result = checkMinimums({
+        summary: { lineRate: rate("0"), branchRate: undefined },
+        minimums: {},
+    });
+
+    // Assert
+    assert.equal(result.pass, true);
+    assert.deepEqual(result.failures, []);
+});
+
+test("checkMinimums passes a declared branch minimum when met", () => {
+    // Act
+    const result = checkMinimums({
+        summary: { lineRate: rate("0.9"), branchRate: rate("0.8") },
+        minimums: { line: 80, branch: 70 },
+    });
+
+    // Assert
+    assert.equal(result.pass, true);
+    assert.deepEqual(result.failures, []);
+});
+
+test("a scale-zero rate is rendered exactly in a failure message", () => {
+    // Act — `"0"` is 0%, below a 1% minimum.
+    const result = checkMinimums({
+        summary: { lineRate: rate("0"), branchRate: undefined },
+        minimums: { line: 1 },
+    });
+
+    // Assert
+    assert.deepEqual(result.failures, ["line: 0.0% (0) < 1% minimum"]);
 });
 
 test("checkMinimums checks branch when configured", () => {
@@ -504,6 +709,260 @@ test("gates line coverage against the minimum", async () => {
         assert.equal(result.status, status, label);
         assert.match(result.notice ?? "", re, label);
     }
+});
+
+/** A dotnet-coverage repo whose report has one class per named file. */
+async function nestedFloorRepo({
+    minimums,
+    fileMinimums,
+}: {
+    minimums?: { line?: number; branch?: number; function?: number };
+    fileMinimums?: { line?: number; branch?: number; function?: number };
+}): Promise<string> {
+    const dir = await makeTempDir("quality-dc-");
+    const dotnet: Record<string, unknown> = { command: "dotnet test" };
+    if (minimums !== undefined) {
+        dotnet.minimums = minimums;
+    }
+    if (fileMinimums !== undefined) {
+        dotnet.fileMinimums = fileMinimums;
+    }
+    await setupCoverageRepo({
+        root: dir,
+        config: { version: TEST_SHA, coverage: { dotnet } },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    return dir;
+}
+
+/** Run the step over a report the fake runner writes into the repo. */
+async function runNestedFloorScenario({
+    dir,
+    xml,
+}: {
+    dir: string;
+    xml: string;
+}): Promise<Awaited<ReturnType<typeof runDotNetCoverageStep>>> {
+    const calls: string[][] = [];
+    const scratch = { dir: dir as string | null };
+    return runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch },
+        trackedFiles: ["App.csproj"],
+        runner: reportWriterRunner({
+            calls,
+            xml,
+            location: "TestResults/coverage.cobertura.xml",
+        }),
+    });
+}
+
+test("an absent fileMinimums defaults the dotnet file floor to the house 80", async () => {
+    // Arrange — src/b sits exactly on 80%; the 85% aggregate passes.
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+    });
+    const classes = [
+        { file: "src/a.cs", hits: Array(10).fill(1) },
+        { file: "src/b.cs", hits: [...Array(8).fill(1), 0, 0] },
+    ];
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({ lineRate: "0.85", classes }),
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("an absent fileMinimums fails a dotnet file below the house 80", async () => {
+    // Arrange — 7/10 is below the default floor while the aggregate still passes.
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+    });
+    const classes = [
+        { file: "src/a.cs", hits: Array(10).fill(1) },
+        { file: "src/b.cs", hits: [...Array(7).fill(1), 0, 0, 0] },
+    ];
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({ lineRate: "0.85", classes }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "src/b.cs",
+            line: 0,
+            column: 0,
+            rule: "coverage/line",
+            message: "line 70.0% (7/10) < 80% minimum — 1 more line hit needed",
+        },
+    ]);
+});
+
+test("an absent fileMinimums caps the dotnet floor at a low aggregate", async () => {
+    // Arrange — an 18% aggregate gives an 18% floor, not the house 80.
+    const dir = await nestedFloorRepo({
+        minimums: { line: 18 },
+    });
+    const classes = [
+        { file: "src/a.cs", hits: [...Array(18).fill(1), 0, 0] },
+        { file: "src/b.cs", hits: Array(80).fill(0) },
+    ];
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({ lineRate: "0.18", classes }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 18% minimum/u);
+});
+
+test("an absent fileMinimums keeps the dotnet floor below a high aggregate", async () => {
+    // Arrange — a 99% aggregate caps the file floor at 80.
+    const dir = await nestedFloorRepo({
+        minimums: { line: 97 },
+    });
+    const classes = [
+        {
+            file: "src/a.cs",
+            hits: [...Array(79).fill(1), ...Array(21).fill(0)],
+        },
+        { file: "src/b.cs", hits: Array(3000).fill(1) },
+    ];
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({ lineRate: "0.99", classes }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 80% minimum/u);
+});
+
+test("an explicit dotnet fileMinimums overrides the default floor", async () => {
+    // Arrange — 8/10 passes the default 80 but fails the declared 90.
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        fileMinimums: { line: 90 },
+    });
+    const classes = [
+        { file: "src/a.cs", hits: Array(10).fill(1) },
+        { file: "src/b.cs", hits: [...Array(8).fill(1), 0, 0] },
+    ];
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({ lineRate: "0.9", classes }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 90% minimum/u);
+});
+
+test("dotnet per-file branch coverage reads each line's condition coverage", async () => {
+    // Arrange — src/b carries a 1/2 branch while every line is covered.
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        fileMinimums: { branch: 90 },
+    });
+    const xml = `<coverage line-rate="1" branch-rate="0.5"><packages><package name="P" line-rate="1" branch-rate="0.5"><classes>
+        <class name="A" filename="src/a.cs" line-rate="1" branch-rate="1"><lines><line number="1" hits="1"/></lines></class>
+        <class name="B" filename="src/b.cs" line-rate="1" branch-rate="0.5"><lines><line number="1" hits="1" branch="True" condition-coverage="50% (1/2)"/></lines></class>
+    </classes></package></packages></coverage>`;
+
+    // Act
+    const result = await runNestedFloorScenario({ dir, xml });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.errors?.[0]?.message ?? "",
+        /branch 50\.0%.*< 90% minimum/u,
+    );
+});
+
+test("dotnet per-file function coverage fails loudly as unsupported", async () => {
+    // Arrange — Cobertura carries no per-file function metric.
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        fileMinimums: { function: 90 },
+    });
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /no per-file function coverage/u);
+});
+
+test("dotnet per-file diagnostics name an absolute Cobertura path", async () => {
+    // Arrange — a class filename written as an absolute checkout path.
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        fileMinimums: { line: 90 },
+    });
+    const xml = `<coverage line-rate="1" branch-rate="1"><packages><package name="P" line-rate="1" branch-rate="1"><classes><class name="A" filename="${join(dir, "src/a.cs")}" line-rate="1" branch-rate="1"><lines><line number="1" hits="1"/></lines></class></classes></package></packages></coverage>`;
+
+    // Act
+    const result = await runNestedFloorScenario({ dir, xml });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("the dotnet per-file notice counts every failing file", async () => {
+    // Arrange — two files below the default floor while the aggregate passes.
+    const dir = await nestedFloorRepo({ minimums: { line: 80 } });
+    const classes = [
+        { file: "src/a.cs", hits: Array(10).fill(0) },
+        { file: "src/b.cs", hits: Array(10).fill(0) },
+    ];
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({ lineRate: "0.8", classes }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /2 files below the floor/u);
+});
+
+test("a dotnet report with no coverage data fails before the per-file check", async () => {
+    // Arrange — a zero line rate and no branch rate is no data.
+    const dir = await nestedFloorRepo({ minimums: { line: 80 } });
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: '<coverage line-rate="0"></coverage>',
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /contains no coverage data/u);
 });
 
 test("no-fix runs the coverage command in a scratch workspace, isolated from the repo", async () => {

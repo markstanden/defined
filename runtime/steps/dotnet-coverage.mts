@@ -1,7 +1,12 @@
 // steps/dotnet-coverage.mts — .NET coverage gate: parse Cobertura, enforce minimums.
 //
 // Tools:    none (runs the consumer's coverage command; parses Cobertura)
-// Config:   .defined.json "coverage.dotnet" — command + minimums
+// Config:   .defined.json "coverage.dotnet" — command, aggregate minimums and
+//           optional per-file minimums. An absent `fileMinimums` defaults to
+//           `{ line: min(80, aggregate line) }`, so omitting it no longer
+//           disables the per-file check. Cobertura class records supply the
+//           per-file line and branch counts; a summary-only report carries no
+//           per-file data and is judged on the aggregate alone.
 // Fix:      none — coverage generation is verification, so repair skips and it
 //           runs once in the no-fix pass (#65)
 // No-fix:   runs the consumer's coverage command and validates the report. A
@@ -19,7 +24,7 @@
 
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 import {
     failed,
@@ -28,6 +33,7 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { formatPercent, runScopedCommand } from "../lib/coverage.mts";
+import { defaultFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
@@ -142,6 +148,209 @@ function extractAttribute(xml: string, name: string): string | undefined {
     const re = new RegExp(String.raw`${name}\s*=\s*["']([^"']*)["']`, "u");
     const match = re.exec(xml);
     return match?.[1];
+}
+
+/** One source file's line and branch counters, merged across its classes. */
+export interface CoberturaFileSummary {
+    /** Repo-style path exactly as the report writes it, normalised to `/`. */
+    readonly path: string;
+    /** Instrumented lines the report tracks for this file. */
+    readonly linesFound: number;
+    /** Instrumented lines actually executed. */
+    readonly linesHit: number;
+    /** Branch outcomes the report tracks for this file. */
+    readonly branchesFound: number;
+    /** Branch outcomes actually taken. */
+    readonly branchesHit: number;
+}
+
+/** A class element, its attributes and its body. */
+const CLASS_RE = /<class\b([^>]*)>([\s\S]*?)<\/class>/gu;
+
+/** A `<lines>` block; the last one in a class is the class-level union. */
+const LINES_BLOCK_RE = /<lines>([\s\S]*?)<\/lines>/gu;
+
+/** One `<line>` element and its attributes. */
+const LINE_TAG_RE = /<line\b([^>]*)\/?>/gu;
+
+/** The covered/total pair a Cobertura `condition-coverage` writes. */
+const CONDITION_PAIR_RE = /\((\d+)\s*\/\s*(\d+)\)/u;
+
+/** One line's merged coverage detail within a file. */
+interface FileLineDetail {
+    /** Any class covering the line marks it covered. */
+    covered: boolean;
+    /** Branch outcomes taken on the line. */
+    branchHit: number;
+    /** Branch outcomes recorded on the line. */
+    branchFound: number;
+}
+
+/**
+ * A report path with Windows separators and a `file://` scheme normalised away.
+ *
+ * @param raw The path as the report wrote it.
+ * @returns The path with `/` separators; empty when the report wrote none.
+ */
+function normaliseCoberturaPath(raw: string | undefined): string {
+    if (raw === undefined) {
+        return "";
+    }
+    const withoutScheme = raw.startsWith("file://")
+        ? raw.slice("file://".length)
+        : raw;
+    const forward = withoutScheme.replace(/\\/gu, "/");
+    return forward.startsWith("./") ? forward.slice(2) : forward;
+}
+
+/** A class's direct `<lines>` block: the union, after every method block. */
+function classLinesBlock(body: string): string {
+    const blocks = [...body.matchAll(LINES_BLOCK_RE)].map((match) => match[1]!);
+    return blocks.at(-1) ?? "";
+}
+
+/** The branch covered/total pair on a line, or zeros when it records none. */
+function conditionPairs(attrs: string): { hit: number; found: number } {
+    const text = extractAttribute(attrs, "condition-coverage");
+    if (text === undefined) {
+        return { hit: 0, found: 0 };
+    }
+    const match = CONDITION_PAIR_RE.exec(text);
+    if (match === null) {
+        return { hit: 0, found: 0 };
+    }
+    return { hit: Number(match[1]), found: Number(match[2]) };
+}
+
+/** One parsed class: its file and the class-level line detail. */
+interface ParsedClass {
+    /** Normalised filename. */
+    readonly file: string;
+    /** Line number → merged detail. */
+    readonly lines: Map<number, FileLineDetail>;
+}
+
+/** One `<line>` element's line number and detail, or null when malformed. */
+function parseLine(attrs: string): {
+    number: number;
+    detail: FileLineDetail;
+} | null {
+    const number = Number(extractAttribute(attrs, "number"));
+    if (!Number.isInteger(number)) {
+        return null;
+    }
+    const covered = Number(extractAttribute(attrs, "hits") ?? "0") > 0;
+    const condition = conditionPairs(attrs);
+    return {
+        number,
+        detail: {
+            covered,
+            branchHit: condition.hit,
+            branchFound: condition.found,
+        },
+    };
+}
+
+/** Merge one line's detail into a file: any cover or branch wins. */
+function mergeLine(
+    lines: Map<number, FileLineDetail>,
+    number: number,
+    detail: FileLineDetail,
+): void {
+    const existing = lines.get(number) ?? {
+        covered: false,
+        branchHit: 0,
+        branchFound: 0,
+    };
+    lines.set(number, {
+        covered: existing.covered || detail.covered,
+        branchHit: Math.max(existing.branchHit, detail.branchHit),
+        branchFound: Math.max(existing.branchFound, detail.branchFound),
+    });
+}
+
+/** One class element's file and line detail, or null when it names no file. */
+function parseClass({
+    attrs,
+    body,
+}: {
+    attrs: string;
+    body: string;
+}): ParsedClass | null {
+    const file = normaliseCoberturaPath(extractAttribute(attrs, "filename"));
+    if (file === "") {
+        return null;
+    }
+    const lines = new Map<number, FileLineDetail>();
+    for (const lineMatch of classLinesBlock(body).matchAll(LINE_TAG_RE)) {
+        const parsed = parseLine(lineMatch[1]!);
+        if (parsed !== null) {
+            mergeLine(lines, parsed.number, parsed.detail);
+        }
+    }
+    return { file, lines };
+}
+
+/** A file's counters from its merged line detail. */
+function summariseFile({
+    path,
+    lines,
+}: {
+    path: string;
+    lines: Map<number, FileLineDetail>;
+}): CoberturaFileSummary {
+    let linesHit = 0;
+    let branchesHit = 0;
+    let branchesFound = 0;
+    for (const line of lines.values()) {
+        if (line.covered) {
+            linesHit += 1;
+        }
+        branchesHit += line.branchHit;
+        branchesFound += line.branchFound;
+    }
+    return {
+        path,
+        linesFound: lines.size,
+        linesHit,
+        branchesFound,
+        branchesHit,
+    };
+}
+
+/**
+ * Parse the per-file coverage Cobertura's `<class>` records carry. Classes are
+ * merged by `filename`: a line any class covered counts as covered, and the
+ * class-level `<lines>` block (not the per-method duplicates) supplies the
+ * counts. Line and branch detail is merged rather than summed, so a file split
+ * across classes is judged once.
+ *
+ * @param input The report content.
+ * @param input.content Full Cobertura XML text.
+ * @returns One record per filename, in first-appearance order; empty for a
+ *   summary-only report.
+ */
+export function parseCoberturaFiles({
+    content,
+}: {
+    content: string;
+}): CoberturaFileSummary[] {
+    const byPath = new Map<string, Map<number, FileLineDetail>>();
+    for (const classMatch of content.matchAll(CLASS_RE)) {
+        const parsed = parseClass({
+            attrs: classMatch[1]!,
+            body: classMatch[2]!,
+        });
+        if (parsed === null) {
+            continue;
+        }
+        const lines = byPath.get(parsed.file) ?? new Map();
+        for (const [number, detail] of parsed.lines) {
+            mergeLine(lines, number, detail);
+        }
+        byPath.set(parsed.file, lines);
+    }
+    return [...byPath].map(([path, lines]) => summariseFile({ path, lines }));
 }
 
 /**
@@ -264,6 +473,152 @@ function effectiveMinimums(
     return configMinimums;
 }
 
+/** The most failing files one per-file notice names before counting the rest. */
+const MAX_FILE_FAILURES = 10;
+
+/** One file's failed metric, shaped for a step diagnostic. */
+interface PerFileFailure {
+    /** Repo-relative file the metric belongs to. */
+    readonly file: string;
+    /** The metric label: `line` or `branch`. */
+    readonly metric: "line" | "branch";
+    /** Counts the report recorded. */
+    readonly hit: number;
+    /** Instruments the report tracked. */
+    readonly found: number;
+    /** The configured minimum percentage. */
+    readonly minimum: number;
+    /** One line: metric, percentage, pair, floor and the work needed. */
+    readonly message: string;
+}
+
+/** Make a report path repo-relative so a diagnostic names the checkout file. */
+function reportPath({ path, root }: { path: string; root: string }): string {
+    const normalised = normaliseCoberturaPath(path);
+    return isAbsolute(normalised) ? relative(root, normalised) : normalised;
+}
+
+/** One metric comparison: the failure, or null when the file passes it. */
+function compareFileMetric({
+    file,
+    metric,
+    hit,
+    found,
+    minimum,
+}: {
+    file: string;
+    metric: "line" | "branch";
+    hit: number;
+    found: number;
+    minimum: number;
+}): PerFileFailure | null {
+    if (found === 0 || hit * 100 >= minimum * found) {
+        return null;
+    }
+    const needed = Math.ceil((minimum * found) / 100) - hit;
+    return {
+        file,
+        metric,
+        hit,
+        found,
+        minimum,
+        message: `${metric} ${formatPercent({ numerator: hit, denominator: found })}% (${hit}/${found}) < ${minimum}% minimum — ${needed} more ${metric} hit${needed === 1 ? "" : "s"} needed`,
+    };
+}
+
+/** Every per-file metric failure, capped so one report stays readable. */
+function checkPerFile({
+    files,
+    minimums,
+}: {
+    files: readonly CoberturaFileSummary[];
+    minimums: CoverageMinimums;
+}): {
+    /** False when any checked file sits below a per-file minimum. */
+    pass: boolean;
+    /** Count of files below the floor, before the diagnostic cap. */
+    failedFiles: number;
+    /** One per failed metric of the first files, in report order. */
+    failures: PerFileFailure[];
+} {
+    const perFile = files
+        .map((file) =>
+            [
+                minimums.line === undefined
+                    ? null
+                    : compareFileMetric({
+                          file: file.path,
+                          metric: "line",
+                          hit: file.linesHit,
+                          found: file.linesFound,
+                          minimum: minimums.line,
+                      }),
+                minimums.branch === undefined
+                    ? null
+                    : compareFileMetric({
+                          file: file.path,
+                          metric: "branch",
+                          hit: file.branchesHit,
+                          found: file.branchesFound,
+                          minimum: minimums.branch,
+                      }),
+            ].filter((failure): failure is PerFileFailure => failure !== null),
+        )
+        .filter((failures) => failures.length > 0);
+    return {
+        pass: perFile.length === 0,
+        failedFiles: perFile.length,
+        failures: perFile.slice(0, MAX_FILE_FAILURES).flat(),
+    };
+}
+
+/**
+ * The per-file floor's failure result, or null when every checked file passes.
+ * The floor is the declared `fileMinimums`, else the low
+ * `min(80, aggregate line)` default. Cobertura has no per-file function metric,
+ * so a declared per-file function floor fails loudly rather than passing
+ * unproven.
+ */
+function perFileFailure({
+    files,
+    coverage,
+    workingRoot,
+}: {
+    files: readonly CoberturaFileSummary[];
+    coverage: CoverageConfig;
+    workingRoot: string;
+}): StepResult | null {
+    const minimums: CoverageMinimums =
+        coverage.fileMinimums ??
+        defaultFileMinimums({ minimums: coverage.minimums });
+    if (minimums.function !== undefined) {
+        return failed({
+            notice: `dotnet-coverage: per-file function: report format has no per-file function coverage (minimum ${minimums.function}%)`,
+        });
+    }
+    const normalised = files.map((file) => ({
+        ...file,
+        path: reportPath({ path: file.path, root: workingRoot }),
+    }));
+    const { pass, failedFiles, failures } = checkPerFile({
+        files: normalised,
+        minimums,
+    });
+    return pass
+        ? null
+        : failed({
+              notice: `dotnet-coverage: per-file: ${failedFiles} ${failedFiles === 1 ? "file" : "files"} below the floor`,
+              errors: failures.map((failure) => ({
+                  kind: "finding" as const,
+                  file: failure.file,
+                  line: 0,
+                  column: 0,
+                  rule: `coverage/${failure.metric}`,
+                  message: failure.message,
+              })),
+          });
+}
+
 function findCoberturaFile({ repoRoot }: { repoRoot: string }): string | null {
     const candidates = [
         join(repoRoot, COBERTURA_NAME),
@@ -295,7 +650,9 @@ async function loadCoberturaSummary({
 }: {
     workingRoot: string;
     readFileFn: typeof readFile;
-}): Promise<StepResult | { summary: CoberturaSummary }> {
+}): Promise<
+    StepResult | { summary: CoberturaSummary; files: CoberturaFileSummary[] }
+> {
     const coberturaPath = findCoberturaFile({ repoRoot: workingRoot });
     if (coberturaPath === null) {
         return failed({
@@ -311,14 +668,15 @@ async function loadCoberturaSummary({
             notice: "dotnet-coverage: Cobertura XML contains no coverage data",
         });
     }
-    return { summary };
+    return { summary, files: parseCoberturaFiles({ content }) };
 }
 
 /**
  * Run the .NET coverage step (see the module header): the consumer's command
  * runs in fix mode only, writing the report into the repo; no-fix parses the
  * Cobertura report and enforces the configured minimums against the scratch
- * copy, so a read-only verify never writes.
+ * copy, so a read-only verify never writes. The aggregate is checked first,
+ * then the per-file floor over the class records.
  *
  * @param root0 the parameter object
  * @param root0.ctx invocation context (mode, repoRoot, scratch)
@@ -384,7 +742,10 @@ export async function runDotNetCoverageStep({
 /**
  * Validate the generated Cobertura report against the configured minimums:
  * a missing/empty report or a below-minimum metric is a failure, otherwise a
- * pass naming the achieved line coverage.
+ * pass naming the achieved line coverage. After the aggregate passes, the
+ * per-file floor (declared, or the low default) is checked over the class
+ * records; a summary-only report has no per-file data and is judged on the
+ * aggregate alone.
  */
 async function evaluateCobertura({
     workingRoot,
@@ -399,7 +760,7 @@ async function evaluateCobertura({
     if (!("summary" in loaded)) {
         return loaded;
     }
-    const { summary } = loaded;
+    const { summary, files } = loaded;
 
     const minimums = effectiveMinimums(coverageConfig.minimums);
     const { pass, failures } = checkMinimums({ summary, minimums });
@@ -408,6 +769,15 @@ async function evaluateCobertura({
         return failed({
             notice: `dotnet-coverage: ${failures.join("; ")}`,
         });
+    }
+
+    const perFile = perFileFailure({
+        files,
+        coverage: coverageConfig,
+        workingRoot,
+    });
+    if (perFile !== null) {
+        return perFile;
     }
 
     return passed({

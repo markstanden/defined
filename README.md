@@ -337,6 +337,8 @@ defined explain house/cognitive-complexity
 defined explain property-testing   # a house guide
 defined explain property-testing-typescript   # the TypeScript shape
 defined explain property-testing-conventions   # the shared PT1–PT17 rule set
+defined explain mutation-friendly   # mutation-friendly code and test rules
+defined explain legacyCodebase   # the staged-migration contract
 ```
 
 `explain` answers "what does this check mean?" from the house guidance **inside
@@ -348,8 +350,8 @@ rule such as `complexity` / `house/cognitive-complexity` / `regexp/*` /
 `jsdoc/*`, or a purity rule such as
 `defined/pure-module` / `defined/cqs-query`), or a **house guide**
 (`property-testing`, `property-testing-typescript`,
-`property-testing-conventions`), and prints one compact JSON
-object:
+`property-testing-conventions`, `mutation-friendly`, `legacyCodebase`), and
+prints one compact JSON object:
 
 ```json
 {
@@ -409,14 +411,18 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     `fileMinimums` applies the same shape per file: every instrumented file must
     meet it, except a file declared an effect adapter in `purity.effects.allow`.
-    An adapter's uncovered branches are the effect boundary a unit test cannot
-    reach, and the aggregate still counts the file, so the whole-report floor is
-    the backstop. A file whose report carries no branches is not held to a
-    branch floor. A path reported more than once — a test runner writes one
-    `SF:` record per test process, so a module imported by several tests or by a
-    spawned child lands as several records — is merged by union: a line, branch
-    or function any record covered counts as covered, and the file is judged
-    once.
+    Omitting `fileMinimums` does **not** disable the per-file check: it defaults
+    to `{ line: min(80, aggregate line) }`, so a repo at 18% aggregate gets an
+    18% file floor and a repo at 97% gets the house 80. An adapter's uncovered
+    branches are the effect boundary a unit test cannot reach, and the aggregate
+    still counts the file, so the whole-report floor is the backstop. A file
+    whose report carries no branches is not held to a branch floor. A path
+    reported more than once — a test runner writes one `SF:` record per test
+    process, so a module imported by several tests or by a spawned child lands
+    as several records — is merged by union: a line, branch or function any
+    record covered counts as covered, and the file is judged once. A .NET
+    summary-only Cobertura report carries no per-file data; its per-file floor
+    is unproven and only the aggregate is judged.
 
     Nothing is installed unless it is named in the top-level `seed` allowlist.
     A named artefact is **gate-owned**: `comply` keeps it at the gate's copy and
@@ -722,6 +728,29 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     }
     ```
 
+    Omitting `fileMinimums` sets a low line floor of `min(80, aggregate line)`
+    (80 for a 97% repo, 18 for an 18% repo, the house 80 when no aggregate is
+    declared). The low default is a staging guardrail, not the standard: the
+    dated migration below raises the per-file target to the aggregate while
+    existing files are grandfathered and new files meet the target immediately.
+    An explicit lower `fileMinimums` is a reviewed base-level exception, never a
+    branch decision; removing the key is not an opt-out.
+
+    ```jsonc
+    "legacyCodebase": {
+        "migrations": [
+            {
+                "rule": "coverage.fileMinimums.line",
+                "from": 80,
+                "to": 97,
+                "owner": "mark",
+                "ticket": "#123",
+                "due": "2026-12-31",
+            },
+        ],
+    }
+    ```
+
     A red run names the file, the metric and the work needed — the failing file
     is in the report, not the average (wrapped here; the gate prints one line):
 
@@ -920,6 +949,7 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/testing/property-testing-typescript.md`](standards/testing/property-testing-typescript.md) — the readable TypeScript/fast-check property shape: law, generator, seed channel, sampling test, canary and file layout
 - [`standards/testing/node-testing.md`](standards/testing/node-testing.md) — Node/TypeScript testing + module conventions (reviewer guidance)
 - [`standards/testing/test-review.md`](standards/testing/test-review.md) — test-hygiene rule ids, defects versus why-note rules, and the suppression grammar
+- [`standards/testing/mutation-friendly.md`](standards/testing/mutation-friendly.md) — mutation-friendly code and test rules, the five predictors, non-vacuity, and staged migrations
 - [`standards/node-eslint.md`](standards/node-eslint.md) — the house ESLint step: what it owns, how to override, the v1→v2 growth plan
 - [`standards/node-purity.md`](standards/node-purity.md) — the opt-in purity, effect-frontier and CQS step: rule and exception table, supported grammar and limits
 - [`standards/typecheck.md`](standards/typecheck.md) — the house typecheck step: compiler, seeded floor, door, no-cache rationale and ceilings

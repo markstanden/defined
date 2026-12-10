@@ -330,6 +330,27 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
  * of the run plan.
  */
 const GUIDE_ENTRIES: Record<string, TopicEntry> = {
+    "mutation-friendly": {
+        kind: "guide",
+        docRel: "testing/mutation-friendly.md",
+        notice: "mutation-friendly code and tests: the five predictors, code and test rules, non-vacuity, and the staged-migration contract",
+        owner: house("standards/testing/mutation-friendly.md"),
+    },
+    legacyCodebase: {
+        kind: "guide",
+        docRel: "testing/mutation-friendly.md",
+        notice: ".defined.json legacyCodebase: a dated migration raises a repo to a stricter standard; it never weakens a ratchet or exempts new code",
+        owner: (ctx) =>
+            ctx.config.legacyCodebase !== undefined
+                ? {
+                      side: "consumer",
+                      detail: ".defined.json legacyCodebase.migrations",
+                  }
+                : {
+                      side: "n/a",
+                      detail: "no staged migration declared",
+                  },
+    },
     "property-testing": {
         kind: "guide",
         docRel: "testing/property-testing.md",
@@ -474,8 +495,8 @@ function resolveTopic(
 function unknownTopic(raw: string): Error {
     return new Error(
         `unknown topic '${raw}' — known steps: ${STEP_IDS.join(", ")}; ` +
-            "house guides: property-testing, property-testing-typescript, " +
-            "property-testing-conventions; " +
+            "house guides: mutation-friendly, legacyCodebase, property-testing, " +
+            "property-testing-typescript, property-testing-conventions; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
             "(line-length, document-start, truthy, comments, …), eslint " +
             "complexity, house/cognitive-complexity, regexp/<rule>, " +
