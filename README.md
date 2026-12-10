@@ -443,6 +443,24 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                                                                                                                      |
     | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                                                                                                                         |
 
+    ### SonarQube and gate-owned files
+
+    A seeded artefact is not consumer source: it has no consumer tests, so
+    Sonar measures it as uncovered, and a finding in it cannot be fixed locally
+    because `comply` restores the gate's copy. A consumer that seeds
+    `eslintConfig` should therefore add `eslint.config.mjs` and its five rule
+    modules (`cognitive-complexity.mjs`, `no-boolean-flag.mjs`,
+    `duplicate-shapes.mjs`, `regex-density.mjs`, `ast-walk.mjs`) to
+    `sonar.coverage.exclusions` — coverage only, never `sonar.exclusions`.
+
+    Keeping them in issue analysis is deliberate: a Sonar issue in a
+    gate-owned file is a gate defect, and its appearance across the estate is
+    the signal that forces the fix at the source. Report it in `defined`; never
+    fork or edit the seeded file. If a consumer's quality gate is blocked and
+    the fix cannot land first, `sonar.exclusions` is a temporary exception —
+    cite the upstream ticket in a comment and remove the entry when the
+    release ships.
+
     Add optional `node` project checks to run the consumer's own
     ESLint/`tsc`/tests (and any other declared command) — the gate restores the
     package's dependencies first and resolves the consumer's local binaries, not
