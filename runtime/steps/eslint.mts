@@ -65,6 +65,7 @@ import {
 import {
     applyEslintMigrations,
     houseMigrations,
+    migrationNotices,
     migrationStatusSuffix,
     type LocatedFinding,
 } from "../lib/eslint-migration.mts";
@@ -985,14 +986,18 @@ function concludeEslint({
     ];
     const suffix = migrationStatusSuffix(outcome.statuses);
     const joined = suffix === "" ? "" : `; ${suffix}`;
+    const notices = migrationNotices(outcome.statuses);
+    const withNotices = notices.length > 0 ? { notices } : {};
     if (errors.length > 0) {
         return failed({
             notice: `eslint: ${errors.length} finding(s) (${label}${counts})${joined}`,
+            ...withNotices,
             errors,
         });
     }
     return passed({
         notice: `eslint: ${scopeSize} file(s) clean (${label}${counts})${joined}`,
+        ...withNotices,
     });
 }
 

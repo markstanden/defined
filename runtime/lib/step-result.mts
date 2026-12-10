@@ -8,6 +8,16 @@
 
 export type StepStatus = "pass" | "fail" | "skip" | "error" | "blocked";
 
+/** An advisory notice a step raises; the report lifts it to the top level. */
+export interface StepNotice {
+    /** What the notice is about; `migration` for staged debt. */
+    kind: "migration";
+    /** Single-line, single-phrase description. */
+    message: string;
+    /** Repo-relative file that owns the notice, when one does. */
+    file?: string;
+}
+
 /** The `DiagnosticKind` a step may emit. */
 export type DiagnosticKind = "finding" | "execution" | "blocked";
 
@@ -34,6 +44,8 @@ export interface StepResult {
     status: StepStatus;
     /** One-line summary for the report notice, when the step carries text. */
     notice?: string;
+    /** Advisory notices the report lifts to the top level (`--min` included). */
+    notices?: readonly StepNotice[];
     /** Per-rule diagnostics; present when the step has something to name. */
     errors?: StepDiagnostic[];
 }
@@ -43,9 +55,17 @@ export interface StepResult {
  *
  * @param root0 the parameter object
  * @param root0.notice optional one-line summary (see StepResult's contract)
+ * @param root0.notices optional advisory notices (see StepResult's contract)
  */
-export function passed({ notice }: { notice?: string } = {}): StepResult {
-    return { status: "pass", notice };
+export function passed({
+    notice,
+    notices,
+}: { notice?: string; notices?: readonly StepNotice[] } = {}): StepResult {
+    return {
+        status: "pass",
+        notice,
+        ...(notices === undefined ? {} : { notices }),
+    };
 }
 
 /**
@@ -53,18 +73,24 @@ export function passed({ notice }: { notice?: string } = {}): StepResult {
  *
  * @param root0 the parameter object
  * @param root0.notice optional one-line summary (see StepResult's contract)
+ * @param root0.notices optional advisory notices (see StepResult's contract)
  * @param root0.errors diagnostics; present with the step names rules/files
  */
 export function failed({
     notice,
+    notices,
     errors,
 }: {
     notice?: string;
+    notices?: readonly StepNotice[];
     errors?: StepDiagnostic[];
 } = {}): StepResult {
-    return errors
-        ? { status: "fail", notice, errors }
-        : { status: "fail", notice };
+    return {
+        status: "fail",
+        notice,
+        ...(notices === undefined ? {} : { notices }),
+        ...(errors === undefined ? {} : { errors }),
+    };
 }
 
 /** Skips are clean exits: the ecosystem is absent, nothing was wrong. */

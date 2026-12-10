@@ -1974,7 +1974,14 @@ test("a base flag is grandfathered by its migration", async () => {
     // Assert
     assert.equal(result.status, "pass");
     assert.match(result.notice ?? "", /1 base finding\(s\) grandfathered/u);
-    assert.match(result.notice ?? "", /1 in src\/a\.mts/u);
+    assert.deepEqual(result.notices, [
+        {
+            kind: "migration",
+            file: ".defined.json",
+            message:
+                "migration house/no-boolean-flag: 1 base finding(s) grandfathered in 1 file(s) — 1 in src/a.mts, due 2026-12-31",
+        },
+    ]);
 });
 
 test("an insertion above a legacy finding keeps it grandfathered", async () => {

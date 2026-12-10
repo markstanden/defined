@@ -10,7 +10,7 @@ import {
     applyEslintMigrations,
     findingKey,
     houseMigrations,
-    migrationStatusSuffix,
+    migrationNotices,
 } from "./eslint-migration.mts";
 
 function migration(rule = "house/no-boolean-flag"): LegacyMigration {
@@ -202,10 +202,6 @@ test("the status counts grandfathered findings per file", () => {
         { file: "src/a.mts", count: 3 },
         { file: "src/b.mts", count: 1 },
     ]);
-    assert.match(
-        migrationStatusSuffix(outcome.statuses),
-        /3 in src\/a\.mts, 1 in src\/b\.mts/u,
-    );
 });
 
 test("houseMigrations keeps only house rule toggles", () => {
@@ -373,5 +369,72 @@ test("two house migrations are judged independently", () => {
     assert.deepEqual(
         outcome.findings.map((entry) => entry.rule),
         [],
+    );
+});
+
+test("a migration with grandfathered findings emits a compact notice", () => {
+    // Arrange — three findings in one file, one in another.
+    const base = [
+        finding({ file: "src/a.mts", line: 1, text: "if (a) {" }),
+        finding({ file: "src/a.mts", line: 2, text: "if (b) {" }),
+        finding({ file: "src/a.mts", line: 3, text: "if (c) {" }),
+        finding({ file: "src/b.mts", line: 1, text: "if (d) {" }),
+    ];
+    const outcome = applyEslintMigrations({
+        findings: base,
+        baseFindings: base,
+        migrations: [migration()],
+        today: TODAY,
+    });
+
+    // Act
+    const notices = migrationNotices(outcome.statuses);
+
+    // Assert
+    assert.deepEqual(notices, [
+        {
+            kind: "migration",
+            file: ".defined.json",
+            message:
+                "migration house/no-boolean-flag: 4 base finding(s) grandfathered in 2 file(s) — 3 in src/a.mts, 1 in src/b.mts, due 2026-12-31",
+        },
+    ]);
+});
+
+test("a migration that grandfathers nothing emits no notice", () => {
+    // Arrange — the debt is cleared, so there is nothing to report.
+    const base = [finding()];
+    const outcome = applyEslintMigrations({
+        findings: [],
+        baseFindings: base,
+        migrations: [migration()],
+        today: TODAY,
+    });
+
+    // Act
+    const notices = migrationNotices(outcome.statuses);
+
+    // Assert
+    assert.deepEqual(notices, []);
+});
+
+test("whitespace inside the line is not collapsed", () => {
+    // Arrange — the documented ceiling: the key trims the ends only.
+    const base = [finding({ text: "if (a) {" })];
+    const working = [finding({ text: "if (a)  {" })];
+
+    // Act
+    const outcome = applyEslintMigrations({
+        findings: working,
+        baseFindings: base,
+        migrations: [migration()],
+        today: TODAY,
+    });
+
+    // Assert
+    assert.equal(outcome.statuses[0]?.grandfathered, 0);
+    assert.deepEqual(
+        outcome.findings.map((entry) => findingKey(entry)),
+        ["src/a.mts:house/no-boolean-flag:if (a)  {"],
     );
 });

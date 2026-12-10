@@ -249,8 +249,9 @@ migration grandfathers nothing. There is deliberately no rule-level off switch:
 the migration is the sanctioned path, and it cannot exempt new code. A repo-owned
 ESLint config governs itself and sees no migration.
 
-The report names the rule, the grandfathered count distributed per file and the
-deadline on every run. A base finding that is a false positive is a rule defect
+Every run emits a `migration` notice naming the rule, the grandfathered count
+distributed per file and the deadline, in the compact line as well as with
+`--full`. A base finding that is a false positive is a rule defect
 to fix before the pin bump, never a migration entry.
 
 ## The naming floor (2026-10-12)

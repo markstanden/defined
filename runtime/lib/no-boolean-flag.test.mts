@@ -1182,3 +1182,58 @@ test("a read from a nested class is unread", () => {
     // Assert
     assert.deepEqual(flags, []);
 });
+
+test("a property read in a sibling class stays silent", () => {
+    // Arrange — the storing class is not the reading class.
+    const storing = klass(
+        "Storing",
+        method(
+            "constructor",
+            "constructor",
+            [booleanParam("recursive")],
+            block(thisAssignment("recursive", ident("recursive"))),
+        ),
+    );
+    const reading = klass(
+        "Reading",
+        method(
+            "walk",
+            "method",
+            [],
+            block(ifStmt(thisMember("recursive"), block())),
+        ),
+    );
+
+    // Act
+    const flags = flagsIn(program(storing, reading));
+
+    // Assert
+    assert.deepEqual(flags, []);
+});
+
+test("a computed property read stays silent", () => {
+    // Arrange — `this["recursive"]` is not a static property read.
+    const constructor = method(
+        "constructor",
+        "constructor",
+        [booleanParam("recursive")],
+        block(thisAssignment("recursive", ident("recursive"))),
+    );
+    const walk = method(
+        "walk",
+        "method",
+        [],
+        block(
+            ifStmt(
+                { ...member(thisExpr(), literal("recursive")), computed: true },
+                block(),
+            ),
+        ),
+    );
+
+    // Act
+    const flags = flagsIn(program(klass("Walker", constructor, walk)));
+
+    // Assert
+    assert.deepEqual(flags, []);
+});

@@ -157,10 +157,13 @@ the plan and noise on every run after that:
   Present whenever there is at least one; omitted on success, in both modes.
 - **`notices`** — advisory, present only when found; it never affects `status`
   or the exit code. Each entry is
-  `{ "kind": "config" | "selection", "message", "file"? }`: `config` means a
+  `{ "kind": "config" | "selection" | "migration", "message", "file"? }`:
+  `config` means a
   `.defined.json` override weakens the house floor (an `eslint`/`dotnet`
   `disable` switch, a coverage line minimum below the house default of 80, or a
-  `scope.include` that narrows what the content checks judge), and `selection`
+  `scope.include` that narrows what the content checks judge), `migration`
+  means a `legacyCodebase` migration still grandfathers findings and names the
+  count per file and the deadline, and `selection`
   means a `scan --files` run narrowed the content checks, with the message
   naming the steps that still judge the whole repository. Opted-in artefact
   drift is not a notice — that stays a bootstrap failure. `scan` has no

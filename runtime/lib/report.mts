@@ -219,7 +219,11 @@ export function buildResult({
         results[step.id] = step.result.status;
         errors.push(...stepErrors(step));
     }
-    const notices = [...(setup?.drift ?? []), ...(extra ?? [])];
+    const notices = [
+        ...(setup?.drift ?? []),
+        ...steps.flatMap((step) => step.result.notices ?? []),
+        ...(extra ?? []),
+    ];
     return {
         status: errors.length > 0 ? "not_compliant" : "compliant",
         results,

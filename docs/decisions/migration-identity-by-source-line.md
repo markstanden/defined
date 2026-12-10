@@ -77,4 +77,6 @@ The personal-lake record is `decisions/migration-identity-by-source-line-not-pos
 - Is a pathological minified line worth capping the key length, given keys are
   held in memory and never committed?
 - Do per-key counts belong in the compact JSON line, or only in the notice and
-  `--full`? Today they are in the notice; the JSON carries the source line.
+  `--full`? **Answered 2026-12-10: the compact line.** A `migration` notice
+  carries the per-file distribution, so a green run still shows where the debt
+  sits; the step notice keeps the per-rule total and deadline.

@@ -20,6 +20,7 @@
 
 import type { LegacyMigration } from "./config.mts";
 import { isMigrationDue } from "./migrations.mts";
+import type { StepNotice } from "./step-result.mts";
 
 /** The code text and rule that identify one finding across base and working. */
 export interface LocatedFinding {
@@ -222,8 +223,33 @@ export function applyEslintMigrations({
 }
 
 /**
- * One line per migration for the step notice: the deadline, the count and the
- * files carrying it, so a reviewer sees the debt distributed, not a bare total.
+ * One advisory notice per migration still grandfathering findings: the debt per
+ * file, so the compact line names where it sits rather than a bare total. A
+ * migration with nothing grandfathered stays silent; a stale or past-due
+ * migration is a finding, not a notice.
+ *
+ * @param statuses The run's per-migration statuses.
+ * @returns The notices to lift into the report, empty when none is needed.
+ */
+export function migrationNotices(
+    statuses: readonly EslintMigrationStatus[],
+): StepNotice[] {
+    return statuses
+        .filter((status) => status.grandfathered > 0)
+        .map((status) => {
+            const files = status.files
+                .map((entry) => `${entry.count} in ${entry.file}`)
+                .join(", ");
+            return {
+                kind: "migration" as const,
+                file: ".defined.json",
+                message: `migration ${status.migration.rule}: ${status.grandfathered} base finding(s) grandfathered in ${status.files.length} file(s) — ${files}, due ${status.migration.due}`,
+            };
+        });
+}
+
+/**
+ * One line per migration for the step notice: the deadline and the count.
  *
  * @param statuses The run's per-migration statuses.
  * @returns A `; `-joined fragment, empty when no migration is declared.
@@ -233,11 +259,7 @@ export function migrationStatusSuffix(
 ): string {
     return statuses
         .map((status) => {
-            const files = status.files
-                .map((entry) => `${entry.count} in ${entry.file}`)
-                .join(", ");
-            const where = files === "" ? "" : ` (${files})`;
-            return `migration ${status.migration.rule}: ${status.grandfathered} base finding(s) grandfathered${where}, due ${status.migration.due}${
+            return `migration ${status.migration.rule}: ${status.grandfathered} base finding(s) grandfathered, due ${status.migration.due}${
                 status.pastDue ? " (past due: nothing is grandfathered)" : ""
             }`;
         })

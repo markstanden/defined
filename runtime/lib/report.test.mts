@@ -45,6 +45,31 @@ test("buildResult_cleanRun_isCompliantWithEveryCheckResult", () => {
     assert.deepEqual(result.errors, []);
 });
 
+test("buildResult_liftStepNotices_intoTheCompactLine", () => {
+    // Arrange — a step with advisory debt that is not a finding.
+    const notice = {
+        kind: "migration" as const,
+        file: ".defined.json",
+        message: "migration house/no-boolean-flag: 1 base finding(s)",
+    };
+
+    // Act
+    const result = buildResult({
+        setup: cleanSetup(),
+        steps: [
+            {
+                id: "eslint",
+                result: passed({ notice: "clean", notices: [notice] }),
+            },
+        ],
+    });
+
+    // Assert — advisory: it never changes the status, but the compact line carries it.
+    assert.equal(result.status, "compliant");
+    assert.deepEqual(result.notices, [notice]);
+    assert.match(renderResult({ result, presentation: "min" }), /"notices"/u);
+});
+
 test("buildResult_withoutAnAgentsOptIn_emitsNoAgentsError", () => {
     // Act
     const result = buildResult({
