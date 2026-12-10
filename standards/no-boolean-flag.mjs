@@ -21,6 +21,8 @@
 // (`const on = flag; if (on)`) is not followed; if that turns up for real,
 // upgrade to one binding walk shared with the condition reader.
 
+import { childNodes, isNode } from "./ast-walk.mjs";
+
 /** Function nodes that own parameters. */
 const FUNCTIONS = new Set([
     "FunctionDeclaration",
@@ -36,41 +38,6 @@ const CONDITION_TESTS = new Set([
     "DoWhileStatement",
     "ForStatement",
 ]);
-
-/** Node fields that are never AST children. */
-const SKIPPED_KEYS = new Set([
-    "parent",
-    "loc",
-    "range",
-    "start",
-    "end",
-    "tokens",
-    "comments",
-]);
-
-/** True for an AST node, false for a token, array, null or primitive. */
-function isNode(value) {
-    return (
-        value !== null &&
-        typeof value === "object" &&
-        typeof value.type === "string"
-    );
-}
-
-/** The node children carried by one field, whether the field is a list or not. */
-function nodesOf(value) {
-    if (Array.isArray(value)) {
-        return value.filter(isNode);
-    }
-    return isNode(value) ? [value] : [];
-}
-
-/** Every AST child of a node, metadata fields excluded. */
-function childNodes(node) {
-    return Object.keys(node)
-        .filter((key) => !SKIPPED_KEYS.has(key))
-        .flatMap((key) => nodesOf(node[key]));
-}
 
 /** True when the identifier carries a `boolean` type annotation. */
 function isBooleanType(node) {

@@ -1094,6 +1094,7 @@ const HOUSE_RULE_MODULES = [
     "no-boolean-flag.mjs",
     "duplicate-shapes.mjs",
     "regex-density.mjs",
+    "ast-walk.mjs",
 ];
 
 /** The combined content hash of the in-house rule modules. */

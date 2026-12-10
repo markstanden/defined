@@ -21,6 +21,8 @@
 // runtime expression, not source a reader can see at the call site, and is
 // left to review.
 
+import { SKIPPED_KEYS, isNode, nodesOf } from "./ast-walk.mjs";
+
 /** Alternation, optional-quantifier and character-class point values. */
 const POINT = 1;
 
@@ -89,34 +91,6 @@ function isOptionalQuantifier(pattern, index) {
 
 /** The default budget: one alternation pair, one optional and a class or two. */
 export const DEFAULT_REGEX_DENSITY_MAX = 6;
-
-/** Node fields that are never AST children. */
-const SKIPPED_KEYS = new Set([
-    "parent",
-    "loc",
-    "range",
-    "start",
-    "end",
-    "tokens",
-    "comments",
-]);
-
-/** True for an AST node, false for a token, array, null or primitive. */
-function isNode(value) {
-    return (
-        value !== null &&
-        typeof value === "object" &&
-        typeof value.type === "string"
-    );
-}
-
-/** The node children carried by one field, whether the field is a list or not. */
-function nodesOf(value) {
-    if (Array.isArray(value)) {
-        return value.filter(isNode);
-    }
-    return isNode(value) ? [value] : [];
-}
 
 /** Visit a node and every child, skipping metadata fields. */
 function visit(node, onNode, parent = null) {

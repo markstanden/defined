@@ -281,6 +281,7 @@ test("the eslintConfig token installs the config and its rule modules, and drift
                 ["no-boolean-flag.mjs", "present"],
                 ["duplicate-shapes.mjs", "present"],
                 ["regex-density.mjs", "present"],
+                ["ast-walk.mjs", "present"],
             ],
             "one token owns every file",
         );
@@ -300,6 +301,7 @@ test("the eslintConfig token installs the config and its rule modules, and drift
                 ["no-boolean-flag.mjs", "present"],
                 ["duplicate-shapes.mjs", "present"],
                 ["regex-density.mjs", "present"],
+                ["ast-walk.mjs", "present"],
             ],
             "each installed file is judged on its own content",
         );
@@ -358,6 +360,7 @@ test("a repo seeded before the rule module existed gains it on the next run", as
             "no-boolean-flag.mjs",
             "duplicate-shapes.mjs",
             "regex-density.mjs",
+            "ast-walk.mjs",
         ]) {
             assert.equal(
                 await readFile(join(repo, name), "utf8"),
@@ -639,7 +642,7 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
             (token) => token !== "agentsBlock",
         ).flatMap((token) =>
             token === "eslintConfig"
-                ? ["absent", "absent", "absent", "absent", "absent"]
+                ? ["absent", "absent", "absent", "absent", "absent", "absent"]
                 : ["absent"],
         );
         assert.deepEqual(

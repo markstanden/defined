@@ -24,6 +24,8 @@
 // `a && b` and `b && a` are different keys, and a computed alias is not
 // followed. A false positive is a rule defect to fix, never a migration.
 
+import { SKIPPED_KEYS, isNode, nodesOf } from "./ast-walk.mjs";
+
 /** Nodes whose `test` is a decision a file can repeat. */
 const CONDITION_NODES = new Set([
     "IfStatement",
@@ -32,34 +34,6 @@ const CONDITION_NODES = new Set([
     "DoWhileStatement",
     "ForStatement",
 ]);
-
-/** Node fields that are never AST children. */
-const SKIPPED_KEYS = new Set([
-    "parent",
-    "loc",
-    "range",
-    "start",
-    "end",
-    "tokens",
-    "comments",
-]);
-
-/** True for an AST node, false for a token, array, null or primitive. */
-function isNode(value) {
-    return (
-        value !== null &&
-        typeof value === "object" &&
-        typeof value.type === "string"
-    );
-}
-
-/** The node children carried by one field, whether the field is a list or not. */
-function nodesOf(value) {
-    if (Array.isArray(value)) {
-        return value.filter(isNode);
-    }
-    return isNode(value) ? [value] : [];
-}
 
 /** Visit every node under `root` in field order. */
 function walk(root, visit) {

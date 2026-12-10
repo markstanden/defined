@@ -63,6 +63,7 @@ const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile[]> = {
         { source: "no-boolean-flag.mjs", target: "no-boolean-flag.mjs" },
         { source: "duplicate-shapes.mjs", target: "duplicate-shapes.mjs" },
         { source: "regex-density.mjs", target: "regex-density.mjs" },
+        { source: "ast-walk.mjs", target: "ast-walk.mjs" },
     ],
     dotnetProps: [
         {

@@ -13,8 +13,9 @@ repo.
   `verify` reports a hand-edit as drift, and a pin bump refreshes it. The token
   installs the config and every in-house rule module it imports
   (`cognitive-complexity.mjs`, `no-boolean-flag.mjs`,
-  `duplicate-shapes.mjs`, `regex-density.mjs`), and each file is drift-judged
-  on its own content. Your own `eslint .` then runs the same file the gate does —
+  `duplicate-shapes.mjs`, `regex-density.mjs`, `ast-walk.mjs`), and each file
+  is drift-judged on its own content. Your own `eslint .` then runs the same
+  file the gate does —
   through your restored ESLint and plugins, so the gate's verdict is your
   toolchain's verdict. That needs the config's external imports in your
   `package.json`; the gate installs files, never a dependency.
