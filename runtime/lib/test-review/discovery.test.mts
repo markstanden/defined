@@ -226,6 +226,22 @@ test("reviewDiscovery applies a package directory to a relative selector", () =>
     assert.deepEqual(report.findings, []);
 });
 
+test("reviewDiscovery reports an unread suite script as unproven", () => {
+    // Arrange — the command names a script the detector was not given.
+    const input = {
+        trackedFiles: ["unit/a.test.ts"],
+        commands: [suite("quality/tests.sh")],
+        fileContents: sources(),
+    };
+
+    // Act
+    const report = reviewDiscovery(input);
+
+    // Assert
+    assert.deepEqual(report.findings, []);
+    assert.match(report.unproven ?? "", /was not read/u);
+});
+
 test("reviewDiscovery reports a shell-expanded selector as unproven", () => {
     // Arrange — the glob is assembled by the shell, so it cannot be read.
     const input = {

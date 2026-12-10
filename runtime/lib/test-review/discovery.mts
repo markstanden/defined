@@ -192,8 +192,14 @@ function scriptSelectors({
     const selectors: Selector[] = [];
     for (const token of commandTokens(command.command)) {
         const path = rootedSelector(token, command.dir);
+        if (isTestSelector(token)) {
+            continue;
+        }
         const script = scripts.get(path);
-        if (script === undefined || isTestSelector(token)) {
+        if (script === undefined) {
+            if (SCRIPT_FILE_RE.test(token) && !SHELL_EXPANSION_RE.test(token)) {
+                return `suite script "${path}" was not read; test discovery is unproven`;
+            }
             continue;
         }
         for (const [index, line] of withoutShellComments(script)
