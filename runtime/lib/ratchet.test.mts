@@ -1,0 +1,1163 @@
+// Tests for lib/ratchet.mts: the strictest-merge of base and working config.
+// Run: node --test runtime/lib/ratchet.test.mts
+//
+// The ratchet is what stops a branch weakening the gate: tightening applies
+// immediately, a weakening is ignored until it is on the base. These tests pin
+// the Phase 0.5 effective-config table, setting by setting.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type {
+    CoverageConfig,
+    DefinedConfig,
+    EslintConfig,
+    LegacyMigration,
+    PurityEffect,
+} from "./config.mts";
+import { defaultFileMinimums, ratchetConfig } from "./ratchet.mts";
+
+function config(overrides: Partial<DefinedConfig> = {}): DefinedConfig {
+    return { version: "", ...overrides };
+}
+
+function nodeCoverage(entry: Partial<CoverageConfig> = {}): CoverageConfig {
+    return { command: "node --test", ...entry };
+}
+
+/** A repo whose only coverage entry is the node one. */
+function coverageRepo(entry: Partial<CoverageConfig>): DefinedConfig {
+    return config({ coverage: { node: nodeCoverage(entry) } });
+}
+
+function prague(overrides: Partial<EslintConfig> = {}): EslintConfig {
+    return { ...overrides };
+}
+
+function migration(overrides: Partial<LegacyMigration> = {}): LegacyMigration {
+    return {
+        rule: "coverage.fileMinimums.line",
+        from: 80,
+        to: 95,
+        owner: "mark",
+        ticket: "#123",
+        due: "2026-12-31",
+        ...overrides,
+    };
+}
+
+test("ratchetConfig keeps the base coverage minimum when the branch lowers it", () => {
+    // Arrange
+    const base = coverageRepo({
+        minimums: { line: 90 },
+        fileMinimums: { line: 90 },
+    });
+    const working = coverageRepo({
+        minimums: { line: 60 },
+        fileMinimums: { line: 60 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.minimums, { line: 90 });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 90 });
+});
+
+test("ratchetConfig applies a coverage tightening from the branch", () => {
+    // Arrange
+    const base = coverageRepo({
+        minimums: { line: 90 },
+        fileMinimums: { line: 90 },
+    });
+    const working = coverageRepo({
+        minimums: { line: 95 },
+        fileMinimums: { line: 95 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.minimums, { line: 95 });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 95 });
+});
+
+test("ratchetConfig treats an absent minimum as the house line floor", () => {
+    // Arrange
+    const base = coverageRepo({});
+    const working = coverageRepo({ minimums: { line: 60 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.minimums, { line: 80 });
+});
+
+test("ratchetConfig takes the stricter metric from each side", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 60, branch: 95 } });
+    const working = coverageRepo({ minimums: { line: 90, branch: 50 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.minimums, {
+        line: 90,
+        branch: 95,
+    });
+});
+
+test("ratchetConfig keeps a coverage entry the branch removes", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 90 } });
+    const working = config({});
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.minimums, { line: 90 });
+});
+
+test("ratchetConfig adds a coverage entry the branch introduces", () => {
+    // Arrange
+    const base = config({});
+    const working = config({
+        coverage: {
+            dotnet: { command: "dotnet test", minimums: { line: 70 } },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.minimums, { line: 70 });
+});
+
+test("ratchetConfig keeps the base coverage command when the branch changes it", () => {
+    // Arrange
+    const base = coverageRepo({ command: "coverage-full" });
+    const working = coverageRepo({ command: "coverage-subset" });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.coverage?.node?.command, "coverage-full");
+});
+
+test("ratchetConfig keeps the base satisfies wiring when the branch changes it", () => {
+    // Arrange
+    const base = coverageRepo({
+        satisfies: { package: "", check: "tests" },
+    });
+    const working = coverageRepo({
+        satisfies: { package: "", check: "other" },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.satisfies, {
+        package: "",
+        check: "tests",
+    });
+});
+
+test("ratchetConfig defaults fileMinimums to the house line floor below the aggregate", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 97 } });
+    const working = coverageRepo({ minimums: { line: 97 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 80 });
+});
+
+test("ratchetConfig caps the file floor at a low aggregate line", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 18 } });
+    const working = coverageRepo({ minimums: { line: 18 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 18 });
+});
+
+test("ratchetConfig ignores a file floor lower than the default", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 97 } });
+    const working = coverageRepo({
+        minimums: { line: 97 },
+        fileMinimums: { line: 50 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 80 });
+});
+
+test("ratchetConfig applies a file floor higher than the default", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 90 } });
+    const working = coverageRepo({
+        minimums: { line: 90 },
+        fileMinimums: { line: 95 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 95 });
+});
+
+test("ratchetConfig keeps a file floor the branch removes", () => {
+    // Arrange
+    const base = coverageRepo({
+        minimums: { line: 90 },
+        fileMinimums: { line: 90, branch: 85 },
+    });
+    const working = coverageRepo({ minimums: { line: 90 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
+        line: 90,
+        branch: 85,
+    });
+});
+
+test("ratchetConfig adds a file metric the branch declares", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 90 } });
+    const working = coverageRepo({
+        minimums: { line: 90 },
+        fileMinimums: { branch: 70 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
+        line: 80,
+        branch: 70,
+    });
+});
+
+test("ratchetConfig sums maximums per declared aggregate metric", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 90 } });
+    const working = coverageRepo({ minimums: { line: 90 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.minimums, { line: 90 });
+});
+
+test("ratchetConfig ignores a raised complexity ceiling", () => {
+    // Arrange
+    const base = config({ eslint: prague({ complexityMax: 10 }) });
+    const working = config({ eslint: prague({ complexityMax: 20 }) });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.eslint?.complexityMax, 10);
+});
+
+test("ratchetConfig applies a lowered complexity ceiling", () => {
+    // Arrange
+    const base = config({ eslint: prague({ complexityMax: 10 }) });
+    const working = config({ eslint: prague({ complexityMax: 8 }) });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.eslint?.complexityMax, 8);
+});
+
+test("ratchetConfig treats an absent complexity ceiling as the house maximum", () => {
+    // Arrange
+    const base = config({ eslint: prague({ requireJsdoc: true }) });
+    const working = config({ eslint: prague({ complexityMax: 20 }) });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.eslint?.complexityMax, 10);
+});
+
+test("ratchetConfig keeps a complexity rule one side drops", () => {
+    // Arrange
+    const base = config({ eslint: prague({ complexityMax: 10 }) });
+    const working = config({
+        eslint: prague({ complexityMax: false }),
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.eslint?.complexityMax, 10);
+});
+
+test("ratchetConfig drops a complexity rule only when both sides drop it", () => {
+    // Arrange
+    const base = config({ eslint: prague({ complexityMax: false }) });
+    const working = config({
+        eslint: prague({ complexityMax: false }),
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.eslint?.complexityMax, false);
+});
+
+test("ratchetConfig ignores a raised cognitive ceiling", () => {
+    // Arrange
+    const base = config({
+        eslint: prague({ cognitiveComplexityMax: 10 }),
+    });
+    const working = config({
+        eslint: prague({ cognitiveComplexityMax: 25 }),
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.eslint?.cognitiveComplexityMax, 10);
+});
+
+for (const key of ["requireJsdoc", "recommended"] as const) {
+    test(`ratchetConfig keeps eslint.${key} on when the branch drops it alone`, () => {
+        // Arrange
+        const base = config({ eslint: prague({}) });
+        const working = config({ eslint: prague({ [key]: false }) });
+
+        // Act
+        const effective = ratchetConfig({ base, working });
+
+        // Assert
+        assert.equal(effective.eslint?.[key], undefined);
+    });
+
+    test(`ratchetConfig drops eslint.${key} only when both sides drop it`, () => {
+        // Arrange
+        const base = config({ eslint: prague({ [key]: false }) });
+        const working = config({ eslint: prague({ [key]: false }) });
+
+        // Act
+        const effective = ratchetConfig({ base, working });
+
+        // Assert
+        assert.equal(effective.eslint?.[key], false);
+    });
+}
+
+for (const section of ["eslint", "dotnet", "typecheck"] as const) {
+    test(`ratchetConfig ignores a branch that disables ${section}`, () => {
+        // Arrange
+        const base = config({});
+        const working = config({ [section]: { disable: true } });
+
+        // Act
+        const effective = ratchetConfig({ base, working });
+
+        // Assert
+        assert.equal(effective[section]?.disable, undefined);
+    });
+
+    test(`ratchetConfig keeps ${section} disabled only when both sides disable it`, () => {
+        // Arrange
+        const base = config({ [section]: { disable: true } });
+        const working = config({ [section]: { disable: true } });
+
+        // Act
+        const effective = ratchetConfig({ base, working });
+
+        // Assert
+        assert.equal(effective[section]?.disable, true);
+    });
+
+    test(`ratchetConfig re-enables ${section} when the branch removes its disable`, () => {
+        // Arrange
+        const base = config({ [section]: { disable: true } });
+        const working = config({});
+
+        // Act
+        const effective = ratchetConfig({ base, working });
+
+        // Assert
+        assert.equal(effective[section]?.disable, undefined);
+    });
+}
+
+test("ratchetConfig unions the content scope", () => {
+    // Arrange
+    const base = config({ scope: { include: ["src/**"] } });
+    const working = config({ scope: { include: ["tests/**"] } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.scope?.include, ["src/**", "tests/**"]);
+});
+
+test("ratchetConfig treats an absent content scope as the whole repository", () => {
+    // Arrange
+    const base = config({});
+    const working = config({ scope: { include: ["src/**"] } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.scope, undefined);
+});
+
+test("ratchetConfig unions pure modules", () => {
+    // Arrange
+    const base = config({ purity: { pureModules: ["src/a.ts"] } });
+    const working = config({ purity: { pureModules: ["src/b.ts"] } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.pureModules, ["src/a.ts", "src/b.ts"]);
+});
+
+test("ratchetConfig unions purity boundaries without duplicates", () => {
+    // Arrange
+    const rule = { from: ["lib/**"], deny: ["runtime/**"] };
+    const base = config({ purity: { boundaries: [rule] } });
+    const working = config({
+        purity: {
+            boundaries: [rule, { from: ["ui/**"], deny: ["db/**"] }],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.boundaries, [
+        rule,
+        { from: ["ui/**"], deny: ["db/**"] },
+    ]);
+});
+
+test("ratchetConfig unions purity command declarations", () => {
+    // Arrange
+    const base = config({
+        purity: { commands: [{ file: "src/a.ts", name: "run" }] },
+    });
+    const working = config({
+        purity: {
+            commands: [
+                { file: "src/a.ts", name: "run" },
+                { file: "src/b.ts", name: "stop" },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.commands, [
+        { file: "src/a.ts", name: "run" },
+        { file: "src/b.ts", name: "stop" },
+    ]);
+});
+
+test("ratchetConfig unions purity query declarations", () => {
+    // Arrange
+    const base = config({
+        purity: { queries: [{ file: "src/a.ts", name: "lookup" }] },
+    });
+    const working = config({
+        purity: { queries: [{ file: "src/b.ts", name: "find" }] },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.queries, [
+        { file: "src/a.ts", name: "lookup" },
+        { file: "src/b.ts", name: "find" },
+    ]);
+});
+
+test("ratchetConfig unions the effect frontier scope", () => {
+    // Arrange
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.effects?.scope, ["src/**", "lib/**"]);
+});
+
+test("ratchetConfig ignores a new effect exemption from the branch", () => {
+    // Arrange
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: {
+                    "src/env.ts": ["env"],
+                    "src/extra.ts": ["fs"],
+                },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), [
+        "src/env.ts",
+    ]);
+});
+
+test("ratchetConfig applies an effect exemption the branch removes", () => {
+    // Arrange
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: {
+                    "src/env.ts": ["env"],
+                    "src/store.ts": ["fs"],
+                },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), [
+        "src/env.ts",
+    ]);
+});
+
+test("ratchetConfig applies a narrowed effect capability", () => {
+    // Arrange
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env", "fs"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    const allowed = effective.purity?.effects?.allow["src/env.ts"];
+    assert.deepEqual(allowed, ["env"] satisfies PurityEffect[]);
+});
+
+test("ratchetConfig takes a new effect frontier when the base declares none", () => {
+    // Arrange
+    const base = config({});
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.effects?.scope, ["src/**"]);
+});
+
+test("ratchetConfig unions node checks and keeps the base definition", () => {
+    // Arrange
+    const base = config({
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    checks: [{ name: "lint", command: "eslint ." }],
+                },
+            ],
+        },
+    });
+    const working = config({
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    checks: [
+                        { name: "lint", command: "eslint src" },
+                        { name: "tests", command: "node --test" },
+                    ],
+                },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.node?.packages[0]?.checks, [
+        { name: "lint", command: "eslint ." },
+        { name: "tests", command: "node --test" },
+    ]);
+});
+
+test("ratchetConfig keeps a node check the branch removes", () => {
+    // Arrange
+    const base = config({
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    checks: [
+                        { name: "lint", command: "eslint ." },
+                        { name: "tests", command: "node --test" },
+                    ],
+                },
+            ],
+        },
+    });
+    const working = config({
+        node: {
+            packages: [
+                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(
+        effective.node?.packages[0]?.checks.map((check) => check.name),
+        ["lint", "tests"],
+    );
+});
+
+test("ratchetConfig keeps a node package the branch removes", () => {
+    // Arrange
+    const base = config({
+        node: {
+            packages: [
+                {
+                    dir: "web",
+                    checks: [{ name: "tests", command: "npm test" }],
+                },
+            ],
+        },
+    });
+    const working = config({});
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(
+        effective.node?.packages.map((pkg) => pkg.dir),
+        ["web"],
+    );
+});
+
+test("ratchetConfig adds a node package the branch introduces", () => {
+    // Arrange
+    const base = config({});
+    const working = config({
+        node: {
+            packages: [
+                {
+                    dir: "web",
+                    checks: [{ name: "tests", command: "npm test" }],
+                },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(
+        effective.node?.packages.map((pkg) => pkg.dir),
+        ["web"],
+    );
+});
+
+test("ratchetConfig keeps a seeded artefact the branch drops", () => {
+    // Arrange
+    const base = config({ seed: ["editorconfig", "workflow"] });
+    const working = config({ seed: ["editorconfig"] });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.seed, ["editorconfig", "workflow"]);
+});
+
+test("ratchetConfig adds a seeded artefact the branch opts into", () => {
+    // Arrange
+    const base = config({ seed: ["editorconfig"] });
+    const working = config({ seed: ["editorconfig", "workflow"] });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.seed, ["editorconfig", "workflow"]);
+});
+
+test("ratchetConfig keeps a base migration the branch removes", () => {
+    // Arrange
+    const base = config({
+        coverage: {
+            node: nodeCoverage({ minimums: { line: 80 } }),
+        },
+        legacyCodebase: { migrations: [migration()] },
+    });
+    const working = config({
+        coverage: {
+            node: nodeCoverage({ minimums: { line: 80 } }),
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.legacyCodebase?.migrations, [migration()]);
+});
+
+test("ratchetConfig applies a branch migration that tightens an existing target", () => {
+    // Arrange
+    const base = config({
+        coverage: {
+            node: nodeCoverage({ minimums: { line: 80 } }),
+        },
+        legacyCodebase: {
+            migrations: [migration({ to: 90 })],
+        },
+    });
+    const working = config({
+        coverage: {
+            node: nodeCoverage({ minimums: { line: 80 } }),
+        },
+        legacyCodebase: {
+            migrations: [migration({ to: 97 })],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.legacyCodebase?.migrations[0]?.to, 97);
+});
+
+test("ratchetConfig ignores a branch migration that loosens an existing target", () => {
+    // Arrange
+    const base = config({
+        coverage: {
+            node: nodeCoverage({ minimums: { line: 80 } }),
+        },
+        legacyCodebase: {
+            migrations: [migration({ to: 97 })],
+        },
+    });
+    const working = config({
+        coverage: {
+            node: nodeCoverage({ minimums: { line: 80 } }),
+        },
+        legacyCodebase: {
+            migrations: [migration({ to: 90 })],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.legacyCodebase?.migrations[0]?.to, 97);
+});
+
+test("ratchetConfig adds a branch migration for a new rule", () => {
+    // Arrange
+    const base = config({});
+    const working = config({
+        legacyCodebase: {
+            migrations: [
+                migration({
+                    rule: "house/no-boolean-flag",
+                    from: "off",
+                    to: "on",
+                }),
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(
+        effective.legacyCodebase?.migrations.map((entry) => entry.rule),
+        ["house/no-boolean-flag"],
+    );
+});
+
+test("ratchetConfig refuses a coverage migration on a base with no coverage entry", () => {
+    // Arrange
+    const base = config({});
+    const working = config({
+        legacyCodebase: { migrations: [migration()] },
+    });
+
+    // Act & Assert
+    assert.throws(
+        () => ratchetConfig({ base, working }),
+        /migration.*coverage/u,
+    );
+});
+
+test("ratchetConfig keeps the working settings when there is no base", () => {
+    // Arrange
+    const working = coverageRepo({
+        minimums: { line: 90 },
+        fileMinimums: { line: 90 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.minimums, { line: 90 });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 90 });
+});
+
+test("defaultFileMinimums caps the house floor at the aggregate line", () => {
+    // Act
+    const floor = defaultFileMinimums({ minimums: { line: 97 } });
+
+    // Assert
+    assert.deepEqual(floor, { line: 80 });
+});
+
+test("defaultFileMinimums caps a low aggregate line", () => {
+    // Act
+    const floor = defaultFileMinimums({ minimums: { line: 18 } });
+
+    // Assert
+    assert.deepEqual(floor, { line: 18 });
+});
+
+test("defaultFileMinimums uses the house floor with no declared aggregate", () => {
+    // Act
+    const floor = defaultFileMinimums({});
+
+    // Assert
+    assert.deepEqual(floor, { line: 80 });
+});
+
+test("ratchetConfig unions declared tofu module directories", () => {
+    // Arrange
+    const base = config({ tofu: { dirs: ["infra/a"] } });
+    const working = config({ tofu: { dirs: ["infra/b"] } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.tofu?.dirs, ["infra/a", "infra/b"]);
+});
+
+test("ratchetConfig treats an absent tofu layout as auto-discovery", () => {
+    // Arrange
+    const base = config({});
+    const working = config({ tofu: { dirs: ["infra/a"] } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.tofu, undefined);
+});
+
+test("ratchetConfig drops an empty tofu layout", () => {
+    // Arrange
+    const base = config({ tofu: {} });
+    const working = config({ tofu: {} });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.tofu, undefined);
+});
+
+test("ratchetConfig appends a node package the branch introduces", () => {
+    // Arrange
+    const base = config({
+        node: {
+            packages: [
+                {
+                    dir: "api",
+                    checks: [{ name: "tests", command: "npm test" }],
+                },
+            ],
+        },
+    });
+    const working = config({
+        node: {
+            packages: [
+                {
+                    dir: "api",
+                    checks: [{ name: "tests", command: "npm test" }],
+                },
+                {
+                    dir: "web",
+                    checks: [{ name: "tests", command: "npm test" }],
+                },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(
+        effective.node?.packages.map((pkg) => pkg.dir),
+        ["api", "web"],
+    );
+});
+
+test("ratchetConfig applies a branch migration that tightens a complexity ceiling", () => {
+    // Arrange
+    const base = config({
+        eslint: prague({ complexityMax: 10 }),
+        legacyCodebase: {
+            migrations: [
+                {
+                    rule: "eslint.complexityMax",
+                    from: 10,
+                    to: 8,
+                    owner: "mark",
+                    ticket: "#123",
+                    due: "2026-12-31",
+                },
+            ],
+        },
+    });
+    const working = config({
+        eslint: prague({ complexityMax: 10 }),
+        legacyCodebase: {
+            migrations: [
+                {
+                    rule: "eslint.complexityMax",
+                    from: 10,
+                    to: 6,
+                    owner: "mark",
+                    ticket: "#123",
+                    due: "2026-12-31",
+                },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.legacyCodebase?.migrations[0]?.to, 6);
+});
+
+test("ratchetConfig ignores a branch migration that loosens a complexity ceiling", () => {
+    // Arrange
+    const base = config({
+        eslint: prague({ complexityMax: 10 }),
+        legacyCodebase: {
+            migrations: [
+                {
+                    rule: "eslint.complexityMax",
+                    from: 10,
+                    to: 6,
+                    owner: "mark",
+                    ticket: "#123",
+                    due: "2026-12-31",
+                },
+            ],
+        },
+    });
+    const working = config({
+        eslint: prague({ complexityMax: 10 }),
+        legacyCodebase: {
+            migrations: [
+                {
+                    rule: "eslint.complexityMax",
+                    from: 10,
+                    to: 9,
+                    owner: "mark",
+                    ticket: "#123",
+                    due: "2026-12-31",
+                },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.legacyCodebase?.migrations[0]?.to, 6);
+});
+
+test("ratchetConfig keeps the base migration purpose", () => {
+    // Arrange
+    const base = config({
+        coverage: {
+            node: nodeCoverage({ minimums: { line: 80 } }),
+        },
+        legacyCodebase: {
+            purpose: "staged coverage raise",
+            migrations: [migration()],
+        },
+    });
+    const working = config({
+        coverage: {
+            node: nodeCoverage({ minimums: { line: 80 } }),
+        },
+        legacyCodebase: {
+            purpose: "branch rewrite",
+            migrations: [migration()],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.legacyCodebase?.purpose, "staged coverage raise");
+});
+
+test("ratchetConfig drops an empty migration set", () => {
+    // Arrange
+    const base = config({ legacyCodebase: { migrations: [] } });
+    const working = config({ legacyCodebase: { migrations: [] } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.legacyCodebase, undefined);
+});
+
+test("ratchetConfig fills the house floors into an entry the branch introduces", () => {
+    // Arrange
+    const base = config({});
+    const working = config({
+        coverage: { dotnet: { command: "dotnet test" } },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.minimums, { line: 80 });
+    assert.deepEqual(effective.coverage?.dotnet?.fileMinimums, { line: 80 });
+});
+
+test("ratchetConfig fills the house floors into a lone base entry", () => {
+    // Arrange
+    const base = coverageRepo({});
+    const working = config({});
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.minimums, { line: 80 });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 80 });
+});

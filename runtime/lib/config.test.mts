@@ -1607,3 +1607,200 @@ test("loadConfig dedupes repeated scope.include selectors", async () => {
     // Assert
     assert.deepEqual(config.scope?.include, ["src/**"]);
 });
+
+test("loadConfig parses a staged migration with its promise fields", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            legacyCodebase: {
+                purpose: "staged coverage raise",
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2026-12-31",
+                        legacy: "base tree at 2026-12-10",
+                    },
+                ],
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.legacyCodebase?.migrations, [
+        {
+            rule: "coverage.fileMinimums.line",
+            from: 80,
+            to: 97,
+            owner: "mark",
+            ticket: "#123",
+            due: "2026-12-31",
+            legacy: "base tree at 2026-12-10",
+        },
+    ]);
+});
+
+test("loadConfig rejects a migration that lowers a ratchet", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.minimums.line",
+                        from: 90,
+                        to: 60,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2026-12-31",
+                    },
+                ],
+            },
+        }),
+    );
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /must tighten the ratchet/u,
+    );
+});
+
+test("loadConfig rejects a migration that raises a complexity ceiling", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "eslint.complexityMax",
+                        from: 10,
+                        to: 20,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2026-12-31",
+                    },
+                ],
+            },
+        }),
+    );
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /must tighten the ratchet/u,
+    );
+});
+
+test("loadConfig rejects a migration without a promise", async () => {
+    // Arrange
+    const cases: [Record<string, unknown>, RegExp][] = [
+        [{ owner: "" }, /"legacyCodebase\.migrations\[0\]\.owner"/u],
+        [{ ticket: "" }, /"legacyCodebase\.migrations\[0\]\.ticket"/u],
+        [{ due: "next year" }, /"legacyCodebase\.migrations\[0\]\.due"/u],
+        [
+            { due: "2026-02-31" },
+            /"legacyCodebase\.migrations\[0\]\.due" is not a calendar date/u,
+        ],
+    ];
+    for (const [overrides, re] of cases) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: {
+                legacyCodebase: {
+                    migrations: [
+                        {
+                            rule: "coverage.fileMinimums.line",
+                            from: 80,
+                            to: 97,
+                            owner: "mark",
+                            ticket: "#123",
+                            due: "2026-12-31",
+                            ...overrides,
+                        },
+                    ],
+                },
+            },
+            re,
+        });
+    }
+});
+
+test("loadConfig rejects a gate toggle that is not off to on", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "house/no-boolean-flag",
+                        from: "on",
+                        to: "off",
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2026-12-31",
+                    },
+                ],
+            },
+        }),
+    );
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /is a gate toggle/u,
+    );
+});
+
+test("loadConfig rejects a repeated migration rule", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const entry = {
+        rule: "coverage.fileMinimums.line",
+        from: 80,
+        to: 97,
+        owner: "mark",
+        ticket: "#123",
+        due: "2026-12-31",
+    };
+    await writeConfig(
+        dir,
+        JSON.stringify({ legacyCodebase: { migrations: [entry, entry] } }),
+    );
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /one migration per rule/u,
+    );
+});
+
+test("loadConfig rejects a migration without any migrations", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({ legacyCodebase: { migrations: [] } }),
+    );
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /"legacyCodebase\.migrations" must be a non-empty array/u,
+    );
+});

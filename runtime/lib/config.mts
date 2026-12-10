@@ -274,6 +274,46 @@ export interface PurityConfig {
     boundaries?: PurityBoundaryRule[];
 }
 
+/**
+ * One staged migration: a dated, owned promise to raise a repo to a stricter
+ * standard while its pre-existing code lags. Never a weakening — the target is
+ * stricter than the starting value, new code meets it from the first commit,
+ * and the legacy set is derived from the base tree, never from a branch-local
+ * list.
+ */
+export interface LegacyMigration {
+    /**
+     * The ratchet the migration raises: a coverage percentage
+     * (`coverage.<minimums|fileMinimums>.<metric>`), an ESLint ceiling
+     * (`eslint.complexityMax`, `eslint.cognitiveComplexityMax`), or a gated
+     * rule id (`from: "off"`, `to: "on"`).
+     */
+    rule: string;
+    /** The base value: a percentage/ceiling, or `"off"` for a gated rule. */
+    from: number | "off";
+    /** The stricter target: a percentage/ceiling, or `"on"`. */
+    to: number | "on";
+    /** The person accountable for the migration. */
+    owner: string;
+    /** The issue or ticket tracking the work. */
+    ticket: string;
+    /** The ISO date (`YYYY-MM-DD`) by which the target must be met. */
+    due: string;
+    /** How the legacy set is derived, e.g. "base tree at the migration date". */
+    legacy?: string;
+}
+
+/** Consumer staged migrations (`.defined.json` `legacyCodebase` key). */
+export interface LegacyCodebaseConfig {
+    /** Why this repo stages migrations rather than meeting the standard now. */
+    purpose?: string;
+    /** The staged migrations; each is a promise, never an allowance. */
+    migrations: LegacyMigration[];
+}
+
+/** The direction a migration rule moves a setting. */
+export type MigrationDirection = "higher" | "lower" | "toggle";
+
 export interface DefinedConfig {
     /**
      * Immutable image tag (7–40 hex chars). Empty when omitted — the launcher
@@ -315,6 +355,12 @@ export interface DefinedConfig {
      * Present narrows which files the content checks report on.
      */
     scope?: ScopeConfig;
+    /**
+     * Staged migrations up to a stricter standard. Absent key = none. A
+     * migration never lowers a ratchet: it must name a stricter target, an
+     * owner, a ticket and a due date, and it reports on every run.
+     */
+    legacyCodebase?: LegacyCodebaseConfig;
 }
 
 /** Empty config: all coverage steps skip, version is empty. */
@@ -1135,6 +1181,223 @@ function validatePurity(raw: unknown): PurityConfig | undefined {
     return result;
 }
 
+/** A migration over a numeric ratchet that higher values make stricter. */
+const COVERAGE_MIGRATION_RE =
+    /^coverage\.(minimums|fileMinimums)\.(line|branch|function)$/u;
+
+/** Migration rules whose numeric ratchet is a ceiling (lower is stricter). */
+const ESLINT_CEILING_MIGRATIONS: ReadonlySet<string> = new Set([
+    "eslint.complexityMax",
+    "eslint.cognitiveComplexityMax",
+]);
+
+/**
+ * The direction a migration rule moves: a coverage percentage rises, an ESLint
+ * complexity ceiling falls, and any other rule id is a gate toggle
+ * (`from: "off"`, `to: "on"`). An unknown rule therefore takes the toggle
+ * form, and a mistyped threshold fails its shape check rather than passing as
+ * an unenforceable promise.
+ *
+ * @param rule The migration's rule name, exactly as `.defined.json` spells it.
+ * @returns `"higher"`, `"lower"` or `"toggle"`.
+ */
+export function migrationDirection(rule: string): MigrationDirection {
+    if (COVERAGE_MIGRATION_RE.test(rule)) {
+        return "higher";
+    }
+    if (ESLINT_CEILING_MIGRATIONS.has(rule)) {
+        return "lower";
+    }
+    return "toggle";
+}
+
+/** A gate toggle is one shape: the rule is off, and the migration turns it on. */
+function validateToggleTargets({
+    where,
+    rule,
+    from,
+    to,
+}: {
+    where: string;
+    rule: string;
+    from: unknown;
+    to: unknown;
+}): Pick<LegacyMigration, "from" | "to"> {
+    if (from !== "off" || to !== "on") {
+        throw new Error(
+            `.defined.json: "${where}" rule "${rule}" is a gate toggle — "from" must be "off" and "to" must be "on"`,
+        );
+    }
+    return { from, to };
+}
+
+/** Both migration ends are integers; a range can only be compared as numbers. */
+function integerTargets({
+    where,
+    rule,
+    from,
+    to,
+}: {
+    where: string;
+    rule: string;
+    from: unknown;
+    to: unknown;
+}): { from: number; to: number } {
+    if (typeof from !== "number" || typeof to !== "number") {
+        throw new Error(
+            `.defined.json: "${where}" rule "${rule}" needs integer "from" and "to" values`,
+        );
+    }
+    if (!Number.isInteger(from) || !Number.isInteger(to)) {
+        throw new Error(
+            `.defined.json: "${where}" rule "${rule}" needs integer "from" and "to" values`,
+        );
+    }
+    return { from, to };
+}
+
+function validateNumericTargets({
+    where,
+    rule,
+    direction,
+    from,
+    to,
+}: {
+    where: string;
+    rule: string;
+    direction: "higher" | "lower";
+    from: unknown;
+    to: unknown;
+}): Pick<LegacyMigration, "from" | "to"> {
+    const ends = integerTargets({ where, rule, from, to });
+    const limit = direction === "higher" ? 100 : Number.MAX_SAFE_INTEGER;
+    if (ends.from < 0 || ends.to < 0 || ends.from > limit || ends.to > limit) {
+        throw new Error(
+            `.defined.json: "${where}" "from" and "to" must be integers 0–${limit}`,
+        );
+    }
+    const tightens =
+        direction === "higher" ? ends.to > ends.from : ends.to < ends.from;
+    if (!tightens) {
+        throw new Error(
+            `.defined.json: "${where}" rule "${rule}" must tighten the ratchet — "to" (${ends.to}) is not stricter than "from" (${ends.from})`,
+        );
+    }
+    return ends;
+}
+
+function validateMigrationTargets({
+    where,
+    rule,
+    from,
+    to,
+}: {
+    where: string;
+    rule: string;
+    from: unknown;
+    to: unknown;
+}): Pick<LegacyMigration, "from" | "to"> {
+    const direction = migrationDirection(rule);
+    if (direction === "toggle") {
+        return validateToggleTargets({ where, rule, from, to });
+    }
+    return validateNumericTargets({ where, rule, direction, from, to });
+}
+
+/** Validate the ISO calendar date a migration is due by. */
+function validateMigrationDue(where: string, raw: unknown): string {
+    const due = expectNonEmptyString(where, raw);
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(due)) {
+        throw new Error(`.defined.json: "${where}" must be an ISO date`);
+    }
+    const parsed = new Date(`${due}T00:00:00Z`);
+    if (
+        Number.isNaN(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== due
+    ) {
+        throw new Error(`.defined.json: "${where}" is not a calendar date`);
+    }
+    return due;
+}
+
+const MIGRATION_KEYS = new Set([
+    "rule",
+    "from",
+    "to",
+    "owner",
+    "ticket",
+    "due",
+    "legacy",
+]);
+
+function validateMigration({
+    where,
+    raw,
+}: {
+    where: string;
+    raw: unknown;
+}): LegacyMigration {
+    const entry = expectObject(where, raw);
+    rejectUnknownKeys(entry, MIGRATION_KEYS, where);
+    const rule = expectNonEmptyString(`${where}.rule`, entry.rule);
+    const { from, to } = validateMigrationTargets({
+        where,
+        rule,
+        from: entry.from,
+        to: entry.to,
+    });
+    const migration: LegacyMigration = {
+        rule,
+        from,
+        to,
+        owner: expectNonEmptyString(`${where}.owner`, entry.owner),
+        ticket: expectNonEmptyString(`${where}.ticket`, entry.ticket),
+        due: validateMigrationDue(`${where}.due`, entry.due),
+    };
+    if (entry.legacy !== undefined) {
+        migration.legacy = expectNonEmptyString(
+            `${where}.legacy`,
+            entry.legacy,
+        );
+    }
+    return migration;
+}
+
+const LEGACY_KEYS = new Set(["purpose", "migrations"]);
+
+function validateLegacyCodebase(
+    raw: unknown,
+): LegacyCodebaseConfig | undefined {
+    if (raw === undefined || raw === null) {
+        return undefined;
+    }
+    const entry = expectObject("legacyCodebase", raw);
+    rejectUnknownKeys(entry, LEGACY_KEYS, "legacyCodebase");
+    const seen = new Set<string>();
+    const migrations = expectNonEmptyArray(
+        "legacyCodebase.migrations",
+        entry.migrations,
+    ).map((migration, index) => {
+        const where = `legacyCodebase.migrations[${index}]`;
+        const parsed = validateMigration({ where, raw: migration });
+        if (seen.has(parsed.rule)) {
+            throw new Error(
+                `.defined.json: "${where}" repeats the rule "${parsed.rule}" — one migration per rule`,
+            );
+        }
+        seen.add(parsed.rule);
+        return parsed;
+    });
+    const result: LegacyCodebaseConfig = { migrations };
+    if (entry.purpose !== undefined) {
+        result.purpose = expectNonEmptyString(
+            "legacyCodebase.purpose",
+            entry.purpose,
+        );
+    }
+    return result;
+}
+
 function validateParsed(raw: unknown): DefinedConfig {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
         throw new Error(`.defined.json: must be a JSON object`);
@@ -1159,6 +1422,7 @@ function validateParsed(raw: unknown): DefinedConfig {
     const dotnet = validateDotnet(obj.dotnet);
     const purity = validatePurity(obj.purity);
     const scope = validateScope(obj.scope);
+    const legacyCodebase = validateLegacyCodebase(obj.legacyCodebase);
     if (dotnet?.disable === true && coverage?.dotnet !== undefined) {
         throw new Error(
             `.defined.json: "dotnet.disable" cannot be combined with "coverage.dotnet"`,
@@ -1176,6 +1440,7 @@ function validateParsed(raw: unknown): DefinedConfig {
         dotnet,
         purity,
         scope,
+        legacyCodebase,
     };
 }
 

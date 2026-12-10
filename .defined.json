@@ -46,6 +46,7 @@
                 "lib/paths.mts": ["fs"],
                 "lib/proc.mts": ["subprocess", "timer", "process"],
                 "runtime/lib/agents-block.mts": ["fs"],
+                "runtime/lib/base-tree.mts": ["fs", "env"],
                 "runtime/lib/cache.mts": ["fs", "env", "process"],
                 "runtime/lib/config.mts": ["fs"],
                 "runtime/lib/ctx.mts": ["fs"],
