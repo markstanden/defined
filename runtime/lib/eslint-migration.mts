@@ -6,8 +6,9 @@
 // (`path:line:column:rule`), and filters the working run through it. A key
 // present at the base — and not past its migration's due date — is
 // grandfathered; a new line, a new column, a new file, or a rule with no base
-// key fails. A migration with no matching working finding is stale and must be
-// removed.
+// key fails. On a whole-scope run, a migration with no matching working finding
+// is stale and must be removed; a narrowed `scan --files` run can only judge
+// whether the base still has the rule's findings.
 //
 // This module is pure: the step supplies both finding lists and the run's date.
 // Missing owner/ticket/due and the `off`/`on` shape are rejected by the config

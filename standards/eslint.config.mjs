@@ -21,10 +21,13 @@
 // opencode-docs-plugin's repo config so that repo (and any repo like it) can
 // drop its own eslint.config.*. The cognitive-complexity floor (2026-12-08)
 // adds Sonar typescript:S3776's metric at 10, owned in-house so the gate needs
-// no third-party package. Add rules as they earn their place, and date each
-// addition. A repo is expected to be brought into line rather than the
-// floor held back; a rule with a per-repo tunable carries an env-door opt-out
-// (see below) for a deliberate, temporary exception.
+// no third-party package. The code-shape floor (2026-12-10) adds the boolean
+// flag, duplicate conditional, optional spread and regex density rules, staged
+// per finding through `legacyCodebase` rather than a rule-level off switch. Add
+// rules as they earn their place, and date each addition. A repo is expected to
+// be brought into line rather than the floor held back; a rule with a per-repo
+// tunable carries an env-door opt-out (see below) for a deliberate, temporary
+// exception.
 //
 // Canonical copy:
 // https://github.com/markstanden/defined/blob/main/standards/eslint.config.mjs
