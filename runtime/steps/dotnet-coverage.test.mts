@@ -1081,6 +1081,7 @@ test("a stale dotnet migration fails when no base file is below the target", asy
 
 test("a dotnet function migration fails loudly as unsupported", async () => {
     // Arrange — Cobertura carries no per-file function metric.
+    applyBaseFiles(["src/a.cs"]);
     const dir = await nestedFloorRepo({
         minimums: { line: 80 },
         extra: {

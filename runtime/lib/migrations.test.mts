@@ -47,6 +47,40 @@ test("coverageMigration finds only the matching per-file metric", () => {
     );
 });
 
+test("fileFloorsForFile applies a target with no declared floor", () => {
+    // Act — the migration adds a branch floor the config never declared.
+    const floors = fileFloorsForFile({
+        minimums: { line: 80 },
+        migrations: [
+            migration({
+                rule: "coverage.fileMinimums.branch",
+                from: 60,
+                to: 90,
+            }),
+        ],
+        isLegacyFile: false,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.deepEqual(floors, { line: 80, branch: 90 });
+});
+
+test("coverageGap is undefined when no migration covers the metric", () => {
+    // Act
+    const gap = coverageGap({
+        migrations: [migration()],
+        metric: "branch",
+        minimums: { line: 80 },
+        files: [],
+        hit: () => 0,
+        found: () => 0,
+    });
+
+    // Assert
+    assert.equal(gap, undefined);
+});
+
 // Why use multi-statement-act here: one behaviour (the due-date boundary) with
 // the two sides of the boundary named by their dates.
 test("isMigrationDue treats the due date as the last valid day", () => {
