@@ -1,0 +1,675 @@
+// lib/ratchet.mts — the strictest merge of the base and working config.
+//
+// The gate stops trusting the branch's `.defined.json`: it reads the config at
+// the base revision (the PR base, or `origin/HEAD` locally) and takes the
+// stricter of the two, setting by setting. Tightening applies immediately;
+// a weakening is ignored on the branch and takes effect only once it is on the
+// base, after a deliberate, reviewed merge. An agent cannot get green by
+// lowering a floor in the same PR.
+//
+// The merge is pure: both configs arrive already validated, no filesystem and
+// no clock. `base` is `undefined` at first adoption (the base tree has no
+// `.defined.json`), where the working config is taken as-is and the caller
+// reports the adoption notice.
+//
+// The policy, in one table (the Phase 0.5 effective-config table):
+//   coverage minimums           higher wins; an absent value is the house 80
+//   coverage fileMinimums       higher wins; an absent value is the low default
+//   eslint complexity ceilings  lower wins; `false` (dropped) is weakest
+//   eslint requireJsdoc         dropped only when both sides drop it
+//   eslint recommended          dropped only when both sides drop it
+//   step disable flags          disabled only when both sides disable
+//   scope.include               union; an absent side keeps the whole repo
+//   tofu.dirs                   union; an absent side keeps auto-discovery
+//   node checks                 union by name; the base definition governs
+//   dotnet.workspaces           union; a present list adds to discovery
+//   purity.pureModules          union
+//   purity.effects.scope        union
+//   purity.boundaries           union, deduped
+//   purity.commands/queries     union, deduped
+//   purity.effects.allow        base entries only; a narrowed capability and a
+//                               removed adapter apply, a new exemption does not
+//   seed                        union
+//   legacyCodebase.migrations   base entries kept; a working entry applies
+//                               only when its target is stricter
+//
+// Two settings cannot be ordered by strictness: a coverage command and its
+// `satisfies` wiring, and a node check's command (with a package's restore
+// setting). The base's value governs while the base declares one, so changing
+// them is a base-level decision. A changed command on a branch is ignored
+// rather than trusted. The image `version` follows the working tree: the
+// launcher resolves it and the gate never uses it.
+
+import {
+    migrationDirection,
+    type CoverageConfig,
+    type CoverageMinimums,
+    type DefinedConfig,
+    type DotnetConfig,
+    type EslintConfig,
+    type LegacyCodebaseConfig,
+    type LegacyMigration,
+    type NodeCheck,
+    type NodeChecksConfig,
+    type NodePackageConfig,
+    type PurityBoundaryRule,
+    type PurityConfig,
+    type PurityEffect,
+    type PurityTarget,
+    type ScopeConfig,
+    type TofuConfig,
+    type TypecheckConfig,
+} from "./config.mts";
+
+/** The house line floor when `.defined.json` declares no aggregate minimum. */
+export const HOUSE_COVERAGE_LINE = 80;
+
+/** The house complexity ceiling when `.defined.json` declares none. */
+export const HOUSE_COMPLEXITY_MAX = 10;
+
+/** True when neither side declares the section at all. */
+function bothAbsent(left: unknown, right: unknown): boolean {
+    return left === undefined && right === undefined;
+}
+
+/** Union two selector/threshold lists, first-seen order, duplicates dropped. */
+function unionLists<T>(left: T[] | undefined, right: T[] | undefined): T[] {
+    const result: T[] = [];
+    const seen = new Set<string>();
+    for (const value of [...(left ?? []), ...(right ?? [])]) {
+        const key = JSON.stringify(value);
+        if (!seen.has(key)) {
+            seen.add(key);
+            result.push(value);
+        }
+    }
+    return result;
+}
+
+/** The stricter of two coverage values; an absent metric falls back. */
+function maxCoverage(
+    left: number | undefined,
+    right: number | undefined,
+    absent: number,
+): number {
+    return Math.max(left ?? absent, right ?? absent);
+}
+
+/** The higher of two optional values; absent on both stays absent. */
+function maxDefined(
+    left: number | undefined,
+    right: number | undefined,
+): number | undefined {
+    if (left === undefined && right === undefined) {
+        return undefined;
+    }
+    return Math.max(left ?? 0, right ?? 0);
+}
+
+/**
+ * The low per-file line floor when `fileMinimums` declares none:
+ * `min(80, the aggregate line)`, so a repo below the house line keeps its own
+ * aggregate as the floor and a strong repo gets the house 80. The upgrade path
+ * is a dated `legacyCodebase` migration toward the repo aggregate.
+ *
+ * @param input The coverage entry whose aggregate sets the cap.
+ * @param input.minimums The entry's whole-report minimums, if declared.
+ * @returns A line-only floor, never above the aggregate line.
+ */
+export function defaultFileMinimums({
+    minimums,
+}: {
+    minimums?: CoverageMinimums;
+}): { line: number } {
+    return {
+        line: Math.min(
+            HOUSE_COVERAGE_LINE,
+            minimums?.line ?? HOUSE_COVERAGE_LINE,
+        ),
+    };
+}
+
+/** One side's effective file line floor: declared, else the strict default. */
+function fileFloorLine(entry: CoverageConfig): number {
+    const declared = entry.fileMinimums?.line;
+    return declared ?? defaultFileMinimums({ minimums: entry.minimums }).line;
+}
+
+/** Merge one side's declared file floor with the strict low default. */
+function mergeFileMinimums({
+    base,
+    working,
+}: {
+    base: CoverageConfig;
+    working: CoverageConfig;
+}): CoverageMinimums {
+    const merged: CoverageMinimums = {
+        line: Math.max(fileFloorLine(base), fileFloorLine(working)),
+    };
+    for (const metric of ["branch", "function"] as const) {
+        const value = maxDefined(
+            base.fileMinimums?.[metric],
+            working.fileMinimums?.[metric],
+        );
+        if (value !== undefined) {
+            merged[metric] = value;
+        }
+    }
+    return merged;
+}
+
+/** Merge the whole-report minimums: higher per metric, absent means the house. */
+function mergeMinimums({
+    base,
+    working,
+}: {
+    base: CoverageConfig;
+    working: CoverageConfig;
+}): CoverageMinimums {
+    const merged: CoverageMinimums = {
+        line: maxCoverage(
+            base.minimums?.line,
+            working.minimums?.line,
+            HOUSE_COVERAGE_LINE,
+        ),
+    };
+    for (const metric of ["branch", "function"] as const) {
+        const value = maxDefined(
+            base.minimums?.[metric],
+            working.minimums?.[metric],
+        );
+        if (value !== undefined) {
+            merged[metric] = value;
+        }
+    }
+    return merged;
+}
+
+/** One entry with its absent floors materialised: the house line and low file cap. */
+function normaliseCoverageEntry(entry: CoverageConfig): CoverageConfig {
+    return {
+        command: entry.command,
+        minimums: mergeMinimums({ base: entry, working: entry }),
+        fileMinimums: mergeFileMinimums({ base: entry, working: entry }),
+        ...(entry.satisfies === undefined
+            ? {}
+            : { satisfies: entry.satisfies }),
+    };
+}
+
+/**
+ * Merge one ecosystem's coverage entry. Both sides present: the base's command
+ * and `satisfies` wiring govern, the floors merge upward. A removed entry is
+ * ignored, and a lone entry still declares its effective floors.
+ */
+function mergeCoverageEntry(
+    base: CoverageConfig | undefined,
+    working: CoverageConfig | undefined,
+): CoverageConfig | undefined {
+    if (base === undefined) {
+        return working === undefined
+            ? undefined
+            : normaliseCoverageEntry(working);
+    }
+    if (working === undefined) {
+        return normaliseCoverageEntry(base);
+    }
+    const merged: CoverageConfig = {
+        command: base.command,
+        minimums: mergeMinimums({ base, working }),
+        fileMinimums: mergeFileMinimums({ base, working }),
+    };
+    if (base.satisfies !== undefined) {
+        merged.satisfies = base.satisfies;
+    }
+    return merged;
+}
+
+function mergeCoverage(
+    base: DefinedConfig["coverage"],
+    working: DefinedConfig["coverage"],
+): DefinedConfig["coverage"] {
+    const node = mergeCoverageEntry(base?.node, working?.node);
+    const dotnet = mergeCoverageEntry(base?.dotnet, working?.dotnet);
+    if (node === undefined && dotnet === undefined) {
+        return undefined;
+    }
+    const merged: NonNullable<DefinedConfig["coverage"]> = {};
+    if (node !== undefined) {
+        merged.node = node;
+    }
+    if (dotnet !== undefined) {
+        merged.dotnet = dotnet;
+    }
+    return merged;
+}
+
+/** The stricter of two complexity ceilings; absent is the house 10, false is off. */
+function mergeCeiling(
+    left: number | false | undefined,
+    right: number | false | undefined,
+): number | false | undefined {
+    if (left === undefined && right === undefined) {
+        return undefined;
+    }
+    const values = [
+        left ?? HOUSE_COMPLEXITY_MAX,
+        right ?? HOUSE_COMPLEXITY_MAX,
+    ].filter((value): value is number => value !== false);
+    return values.length === 0 ? false : Math.min(...values);
+}
+
+/** Merge the complexity ceilings: lower wins, `false` is the weakest. */
+function mergeEslintCeilings(
+    left: EslintConfig,
+    right: EslintConfig,
+): Pick<EslintConfig, "complexityMax" | "cognitiveComplexityMax"> {
+    const merged: Pick<
+        EslintConfig,
+        "complexityMax" | "cognitiveComplexityMax"
+    > = {};
+    for (const key of ["complexityMax", "cognitiveComplexityMax"] as const) {
+        const value = mergeCeiling(left[key], right[key]);
+        if (value !== undefined) {
+            merged[key] = value;
+        }
+    }
+    return merged;
+}
+
+/** Merge the step switch and the opt-out flags: only both sides weaken. */
+function mergeEslintSwitches(
+    left: EslintConfig,
+    right: EslintConfig,
+): Pick<EslintConfig, "disable" | "requireJsdoc" | "recommended"> {
+    const merged: Pick<
+        EslintConfig,
+        "disable" | "requireJsdoc" | "recommended"
+    > = {};
+    if (left.disable === true && right.disable === true) {
+        merged.disable = true;
+    }
+    for (const key of ["requireJsdoc", "recommended"] as const) {
+        if (left[key] === false && right[key] === false) {
+            merged[key] = false;
+        }
+    }
+    return merged;
+}
+
+function mergeEslint(
+    base: EslintConfig | undefined,
+    working: EslintConfig | undefined,
+): EslintConfig | undefined {
+    if (bothAbsent(base, working)) {
+        return undefined;
+    }
+    const left = base ?? {};
+    const right = working ?? {};
+    const merged: EslintConfig = {
+        ...mergeEslintSwitches(left, right),
+        ...mergeEslintCeilings(left, right),
+    };
+    return Object.keys(merged).length === 0 ? undefined : merged;
+}
+
+function mergeTypecheck(
+    base: TypecheckConfig | undefined,
+    working: TypecheckConfig | undefined,
+): TypecheckConfig | undefined {
+    const disabled = base?.disable === true && working?.disable === true;
+    return disabled ? { disable: true } : undefined;
+}
+
+function mergeDotnet(
+    base: DotnetConfig | undefined,
+    working: DotnetConfig | undefined,
+): DotnetConfig | undefined {
+    if (bothAbsent(base, working)) {
+        return undefined;
+    }
+    const left = base ?? {};
+    const right = working ?? {};
+    const workspaces = unionLists(left.workspaces, right.workspaces);
+    const merged: DotnetConfig = {
+        ...(left.disable === true && right.disable === true
+            ? { disable: true }
+            : {}),
+        ...(workspaces.length > 0 ? { workspaces } : {}),
+    };
+    return Object.keys(merged).length === 0 ? undefined : merged;
+}
+
+function mergeScope(
+    base: ScopeConfig | undefined,
+    working: ScopeConfig | undefined,
+): ScopeConfig | undefined {
+    if (base?.include === undefined || working?.include === undefined) {
+        return undefined;
+    }
+    return { include: unionLists(base.include, working.include) };
+}
+
+function mergeTofu(
+    base: TofuConfig | undefined,
+    working: TofuConfig | undefined,
+): TofuConfig | undefined {
+    if (base?.dirs === undefined && working?.dirs === undefined) {
+        return undefined;
+    }
+    if (base?.dirs === undefined || working?.dirs === undefined) {
+        // An absent `dirs` is auto-discovery, which sees at least the declared
+        // set: the widening side wins, as with an absent scope.
+        return undefined;
+    }
+    return { dirs: unionLists(base.dirs, working.dirs) };
+}
+
+/** Dedupe targets by file and binding name, first-seen order. */
+function unionTargets(
+    left: PurityTarget[] | undefined,
+    right: PurityTarget[] | undefined,
+): PurityTarget[] {
+    const result: PurityTarget[] = [];
+    const seen = new Set<string>();
+    for (const target of [...(left ?? []), ...(right ?? [])]) {
+        const key = `${target.file}\0${target.name}`;
+        if (!seen.has(key)) {
+            seen.add(key);
+            result.push(target);
+        }
+    }
+    return result;
+}
+
+/** Dedupe boundary rules by their selectors, first-seen order. */
+function unionBoundaries(
+    left: PurityBoundaryRule[] | undefined,
+    right: PurityBoundaryRule[] | undefined,
+): PurityBoundaryRule[] {
+    const result: PurityBoundaryRule[] = [];
+    const seen = new Set<string>();
+    for (const rule of [...(left ?? []), ...(right ?? [])]) {
+        const key = JSON.stringify({ from: rule.from, deny: rule.deny });
+        if (!seen.has(key)) {
+            seen.add(key);
+            result.push(rule);
+        }
+    }
+    return result;
+}
+
+/**
+ * Merge one adapter's capabilities: the intersection, in the base's order. A
+ * narrowed set tightens; a widened one is ignored. An empty intersection drops
+ * the adapter, so the file becomes an unexempted frontier file.
+ */
+function mergeAllow(
+    base: Record<string, PurityEffect[]>,
+    working: Record<string, PurityEffect[]>,
+): Record<string, PurityEffect[]> {
+    const merged: Record<string, PurityEffect[]> = {};
+    for (const [file, effects] of Object.entries(base)) {
+        const workingEffects = working[file];
+        if (workingEffects === undefined) {
+            continue;
+        }
+        const kept = effects.filter((effect) =>
+            workingEffects.includes(effect),
+        );
+        if (kept.length > 0) {
+            merged[file] = kept;
+        }
+    }
+    return merged;
+}
+
+function mergeEffects(
+    base: PurityConfig["effects"],
+    working: PurityConfig["effects"],
+): PurityConfig["effects"] {
+    if (base === undefined || working === undefined) {
+        // A removed frontier is ignored; a new one applies (the base had none).
+        return base ?? working;
+    }
+    return {
+        scope: unionLists(base.scope, working.scope),
+        allow: mergeAllow(base.allow, working.allow),
+    };
+}
+
+/** The purity list fields that merge by union, each omitted when empty. */
+function mergePurityLists(
+    left: PurityConfig,
+    right: PurityConfig,
+): PurityConfig {
+    const merged: PurityConfig = {};
+    const fields = [
+        ["pureModules", unionLists(left.pureModules, right.pureModules)],
+        ["commands", unionTargets(left.commands, right.commands)],
+        ["queries", unionTargets(left.queries, right.queries)],
+        ["boundaries", unionBoundaries(left.boundaries, right.boundaries)],
+    ] as const;
+    for (const [key, value] of fields) {
+        if (value.length > 0) {
+            Object.assign(merged, { [key]: value });
+        }
+    }
+    return merged;
+}
+
+function mergePurity(
+    base: PurityConfig | undefined,
+    working: PurityConfig | undefined,
+): PurityConfig | undefined {
+    if (bothAbsent(base, working)) {
+        return undefined;
+    }
+    const left = base ?? {};
+    const right = working ?? {};
+    const merged = mergePurityLists(left, right);
+    const effects = mergeEffects(left.effects, right.effects);
+    if (effects !== undefined) {
+        merged.effects = effects;
+    }
+    return Object.keys(merged).length === 0 ? undefined : merged;
+}
+
+/** Dedupe checks by name, first-seen order. */
+function unionChecks(
+    left: NodeCheck[] | undefined,
+    right: NodeCheck[] | undefined,
+): NodeCheck[] {
+    const result: NodeCheck[] = [];
+    const seen = new Set<string>();
+    for (const check of [...(left ?? []), ...(right ?? [])]) {
+        if (!seen.has(check.name)) {
+            seen.add(check.name);
+            result.push(check);
+        }
+    }
+    return result;
+}
+
+function packageKey(pkg: NodePackageConfig): string {
+    return pkg.dir ?? "";
+}
+
+/** Merge one package's checks by name; the base's definition governs. */
+function mergePackage(
+    base: NodePackageConfig,
+    working: NodePackageConfig,
+): NodePackageConfig {
+    return {
+        dir: base.dir ?? working.dir,
+        install: base.install,
+        checks: unionChecks(base.checks, working.checks),
+    };
+}
+
+function mergeNode(
+    base: NodeChecksConfig | undefined,
+    working: NodeChecksConfig | undefined,
+): NodeChecksConfig | undefined {
+    if (base === undefined || working === undefined) {
+        return base ?? working;
+    }
+    const workingByKey = new Map(
+        working.packages.map((pkg) => [packageKey(pkg), pkg]),
+    );
+    const packages: NodePackageConfig[] = [];
+    const seen = new Set<string>();
+    for (const pkg of base.packages) {
+        const key = packageKey(pkg);
+        const other = workingByKey.get(key);
+        packages.push(other === undefined ? pkg : mergePackage(pkg, other));
+        seen.add(key);
+    }
+    for (const pkg of working.packages) {
+        const key = packageKey(pkg);
+        if (!seen.has(key)) {
+            packages.push(pkg);
+            seen.add(key);
+        }
+    }
+    return { packages };
+}
+
+/** True when `candidate` sets a stricter target than `incumbent`. */
+function tighterMigration(
+    candidate: LegacyMigration,
+    incumbent: LegacyMigration,
+): boolean {
+    if (migrationDirection(candidate.rule) === "higher") {
+        return Number(candidate.to) > Number(incumbent.to);
+    }
+    if (migrationDirection(candidate.rule) === "lower") {
+        return Number(candidate.to) < Number(incumbent.to);
+    }
+    return candidate.to === "on" && incumbent.to !== "on";
+}
+
+/** Refuse a migration whose staged check the base does not declare. */
+function assertMigrationSupported({
+    entry,
+    base,
+}: {
+    entry: LegacyMigration;
+    base: DefinedConfig;
+}): void {
+    if (!entry.rule.startsWith("coverage.")) {
+        return;
+    }
+    if (
+        base.coverage?.node === undefined &&
+        base.coverage?.dotnet === undefined
+    ) {
+        throw new Error(
+            `.defined.json: legacyCodebase migration "${entry.rule}" needs a base coverage entry — a migration stages existing code, so the base must declare the check`,
+        );
+    }
+}
+
+function mergeMigrations({
+    base,
+    working,
+    baseConfig,
+}: {
+    base: LegacyMigration[];
+    working: LegacyMigration[];
+    baseConfig: DefinedConfig;
+}): LegacyMigration[] {
+    const byRule = new Map<string, LegacyMigration>();
+    for (const entry of base) {
+        byRule.set(entry.rule, entry);
+    }
+    for (const entry of working) {
+        const incumbent = byRule.get(entry.rule);
+        if (incumbent === undefined || tighterMigration(entry, incumbent)) {
+            byRule.set(entry.rule, entry);
+            assertMigrationSupported({ entry, base: baseConfig });
+        }
+    }
+    return [...byRule.values()];
+}
+
+function mergeLegacyCodebase({
+    base,
+    working,
+    baseConfig,
+}: {
+    base: LegacyCodebaseConfig | undefined;
+    working: LegacyCodebaseConfig | undefined;
+    baseConfig: DefinedConfig;
+}): LegacyCodebaseConfig | undefined {
+    if (bothAbsent(base, working)) {
+        return undefined;
+    }
+    const left: LegacyCodebaseConfig = base ?? { migrations: [] };
+    const right: LegacyCodebaseConfig = working ?? { migrations: [] };
+    const migrations = mergeMigrations({
+        base: left.migrations,
+        working: right.migrations,
+        baseConfig,
+    });
+    if (migrations.length === 0) {
+        return undefined;
+    }
+    const merged: LegacyCodebaseConfig = { migrations };
+    const purpose = left.purpose ?? right.purpose;
+    if (purpose !== undefined) {
+        merged.purpose = purpose;
+    }
+    return merged;
+}
+
+function mergeSeed(
+    base: DefinedConfig["seed"],
+    working: DefinedConfig["seed"],
+): DefinedConfig["seed"] {
+    const seed = unionLists(base, working);
+    return seed.length === 0 ? undefined : seed;
+}
+
+/**
+ * Compute the config the gate enforces: the strictest of the base revision and
+ * the working tree, field by field. Both inputs are already validated; the
+ * only runtime failure is a migration the base cannot support.
+ *
+ * @param input The two configs to merge.
+ * @param input.base The config at the base revision; `undefined` at first
+ *   adoption, where the working config is taken as-is.
+ * @param input.working The working tree's config (the branch under test).
+ * @returns The effective config; treat it as read-only (sections with no merge
+ *   rule may share objects with an input).
+ * @throws When a working migration stages a coverage check the base lacks.
+ */
+export function ratchetConfig({
+    base,
+    working,
+}: {
+    base?: DefinedConfig;
+    working: DefinedConfig;
+}): DefinedConfig {
+    if (base === undefined) {
+        return working;
+    }
+    return {
+        version: working.version,
+        coverage: mergeCoverage(base.coverage, working.coverage),
+        node: mergeNode(base.node, working.node),
+        naming: base.naming ?? working.naming,
+        tofu: mergeTofu(base.tofu, working.tofu),
+        eslint: mergeEslint(base.eslint, working.eslint),
+        typecheck: mergeTypecheck(base.typecheck, working.typecheck),
+        seed: mergeSeed(base.seed, working.seed),
+        dotnet: mergeDotnet(base.dotnet, working.dotnet),
+        purity: mergePurity(base.purity, working.purity),
+        scope: mergeScope(base.scope, working.scope),
+        legacyCodebase: mergeLegacyCodebase({
+            base: base.legacyCodebase,
+            working: working.legacyCodebase,
+            baseConfig: base,
+        }),
+    };
+}
