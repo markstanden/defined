@@ -985,8 +985,17 @@ test("a parameter stored on this and read in another method's condition reports"
         block(ifStmt(unary("!", thisMember("recursive")), block())),
     );
 
+    // A plain field is not a method and must not disturb the scan.
+    const field: Node = {
+        type: "PropertyDefinition",
+        key: ident("visited"),
+        value: literal(0),
+        computed: false,
+        static: false,
+    };
+
     // Act
-    const flags = flagsIn(program(klass("Walker", constructor, walk)));
+    const flags = flagsIn(program(klass("Walker", constructor, field, walk)));
 
     // Assert
     assert.deepEqual(
@@ -1022,7 +1031,7 @@ test("a literal lifecycle property stays silent", () => {
     const stop = method(
         "stop",
         "method",
-        [],
+        [booleanParam("force")],
         block(thisAssignment("stopped", literal(true))),
     );
     const tick = method(
@@ -1124,4 +1133,52 @@ test("the rule names the property in the house message", () => {
         property: "this.recursive",
     });
     assert.equal(reports[0]?.messageId, "booleanProperty");
+});
+
+test("a short-circuit expression statement selects behaviour", () => {
+    // Arrange — `flag && run()` outside an if still branches on the parameter.
+    const fn = fnDecl(
+        "scan",
+        [booleanParam("verbose")],
+        block(expr(logical("&&", ident("verbose"), call(ident("log"))))),
+    );
+
+    // Act
+    const flags = flagsIn(program(fn));
+
+    // Assert
+    assert.equal(flags.length, 1);
+});
+
+test("a read from a nested class is unread", () => {
+    // Arrange — the nested class's `this` is a different object.
+    const nested: Node = {
+        type: "ClassExpression",
+        id: null,
+        superClass: null,
+        body: {
+            type: "ClassBody",
+            body: [
+                method(
+                    "check",
+                    "method",
+                    [],
+                    block(ifStmt(thisMember("recursive"), block())),
+                ),
+            ],
+        },
+    };
+    const constructor = method(
+        "constructor",
+        "constructor",
+        [booleanParam("recursive")],
+        block(thisAssignment("recursive", ident("recursive"))),
+    );
+    const scan = method("scan", "method", [], block(expr(nested)));
+
+    // Act
+    const flags = flagsIn(program(klass("Walker", constructor, scan)));
+
+    // Assert
+    assert.deepEqual(flags, []);
 });

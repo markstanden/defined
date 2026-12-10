@@ -173,9 +173,9 @@ function referencesName(node, name) {
 }
 
 /** True when any child sits in a condition matching `reads`. */
-function childCondition(node, reads, shadowed) {
+function childCondition(node, reads, shadowed, skip) {
     return childNodes(node).some((child) =>
-        usedInCondition(child, reads, shadowed),
+        usedInCondition(child, reads, shadowed, skip),
     );
 }
 
@@ -197,19 +197,27 @@ function conditionMatches(node, reads) {
 
 /**
  * True when a condition under `body` holds a match for `reads`. A nested
- * function matching `shadowed` is a different scope and is not entered.
+ * function matching `shadowed` is a different scope and is not entered; a
+ * node matching `skip` (a nested class) is opaque.
  */
-function usedInCondition(body, reads, shadowed = () => false) {
-    if (!isNode(body)) {
+function usedInCondition(
+    body,
+    reads,
+    shadowed = () => false,
+    skip = () => false,
+) {
+    if (!isNode(body) || skip(body)) {
         return false;
     }
     if (FUNCTIONS.has(body.type)) {
-        return !shadowed(body) && usedInCondition(body.body, reads, shadowed);
+        return (
+            !shadowed(body) && usedInCondition(body.body, reads, shadowed, skip)
+        );
     }
     if (conditionMatches(body, reads)) {
         return true;
     }
-    return childCondition(body, reads, shadowed);
+    return childCondition(body, reads, shadowed, skip);
 }
 
 /** True when the parameter `name` is read inside a condition under `body`. */
@@ -303,12 +311,9 @@ function thisPropertyName(node) {
     return name === undefined ? undefined : `this.${name}`;
 }
 
-/** True when the tree under `node` reads `this.<property>`; nested classes are unread. */
+/** True when the tree under `node` reads `this.<property>`. */
 function readsThisProperty(node, property) {
     if (!isNode(node)) {
-        return false;
-    }
-    if (isClassNode(node)) {
         return false;
     }
     if (thisPropertyName(node) === property) {
@@ -401,8 +406,11 @@ function classPropertyFlags(classBody) {
                 continue;
             }
             if (
-                usedInCondition(fn.body, (node) =>
-                    readsThisProperty(node, property),
+                usedInCondition(
+                    fn.body,
+                    (node) => readsThisProperty(node, property),
+                    () => false,
+                    isClassNode,
                 )
             ) {
                 read.add(property);
