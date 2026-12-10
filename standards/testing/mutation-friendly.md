@@ -195,9 +195,11 @@ base. An agent cannot get green by weakening a check in the same pull request.
 points downward. It names the rule, `from` and `to`, an owner, a ticket and a
 due date. The legacy set is derived from the base tree, so new code meets the
 target from day one; pre-existing findings are grandfathered and counted on
-every run until the due date. A finding absent from the base is never
-grandfathered, a past-due migration fails, and a stale one (no gap left) is a
-finding to remove.
+every run until the due date. For a shape rule the identity is the source line
+(`path:rule:<trimmed line>`, counted per key): an insertion or a re-indent above
+a finding is free, while editing the finding's own line is the work. A finding
+absent from the base is never grandfathered, a past-due migration fails, and a
+stale one (no gap left) is a finding to remove.
 
 The file coverage floor uses this shape. An absent `fileMinimums` defaults to
 `{ line: min(80, aggregate line) }` — a workaround that stops a repo opting out

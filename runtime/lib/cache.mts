@@ -25,7 +25,9 @@ import { join } from "node:path";
 export const CACHE_DIR_ENV = "DEFINED_CACHE_DIR";
 
 /** Manifest format version; bump when an entry's meaning changes. */
-export const CACHE_FORMAT = 1;
+// 2 (2026-12-10): an ESLint diagnostic gained `source`, which the per-finding
+// migration keys on; a v1 entry lacks it and must not be reused.
+export const CACHE_FORMAT = 2;
 
 /** sha256 hex of a string or byte buffer. */
 export function sha256Hex({ data }: { data: string | Buffer }): string {

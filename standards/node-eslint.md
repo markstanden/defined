@@ -206,17 +206,22 @@ migration:
 ```
 
 The eslint step lints the materialised base tree with the same baked config and
-derives a key per finding (`path:line:column:rule`). A working finding with a
-base key, before the due date, is grandfathered. The same finding on a new
-line, a new file, or a new rule has no base key and fails. A migration with no
-base finding left is stale and must be removed; a past-due migration
-grandfathers nothing. There is deliberately no rule-level off switch: the
-migration is the sanctioned path, and it cannot exempt new code. A repo-owned
+derives a key per finding — `path:rule:<trimmed source line>` — with a count per
+key. A working finding whose key is present at the base, and whose count is up
+to the base count, is grandfathered before the due date. An insertion or a
+re-indent above a finding leaves its key alone; editing the finding's own line,
+a second identical copy above the base count, a new file, or a new rule has no
+allowance and fails. The key is the code text, because that is what an agent
+greps and what a refactor preserves; the report prints the source line beside
+`path:line:rule` (clamped for display only — the key is never truncated). A
+migration with no base finding left is stale and must be removed; a past-due
+migration grandfathers nothing. There is deliberately no rule-level off switch:
+the migration is the sanctioned path, and it cannot exempt new code. A repo-owned
 ESLint config governs itself and sees no migration.
 
-The report names the rule, the grandfathered count and the deadline on every
-run. A base finding that is a false positive is a rule defect to fix before the
-pin bump, never a migration entry.
+The report names the rule, the grandfathered count distributed per file and the
+deadline on every run. A base finding that is a false positive is a rule defect
+to fix before the pin bump, never a migration entry.
 
 ## The naming floor (2026-10-12)
 

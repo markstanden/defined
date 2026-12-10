@@ -25,6 +25,8 @@ export interface StepDiagnostic {
     column?: number;
     /** The rule id (shellcheck/yamllint/eslint), when the tool names one. */
     rule?: string;
+    /** The finding's source line, when the tool reads one (ESLint). */
+    source?: string;
 }
 
 export interface StepResult {

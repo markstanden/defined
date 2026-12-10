@@ -34,6 +34,7 @@
 // runner and notify sink are injected so tests need no host binaries and can
 // capture the sidecar advisory.
 
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
@@ -258,22 +259,37 @@ interface Finding {
     column: number;
     rule: string;
     message: string;
+    /** The full source line at `line`; "" when the file cannot be read. */
+    source: string;
+}
+
+/** A file's lines, or [] when it cannot be read (a stale path, a deleted file). */
+function sourceLines(file: string): string[] {
+    try {
+        return readFileSync(file, "utf8").split("\n");
+    } catch {
+        return [];
+    }
 }
 
 function toFinding({
     file,
+    lines,
     message,
 }: {
     file: string;
+    lines: readonly string[];
     message: EslintMessage;
 }): Finding {
+    const line = typeof message.line === "number" ? message.line : 0;
     return {
         file,
-        line: typeof message.line === "number" ? message.line : 0,
+        line,
         column: typeof message.column === "number" ? message.column : 0,
         rule:
             typeof message.ruleId === "string" ? message.ruleId : "parse error",
         message: typeof message.message === "string" ? message.message : "",
+        source: line > 0 ? (lines[line - 1] ?? "") : "",
     };
 }
 
@@ -284,9 +300,14 @@ function fileFindings({ raw }: { raw: EslintFileResult }): Finding[] {
     if (typeof file !== "string" || !Array.isArray(messages)) {
         return [];
     }
-    return (messages as EslintMessage[])
-        .filter((message) => message?.severity === 2)
-        .map((message) => toFinding({ file, message }));
+    const failures = (messages as EslintMessage[]).filter(
+        (message) => message?.severity === 2,
+    );
+    if (failures.length === 0) {
+        return [];
+    }
+    const lines = sourceLines(file);
+    return failures.map((message) => toFinding({ file, lines, message }));
 }
 
 /** Error-severity messages from ESLint's JSON output; [] when unparseable. */
@@ -320,6 +341,7 @@ function findingsToDiagnostics({
         column: finding.column,
         rule: finding.rule,
         message: finding.message,
+        ...(finding.source === "" ? {} : { source: finding.source }),
     }));
 }
 
@@ -904,7 +926,7 @@ async function baseTreeFindings({
     return { findings: findingsToDiagnostics({ findings, workingRoot: dir }) };
 }
 
-/** A diagnostic always carries the location fields a finding key needs. */
+/** A diagnostic always carries the fields a finding key needs. */
 function locatedFindings(
     diagnostics: readonly StepDiagnostic[],
 ): LocatedFinding[] {
@@ -914,6 +936,7 @@ function locatedFindings(
         column: diagnostic.column ?? 0,
         rule: diagnostic.rule ?? "eslint",
         message: diagnostic.message,
+        text: diagnostic.source ?? "",
     }));
 }
 
@@ -953,9 +976,10 @@ function concludeEslint({
         message: `stale migration ${migration.rule}: no base finding is left — remove the entry`,
     }));
     const errors: StepDiagnostic[] = [
-        ...outcome.findings.map((finding) => ({
+        ...outcome.findings.map(({ text, ...finding }) => ({
             kind: "finding" as const,
             ...finding,
+            ...(text === "" ? {} : { source: text }),
         })),
         ...stale,
     ];

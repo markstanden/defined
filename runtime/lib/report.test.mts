@@ -254,6 +254,40 @@ test("renderResult_min_failureKeepsEveryDiagnosticAndDropsResults", () => {
     );
 });
 
+test("renderResult_clampsALongSourceLineForDisplayOnly", () => {
+    // Arrange
+    const source = "x".repeat(200);
+    const result = buildResult({
+        steps: [
+            {
+                id: "eslint",
+                result: failed({
+                    notice: "eslint: 1 finding",
+                    errors: [
+                        {
+                            kind: "finding",
+                            file: "src/a.ts",
+                            line: 3,
+                            rule: "house/no-boolean-flag",
+                            message: "boolean parameter",
+                            source,
+                        },
+                    ],
+                }),
+            },
+        ],
+    });
+
+    // Act
+    const rendered = JSON.parse(
+        renderResult({ result, presentation: "min" }),
+    ) as { errors: Array<{ source: string }> };
+
+    // Assert
+    assert.equal(rendered.errors[0]?.source.length, 160);
+    assert.match(rendered.errors[0]?.source ?? "", /\.\.\.$/u);
+});
+
 // Why use assertion-in-loop here: the loop covers both fixtures, and each
 // compares the two presentations of the same result, so it is one behaviour.
 test("renderResult_bothPresentations_agreeOnStatus", () => {

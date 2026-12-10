@@ -339,7 +339,7 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
     legacyCodebase: {
         kind: "guide",
         docRel: "testing/mutation-friendly.md",
-        notice: ".defined.json legacyCodebase: a dated migration raises a repo to a stricter standard; it never weakens a ratchet or exempts new code",
+        notice: ".defined.json legacyCodebase: a dated migration raises a repo to a stricter standard; it never weakens a ratchet or exempts new code, and a house-rule finding is staged by path:rule:<trimmed source line>",
         owner: (ctx) =>
             ctx.config.legacyCodebase !== undefined
                 ? {

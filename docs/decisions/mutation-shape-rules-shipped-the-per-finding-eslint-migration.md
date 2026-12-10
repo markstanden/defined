@@ -6,7 +6,7 @@ Summary: The 2026-12-10 shape-rule PR ships house/no-boolean-flag, duplicate-con
 
 # Mutation shape rules shipped: the per-finding ESLint migration
 
-_2026-12-10. Implementation record for the rulebook phases 3–4; the contract is [`standards/node-eslint.md`](../../standards/node-eslint.md) and [`standards/testing/test-review.md`](../../standards/testing/test-review.md). The estate decision is `decisions/mutation-shape-gates-gated-with-migrations.md` in the personal lake._
+_2026-12-10. Implementation record for the rulebook phases 3–4; the contract is [`standards/node-eslint.md`](../../standards/node-eslint.md) and [`standards/testing/test-review.md`](../../standards/testing/test-review.md). The estate decision is `decisions/mutation-shape-gates-gated-with-migrations.md` in the personal lake. The finding identity recorded below is superseded by [`migration-identity-by-source-line.md`](migration-identity-by-source-line.md): `path:rule:<trimmed source line>` with a per-key count._
 
 ## Facts
 

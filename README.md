@@ -152,7 +152,8 @@ the plan and noise on every run after that:
 - **`status`** — `compliant` or `not_compliant`; always present, and always
   agrees with the exit code.
 - **`errors`** — actionable diagnostics for failing checks and bootstrap drift
-  (`check`, `kind`, `message`, and `file`/`line`/`column`/`rule` where known).
+  (`check`, `kind`, `message`, and `file`/`line`/`column`/`rule`/`source` where
+  known; `source` is the finding's code line, clamped for display).
   Present whenever there is at least one; omitted on success, in both modes.
 - **`notices`** — advisory, present only when found; it never affects `status`
   or the exit code. Each entry is

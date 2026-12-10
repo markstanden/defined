@@ -1920,19 +1920,35 @@ function migrationConfig({
     });
 }
 
-async function migrationRepo(config: string): Promise<string> {
+/** A working file whose legacy finding is its third line. */
+const LEGACY_SOURCE =
+    "export const a = 1;\nexport const b = 2;\n    if (legacy) {\n";
+
+/** The same file with two lines inserted above the legacy finding (line 5). */
+const SHIFTED_SOURCE =
+    "// one\n// two\nexport const a = 1;\nexport const b = 2;\n    if (legacy) {\n";
+
+/** The legacy finding third and a second flag ninth. */
+const TWO_FLAGS_SOURCE =
+    "export const a = 1;\nexport const b = 2;\n    if (legacy) {\n\n\n\n\n\n    if (other) {\n";
+
+async function migrationRepo(
+    config: string,
+    source = "export const a = 1;\n",
+): Promise<string> {
     const root = await makeTempDir("quality-eslint-migration-");
     await writeTree(root, {
         ".defined.json": `${config}\n`,
-        "src/a.mts": "export const a = 1;\n",
+        "src/a.mts": source,
     });
     return root;
 }
 
 test("a base flag is grandfathered by its migration", async () => {
     // Arrange
-    const root = await migrationRepo(migrationConfig());
+    const root = await migrationRepo(migrationConfig(), LEGACY_SOURCE);
     const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
     const legacy = {
         file: "src/a.mts",
         line: 3,
@@ -1958,12 +1974,112 @@ test("a base flag is grandfathered by its migration", async () => {
     // Assert
     assert.equal(result.status, "pass");
     assert.match(result.notice ?? "", /1 base finding\(s\) grandfathered/u);
+    assert.match(result.notice ?? "", /1 in src\/a\.mts/u);
+});
+
+test("an insertion above a legacy finding keeps it grandfathered", async () => {
+    // Arrange — the same source line, two lines lower down.
+    const root = await migrationRepo(migrationConfig(), SHIFTED_SOURCE);
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
+    const rule = "house/no-boolean-flag";
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const { runner } = migrationRunner({
+        baseDir,
+        base: [{ file: "src/a.mts", line: 3, column: 11, rule }],
+        working: [{ file: "src/a.mts", line: 5, column: 11, rule }],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 base finding\(s\) grandfathered/u);
+});
+
+test("editing the legacy line fails and carries the source line", async () => {
+    // Arrange — the finding's own line changed, so the debt was touched.
+    const root = await migrationRepo(
+        migrationConfig(),
+        "export const a = 1;\nexport const b = 2;\n    if (legacy || other) {\n",
+    );
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
+    const rule = "house/no-boolean-flag";
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const { runner } = migrationRunner({
+        baseDir,
+        base: [{ file: "src/a.mts", line: 3, column: 11, rule }],
+        working: [{ file: "src/a.mts", line: 3, column: 11, rule }],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors
+            ?.filter((error) => error.rule === "house/no-boolean-flag")
+            .map((error) => [error.rule, error.source]),
+        [["house/no-boolean-flag", "    if (legacy || other) {"]],
+    );
+});
+
+test("a second identical copy fails once the base count is used up", async () => {
+    // Arrange — one legacy finding at the base, the same line twice now.
+    const root = await migrationRepo(
+        migrationConfig(),
+        "export const a = 1;\nexport const b = 2;\n    if (legacy) {\n    if (legacy) {\n",
+    );
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
+    const rule = "house/no-boolean-flag";
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const { runner } = migrationRunner({
+        baseDir,
+        base: [{ file: "src/a.mts", line: 3, column: 11, rule }],
+        working: [
+            { file: "src/a.mts", line: 3, column: 11, rule },
+            { file: "src/a.mts", line: 4, column: 11, rule },
+        ],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => error.line),
+        [4],
+    );
 });
 
 test("a new flag beside a grandfathered one fails", async () => {
     // Arrange
-    const root = await migrationRepo(migrationConfig());
+    const root = await migrationRepo(migrationConfig(), TWO_FLAGS_SOURCE);
     const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
     const legacy = {
         file: "src/a.mts",
         line: 3,
@@ -1992,12 +2108,17 @@ test("a new flag beside a grandfathered one fails", async () => {
         result.errors?.map((error) => [error.rule, error.line]),
         [["house/no-boolean-flag", 9]],
     );
+    assert.match(result.errors?.[0]?.source ?? "", /if \(other\)/u);
 });
 
 test("a flag in a new file fails", async () => {
     // Arrange
-    const root = await migrationRepo(migrationConfig());
+    const root = await migrationRepo(migrationConfig(), LEGACY_SOURCE);
+    await writeTree(root, {
+        "src/new.mts": "// new\n// file\n    if (legacy) {\n",
+    });
     const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
     const legacy = {
         file: "src/a.mts",
         line: 3,
@@ -2030,8 +2151,12 @@ test("a flag in a new file fails", async () => {
 
 test("a past-due migration grandfathers nothing", async () => {
     // Arrange
-    const root = await migrationRepo(migrationConfig({ due: "2026-12-09" }));
+    const root = await migrationRepo(
+        migrationConfig({ due: "2026-12-09" }),
+        LEGACY_SOURCE,
+    );
     const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
     const legacy = {
         file: "src/a.mts",
         line: 3,
@@ -2109,9 +2234,10 @@ test("a migration with no owner is a config error", async () => {
 
 test("cached findings are still filtered through the base set", async () => {
     // Arrange — prime the cache with both findings
-    const root = await migrationRepo(migrationConfig());
+    const root = await migrationRepo(migrationConfig(), TWO_FLAGS_SOURCE);
     const cacheDir = await makeTempDir("quality-eslint-cache-");
     const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
     const legacy = {
         file: "src/a.mts",
         line: 3,
@@ -2242,8 +2368,9 @@ test("a base-tree lint with no parseable finding is an execution error", async (
 
 test("a narrowed scope leaves a base finding to the whole run", async () => {
     // Arrange
-    const root = await migrationRepo(migrationConfig());
+    const root = await migrationRepo(migrationConfig(), LEGACY_SOURCE);
     const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
     const legacy = {
         file: "src/a.mts",
         line: 3,
