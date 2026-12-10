@@ -496,6 +496,25 @@ test("ratchetConfig unions purity command declarations", () => {
     ]);
 });
 
+test("ratchetConfig unions purity query declarations", () => {
+    // Arrange
+    const base = config({
+        purity: { queries: [{ file: "src/a.ts", name: "lookup" }] },
+    });
+    const working = config({
+        purity: { queries: [{ file: "src/b.ts", name: "find" }] },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.queries, [
+        { file: "src/a.ts", name: "lookup" },
+        { file: "src/b.ts", name: "find" },
+    ]);
+});
+
 test("ratchetConfig unions the effect frontier scope", () => {
     // Arrange
     const base = config({
