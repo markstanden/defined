@@ -200,6 +200,7 @@ import {
     precedingAttributes,
     scanTestDeclarations,
 } from "./declarations.mts";
+import { escapeRegex } from "../regex-escape.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
 import { maskTestSource } from "./mask.mts";
 import {
@@ -1226,7 +1227,7 @@ function typeScriptMatrix({
         /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=/gu,
     )) {
         const name = match[1]!;
-        if (!new RegExp(String.raw`\b${name}\b`, "u").test(body)) {
+        if (!new RegExp(String.raw`\b${escapeRegex(name)}\b`, "u").test(body)) {
             continue;
         }
         const after = match.index! + match[0].length;
@@ -1906,7 +1907,7 @@ function generatorDocblockFindings({
     const findings: TestHygieneFinding[] = [];
     for (const name of names) {
         const pattern = new RegExp(
-            `^(?:export\\s+)?const\\s+${name.replaceAll("$", "\\$")}\\s*=`,
+            `^(?:export\\s+)?const\\s+${escapeRegex(name)}\\s*=`,
             "mu",
         );
         const declaration = pattern.exec(masked);
@@ -2229,7 +2230,7 @@ function clauseNameFindings({
         if (name === "" || CLAUSE_VOCABULARY.test(name)) {
             continue;
         }
-        const called = new RegExp(`\\b${name}\\b`, "u");
+        const called = new RegExp(`\\b${escapeRegex(name)}\\b`, "u");
         const fromALaw = laws.some(({ declaration }) =>
             called.test(declaration.maskedBody ?? ""),
         );
@@ -2480,7 +2481,10 @@ function uncoveredClauseFindings({
         if (reported.has(clause.name)) {
             continue;
         }
-        const called = new RegExp(String.raw`\b${clause.name}\b`, "u");
+        const called = new RegExp(
+            String.raw`\b${escapeRegex(clause.name)}\b`,
+            "u",
+        );
         if (!called.test(law.maskedBody ?? "") || called.test(canaryText)) {
             continue;
         }
@@ -2609,7 +2613,10 @@ function typeScriptClauseNameFindings({
         if (TS_CLAUSE_VOCABULARY.test(clause.name)) {
             continue;
         }
-        const called = new RegExp(String.raw`\b${clause.name}\s*\(`, "u");
+        const called = new RegExp(
+            String.raw`\b${escapeRegex(clause.name)}\s*\(`,
+            "u",
+        );
         const fromALaw = laws.some(({ declaration }) =>
             called.test(declaration.maskedBody ?? ""),
         );
@@ -2721,7 +2728,10 @@ function uncoveredTypeScriptClauseFindings({
         if (reported.has(clause.name)) {
             continue;
         }
-        const called = new RegExp(String.raw`\b${clause.name}\s*\(`, "u");
+        const called = new RegExp(
+            String.raw`\b${escapeRegex(clause.name)}\s*\(`,
+            "u",
+        );
         if (!called.test(law.maskedBody ?? "") || called.test(matrix.text)) {
             continue;
         }
@@ -3201,7 +3211,10 @@ function flagThenAssert({
         return false;
     }
     return [...contents.matchAll(/\b([A-Za-z_$][\w$]*)\s*=(?!=)/gu)].some(
-        (match) => new RegExp(String.raw`\b${match[1]!}\b`, "u").test(after),
+        (match) =>
+            new RegExp(String.raw`\b${escapeRegex(match[1]!)}\b`, "u").test(
+                after,
+            ),
     );
 }
 

@@ -32,6 +32,7 @@ import {
     skipped,
     type StepResult,
 } from "../lib/step-result.mts";
+import { escapeRegex } from "../lib/regex-escape.mts";
 import { formatPercent, runScopedCommand } from "../lib/coverage.mts";
 import { defaultFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
@@ -156,7 +157,10 @@ export function parseCobertura({
  * attribute is not present.
  */
 function extractAttribute(xml: string, name: string): string | undefined {
-    const re = new RegExp(String.raw`${name}\s*=\s*["']([^"']*)["']`, "u");
+    const re = new RegExp(
+        String.raw`${escapeRegex(name)}\s*=\s*["']([^"']*)["']`,
+        "u",
+    );
     const match = re.exec(xml);
     return match?.[1];
 }

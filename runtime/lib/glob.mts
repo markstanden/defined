@@ -53,6 +53,7 @@ export function globToRegExp(selector: string): RegExp {
         source += token.source;
         index += token.skip + 1;
     }
+    // `source` is the compiled pattern (grammar), not data: do not escape it.
     return new RegExp(`^${source}$`, "u");
 }
 
