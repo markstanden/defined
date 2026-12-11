@@ -1237,13 +1237,12 @@ test("the base coverage root governs over a branch change", () => {
     assert.equal(effective.coverage?.node?.root, "frontend");
 });
 
-test("a branch adopting a source population keeps its exclusions and root", () => {
+test("a branch adopting a source population keeps its exclusions", () => {
     // Arrange — the base has a coverage entry but no population check yet.
     const base = coverageRepo({});
     const working = coverageRepo({
         source: ["src/**/*.mts"],
         exclude: ["src/generated/**"],
-        root: "src",
     });
 
     // Act
@@ -1252,5 +1251,19 @@ test("a branch adopting a source population keeps its exclusions and root", () =
     // Assert — adoption applies as written; there is no population to weaken.
     assert.deepEqual(effective.coverage?.node?.source, ["src/**/*.mts"]);
     assert.deepEqual(effective.coverage?.node?.exclude, ["src/generated/**"]);
-    assert.equal(effective.coverage?.node?.root, "src");
+});
+
+test("a branch adopting a source population keeps its root", () => {
+    // Arrange — the base has a coverage entry but no population check yet.
+    const base = coverageRepo({});
+    const working = coverageRepo({
+        source: ["frontend/**"],
+        root: "frontend",
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.coverage?.node?.root, "frontend");
 });
