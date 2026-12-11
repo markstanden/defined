@@ -1431,7 +1431,7 @@ test("reports every determinism rule on every surface", () => {
 // Why use property here: each row is a distinct language spelling (a different
 // API name or whitespace class), not a swept numeric range; a generator would
 // have to invent third-party API names.
-test("reports every determinism spelling across whitespace variants", () => {
+test("reports determinism spellings across whitespace variants", () => {
     // Arrange
     const cases = [
         ["ambient-clock", "const now = new Date ();"],
