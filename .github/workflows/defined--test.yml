@@ -66,8 +66,19 @@ jobs:
                   PINHASH: ${{ steps.pins.outputs.pinhash }}
               run: |
                   set -euo pipefail
+                  # Mirror comply.sh's preference: an image docker pulled is
+                  # invisible to podman, which would then rebuild it in every
+                  # parallel fixture.
+                  if command -v podman >/dev/null 2>&1; then
+                    ENGINE=podman
+                  elif command -v docker >/dev/null 2>&1; then
+                    ENGINE=docker
+                  else
+                    echo "no container engine; comply.sh will fail loudly"
+                    exit 0
+                  fi
                   IMAGE="localhost/defined:${PINHASH}"
-                  if docker image inspect "${IMAGE}" >/dev/null 2>&1; then
+                  if "${ENGINE}" image inspect "${IMAGE}" >/dev/null 2>&1; then
                     echo "image already present"
                     exit 0
                   fi
@@ -75,11 +86,11 @@ jobs:
                   # Only reuse it when the baked ENTRYPOINT matches the current
                   # source (comply.mts) — a stale entrypoint (pre-rebrand image)
                   # would exec a file that no longer exists under the bind-mount.
-                  if docker pull "ghcr.io/markstanden/defined:${PINHASH}" 2>/dev/null; then
+                  if "${ENGINE}" pull "ghcr.io/markstanden/defined:${PINHASH}" 2>/dev/null; then
                     PUBLISHED="ghcr.io/markstanden/defined:${PINHASH}"
-                    if docker image inspect --format '{{.Config.Entrypoint}}' "${PUBLISHED}" \
+                    if "${ENGINE}" image inspect --format '{{.Config.Entrypoint}}' "${PUBLISHED}" \
                         | grep -q 'comply.mts'; then
-                      docker tag "${PUBLISHED}" "${IMAGE}"
+                      "${ENGINE}" tag "${PUBLISHED}" "${IMAGE}"
                       echo "pulled published image with matching entrypoint"
                       exit 0
                     fi
