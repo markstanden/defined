@@ -3,12 +3,16 @@
 // interpolation until a human ran tools/regex-trial/census.sh. This is the one
 // runnable check: every fragment that interpolates without the shared escaper
 // is a documented table, so a new site fails here.
+//
+// The tree is walked rather than read from git: a no-fix pass runs the suite
+// without a usable git context, so a `git ls-files` query fails there and the
+// lcov reporter swallows the failure. A deterministic walk is the same
+// population without the dependency.
 // Run: node --test runtime/lib/regex-trial/self-audit.test.mts
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { analyseRegexSites } from "./census.mts";
@@ -17,25 +21,33 @@ import { analyseDetectors } from "./detectors.mts";
 /** The repo root: this file sits at `runtime/lib/regex-trial/`. */
 const ROOT = resolve(import.meta.dirname, "../../..");
 
-/** The tracked sources the census reads, in git order. */
-function trackedSources(): string[] {
-    return execFileSync(
-        "git",
-        [
-            "ls-files",
-            "-z",
-            "--",
-            "*.ts",
-            "*.mts",
-            "*.cts",
-            "*.js",
-            "*.mjs",
-            "*.cjs",
-        ],
-        { cwd: ROOT, encoding: "utf8" },
-    )
-        .split("\0")
-        .filter((path) => path !== "");
+/** The extensions the census reads. */
+const SOURCE = new Set([".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"]);
+
+/** Directories holding dependencies or generated output, never sources. */
+const SKIP = new Set([
+    "node_modules",
+    ".git",
+    "coverage",
+    "dist",
+    "build",
+    ".mutation-testing",
+]);
+
+/** Every source file under `dir`, as a repo-relative path, in sorted order. */
+function sourceFiles(dir = ROOT, prefix = ""): string[] {
+    const entries = readdirSync(dir, { withFileTypes: true }).sort(
+        (left, right) => left.name.localeCompare(right.name),
+    );
+    return entries.flatMap((entry) => {
+        const path = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+            return SKIP.has(entry.name)
+                ? []
+                : sourceFiles(join(dir, entry.name), path);
+        }
+        return SOURCE.has(extname(entry.name)) ? [path] : [];
+    });
 }
 
 /**
@@ -55,7 +67,7 @@ const EXEMPT: ReadonlyArray<readonly [string, string]> = [
 
 /** Every unescaped interpolation, as `path` and the fragment text. */
 function unescapedFindings(): string[] {
-    const found = trackedSources().flatMap((path) => {
+    const found = sourceFiles().flatMap((path) => {
         const text = readFileSync(join(ROOT, path), "utf8");
         return analyseDetectors(analyseRegexSites({ path, text })).filter(
             (finding) => finding.rule === "unescaped-interpolation",
