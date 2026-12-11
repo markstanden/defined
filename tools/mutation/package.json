@@ -2,6 +2,13 @@
     "name": "defined-mutation",
     "private": true,
     "description": "Isolated mutation-testing audit tool for defined (own lockfile and TypeScript pin).",
+    "scripts": {
+        "mutation:dry": "cd ../.. && mkdir -p .mutation-testing && tools/mutation/node_modules/.bin/stryker run tools/mutation/stryker.config.mjs --dryRunOnly",
+        "mutation": "cd ../.. && mkdir -p .mutation-testing && tools/mutation/node_modules/.bin/stryker run tools/mutation/stryker.config.mjs",
+        "mutation:coverage": "cd ../.. && mkdir -p .mutation-testing && npm run test:coverage --silent && cp coverage/lcov.info .mutation-testing/lcov.info",
+        "mutation:summary": "cd ../.. && node tools/mutation/mutation-summary.mts .mutation-testing/report.json .mutation-testing/lcov.info .mutation-testing/summary .mutation-testing/run.log",
+        "mutation:compare": "cd ../.. && node tools/mutation/mutation-compare.mts"
+    },
     "devDependencies": {
         "@stryker-mutator/core": "10.1.1",
         "@stryker-mutator/tap-runner": "10.1.1",
