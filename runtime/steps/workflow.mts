@@ -57,7 +57,7 @@ export interface WorkflowRunContext {
 
 type Runner = typeof run;
 
-/** Escape a path for use as a regex literal (gitleaks allowlist paths are regexes). */
+/** Escape a path for use as a regex pattern (gitleaks allowlist paths are regexes). */
 export function escapeRegexPath(path: string): string {
     return escapeRegex(path);
 }
