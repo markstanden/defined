@@ -4,7 +4,7 @@
 // imports only Node built-ins and receives everything else from ESLint's
 // context, so the step never imports a consumer module or executes source.
 //
-// Six rules share one policy object (repo-relative paths resolved by
+// Seven rules share one policy object (repo-relative paths resolved by
 // lib/purity.mts):
 //   defined/pure-module     — a declared pure module may not take a runtime
 //                             dependency (built-in import/re-export, dynamic
@@ -12,6 +12,9 @@
 //                             enumerated ambient effects, or mutate a parameter.
 //   defined/effect-adapter  — a frontier file uses no effect its allow entry
 //                             does not name, and loads nothing dynamically.
+//   defined/adapter-surface — every exported function of a frontier file reaches
+//                             one of that file's declared effects, or carries a
+//                             `Why use adapter-surface here:` note.
 //   defined/import-boundary — a file may not import a module its boundary rule
 //                             denies it.
 //   defined/cqs-command     — a declared command may not return a value.
@@ -1338,6 +1341,330 @@ export const effectAdapterRule = {
             ["MemberExpression"]: visit,
             ["Program:exit"]: reportUnused,
         };
+    },
+};
+
+/** AST keys a structural walk never descends: back-edges and location data. */
+const WALK_SKIPPED = new Set([
+    "parent",
+    "loc",
+    "range",
+    "tokens",
+    "comments",
+    "leadingComments",
+    "trailingComments",
+]);
+
+/** True for a parsed node rather than a token or a location. */
+function isAstNode(value) {
+    return (
+        value !== null &&
+        typeof value === "object" &&
+        typeof value.type === "string"
+    );
+}
+
+/** Every direct child node of `node`, in field order. */
+function astChildren(node) {
+    return Object.entries(node)
+        .filter(([key]) => !WALK_SKIPPED.has(key))
+        .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+        .filter(isAstNode);
+}
+
+/** Visit `root` and every node under it, depth first. */
+function walkAst(root, visit) {
+    visit(root);
+    for (const child of astChildren(root)) {
+        walkAst(child, visit);
+    }
+}
+
+/** The function a declarator's initialiser holds, when it is one. */
+function initialiserFunction(init) {
+    const value = unwrap(init);
+    if (
+        value?.type === "ArrowFunctionExpression" ||
+        value?.type === "FunctionExpression"
+    ) {
+        return value;
+    }
+    return null;
+}
+
+/** The named function a declaration node binds, when it binds one. */
+function functionBinding(node) {
+    if (node.type === "FunctionDeclaration" && node.id?.type === "Identifier") {
+        return { name: node.id.name, fn: node };
+    }
+    if (node.type !== "VariableDeclarator" || node.id?.type !== "Identifier") {
+        return null;
+    }
+    const fn = initialiserFunction(node.init);
+    return fn === null ? null : { name: node.id.name, fn };
+}
+
+/** Every effect site and every named function in one program. */
+function inventoryOf(program, effectAt, effectNames) {
+    const effects = new Set();
+    const functions = new Map();
+    walkAst(program, (node) => {
+        if (effectAt(node) !== null) {
+            effects.add(node);
+        }
+        const binding = functionBinding(node);
+        if (binding !== null) {
+            functions.set(binding.name, binding.fn);
+        }
+    });
+    return { effects, functions, effectNames };
+}
+
+/**
+ * Local names whose use reaches an effect without an effect node of their own:
+ * a binding from an effect built-in (`readFile` from `node:fs/promises`), or
+ * one imported from another declared adapter, which forwards to wiring that
+ * file owns.
+ */
+function effectNamesOf(program, file, adapterFiles) {
+    const names = new Set();
+    walkAst(program, (node) => {
+        if (node.type !== "ImportDeclaration" || isTypeOnlyImport(node)) {
+            return;
+        }
+        const specifier = node.source.value;
+        const target = boundaryTargets({ file, specifier });
+        const candidates =
+            target === null
+                ? []
+                : [target.base, target.source].filter(
+                      (candidate) => candidate !== null,
+                  );
+        const reachesAdapter = candidates.some((candidate) =>
+            adapterFiles.has(candidate),
+        );
+        if (!reachesAdapter && builtinEffect(specifier) === null) {
+            return;
+        }
+        for (const binding of node.specifiers) {
+            names.add(binding.local.name);
+        }
+    });
+    return names;
+}
+
+/** The local functions a body calls by name. */
+function calledLocals(fn, functions) {
+    const called = new Set();
+    walkAst(fn, (node) => {
+        if (
+            node.type === "CallExpression" &&
+            node.callee?.type === "Identifier"
+        ) {
+            const next = functions.get(node.callee.name);
+            if (next !== undefined) {
+                called.add(next);
+            }
+        }
+    });
+    return [...called];
+}
+
+/**
+ * True when a function itself reaches an effect: an effect site anywhere in it
+ * (a parameter default included), or a name bound to an effect.
+ */
+function bodyHoldsEffect(fn, { effects, effectNames }) {
+    let found = false;
+    walkAst(fn, (node) => {
+        found = found || effects.has(node);
+        if (node.type === "Identifier" && effectNames.has(node.name)) {
+            found = true;
+        }
+        if (
+            node.type === "MemberExpression" &&
+            node.object?.type === "Identifier" &&
+            effectNames.has(node.object.name)
+        ) {
+            found = true;
+        }
+    });
+    return found;
+}
+
+/**
+ * True when a function reaches an effect directly, or through a local function
+ * it calls, transitively within the file.
+ */
+function effectReached(fn, inventory) {
+    const seen = new Set();
+    const queue = [fn];
+    while (queue.length > 0) {
+        const current = queue.pop();
+        if (seen.has(current)) {
+            continue;
+        }
+        seen.add(current);
+        if (bodyHoldsEffect(current, inventory)) {
+            return true;
+        }
+        queue.push(
+            ...calledLocals(current, inventory.functions).filter(
+                (next) => !seen.has(next),
+            ),
+        );
+    }
+    return false;
+}
+
+/** The public methods of an exported class, constructor excluded. */
+function classExports(declaration, anchor) {
+    return (declaration.body?.body ?? [])
+        .filter(
+            (member) =>
+                member.type === "MethodDefinition" &&
+                member.kind !== "constructor" &&
+                member.computed !== true,
+        )
+        .flatMap((member) => {
+            const name = staticMemberKey(member);
+            return name === null ? [] : [{ name, fn: member.value, anchor }];
+        });
+}
+
+/** The exported functions a variable declaration binds. */
+function declaratorExports(declaration, anchor) {
+    return declaration.declarations.flatMap((declarator) => {
+        const fn = initialiserFunction(declarator.init);
+        if (fn === null || declarator.id?.type !== "Identifier") {
+            return [];
+        }
+        return [{ name: declarator.id.name, fn, anchor }];
+    });
+}
+
+/** The exported functions a declaration node carries. */
+function declarationExports(declaration, anchor) {
+    if (declaration.type === "FunctionDeclaration") {
+        return [
+            {
+                name: declaration.id?.name ?? "<default>",
+                fn: declaration,
+                anchor,
+            },
+        ];
+    }
+    if (declaration.type === "ClassDeclaration") {
+        return classExports(declaration, anchor);
+    }
+    if (declaration.type === "VariableDeclaration") {
+        return declaratorExports(declaration, anchor);
+    }
+    return [];
+}
+
+/** The exported functions one export statement carries. */
+function exportFunctions(node, functions) {
+    if (node.declaration !== null && node.declaration !== undefined) {
+        return declarationExports(node.declaration, node);
+    }
+    return (node.specifiers ?? []).flatMap((specifier) => {
+        const fn = functions.get(specifier.local?.name);
+        return fn === undefined
+            ? []
+            : [
+                  {
+                      name: specifier.exported?.name ?? specifier.local?.name,
+                      fn,
+                      anchor: node,
+                  },
+              ];
+    });
+}
+
+/** Every function a program exports, with the node that carries its export. */
+function exportedFunctions(program, functions) {
+    const exports = [];
+    walkAst(program, (node) => {
+        if (
+            node.type === "ExportNamedDeclaration" ||
+            node.type === "ExportDefaultDeclaration"
+        ) {
+            exports.push(...exportFunctions(node, functions));
+        }
+    });
+    return exports;
+}
+
+/**
+ * The adapter-surface rule: an effect adapter is wiring, so every export of a
+ * `purity.effects.allow` file must reach one of that file's capabilities —
+ * directly, or through a local function it calls. A pure export inside an
+ * adapter is behaviour escaping the per-file coverage floor; the remedy is a
+ * move, not a comment.
+ *
+ * Exported constants and types are not behaviour and are exempt. A deliberate
+ * test seam carries `Why use adapter-surface here:` above the export.
+ *
+ * Deliberate ceilings: a call through a variable, a property or a cross-file
+ * function is unread, and a class export judges only its methods.
+ */
+export const adapterSurfaceRule = {
+    meta: {
+        type: "problem",
+        docs: {
+            description:
+                "Every export of an effect adapter reaches one of the capabilities that file declares; a pure helper belongs in its own module.",
+        },
+        schema: POLICY_OPTIONS,
+    },
+    /** Build the rule visitor for one file. */
+    create(context) {
+        const policy = policyOf(context);
+        const file = repoFile(context);
+        const effects = policy?.effects;
+        const declared = effects?.allow?.[file];
+        if (effects === undefined || declared === undefined) {
+            return {};
+        }
+        const sourceCode = context.sourceCode;
+        const references = referenceIndex(sourceCode);
+        const effectAt = effectClassifier({ sourceCode, references });
+
+        /** True when a `Why use adapter-surface here:` note sits above a node. */
+        function noted(entry) {
+            return [entry.anchor, entry.fn].some((node) =>
+                sourceCode
+                    .getCommentsBefore(node)
+                    .some((comment) =>
+                        /Why use adapter-surface here:/u.test(comment.value),
+                    ),
+            );
+        }
+
+        function reportProgram() {
+            const program = sourceCode.ast;
+            const adapterFiles = new Set(Object.keys(effects.allow ?? {}));
+            const inventory = inventoryOf(
+                program,
+                effectAt,
+                effectNamesOf(program, file, adapterFiles),
+            );
+            for (const entry of exportedFunctions(
+                program,
+                inventory.functions,
+            )) {
+                if (noted(entry) || effectReached(entry.fn, inventory)) {
+                    continue;
+                }
+                context.report({
+                    node: entry.fn,
+                    message: `export "${entry.name}" reaches none of the effects declared for this adapter (${declared.join(", ")}): move a pure helper into its own module, or record "Why use adapter-surface here:" above it`,
+                });
+            }
+        }
+
+        return { ["Program:exit"]: reportProgram };
     },
 };
 
