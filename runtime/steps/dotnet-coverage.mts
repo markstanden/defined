@@ -30,6 +30,7 @@ import {
     failed,
     passed,
     skipped,
+    type StepNotice,
     type StepResult,
 } from "../lib/step-result.mts";
 import { escapeRegex } from "../lib/regex-escape.mts";
@@ -39,6 +40,7 @@ import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
     loadConfig,
+    loadWorkingConfig,
     type CoverageConfig,
     type CoverageMinimums,
     type DefinedConfig,
@@ -50,6 +52,7 @@ import {
     fileFloorsForFile,
     migrationGaps,
     migrationSuffix,
+    migrationsForRun,
     staleMigrationFailure,
     type CoverageMetric,
 } from "../lib/migrations.mts";
@@ -797,10 +800,22 @@ export async function runDotNetCoverageStep({
         });
     }
 
+    // A migration the working config no longer declares is a retirement, not a
+    // stale migration. An absent working file is not a retirement signal.
+    const workingConfig = await loadWorkingConfig({
+        repoRoot: ctx.repoRoot,
+        readFileFn,
+    });
+    const { migrations, retirement, notices } = migrationsForRun({
+        effective: config.legacyCodebase?.migrations,
+        workingConfig,
+    });
     return evaluateCobertura({
         workingRoot,
         coverageConfig,
-        migrations: config.legacyCodebase?.migrations,
+        migrations,
+        retirement,
+        notices,
         today,
         readFileFn,
     });
@@ -818,12 +833,18 @@ async function evaluateCobertura({
     workingRoot,
     coverageConfig,
     migrations,
+    retirement,
+    notices,
     today,
     readFileFn,
 }: {
     workingRoot: string;
     coverageConfig: CoverageConfig;
     migrations: readonly LegacyMigration[] | undefined;
+    /** The notice for migrations the branch retired, or an empty string. */
+    retirement: string;
+    /** Advisory notices the report lifts (retired migrations). */
+    notices: readonly StepNotice[];
     today: string;
     readFileFn: typeof readFile;
 }): Promise<StepResult> {
@@ -839,6 +860,7 @@ async function evaluateCobertura({
     if (!pass) {
         return failed({
             notice: `dotnet-coverage: ${failures.join("; ")}`,
+            notices,
         });
     }
 
@@ -871,17 +893,26 @@ async function evaluateCobertura({
     if (perFile !== null) {
         return {
             ...perFile,
-            notice: `${perFile.notice ?? ""}${migrationSuffix({ gaps, today })}`,
+            notice: `${perFile.notice ?? ""}${migrationSuffix({
+                gaps,
+                today,
+            })}${retirement}`,
+            notices,
         };
     }
     const stale = staleMigrationFailure({ prefix: "dotnet-coverage", gaps });
     if (stale !== null) {
-        return stale;
+        return {
+            ...stale,
+            notice: `${stale.notice ?? ""}${retirement}`,
+            notices,
+        };
     }
 
     return passed({
         notice: `dotnet-coverage: ${formatRate(summary.lineRate)}% line coverage${migrationSuffix(
             { gaps, today },
-        )}`,
+        )}${retirement}`,
+        notices,
     });
 }

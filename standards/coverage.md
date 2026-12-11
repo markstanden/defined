@@ -40,8 +40,14 @@ The low per-file default is a **workaround, not the standard**: it stops a repo
 opting out of per-file coverage altogether. The standard is the repo aggregate
 applied per file. A `legacyCodebase` migration stages the raise — new files meet
 the target immediately, existing files below it are grandfathered until the
-due date — and the migration is removed once the gap reaches zero. An explicit
-lower `fileMinimums` is a reviewed base-level exception, never a branch tweak.
+due date — and the migration is removed once the gap reaches zero. Removal is a
+retirement judged against the working config: a migration the base declares and
+the working `.defined.json` no longer declares is dropped for the run and
+reported as retired, not failed as stale. The declared floors still merge
+upward, so deleting a migration cannot lower a floor; an absent working
+`.defined.json` is not a retirement signal and keeps the base migrations. An
+explicit lower `fileMinimums` is a reviewed base-level exception, never a branch
+tweak.
 
 The gate is the single threshold authority: declare minimums here only, never
 duplicate them in XML (for example a coverlet `Threshold`).

@@ -6,8 +6,12 @@
 // the promise, not an allowance: the gate reports the remaining base files and
 // treats a migration with no gap left as stale.
 
-import type { CoverageMinimums, LegacyMigration } from "./config.mts";
-import { failed, type StepResult } from "./step-result.mts";
+import type {
+    CoverageMinimums,
+    DefinedConfig,
+    LegacyMigration,
+} from "./config.mts";
+import { failed, type StepNotice, type StepResult } from "./step-result.mts";
 
 /** The per-file coverage metrics a migration can stage. */
 export const COVERAGE_METRICS = ["line", "branch", "function"] as const;
@@ -33,6 +37,101 @@ export function coverageMigration({
     return migrations?.find(
         (migration) => migration.rule === `coverage.fileMinimums.${metric}`,
     );
+}
+
+/**
+ * The migrations a run keeps. A migration the effective list still carries but
+ * the working config no longer declares has been retired on this branch, so it
+ * stages no floor and cannot fail as stale. An absent working config is not a
+ * retirement signal: a broken checkout must not silently drop the base promise.
+ *
+ * @param input The effective migrations, the working ones and file presence.
+ * @param input.effective The merged base + working migrations for this run.
+ * @param input.working The working config's declared migrations, if any.
+ * @param input.workingPresent Whether the working `.defined.json` exists.
+ * @returns The migrations the working config still declares, or undefined when
+ *   none survive or none were effective.
+ */
+export function retainedMigrations({
+    effective,
+    working,
+    workingPresent,
+}: {
+    effective: readonly LegacyMigration[] | undefined;
+    working: readonly LegacyMigration[] | undefined;
+    workingPresent: boolean;
+}): readonly LegacyMigration[] | undefined {
+    if (effective === undefined || effective.length === 0) {
+        return undefined;
+    }
+    if (!workingPresent) {
+        return effective;
+    }
+    const declared = new Set((working ?? []).map((entry) => entry.rule));
+    const retained = effective.filter((entry) => declared.has(entry.rule));
+    return retained.length === 0 ? undefined : retained;
+}
+
+/**
+ * The advisory notices for migrations a branch has retired: effective entries
+ * the working config no longer declares. An absent working config retires
+ * nothing, because its retained list is the effective list.
+ *
+ * @param input The effective migrations and the ones retained for this run.
+ * @param input.effective The merged base + working migrations.
+ * @param input.retained The migrations the working config still declares.
+ * @returns One migration notice per retired rule.
+ */
+export function retirementNotices({
+    effective,
+    retained,
+}: {
+    effective: readonly LegacyMigration[] | undefined;
+    retained: readonly LegacyMigration[] | undefined;
+}): StepNotice[] {
+    const kept = new Set((retained ?? []).map((entry) => entry.rule));
+    return (effective ?? [])
+        .filter((entry) => !kept.has(entry.rule))
+        .map((entry) => ({
+            kind: "migration" as const,
+            file: ".defined.json",
+            message: `retired migration ${entry.rule} at the working config`,
+        }));
+}
+
+/**
+ * One run's retained migrations plus the notices naming any retired rule. Reads
+ * the working config so an absent file keeps the effective set: a broken
+ * checkout is not a retirement.
+ *
+ * @param input The effective migrations and the loaded working config.
+ * @param input.effective The merged base + working migrations.
+ * @param input.workingConfig The working config, or undefined when absent.
+ * @returns The migrations still declared by the working config, the step-notice
+ *   suffix for retirements, and the advisory notices the report lifts.
+ */
+export function migrationsForRun({
+    effective,
+    workingConfig,
+}: {
+    effective: readonly LegacyMigration[] | undefined;
+    workingConfig: DefinedConfig | undefined;
+}): {
+    migrations: readonly LegacyMigration[] | undefined;
+    retirement: string;
+    notices: readonly StepNotice[];
+} {
+    const migrations = retainedMigrations({
+        effective,
+        working: workingConfig?.legacyCodebase?.migrations,
+        workingPresent: workingConfig !== undefined,
+    });
+    const notices = retirementNotices({ effective, retained: migrations });
+    return {
+        migrations,
+        retirement: notices.map((notice) => `; ${notice.message}`).join(""),
+        notices,
+    };
 }
 
 /**

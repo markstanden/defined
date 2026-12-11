@@ -12,9 +12,10 @@
 // the pin — only the launcher does — so an empty version is always valid here.
 //
 // Public surface:
-//   loadConfig({ repoRoot })  — read + validate, or return empty config
-//   CoverageConfig            — per-ecosystem coverage minimums
-//   DefinedConfig             — full parsed config shape
+//   loadConfig({ repoRoot })         — read + validate + ratchet, or empty config
+//   loadWorkingConfig({ repoRoot })  — read + validate the working file only
+//   CoverageConfig                   — per-ecosystem coverage minimums
+//   DefinedConfig                    — full parsed config shape
 //
 // The runner is injected so tests need no filesystem.
 
@@ -342,10 +343,41 @@ const EMPTY: DefinedConfig = { version: "" };
 /** True for a JSON value the schema treats as absent. */
 
 /**
+ * Read and validate the working tree's .defined.json. The result is not merged
+ * with the base config, so a caller can tell what the branch itself declares —
+ * a migration the branch omits has been retired. Returns undefined when the
+ * file is absent, which is not a retirement signal. Throws on malformed
+ * content.
+ *
+ * @param input The repo root and the injected reader.
+ * @param input.repoRoot Root holding `.defined.json`.
+ * @param input.readFileFn Reader for the config file; injectable for tests.
+ * @returns The parsed working config, or undefined when the file is absent.
+ */
+export async function loadWorkingConfig({
+    repoRoot,
+    readFileFn = readFile,
+}: {
+    repoRoot: string;
+    readFileFn?: typeof readFile;
+}): Promise<DefinedConfig | undefined> {
+    const path = join(repoRoot, CONFIG_FILE);
+    return existsSync(path)
+        ? parseConfigText({ content: await readFileFn(path, "utf8") })
+        : undefined;
+}
+
+/**
  * Read and validate .defined.json from repoRoot. Returns empty config when the
  * file is absent (coverage steps skip). With a base config registered the
  * result is the strictest merge of the base and the working tree, so a branch
  * cannot weaken a ratchet. Throws on malformed content.
+ *
+ * @param input The repo root and the injected reader.
+ * @param input.repoRoot Root holding `.defined.json`.
+ * @param input.readFileFn Reader for the config file; injectable for tests.
+ * @returns The effective config: the working file, ratcheted against the base
+ *   when one is registered.
  */
 export async function loadConfig({
     repoRoot,
@@ -354,10 +386,8 @@ export async function loadConfig({
     repoRoot: string;
     readFileFn?: typeof readFile;
 }): Promise<DefinedConfig> {
-    const path = join(repoRoot, CONFIG_FILE);
-    const working = existsSync(path)
-        ? parseConfigText({ content: await readFileFn(path, "utf8") })
-        : EMPTY;
+    const working =
+        (await loadWorkingConfig({ repoRoot, readFileFn })) ?? EMPTY;
     return isBaseApplied()
         ? ratchetConfig({ base: currentBaseConfig(), working })
         : working;
