@@ -127,6 +127,16 @@ test("finds the word list inside a nested group", () => {
     assert.equal(found[0]?.evidence, "c|d|e|f");
 });
 
+test("the widest word list wins when two groups qualify", () => {
+    // Act
+    const found = findings(
+        "const ok = /^(?:a|b|c|d)(?:e|f|g|h|i)$/u.test(value);\n",
+    );
+
+    // Assert
+    assert.equal(found[0]?.evidence, "e|f|g|h|i");
+});
+
 test("a class branch in a would-be word list is not a list", () => {
     // Act
     const found = findings(

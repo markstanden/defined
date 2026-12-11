@@ -353,6 +353,14 @@ test("records replacement usage", () => {
     assert.equal(site?.usage, "replace");
 });
 
+test("records other usage for a split separator", () => {
+    // Act
+    const site = analyse("const parts = value.split(/x/u);\n")[0];
+
+    // Assert
+    assert.equal(site?.usage, "other");
+});
+
 test("records other usage when the site is only bound", () => {
     // Act
     const site = analyse("const re = /x/;\n")[0];
