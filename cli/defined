@@ -597,6 +597,20 @@ volume_class() {
     esac
 }
 
+# Podman's default `num_locks` ceiling (2048) presents as a failed gate with
+# empty output once the machine holds too many named volumes — the fixture
+# caches alone can reach it. Warn before the run so the fix is visible; the
+# engine's own error is not captured by the step that reports "no output".
+warn_engine_volume_pressure() {
+    local engine="$1"
+    [[ "${engine}" == "podman" ]] || return 0
+    local count
+    count="$("${engine}" volume ls -q 2>/dev/null | wc -l | tr -d ' ')"
+    if [[ "${count}" =~ ^[0-9]+$ ]] && (( count > 2000 )); then
+        echo "${PROGRAM}: warning: ${count} podman volumes — the engine's num_locks ceiling is 2048 and a run can fail with empty output; run '${PROGRAM} prune --dry-run' and then '${PROGRAM} prune'" >&2
+    fi
+}
+
 # Remove the two volumes a pin bump orphans for this repo:
 # `defined-node-<pin>-<repo>` and `defined-cache-<pin>-<repo>` (the run path's
 # keys). The machine-global npm/nuget stores and the image are shared across
@@ -1041,6 +1055,7 @@ main() {
         die "DEFINED_OFFLINE and DEFINED_NETWORK=${DEFINED_NETWORK} disagree — set one"
     fi
     ensure_image "${engine}" "${image}" "${offline}" || return 1
+    warn_engine_volume_pressure "${engine}"
 
     # Decision #3: project deps restore inside the container onto named
     # volumes keyed by pin + repo, so host↔image ABI mismatches never leak in
