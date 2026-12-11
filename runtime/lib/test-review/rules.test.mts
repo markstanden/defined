@@ -922,6 +922,28 @@ test("stays silent for a flag set in the catch and asserted afterwards", () => {
     assert.deepEqual(findings, []);
 });
 
+test("stays silent for a flag whose name ends with a $", () => {
+    // Arrange — `$` is a legal identifier character, and `\b` treats it as a
+    // non-word character on both sides, so the flag scan and the name test
+    // both need an identifier boundary rather than a word boundary.
+    const content =
+        `${NODE_IMPORT}it("works", () => {\n` +
+        "    let done$ = false;\n" +
+        "    try {\n" +
+        "        sut.run();\n" +
+        "    } catch (error) {\n" +
+        "        done$ = true;\n" +
+        "    }\n" +
+        "    expect(done$).toBe(true);\n" +
+        "});";
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("reports a catch that only logs", () => {
     // Arrange
     const content =
@@ -1419,6 +1441,50 @@ test("reports every determinism rule on every surface", () => {
     // Act
     const found = sources.map((source) =>
         reviewRulesOf(reviewTestSources([source])),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        cases.map(([rule]) => [rule]),
+    );
+});
+
+// Why use property here: each row is a distinct language spelling (a different
+// API name or whitespace class), not a swept numeric range; a generator would
+// have to invent third-party API names.
+test("reports determinism spellings across whitespace variants", () => {
+    // Arrange
+    const cases = [
+        ["ambient-clock", "const now = new Date ();"],
+        ["sleep", "Thread.Sleep (5);"],
+        ["sleep", "Thread.Sleep(5);"],
+        ["sleep", "time.sleep(1);"],
+        ["sleep", "sleep (1);"],
+        ["randomness", "Guid.NewGuid();"],
+        ["randomness", "UUID.randomUUID ();"],
+        ["real-network", "await fetch (url);"],
+        ["real-network", "http.Get(url);"],
+        ["real-network", "axios.get(url);"],
+        ["real-filesystem", "fs.readFile (file);"],
+        ["real-filesystem", "fs.readFileSync(file);"],
+        ["real-filesystem", "Path.GetTempPath();"],
+        ["real-filesystem", "File.ReadAllText(file);"],
+        ["process-spawn", "spawn (command);"],
+        ["process-spawn", "execFile (command);"],
+        ["process-spawn", "subprocess.run(command);"],
+        ["debug-output", "console.log (value);"],
+        ["debug-output", 'Debug.WriteLine("x");'],
+        ["debug-output", 'Console.Write("x");'],
+    ] as const;
+
+    // Act
+    const found = cases.map(([, statement]) =>
+        reviewRulesOf(
+            reviewTestSources([
+                { path: "a.test.ts", content: declaredBody(statement) },
+            ]),
+        ),
     );
 
     // Assert
@@ -3091,6 +3157,29 @@ test("reports a law's generator with no docblock at its declaration", () => {
     assert.match(finding?.message ?? "", /generator "sourceArbitrary"/u);
 });
 
+test("reports a generator whose name begins with a $", () => {
+    // Arrange — `$sourceArbitrary` is a legal identifier, and `\b$` never
+    // matches because both neighbours are non-word characters.
+    const content = [
+        'import { test } from "node:test";',
+        "const $sourceArbitrary = fc.oneof(fc.integer());",
+        "/** The documented law: every integer is preserved. */",
+        'test("case", () => {',
+        "    fc.assert(fc.property($sourceArbitrary, (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const [finding] = generatorDocblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(finding?.line, 2);
+    assert.match(finding?.message ?? "", /generator "\$sourceArbitrary"/u);
+});
+
 test("stays silent for a generator with a contiguous JSDoc summary", () => {
     // Arrange
     const content = [
@@ -4025,6 +4114,29 @@ test("reports a TypeScript canary matrix with no control row", () => {
     assert.match(findings[0]?.message ?? "", /matrix "MUTATIONS"/u);
 });
 
+test("a matrix constant whose name begins with a $ is read", () => {
+    // Arrange — `$ROWS` is a legal TS identifier, and `\b$ROWS\b` never
+    // matches: `$` is not a word character, so escaping alone is not enough.
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        fastCheckCanary({
+            matrix: [
+                "const $ROWS = [",
+                '    { because: "mutant", expected: false, judge: () => false },',
+                "];",
+            ].join("\n"),
+            body: "    const failed = $ROWS.filter(({ expected, judge }) => judge() !== expected).map(({ because }) => because);",
+        }),
+    );
+
+    // Act
+    const findings = controlRowFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /matrix "\$ROWS"/u);
+});
+
 test("an inline canary matrix with no control row is named inline", () => {
     // Arrange
     const content = nodeSource(
@@ -4188,6 +4300,22 @@ test("reports a TypeScript clause outside the vocabulary", () => {
     assert.match(findings[0]?.message ?? "", /is\*/u);
 });
 
+test("judges a TypeScript clause whose name begins with a $", () => {
+    // Arrange — `$roundTrips` is a legal identifier, and `\b$roundTrips\s*\(`
+    // never matches, so the clause is invisible to the vocabulary rule.
+    const content = nodeSource(
+        fastCheckLawCalling("$roundTrips(value)"),
+        booleanClause("$roundTrips"),
+    );
+
+    // Act
+    const findings = clauseNameFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /\$roundTrips/u);
+});
+
 test("accepts the camelCase clause vocabulary", () => {
     // Arrange
     const names = [
@@ -4270,6 +4398,22 @@ test("a why-note above the clause suppresses the clause-name rule", () => {
 
     // Assert
     assert.deepEqual(findings, []);
+});
+
+test("reports a clause whose name begins with a $ that its canary never calls", () => {
+    // Arrange — the law calls `$roundTrips`, but the canary matrix does not,
+    // so the clause coverage rule must still find the call.
+    const content = nodeSource(
+        fastCheckLawCalling("$roundTrips(value)"),
+        booleanClause("$roundTrips"),
+        fastCheckCanary(),
+    );
+
+    // Act
+    const findings = clauseCoverageFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
 });
 
 test("a clause called from a canary row is covered", () => {

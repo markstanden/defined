@@ -20,6 +20,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
+import { escapeRegex } from "./lib/regex-escape.mts";
+
 const SHIM = resolve(import.meta.dirname, "comply.sh");
 
 interface ShimRun {
@@ -204,7 +206,7 @@ test("creates the deps mount point as the host user, then removes it", async () 
         assert.match(
             run!,
             new RegExp(
-                `-v defined-node-[0-9a-f]{12}-${repoHash(fixture.repo)}:/repo/node_modules( |$)`,
+                `-v defined-node-[0-9a-f]{12}-${escapeRegex(repoHash(fixture.repo))}:/repo/node_modules( |$)`,
                 "u",
             ),
         );

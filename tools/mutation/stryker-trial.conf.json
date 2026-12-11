@@ -1,0 +1,18 @@
+{
+    "testRunner": "tap",
+    "tap": {
+        "testFiles": ["runtime/lib/test-review/*.test.mts"]
+    },
+    "mutate": ["runtime/lib/test-review/rules.mts"],
+    "coverageAnalysis": "perTest",
+    "reporters": ["clear-text", "json"],
+    "jsonReporter": { "fileName": ".mutation-testing/trial.json" },
+    "concurrency": 12,
+    "timeoutMS": 5000,
+    "timeoutFactor": 0.1,
+    "dryRunTimeoutMinutes": 10,
+    "thresholds": { "high": 100, "low": 0, "break": null },
+    "tempDirName": ".mutation-testing/sandbox",
+    "incremental": true,
+    "incrementalFile": ".mutation-testing/incremental.json"
+}

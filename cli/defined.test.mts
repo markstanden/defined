@@ -24,6 +24,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
+import { escapeRegex } from "../runtime/lib/regex-escape.mts";
+
 const LAUNCHER = resolve(import.meta.dirname, "defined");
 const INSTALL_SH = resolve(import.meta.dirname, "install.sh");
 const IMAGE_REPO = "ghcr.io/markstanden/defined";
@@ -440,7 +442,10 @@ test("prefers podman over docker", async () => {
             1,
             "only podman runs, docker is never called",
         );
-        assert.match(runs[0]!, new RegExp(`${IMAGE_REPO}:abc12345 verify$`));
+        assert.match(
+            runs[0]!,
+            new RegExp(`${escapeRegex(IMAGE_REPO)}:abc12345 verify$`),
+        );
     });
 });
 
@@ -477,7 +482,10 @@ test("resolves the repo root via git and mounts it for comply", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "comply must invoke the engine");
-        assert.match(run!, new RegExp(`-v ${fixture.repo}:/repo( |$)`));
+        assert.match(
+            run!,
+            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo( |$)`),
+        );
         assert.doesNotMatch(run!, /:ro/);
         assert.ok(run!.endsWith(`${IMAGE_REPO}:abc12345 comply`));
     });
@@ -510,7 +518,10 @@ test("mounts the repo read-only for verify", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "verify must invoke the engine");
-        assert.match(run!, new RegExp(`-v ${fixture.repo}:/repo:ro`));
+        assert.match(
+            run!,
+            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
+        );
         assert.ok(run!.endsWith(`${IMAGE_REPO}:abc12345 verify`));
     });
 });
@@ -525,7 +536,10 @@ test("mounts the repo read-only and keeps the cache for scan", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "scan must invoke the engine");
-        assert.match(run!, new RegExp(`-v ${fixture.repo}:/repo:ro`));
+        assert.match(
+            run!,
+            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
+        );
         // The content cache lives outside /repo, so a read-only scan can use it.
         assert.match(
             run!,
@@ -545,7 +559,10 @@ test("mounts read-only with no cache volumes for explain", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "explain must invoke the engine");
-        assert.match(run!, new RegExp(`-v ${fixture.repo}:/repo:ro`));
+        assert.match(
+            run!,
+            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
+        );
         assert.doesNotMatch(run!, /defined-node-/, "explain writes nothing");
         assert.doesNotMatch(run!, /defined-cache-/, "explain writes nothing");
         assert.ok(
@@ -1465,20 +1482,21 @@ test("update prunes the previous pin's per-repo volumes", async () => {
 
         // Assert
         assert.equal(r.status, 0);
-        const volumeKey = `-${oldPin}-[0-9a-f]{12}$`;
         assert.ok(
             r.log.some((line) =>
-                new RegExp(`^volume rm -f defined-node${volumeKey}`, "u").test(
-                    line,
-                ),
+                new RegExp(
+                    `^volume rm -f defined-node-${escapeRegex(oldPin)}-[0-9a-f]{12}$`,
+                    "u",
+                ).test(line),
             ),
             "the replaced pin's dependency volume is removed",
         );
         assert.ok(
             r.log.some((line) =>
-                new RegExp(`^volume rm -f defined-cache${volumeKey}`, "u").test(
-                    line,
-                ),
+                new RegExp(
+                    `^volume rm -f defined-cache-${escapeRegex(oldPin)}-[0-9a-f]{12}$`,
+                    "u",
+                ).test(line),
             ),
             "the replaced pin's content cache is removed",
         );

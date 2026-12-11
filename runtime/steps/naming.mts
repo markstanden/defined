@@ -52,6 +52,7 @@ type Runner = typeof run;
  * construction. `.yaml` is accepted alongside `.yml`.
  */
 const SEGMENT = `[a-z0-9]+(?:-[a-z0-9]+)*`;
+// SEGMENT is a regex fragment by design; the interpolated parts are grammar.
 export const WORKFLOW_NAME_RE = new RegExp(
     String.raw`^${SEGMENT}--${SEGMENT}(?:--${SEGMENT})?\.ya?ml$`,
     "u",

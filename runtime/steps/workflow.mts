@@ -38,6 +38,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { escapeRegex } from "../lib/regex-escape.mts";
 import { failed, passed, type StepResult } from "../lib/step-result.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
@@ -56,9 +57,9 @@ export interface WorkflowRunContext {
 
 type Runner = typeof run;
 
-/** Escape a path for use as a regex literal (gitleaks allowlist paths are regexes). */
+/** Escape a path for use as a regex pattern (gitleaks allowlist paths are regexes). */
 export function escapeRegexPath(path: string): string {
-    return path.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+    return escapeRegex(path);
 }
 
 /**
@@ -237,6 +238,7 @@ const GITLEAKS_NOTICE_FINDINGS = 5;
 const NOTICE_BYTES = 480;
 
 /** ANSI SGR escape sequence, built from a char code to keep the lint quiet. */
+// The ESC character is literal data, not a regex metacharacter.
 const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, "gu");
 
 /** Strip ANSI colour escapes a tool writes into its log stream. */

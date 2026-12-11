@@ -4,6 +4,7 @@
     "description": "Mark's portable quality gate — dev dependencies for the gate's own test suite",
     "devDependencies": {
         "@types/node": "^26.6.11",
-        "fast-check": "^4.11.0"
+        "fast-check": "^4.11.0",
+        "typescript": "5.9.3"
     }
 }

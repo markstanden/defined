@@ -1,0 +1,10 @@
+{
+    "name": "defined-mutation",
+    "private": true,
+    "description": "Isolated mutation-testing audit tool for defined (own lockfile and TypeScript pin).",
+    "devDependencies": {
+        "@stryker-mutator/core": "10.1.1",
+        "@stryker-mutator/tap-runner": "10.1.1",
+        "typescript": "5.9.3"
+    }
+}

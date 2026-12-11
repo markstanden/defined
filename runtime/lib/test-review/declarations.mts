@@ -30,6 +30,7 @@
 // C# verbatim/interpolated strings may end early. Upgrade to a parser if exotic
 // styles ever earn the dependency.
 
+import { escapeRegex } from "../regex-escape.mts";
 import { maskTestSource } from "./mask.mts";
 
 /** The test frameworks the scanner recognises. */
@@ -1257,7 +1258,7 @@ function memberExpressionAt(masked: string, from: number): string | null {
 
 /** The body of the same-file member named `name`, or `null`. */
 function memberExpression(masked: string, name: string): string | null {
-    const head = new RegExp(String.raw`\b${name}\b`, "gu");
+    const head = new RegExp(String.raw`\b${escapeRegex(name)}\b`, "gu");
     for (const match of masked.matchAll(head)) {
         const body = memberExpressionAt(masked, match.index! + name.length);
         if (body !== null) {

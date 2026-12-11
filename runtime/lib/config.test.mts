@@ -7,6 +7,7 @@ import { afterEach, test } from "node:test";
 
 import { loadConfig } from "./config.mts";
 import { SEED_TOKENS } from "./config-parse.mts";
+import { escapeRegex } from "./regex-escape.mts";
 import { cleanupTempDirs, makeTempDir, TEST_SHA } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
@@ -1201,21 +1202,21 @@ test("loadConfig rejects malformed purity targets", async () => {
         [
             { file: "/lib/b.ts", name: "save" },
             new RegExp(
-                `"purity\\.commands\\[0\\]\\.file" must be ${PURITY_JS_TS.replace(/[.()]/gu, "\\$&")}`,
+                `"purity\\.commands\\[0\\]\\.file" must be ${escapeRegex(PURITY_JS_TS)}`,
                 "u",
             ),
         ],
         [
             { file: "lib/../b.ts", name: "save" },
             new RegExp(
-                `"purity\\.commands\\[0\\]\\.file" must be ${PURITY_JS_TS.replace(/[.()]/gu, "\\$&")}`,
+                `"purity\\.commands\\[0\\]\\.file" must be ${escapeRegex(PURITY_JS_TS)}`,
                 "u",
             ),
         ],
         [
             { file: "lib/b.py", name: "save" },
             new RegExp(
-                `"purity\\.commands\\[0\\]\\.file" must be ${PURITY_JS_TS.replace(/[.()]/gu, "\\$&")}`,
+                `"purity\\.commands\\[0\\]\\.file" must be ${escapeRegex(PURITY_JS_TS)}`,
                 "u",
             ),
         ],
