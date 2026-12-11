@@ -10,12 +10,14 @@ import { afterEach, test } from "node:test";
 import {
     createFileCache,
     hashFile,
-    identityHash,
     partitionByHash,
-    reportCacheMetric,
     resolveCacheDir,
-    sha256Hex,
 } from "./cache.mts";
+import {
+    identityHash,
+    reportCacheMetric,
+    sha256Hex,
+} from "./cache-metrics.mts";
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);

@@ -16,23 +16,17 @@
 // `CACHE_FORMAT + identity + path + content hash`, and the manifest is rebuilt
 // each run so it tracks exactly the current scope (deleted files drop out).
 
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
+import { sha256Hex } from "./cache-metrics.mts";
 
 /** Env override for the cache root; tests and odd hosts point it elsewhere. */
 export const CACHE_DIR_ENV = "DEFINED_CACHE_DIR";
 
 /** Manifest format version; bump when an entry's meaning changes. */
-// 2 (2026-12-10): an ESLint diagnostic gained `source`, which the per-finding
-// migration keys on; a v1 entry lacks it and must not be reused.
 export const CACHE_FORMAT = 2;
-
-/** sha256 hex of a string or byte buffer. */
-export function sha256Hex({ data }: { data: string | Buffer }): string {
-    return createHash("sha256").update(data).digest("hex");
-}
 
 /**
  * The cache root: `DEFINED_CACHE_DIR` when set, else `<home>/.cache/defined`.
@@ -51,26 +45,6 @@ export function resolveCacheDir({
         return override;
     }
     return join(home, ".cache", "defined");
-}
-
-/**
- * A stable identity hash from labelled parts. Keys are sorted, so part order
- * never changes the digest; the values must carry every input that can change a
- * result (tool/plugin versions, effective config, ignore policy, env).
- */
-export function identityHash({
-    parts,
-}: {
-    parts: Record<string, string>;
-}): string {
-    const canonical = Object.keys(parts)
-        // Explicit code-unit comparator (not localeCompare, which is
-        // locale-dependent): the sort only needs to be deterministic and
-        // order-independent, and it matches the default sort's ordering.
-        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-        .map((key) => `${key}\u0000${parts[key]}`)
-        .join("\u0001");
-    return sha256Hex({ data: canonical });
 }
 
 /** Byte hash of a file, or undefined when it cannot be read (a cache miss). */
@@ -252,21 +226,4 @@ export function createFileCache<T>({
             return misses;
         },
     };
-}
-
-/**
- * Emit the cache hit/miss metric for a step. A no-op without a `notify` sink:
- * cache metrics ride the same opt-in `--timings` channel as phase durations
- * (#71), never the stdout result contract.
- */
-export function reportCacheMetric({
-    notify,
-    step,
-    cache,
-}: {
-    notify?: (line: string) => void;
-    step: string;
-    cache: Pick<FileCache<unknown>, "hits" | "misses">;
-}): void {
-    notify?.(`defined: cache ${step} hit=${cache.hits} miss=${cache.misses}`);
 }

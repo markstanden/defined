@@ -47,7 +47,8 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
-import { run, outcomeLabel, type CommandResult } from "../../lib/proc.mts";
+import { run, type CommandResult } from "../../lib/proc.mts";
+import { outcomeLabel } from "../../lib/proc-result.mts";
 import {
     boundedTail,
     boundText,
@@ -78,11 +79,10 @@ import { filterJsTsFiles } from "../lib/js-files.mts";
 import {
     createFileCache,
     hashFile,
-    identityHash,
     partitionByHash,
-    reportCacheMetric,
     type FileCache,
 } from "../lib/cache.mts";
+import { identityHash, reportCacheMetric } from "../lib/cache-metrics.mts";
 
 export interface EslintRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */

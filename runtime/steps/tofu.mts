@@ -29,7 +29,8 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
-import { run, failureDetail, type CommandResult } from "../../lib/proc.mts";
+import { run, type CommandResult } from "../../lib/proc.mts";
+import { failureDetail } from "../../lib/proc-result.mts";
 import { loadConfig } from "../lib/config.mts";
 
 export interface TofuRunContext {

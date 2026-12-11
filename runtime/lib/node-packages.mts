@@ -22,7 +22,8 @@
 import { cpSync, existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { run, failureDetail, type CommandResult } from "../../lib/proc.mts";
+import { run, type CommandResult } from "../../lib/proc.mts";
+import { failureDetail } from "../../lib/proc-result.mts";
 import { hasConsumerPrettierConfig } from "./prettier-config.mts";
 import { hasConsumerEslintConfig } from "./eslint-config.mts";
 import { snapshotTree, treeChanged } from "./scratch.mts";
