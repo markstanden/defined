@@ -58,11 +58,12 @@ the personal lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
   catch flag), and the census self-audit test. Removing the escaper from any
   pinned site, or adding an unescaped shipping interpolation, fails the suite.
 - **R3 cannot be decided syntactically.** Thirteen shipping literals carry a
-  four-or-more word alternation (`declarations.mts`: attribute and modifier
-  lists; `rules.mts`: assertion, process and cleanup verbs; `opencollection.mts`;
-  two more). The detector reports zero because each list is bound to a constant
-  and the call site reads `usage: "other"`; a binding-flow rule would face all
-  thirteen, and each is embedded in a larger fixed grammar.
+  four-or-more word alternation: four C# attribute and modifier lists in
+  `declarations.mts`, credential names in `opencollection.mts`, and eight verb
+  lists in `rules.mts` (assertion, process and cleanup verbs). The detector
+  reports zero because each list is bound to a constant and the call site reads
+  `usage: "other"`; a binding-flow rule would face all thirteen, and each is
+  embedded in a larger fixed grammar.
 - **R4's findings are legitimate.** Fifteen shipping literals carry two or more
   captures; the detector reports five because the others are bound to constants,
   so a call-site classifier cannot see the extraction. All fifteen are fixed

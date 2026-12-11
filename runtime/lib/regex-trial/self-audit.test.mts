@@ -34,10 +34,18 @@ const SKIP = new Set([
     ".mutation-testing",
 ]);
 
+/** Codepoint order; never `localeCompare`, whose answer depends on the host. */
+function byText(left: string, right: string): number {
+    if (left < right) {
+        return -1;
+    }
+    return left > right ? 1 : 0;
+}
+
 /** Every source file under `dir`, as a repo-relative path, in sorted order. */
 function sourceFiles(dir = ROOT, prefix = ""): string[] {
     const entries = readdirSync(dir, { withFileTypes: true }).sort(
-        (left, right) => left.name.localeCompare(right.name),
+        (left, right) => byText(left.name, right.name),
     );
     return entries.flatMap((entry) => {
         const path = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
@@ -75,14 +83,14 @@ function unescapedFindings(): string[] {
     });
     return found
         .map(({ path, evidence }) => `${path}\t${evidence}`)
-        .sort((left, right) => left.localeCompare(right));
+        .sort(byText);
 }
 
 test("every unescaped interpolation is a documented exemption", () => {
     // Arrange — a new site is the failure this test exists for.
     const expected = EXEMPT.map(
         ([path, evidence]) => `${path}\t${evidence}`,
-    ).sort((left, right) => left.localeCompare(right));
+    ).sort(byText);
 
     // Act
     const actual = unescapedFindings();
