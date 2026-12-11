@@ -1907,7 +1907,7 @@ function generatorDocblockFindings({
     const findings: TestHygieneFinding[] = [];
     for (const name of names) {
         const pattern = new RegExp(
-            `^(?:export\\s+)?const\\s+${escapeRegex(name)}\\s*=`,
+            String.raw`^(?:export\s+)?const\s+${escapeRegex(name)}\s*=`,
             "mu",
         );
         const declaration = pattern.exec(masked);
@@ -2230,7 +2230,7 @@ function clauseNameFindings({
         if (name === "" || CLAUSE_VOCABULARY.test(name)) {
             continue;
         }
-        const called = new RegExp(`\\b${escapeRegex(name)}\\b`, "u");
+        const called = new RegExp(String.raw`\b${escapeRegex(name)}\b`, "u");
         const fromALaw = laws.some(({ declaration }) =>
             called.test(declaration.maskedBody ?? ""),
         );

@@ -34,11 +34,14 @@ export function main(
     const rows = paths.flatMap((path) =>
         analyseRegexSites({ path, text: deps.readFile(path) }),
     );
-    const lines = detectors
-        ? analyseDetectors(rows).map(findingLine)
-        : summary
-          ? summaryLines({ paths, rows })
-          : rows.map(siteLine);
+    let lines: string[];
+    if (detectors) {
+        lines = analyseDetectors(rows).map(findingLine);
+    } else if (summary) {
+        lines = summaryLines({ paths, rows });
+    } else {
+        lines = rows.map(siteLine);
+    }
     for (const line of lines) {
         deps.write(line);
     }
@@ -102,7 +105,7 @@ export function summaryLines({
 
 /** Collapse a multi-line constructor source so one site stays one line. */
 function oneLine(text: string): string {
-    return text.replaceAll("\n", "\\n").replaceAll("\r", "");
+    return text.replaceAll("\n", String.raw`\n`).replaceAll("\r", "");
 }
 
 /** Whether a path names a test file (the suite's convention). */

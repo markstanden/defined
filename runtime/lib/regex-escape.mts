@@ -33,5 +33,5 @@ export function escapeRegex(value: string): string {
  * after punctuation (`repo.name`), so a member call reads as a call.
  */
 export function identifierPattern(value: string): string {
-    return `(?<![\\w$])${escapeRegex(value)}(?![\\w$])`;
+    return String.raw`(?<![\w$])${escapeRegex(value)}(?![\w$])`;
 }

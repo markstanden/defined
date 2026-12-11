@@ -50,8 +50,11 @@ export interface RegexSite {
      * non-template argument contributes one fragment, its whole text. */
     readonly fragments: readonly string[];
     /** How the site is consumed at its call site. */
-    readonly usage: "test" | "extract" | "replace" | "other";
+    readonly usage: RegexUsage;
 }
+
+/** How a regex site is consumed at its call site. */
+export type RegexUsage = "test" | "extract" | "replace" | "other";
 
 /** One source file to census. */
 export interface CensusInput {
@@ -182,7 +185,7 @@ function scriptKind(path: string): ts.ScriptKind {
 }
 
 /** How a regex site is consumed at its call site. */
-function usageOf(node: ts.Node): "test" | "extract" | "replace" | "other" {
+function usageOf(node: ts.Node): RegexUsage {
     const parent = node.parent;
     if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
         return callUsage(parent.name.text);
@@ -198,7 +201,7 @@ function usageOf(node: ts.Node): "test" | "extract" | "replace" | "other" {
 }
 
 /** Map a method name to the usage it implies. */
-function callUsage(name: string): "test" | "extract" | "replace" | "other" {
+function callUsage(name: string): RegexUsage {
     if (name === "test") {
         return "test";
     }
@@ -215,11 +218,12 @@ function callUsage(name: string): "test" | "extract" | "replace" | "other" {
 function isRegExpConstructor(
     node: ts.Node,
 ): node is ts.NewExpression | ts.CallExpression {
-    const callee = ts.isNewExpression(node)
-        ? node.expression
-        : ts.isCallExpression(node)
-          ? node.expression
-          : undefined;
+    let callee: ts.Expression | undefined;
+    if (ts.isNewExpression(node)) {
+        callee = node.expression;
+    } else if (ts.isCallExpression(node)) {
+        callee = node.expression;
+    }
     return (
         callee !== undefined &&
         ts.isIdentifier(callee) &&
@@ -300,8 +304,9 @@ function scanPattern(pattern: string): {
         inClass: false,
         branches: [1],
     };
-    for (let index = 0; index < pattern.length; index += 1) {
-        index = stepPattern(pattern, index, state);
+    let index = 0;
+    while (index < pattern.length) {
+        index = stepPattern(pattern, index, state) + 1;
     }
     return {
         captures: state.captures,
@@ -309,7 +314,7 @@ function scanPattern(pattern: string): {
     };
 }
 
-/** Consume one pattern character; returns the index to continue from. */
+/** Consume one pattern character, returning the last index it consumed. */
 function stepPattern(pattern: string, index: number, state: ScanState): number {
     const character = pattern[index];
     if (character === "\\") {
