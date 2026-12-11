@@ -104,12 +104,18 @@ test("--summary counts test files apart from shipping files", () => {
     // Arrange
     const sources = {
         "runtime/lib/thing.test.mts": "const T = /x/;\n",
+        "lib/thing.spec.ts": "const S = /z/;\n",
         "lib/thing.mts": "const s = /y/;\n",
     };
 
     // Act
     const { lines } = run(
-        ["--summary", "lib/thing.mts", "runtime/lib/thing.test.mts"],
+        [
+            "--summary",
+            "lib/thing.mts",
+            "lib/thing.spec.ts",
+            "runtime/lib/thing.test.mts",
+        ],
         sources,
     );
 

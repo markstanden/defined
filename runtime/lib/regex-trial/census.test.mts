@@ -269,6 +269,21 @@ test("scores density with the shared rule's documented scoring", () => {
     assert.equal(site?.density, 3);
 });
 
+for (const { literal, density } of [
+    { literal: "/[a/]/u", density: 1 },
+    { literal: "/a\\/b/u", density: 0 },
+] as const) {
+    test(`reads the pattern of ${literal} past its inner slash`, () => {
+        // Act
+        const site = analyse(`const r = ${literal};\n`)[0];
+
+        // Assert
+        assert.equal(site?.source, literal);
+        assert.equal(site?.density, density);
+        assert.equal(site?.captures, 0);
+    });
+}
+
 test("returns no sites for source without a regex", () => {
     // Arrange
     const text = "const value = 1;\n";
