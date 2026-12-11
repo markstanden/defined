@@ -11,6 +11,7 @@ import {
     fileFloorsForFile,
     isMigrationDue,
     migrationNotice,
+    retainedMigrations,
 } from "./migrations.mts";
 
 /** One valid coverage migration, target and deadline overridable. */
@@ -43,6 +44,93 @@ test("coverageMigration finds only the matching per-file metric", () => {
     assert.equal(coverageMigration({ migrations, metric: "branch" })?.to, 90);
     assert.equal(
         coverageMigration({ migrations, metric: "function" }),
+        undefined,
+    );
+});
+
+test("retainedMigrations drops a migration the working config omits", () => {
+    // Arrange
+    const effective = [migration()];
+
+    // Act
+    const retained = retainedMigrations({
+        effective,
+        working: [],
+        workingPresent: true,
+    });
+
+    // Assert
+    assert.equal(retained, undefined);
+});
+
+test("retainedMigrations keeps a migration the working config declares", () => {
+    // Arrange
+    const effective = [migration()];
+
+    // Act
+    const retained = retainedMigrations({
+        effective,
+        working: [migration()],
+        workingPresent: true,
+    });
+
+    // Assert
+    assert.deepEqual(retained, [migration()]);
+});
+
+test("retainedMigrations keeps the effective list when the working config is absent", () => {
+    // Arrange
+    const effective = [migration()];
+
+    // Act
+    const retained = retainedMigrations({
+        effective,
+        working: undefined,
+        workingPresent: false,
+    });
+
+    // Assert
+    assert.equal(retained, effective);
+});
+
+test("retainedMigrations keeps only the rules the working config still declares", () => {
+    // Arrange
+    const line = migration();
+    const branch = migration({
+        rule: "coverage.fileMinimums.branch",
+        from: 60,
+        to: 90,
+    });
+
+    // Act
+    const retained = retainedMigrations({
+        effective: [line, branch],
+        working: [branch],
+        workingPresent: true,
+    });
+
+    // Assert
+    assert.deepEqual(retained, [branch]);
+});
+
+// Why use multi-statement-act here: one behaviour (no effective migration list)
+// with the empty and absent forms both named.
+test("retainedMigrations returns undefined when there are no effective migrations", () => {
+    // Act & Assert
+    assert.equal(
+        retainedMigrations({
+            effective: [],
+            working: [],
+            workingPresent: true,
+        }),
+        undefined,
+    );
+    assert.equal(
+        retainedMigrations({
+            effective: undefined,
+            working: [],
+            workingPresent: false,
+        }),
         undefined,
     );
 });

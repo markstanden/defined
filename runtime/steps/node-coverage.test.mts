@@ -9,7 +9,12 @@ import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import type { CommandResult } from "../../lib/proc.mts";
-import { applyBaseFiles, resetBaseFiles } from "../lib/base-session.mts";
+import {
+    applyBaseConfig,
+    applyBaseFiles,
+    resetBaseConfig,
+    resetBaseFiles,
+} from "../lib/base-session.mts";
 import { escapeRegex } from "../lib/regex-escape.mts";
 import {
     checkFileMinimums,
@@ -31,6 +36,7 @@ import {
 
 afterEach(cleanupTempDirs);
 afterEach(resetBaseFiles);
+afterEach(resetBaseConfig);
 
 /**
  * A runner that simulates the consumer's coverage command: on `sh` it writes
@@ -1330,15 +1336,17 @@ function hiddenGapReport({ secondHit }: { secondHit: number }): string {
 }
 
 /**
- * A repo with one aggregate minimum and no `fileMinimums`: the per-file floor
- * must default to `min(80, aggregate line)`.
+ * A repo with one aggregate minimum and optionally a per-file floor: the
+ * per-file floor must default to `min(80, aggregate line)` when it is absent.
  */
 async function defaultFloorRepo({
     minimums,
+    fileMinimums,
     reportContent,
     extra = {},
 }: {
     minimums?: { line?: number; branch?: number; function?: number };
+    fileMinimums?: { line?: number; branch?: number; function?: number };
     reportContent: string;
     extra?: Record<string, unknown>;
 }): Promise<string> {
@@ -1346,6 +1354,9 @@ async function defaultFloorRepo({
     const node: Record<string, unknown> = { command: "npm t" };
     if (minimums !== undefined) {
         node.minimums = minimums;
+    }
+    if (fileMinimums !== undefined) {
+        node.fileMinimums = fileMinimums;
     }
     await setupCoverageRepo({
         root: dir,
@@ -1358,6 +1369,38 @@ async function defaultFloorRepo({
         reportContent,
     });
     return dir;
+}
+
+/** A base config whose node coverage stages one line migration. */
+function baseConfigWithMigration({
+    fileMinimums = 80,
+    to = 95,
+}: {
+    fileMinimums?: number;
+    to?: number;
+} = {}) {
+    return {
+        version: TEST_SHA,
+        coverage: {
+            node: {
+                command: "npm t",
+                minimums: { line: 80 },
+                fileMinimums: { line: fileMinimums },
+            },
+        },
+        legacyCodebase: {
+            migrations: [
+                {
+                    rule: "coverage.fileMinimums.line",
+                    from: 80,
+                    to,
+                    owner: "mark",
+                    ticket: "#28",
+                    due: "2099-12-31",
+                },
+            ],
+        },
+    };
 }
 
 test("an absent fileMinimums defaults the file floor to the house 80", async () => {
@@ -1725,6 +1768,133 @@ test("a stale migration fails when no base file is below the target", async () =
     assert.equal(result.status, "fail");
     assert.match(result.notice ?? "", /stale migration/u);
     assert.equal(result.errors?.[0]?.rule, "legacyCodebase");
+});
+
+test("a branch retires a base coverage migration the working config omits", async () => {
+    // Arrange — the base staged 80 -> 95; the branch declares 95 and drops it.
+    applyBaseConfig(baseConfigWithMigration());
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        fileMinimums: { line: 95 },
+        reportContent: [
+            "SF:src/legacy.mts",
+            "LF:10",
+            "LH:10",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert — the base file meets the raised floor, and the run says why the
+    // migration disappeared rather than failing it as stale.
+    assert.equal(result.status, "pass");
+    assert.equal(result.errors, undefined);
+    assert.match(
+        result.notice ?? "",
+        /retired migration coverage\.fileMinimums\.line at the working config/u,
+    );
+    assert.deepEqual(result.notices, [
+        {
+            kind: "migration",
+            file: ".defined.json",
+            message:
+                "retired migration coverage.fileMinimums.line at the working config",
+        },
+    ]);
+});
+
+test("a migration still declared by the working config stays stale", async () => {
+    // Arrange — the base and the branch both declare it, and no base file is
+    // below the target.
+    const base = baseConfigWithMigration();
+    applyBaseConfig(base);
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: [
+            "SF:src/legacy.mts",
+            "LF:10",
+            "LH:10",
+            "end_of_record",
+        ].join("\n"),
+        extra: { legacyCodebase: base.legacyCodebase },
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /stale migration/u);
+    assert.equal(result.errors?.[0]?.rule, "legacyCodebase");
+});
+
+test("retiring a migration while lowering fileMinimums keeps the base floor", async () => {
+    // Arrange — the base floor is 95; the branch removes the migration and
+    // lowers its declared per-file floor to 50.
+    applyBaseConfig(baseConfigWithMigration({ fileMinimums: 95, to: 95 }));
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        fileMinimums: { line: 50 },
+        reportContent: [
+            "SF:src/legacy.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert — the ratchet keeps the base's 95 floor.
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 95% minimum/u);
+    assert.match(result.notice ?? "", /retired migration/u);
+});
+
+test("an absent working config keeps the base coverage migration", async () => {
+    // Arrange — no working .defined.json; the base stages 80 -> 95 over an 80% file.
+    applyBaseConfig(baseConfigWithMigration());
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await makeTempDir("quality-nc-");
+    mkdirSync(join(dir, "coverage"), { recursive: true });
+    writeFileSync(
+        join(dir, "coverage/lcov.info"),
+        ["SF:src/legacy.mts", "LF:10", "LH:8", "end_of_record"].join("\n"),
+    );
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert — a missing file is a broken checkout, not a retirement.
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 base file\(s\) below the 95% target/u);
+    assert.doesNotMatch(result.notice ?? "", /retired migration/u);
 });
 
 test("a migration gap ignores an exempt adapter file", async () => {

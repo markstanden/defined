@@ -32,6 +32,7 @@ import {
     failed,
     passed,
     skipped,
+    type StepNotice,
     type StepResult,
 } from "../lib/step-result.mts";
 import { formatPercent, runScopedCommand } from "../lib/coverage.mts";
@@ -40,6 +41,7 @@ import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
     loadConfig,
+    loadWorkingConfig,
     type CoverageConfig,
     type CoverageMinimums,
     type DefinedConfig,
@@ -50,6 +52,7 @@ import {
     fileFloorsForFile,
     migrationGaps,
     migrationSuffix,
+    migrationsForRun,
     staleMigrationFailure,
     type CoverageMetric,
 } from "../lib/migrations.mts";
@@ -857,6 +860,8 @@ function evaluateFileFloors({
     coverage,
     purity,
     migrations,
+    retirement,
+    notices,
     today,
 }: {
     report: LcovReport;
@@ -864,6 +869,10 @@ function evaluateFileFloors({
     coverage: CoverageConfig;
     purity: DefinedConfig["purity"];
     migrations: readonly LegacyMigration[] | undefined;
+    /** The notice for migrations the branch retired, or an empty string. */
+    retirement: string;
+    /** Advisory notices the report lifts (retired migrations). */
+    notices: readonly StepNotice[];
     today: string;
 }): FileFloorOutcome {
     const files = report.files.map((file) => ({
@@ -885,7 +894,7 @@ function evaluateFileFloors({
                 reportMetricCounts(file, metric).found,
         }));
     const gaps = migrationGaps({ files: rows, minimums, migrations });
-    const suffix = migrationSuffix({ gaps, today });
+    const suffix = `${migrationSuffix({ gaps, today })}${retirement}`;
     const failure = fileMinimumsFailure({
         files,
         coverage,
@@ -898,12 +907,21 @@ function evaluateFileFloors({
             failure: {
                 ...failure,
                 notice: `${failure.notice ?? ""}${suffix}`,
+                notices,
             },
             suffix,
         };
     }
+    const stale = staleMigrationFailure({ prefix: "node-coverage", gaps });
     return {
-        failure: staleMigrationFailure({ prefix: "node-coverage", gaps }),
+        failure:
+            stale === null
+                ? null
+                : {
+                      ...stale,
+                      notice: `${stale.notice ?? ""}${retirement}`,
+                      notices,
+                  },
         suffix,
     };
 }
@@ -1005,6 +1023,17 @@ export async function runNodeCoverageStep({
     }
     const { report, workingRoot } = outcome;
 
+    // A migration the working config no longer declares is a retirement, not a
+    // stale migration. An absent working file is not a retirement signal.
+    const workingConfig = await loadWorkingConfig({
+        repoRoot: ctx.repoRoot,
+        readFileFn,
+    });
+    const { migrations, retirement, notices } = migrationsForRun({
+        effective: config.legacyCodebase?.migrations,
+        workingConfig,
+    });
+
     // An effect adapter is exempt by declaration; the purity rule already
     // proves the declaration honest.
     const floors = evaluateFileFloors({
@@ -1012,7 +1041,9 @@ export async function runNodeCoverageStep({
         workingRoot,
         coverage: coverageConfig,
         purity: config.purity,
-        migrations: config.legacyCodebase?.migrations,
+        migrations,
+        retirement,
+        notices,
         today,
     });
     if (floors.failure !== null) {
@@ -1025,5 +1056,6 @@ export async function runNodeCoverageStep({
     });
     return passed({
         notice: `node-coverage: ${pct}% line coverage (${report.totals.linesHit}/${report.totals.linesFound})${floors.suffix}`,
+        notices,
     });
 }

@@ -59,7 +59,8 @@ entry; the migration report names the remaining files on every gate run.
 2. Classify each one as above and fix the cause.
 3. Raise the migration target toward the aggregate as the gap closes.
 4. When the gap is zero, set `fileMinimums` equal to the aggregate and remove
-   the migration.
+   the migration. The removal is a branch retirement: the run drops the base
+   migration and reports it as retired, while the merged floors still apply.
 5. A genuine permanent exception is an explicit lower `fileMinimums` with a
    reason on the **base**, never a branch tweak and never an indefinite
    migration.
@@ -70,7 +71,9 @@ entry; the migration report names the remaining files on every gate run.
 - The floor equals the repo aggregate unless a documented base-level exception
   exists.
 - New code meets the floor from its first commit.
-- The migration is removed once its remaining gap is zero.
+- The migration is removed once its remaining gap is zero. On a branch that
+  removal is a retirement (reported by the run), not a stale failure; an absent
+  working `.defined.json` keeps the base migration.
 
 ## Inferred
 

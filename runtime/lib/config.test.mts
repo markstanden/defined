@@ -5,12 +5,14 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { afterEach, test } from "node:test";
 
-import { loadConfig } from "./config.mts";
+import { loadConfig, loadWorkingConfig } from "./config.mts";
 import { SEED_TOKENS } from "./config-parse.mts";
 import { escapeRegex } from "./regex-escape.mts";
+import { applyBaseConfig, resetBaseConfig } from "./base-session.mts";
 import { cleanupTempDirs, makeTempDir, TEST_SHA } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+afterEach(resetBaseConfig);
 
 async function writeConfig(dir: string, content: string): Promise<void> {
     await writeFile(`${dir}/.defined.json`, content);
@@ -1805,4 +1807,49 @@ test("loadConfig rejects a migration without any migrations", async () => {
         () => loadConfig({ repoRoot: dir }),
         /"legacyCodebase\.migrations" must be a non-empty array/u,
     );
+});
+
+test("loadWorkingConfig returns undefined when the file is absent", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+
+    // Act
+    const config = await loadWorkingConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config, undefined);
+});
+
+test("loadWorkingConfig returns the parsed working config", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(dir, JSON.stringify({ version: SHA }));
+
+    // Act
+    const config = await loadWorkingConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config?.version, SHA);
+});
+
+test("loadWorkingConfig leaves the working config unmerged under a base", async () => {
+    // Arrange — the base floor is higher than the working config's.
+    applyBaseConfig({
+        version: "",
+        coverage: { node: { command: "npm t", minimums: { line: 90 } } },
+    });
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            version: SHA,
+            coverage: { node: { command: "npm t", minimums: { line: 70 } } },
+        }),
+    );
+
+    // Act
+    const config = await loadWorkingConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config?.coverage?.node?.minimums?.line, 70);
 });

@@ -18,7 +18,12 @@ import {
     type CoberturaRate,
 } from "./dotnet-coverage.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
-import { applyBaseFiles, resetBaseFiles } from "../lib/base-session.mts";
+import {
+    applyBaseConfig,
+    applyBaseFiles,
+    resetBaseConfig,
+    resetBaseFiles,
+} from "../lib/base-session.mts";
 import {
     cleanupTempDirs,
     makeTempDir,
@@ -29,6 +34,7 @@ import {
 
 afterEach(cleanupTempDirs);
 afterEach(resetBaseFiles);
+afterEach(resetBaseConfig);
 
 /**
  * A runner that simulates the consumer's coverage command: on `sh` it writes
@@ -760,6 +766,38 @@ async function runNestedFloorScenario({
     });
 }
 
+/** A base config whose dotnet coverage stages one line migration. */
+function baseDotnetConfigWithMigration({
+    fileMinimums = 80,
+    to = 95,
+}: {
+    fileMinimums?: number;
+    to?: number;
+} = {}) {
+    return {
+        version: TEST_SHA,
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                minimums: { line: 80 },
+                fileMinimums: { line: fileMinimums },
+            },
+        },
+        legacyCodebase: {
+            migrations: [
+                {
+                    rule: "coverage.fileMinimums.line",
+                    from: 80,
+                    to,
+                    owner: "mark",
+                    ticket: "#28",
+                    due: "2099-12-31",
+                },
+            ],
+        },
+    };
+}
+
 test("an absent fileMinimums defaults the dotnet file floor to the house 80", async () => {
     // Arrange — src/b sits exactly on 80%; the 85% aggregate passes.
     const dir = await nestedFloorRepo({
@@ -1077,6 +1115,124 @@ test("a stale dotnet migration fails when no base file is below the target", asy
     // Assert
     assert.equal(result.status, "fail");
     assert.match(result.notice ?? "", /stale migration/u);
+});
+
+test("a branch retires a base dotnet migration the working config omits", async () => {
+    // Arrange — the base staged 80 -> 95; the branch declares 95 and drops it.
+    applyBaseConfig(baseDotnetConfigWithMigration());
+    applyBaseFiles(["src/legacy.cs"]);
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        fileMinimums: { line: 95 },
+    });
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({
+            lineRate: "1",
+            classes: [{ file: "src/legacy.cs", hits: Array(10).fill(1) }],
+        }),
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(result.errors, undefined);
+    assert.match(
+        result.notice ?? "",
+        /retired migration coverage\.fileMinimums\.line at the working config/u,
+    );
+    assert.deepEqual(result.notices, [
+        {
+            kind: "migration",
+            file: ".defined.json",
+            message:
+                "retired migration coverage.fileMinimums.line at the working config",
+        },
+    ]);
+});
+
+test("a dotnet migration still declared by the working config stays stale", async () => {
+    // Arrange — base and branch both declare it, and no base file is below target.
+    const base = baseDotnetConfigWithMigration();
+    applyBaseConfig(base);
+    applyBaseFiles(["src/legacy.cs"]);
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        extra: { legacyCodebase: base.legacyCodebase },
+    });
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({
+            lineRate: "1",
+            classes: [{ file: "src/legacy.cs", hits: Array(10).fill(1) }],
+        }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /stale migration/u);
+});
+
+test("retiring a dotnet migration while lowering fileMinimums keeps the base floor", async () => {
+    // Arrange — the base floor is 95; the branch removes the migration and
+    // lowers its declared per-file floor to 50.
+    applyBaseConfig(
+        baseDotnetConfigWithMigration({ fileMinimums: 95, to: 95 }),
+    );
+    applyBaseFiles(["src/legacy.cs"]);
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        fileMinimums: { line: 50 },
+    });
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({
+            lineRate: "0.8",
+            classes: [
+                {
+                    file: "src/legacy.cs",
+                    hits: [...Array(8).fill(1), 0, 0],
+                },
+            ],
+        }),
+    });
+
+    // Assert — the ratchet keeps the base's 95 floor.
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 95% minimum/u);
+    assert.match(result.notice ?? "", /retired migration/u);
+});
+
+test("an absent working config keeps the base dotnet migration", async () => {
+    // Arrange — no working .defined.json; the base stages 80 -> 95 over an 80% file.
+    applyBaseConfig(baseDotnetConfigWithMigration());
+    applyBaseFiles(["src/legacy.cs"]);
+    const dir = await makeTempDir("quality-dc-");
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({
+            lineRate: "0.8",
+            classes: [
+                {
+                    file: "src/legacy.cs",
+                    hits: [...Array(8).fill(1), 0, 0],
+                },
+            ],
+        }),
+    });
+
+    // Assert — a missing file is a broken checkout, not a retirement.
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 base file\(s\) below the 95% target/u);
+    assert.doesNotMatch(result.notice ?? "", /retired migration/u);
 });
 
 test("a dotnet function migration fails loudly as unsupported", async () => {
