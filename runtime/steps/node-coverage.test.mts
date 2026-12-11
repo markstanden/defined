@@ -880,6 +880,31 @@ test("normaliseCoveragePath yields a repo-relative path", () => {
     );
 });
 
+test("normaliseCoveragePath resolves a package-relative report against its root", () => {
+    // Arrange — a frontend package writes `src/...`, not `frontend/src/...`.
+    const cases: [string, string][] = [
+        ["src/a.ts", "frontend/src/a.ts"],
+        ["./src/a.ts", "frontend/src/a.ts"],
+        ["frontend/src/a.ts", "frontend/src/a.ts"],
+        ["/repo/frontend/src/a.ts", "frontend/src/a.ts"],
+    ];
+
+    // Act
+    const found = cases.map(([raw]) =>
+        normaliseCoveragePath({
+            path: raw,
+            root: "/repo",
+            coverageRoot: "frontend",
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        cases.map(([, expected]) => expected),
+    );
+});
+
 // --- runNodeCoverageStep ---
 
 test("skips when no coverage.node in config", async () => {
@@ -957,7 +982,11 @@ test("names captured-empty output as possibly consumed by the reporter", async (
     // Assert
     assert.match(
         result.notice ?? "",
-        /coverage command failed: exit 1: no output — no diagnostics captured; a coverage reporter may have consumed them/u,
+        /coverage command failed: exit 1: no output \(working root .*\) — no diagnostics captured; a coverage reporter may have consumed them/u,
+    );
+    assert.ok(
+        (result.notice ?? "").includes(`working root ${dir}`),
+        "the notice names the tree the command ran in",
     );
 });
 
@@ -2094,4 +2123,213 @@ test("the per-file notice counts the failing files", async () => {
     // Assert
     assert.equal(result.status, "fail");
     assert.match(result.notice ?? "", /2 files below the floor/u);
+});
+
+test("a declared source population passes when the report contains it", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    source: ["src/**/*.mts"],
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
+            "\n",
+        ),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json", "src/a.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("a source file absent from the report fails by name", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    source: ["src/**/*.mts"],
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
+            "\n",
+        ),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json", "src/a.mts", "src/b.mts"],
+    });
+
+    // Assert — the missing module is the finding, not an invisible gap.
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /1 source file is absent/u);
+    assert.deepEqual(
+        result.errors?.map((error) => ({
+            rule: error.rule,
+            file: error.file,
+        })),
+        [{ rule: "coverage/source", file: "src/b.mts" }],
+    );
+});
+
+test("a declared source exclusion passes when the file is absent", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    source: ["src/**/*.mts"],
+                    exclude: ["src/generated/**"],
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
+            "\n",
+        ),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json", "src/a.mts", "src/generated/b.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("a source selector matching no tracked file fails as a config error", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    source: ["missing/**/*.mts"],
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
+            "\n",
+        ),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json", "src/a.mts"],
+    });
+
+    // Assert — an empty population is never a clean run.
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /matches no tracked file/u);
+    assert.equal(result.errors?.[0]?.rule, "coverage/source");
+});
+
+test("a coverage root maps a package-relative report onto the population", async () => {
+    // Arrange — Vitest ran in `frontend/`, so the report says `src/a.ts`.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    source: ["frontend/src/**/*.ts"],
+                    root: "frontend",
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: ["SF:src/a.ts", "LF:10", "LH:10", "end_of_record"].join(
+            "\n",
+        ),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json", "frontend/src/a.ts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("a declared coverage exclusion is not held to the per-file floor", async () => {
+    // Arrange — audit tooling is in the report but outside the product graph.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    minimums: { line: 0 },
+                    fileMinimums: { line: 90 },
+                    exclude: ["tools/**"],
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:tools/mutation/changed.mts",
+            "LF:10",
+            "LH:0",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
 });

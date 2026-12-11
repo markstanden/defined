@@ -35,6 +35,40 @@ line) }`, so a repo at 18% aggregate gets an 18% file floor and a repo at 97%
   data and is judged on the aggregate alone.
 - `satisfies` (node only) — names a `node.checks` entry the coverage command
   also runs, so `node-checks` skips it instead of running the suite twice.
+- `source` — repo-relative selectors for the source population the report must
+  contain. Every tracked file matching a selector must appear in the report, or
+  be named in `exclude`; a selector matching no tracked file is a finding.
+  Absent skips the check.
+- `exclude` — declared exceptions to `source` (generated, vendored, fixtures).
+  Each entry needs a reason in the change that adds it. The ratchet keeps the
+  base's entries and ignores a branch's new ones, so hiding a file needs a
+  reviewed base change; a branch may remove an exclusion, which is stricter.
+- `root` — the repo-relative package root the report's relative `SF:` paths are
+  written against (for example `frontend` when Vitest runs there). Absent means
+  the report's relative paths are repo-relative. The base's value governs while
+  the base declares one, because a changed root could hide files.
+
+## Source population
+
+The per-file floor only binds files the report lists. A Node test runner's v8
+report contains only files a test loaded, so a new module with no test is
+absent, has no floor, and can leave the denominator entirely; a coverage
+command can also exclude a path outright. `source` makes that population
+explicit and checks it against the report, so the floor cannot be avoided by
+omission.
+
+Effect adapters are **not** exempt from membership: an adapter is still source,
+and a genuinely unreportable one belongs in `exclude` with its reason. The
+per-file floor's adapter exemption and this membership check answer different
+questions.
+
+The check is opt-in because the source population is repo-specific. Adoption of
+`exclude` and `root` is a base-level change: a branch may add a `source`
+selector (stricter) but cannot remove one, and it cannot add an exclusion or
+change the root. Add the keys to the base `.defined.json`, then let the next run
+name the files that are missing. A missing file is a `coverage/source` finding
+naming the path; the remedy is a test that loads it, `include-all` in the
+coverage command, or a declared exclusion.
 
 The low per-file default is a **workaround, not the standard**: it stops a repo
 opting out of per-file coverage altogether. The standard is the repo aggregate

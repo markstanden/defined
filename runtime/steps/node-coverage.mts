@@ -36,7 +36,13 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { formatPercent, runScopedCommand } from "../lib/coverage.mts";
+import {
+    missingSourceFiles,
+    sourcePopulation,
+    sourceSelectorsMatchNothing,
+} from "../lib/coverage-population.mts";
 import { defaultFileMinimums } from "../lib/ratchet.mts";
+import { globMatcher } from "../lib/glob.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
@@ -511,17 +517,33 @@ export function parseLcov({ content }: { content: string }): LcovSummary {
 export function normaliseCoveragePath({
     path: rawPath,
     root,
+    coverageRoot = "",
 }: {
     path: string;
     root: string;
+    /** Repo-relative package root the report's relative paths are against. */
+    coverageRoot?: string;
 }): string {
     const withoutScheme = rawPath.startsWith("file://")
         ? rawPath.slice("file://".length)
         : rawPath;
-    const relativePath = isAbsolute(withoutScheme)
-        ? relative(root, withoutScheme)
+    if (isAbsolute(withoutScheme)) {
+        const relativePath = relative(root, withoutScheme);
+        return relativePath.startsWith("./")
+            ? relativePath.slice(2)
+            : relativePath;
+    }
+    const relativePath = withoutScheme.startsWith("./")
+        ? withoutScheme.slice(2)
         : withoutScheme;
-    return relativePath.startsWith("./") ? relativePath.slice(2) : relativePath;
+    if (
+        coverageRoot === "" ||
+        relativePath === coverageRoot ||
+        relativePath.startsWith(`${coverageRoot}/`)
+    ) {
+        return relativePath;
+    }
+    return `${coverageRoot}/${relativePath}`;
 }
 
 /** The summary counter pairs, with the label used in failures. */
@@ -803,7 +825,13 @@ function fileMinimumsFailure({
     const minimums: CoverageMinimums =
         coverage.fileMinimums ??
         defaultFileMinimums({ minimums: coverage.minimums });
-    const exempt = new Set(Object.keys(purity?.effects?.allow ?? {}));
+    const excluded = (coverage.exclude ?? []).map(globMatcher);
+    const exempt = new Set([
+        ...Object.keys(purity?.effects?.allow ?? {}),
+        ...files
+            .filter((file) => excluded.some((matches) => matches(file.path)))
+            .map((file) => file.path),
+    ]);
     const { pass, failedFiles, failures } = checkFileMinimums({
         files,
         minimums,
@@ -877,12 +905,22 @@ function evaluateFileFloors({
 }): FileFloorOutcome {
     const files = report.files.map((file) => ({
         ...file,
-        path: normaliseCoveragePath({ path: file.path, root: workingRoot }),
+        path: normaliseCoveragePath({
+            path: file.path,
+            root: workingRoot,
+            coverageRoot: coverage.root,
+        }),
     }));
     const minimums: CoverageMinimums =
         coverage.fileMinimums ??
         defaultFileMinimums({ minimums: coverage.minimums });
-    const exempt = new Set(Object.keys(purity?.effects?.allow ?? {}));
+    const excluded = (coverage.exclude ?? []).map(globMatcher);
+    const exempt = new Set([
+        ...Object.keys(purity?.effects?.allow ?? {}),
+        ...files
+            .filter((file) => excluded.some((matches) => matches(file.path)))
+            .map((file) => file.path),
+    ]);
     const rows = files
         .filter((file) => !exempt.has(file.path))
         .map((file) => ({
@@ -926,6 +964,77 @@ function evaluateFileFloors({
     };
 }
 
+/**
+ * The source-population verdict: every declared source file must appear in the
+ * report, or carry a declared exclusion. A file no test loads is absent from a
+ * v8 report and therefore has no per-file floor; this check closes that gap.
+ * Absent `coverage.node.source` skips it.
+ */
+function sourcePopulationFailure({
+    trackedFiles,
+    coverage,
+    report,
+    workingRoot,
+}: {
+    trackedFiles: readonly string[];
+    coverage: CoverageConfig;
+    report: LcovReport;
+    workingRoot: string;
+}): StepResult | null {
+    if (coverage.source === undefined) {
+        return null;
+    }
+    if (
+        sourceSelectorsMatchNothing({
+            trackedFiles,
+            source: coverage.source,
+        })
+    ) {
+        return failed({
+            notice: "node-coverage: coverage.node.source matches no tracked file",
+            errors: [
+                {
+                    kind: "finding",
+                    file: ".defined.json",
+                    line: 0,
+                    column: 0,
+                    rule: "coverage/source",
+                    message:
+                        "the declared source selectors match no tracked file; correct the glob or remove the key",
+                },
+            ],
+        });
+    }
+    const population = sourcePopulation({
+        trackedFiles,
+        source: coverage.source,
+        exclude: coverage.exclude,
+    });
+    const reportFiles = report.files.map((file) =>
+        normaliseCoveragePath({
+            path: file.path,
+            root: workingRoot,
+            coverageRoot: coverage.root,
+        }),
+    );
+    const missing = missingSourceFiles({ population, reportFiles });
+    if (missing.length === 0) {
+        return null;
+    }
+    return failed({
+        notice: `node-coverage: ${missing.length} source ${missing.length === 1 ? "file is" : "files are"} absent from the report`,
+        errors: missing.map((file) => ({
+            kind: "finding",
+            file,
+            line: 0,
+            column: 0,
+            rule: "coverage/source",
+            message:
+                "not in the coverage report; load it from a test, include-all in the coverage command, or declare it in coverage.node.exclude",
+        })),
+    });
+}
+
 /** One run's parsed report and the working root it came from, or a failure. */
 type ReadCoverageOutcome =
     { report: LcovReport; workingRoot: string } | StepResult;
@@ -964,6 +1073,79 @@ async function readAndCheckAggregate({
     }
     const aggregate = aggregateFailure({ report: parsed, config: coverage });
     return aggregate ?? { report: parsed, workingRoot };
+}
+
+/**
+ * The report's population, migration and floor verdicts, and the pass notice.
+ * Split from the step so the command wiring and the report policy stay
+ * separately readable.
+ */
+async function verifyCoverageReport({
+    ctx,
+    trackedFiles,
+    coverage,
+    config,
+    report,
+    workingRoot,
+    readFileFn,
+    today,
+}: {
+    ctx: NodeCoverageRunContext;
+    trackedFiles: string[];
+    coverage: CoverageConfig;
+    config: DefinedConfig;
+    report: LcovReport;
+    workingRoot: string;
+    readFileFn: typeof readFile;
+    today: string;
+}): Promise<StepResult> {
+    // The report's membership is consumer-controlled; the declared source
+    // population makes a missing module a finding, not an invisible gap.
+    const population = sourcePopulationFailure({
+        trackedFiles,
+        coverage,
+        report,
+        workingRoot,
+    });
+    if (population !== null) {
+        return population;
+    }
+
+    // A migration the working config no longer declares is a retirement, not a
+    // stale migration. An absent working file is not a retirement signal.
+    const workingConfig = await loadWorkingConfig({
+        repoRoot: ctx.repoRoot,
+        readFileFn,
+    });
+    const { migrations, retirement, notices } = migrationsForRun({
+        effective: config.legacyCodebase?.migrations,
+        workingConfig,
+    });
+
+    // An effect adapter is exempt by declaration; the purity rule already
+    // proves the declaration honest.
+    const floors = evaluateFileFloors({
+        report,
+        workingRoot,
+        coverage,
+        purity: config.purity,
+        migrations,
+        retirement,
+        notices,
+        today,
+    });
+    if (floors.failure !== null) {
+        return floors.failure;
+    }
+
+    const pct = formatPercent({
+        numerator: report.totals.linesHit,
+        denominator: report.totals.linesFound,
+    });
+    return passed({
+        notice: `node-coverage: ${pct}% line coverage (${report.totals.linesHit}/${report.totals.linesFound})${floors.suffix}`,
+        notices,
+    });
 }
 
 /**
@@ -1022,40 +1204,14 @@ export async function runNodeCoverageStep({
         return outcome;
     }
     const { report, workingRoot } = outcome;
-
-    // A migration the working config no longer declares is a retirement, not a
-    // stale migration. An absent working file is not a retirement signal.
-    const workingConfig = await loadWorkingConfig({
-        repoRoot: ctx.repoRoot,
-        readFileFn,
-    });
-    const { migrations, retirement, notices } = migrationsForRun({
-        effective: config.legacyCodebase?.migrations,
-        workingConfig,
-    });
-
-    // An effect adapter is exempt by declaration; the purity rule already
-    // proves the declaration honest.
-    const floors = evaluateFileFloors({
+    return verifyCoverageReport({
+        ctx,
+        trackedFiles,
+        coverage: coverageConfig,
+        config,
         report,
         workingRoot,
-        coverage: coverageConfig,
-        purity: config.purity,
-        migrations,
-        retirement,
-        notices,
+        readFileFn,
         today,
-    });
-    if (floors.failure !== null) {
-        return floors.failure;
-    }
-
-    const pct = formatPercent({
-        numerator: report.totals.linesHit,
-        denominator: report.totals.linesFound,
-    });
-    return passed({
-        notice: `node-coverage: ${pct}% line coverage (${report.totals.linesHit}/${report.totals.linesFound})${floors.suffix}`,
-        notices,
     });
 }

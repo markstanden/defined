@@ -2,7 +2,8 @@
 // Run: node --test runtime/lib/explain.test.mts
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { explainTopic, STEP_IDS } from "./explain.mts";
@@ -809,4 +810,81 @@ test("explainTopic_unknownMessage names the known steps and rule families", asyn
             error.message.includes("defined/cqs-targets") &&
             error.message.includes("test-review rule ids"),
     );
+});
+
+test("explainTopic_coverageRuleIds_routeToCoverage", async () => {
+    // Arrange — the step's diagnostics and migration rules both carry these ids.
+    const topics = [
+        "coverage/line",
+        "coverage/source",
+        "coverage.fileMinimums.line",
+    ];
+
+    // Act
+    const explanations = await Promise.all(
+        topics.map((topic) =>
+            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        explanations.map((explanation) => [explanation.kind, explanation.doc]),
+        topics.map(() => ["rule", "standards/coverage.md"]),
+    );
+});
+
+/** Every shipping runtime source file, recursively. */
+function runtimeSources(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+            return entry.name === "config" ? [] : runtimeSources(path);
+        }
+        if (
+            extname(entry.name) !== ".mts" ||
+            entry.name.endsWith(".test.mts") ||
+            entry.name === "fixture.mts"
+        ) {
+            return [];
+        }
+        return [path];
+    });
+}
+
+test("every literal rule id in the runtime resolves to guidance", async () => {
+    // Arrange — a diagnostic whose rule id has no explain entry is a dead end.
+    const root = resolve(import.meta.dirname, "..");
+    const ids = new Set<string>();
+    for (const path of runtimeSources(root)) {
+        for (const match of readFileSync(path, "utf8").matchAll(
+            /rule:\s*"([^"]+)"/gu,
+        )) {
+            ids.add(match[1]!);
+        }
+    }
+
+    // Act
+    const unresolved: string[] = [];
+    for (const id of ids) {
+        try {
+            await explainTopic({
+                topic: id,
+                repoRoot: "/repo",
+                deps: fakeDeps(),
+            });
+        } catch (error) {
+            // Only an unknown topic is evidence; any other failure is a bug.
+            if (
+                !(error instanceof Error) ||
+                !error.message.startsWith("unknown topic")
+            ) {
+                throw error;
+            }
+            unresolved.push(id);
+        }
+    }
+
+    // Assert
+    assert.deepEqual([...unresolved].sort(), []);
 });

@@ -64,7 +64,10 @@ export async function runScopedCommand({
         cwd: workingRoot,
     });
     if (result.status !== 0) {
-        return { workingRoot, failure: coverageFailure({ result }) };
+        return {
+            workingRoot,
+            failure: coverageFailure({ result, workingRoot }),
+        };
     }
 
     return { workingRoot, failure: null };
@@ -74,14 +77,22 @@ export async function runScopedCommand({
  * A coverage command's failure detail. The shared render names an empty
  * result honestly as `no output`; here the reader is told the likelier cause,
  * because a coverage reporter is the one that consumes its own diagnostics
- * (the lcov-only reporter swallows test-import failures).
+ * (the lcov-only reporter swallows test-import failures). The working root is
+ * named so the failing command can be reproduced in the same tree.
  */
-function coverageFailure({ result }: { result: CommandResult }): string {
+function coverageFailure({
+    result,
+    workingRoot,
+}: {
+    result: CommandResult;
+    workingRoot: string;
+}): string {
     const empty = result.stdout.trim() === "" && result.stderr.trim() === "";
     const detail = failureDetail({ result });
+    const where = `working root ${workingRoot}`;
     return empty
-        ? `${detail} — no diagnostics captured; a coverage reporter may have consumed them`
-        : detail;
+        ? `${detail} (${where}) — no diagnostics captured; a coverage reporter may have consumed them`
+        : `${detail} (${where})`;
 }
 
 /**

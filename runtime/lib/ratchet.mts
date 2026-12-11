@@ -226,7 +226,86 @@ function normaliseCoverageEntry(entry: CoverageConfig): CoverageConfig {
         ...(entry.satisfies === undefined
             ? {}
             : { satisfies: entry.satisfies }),
+        ...(entry.source === undefined ? {} : { source: entry.source }),
+        ...(entry.exclude === undefined ? {} : { exclude: entry.exclude }),
+        ...(entry.root === undefined ? {} : { root: entry.root }),
     };
+}
+
+/**
+ * Source selectors merge upward: a branch may add a file to the population,
+ * never remove one, so the denominator cannot be narrowed in the same PR.
+ */
+function mergeSource(
+    base: string[] | undefined,
+    working: string[] | undefined,
+): string[] | undefined {
+    const merged = unionLists(base, working);
+    return merged.length === 0 ? undefined : merged;
+}
+
+/**
+ * Exclusions merge base-only once a population exists: a branch may remove one
+ * (stricter), never add one. When the base declares no `source`, the branch is
+ * adopting the check and its exclusions apply as written; there is no existing
+ * population to weaken.
+ */
+function mergeExclude({
+    base,
+    working,
+    baseHasSource,
+}: {
+    base: string[] | undefined;
+    working: string[] | undefined;
+    baseHasSource: boolean;
+}): string[] | undefined {
+    if (!baseHasSource) {
+        return working;
+    }
+    if (base === undefined) {
+        return undefined;
+    }
+    if (working === undefined) {
+        return undefined;
+    }
+    const kept = new Set(working);
+    const merged = base.filter((value) => kept.has(value));
+    return merged.length === 0 ? undefined : merged;
+}
+
+/** The population settings merged into one coverage entry. */
+function mergePopulation({
+    base,
+    working,
+}: {
+    base: CoverageConfig;
+    working: CoverageConfig;
+}): Pick<CoverageConfig, "source" | "exclude" | "root"> {
+    const merged: Pick<CoverageConfig, "source" | "exclude" | "root"> = {};
+    // The report root is a path mapping, not a floor. Once the base declares a
+    // population, its root governs and a branch change is ignored; before that,
+    // the branch is adopting the check and its root applies.
+    const baseHasSource = base.source !== undefined;
+    if (baseHasSource) {
+        if (base.root !== undefined) {
+            merged.root = base.root;
+        }
+    } else if (working.root !== undefined) {
+        merged.root = working.root;
+    }
+    const source = mergeSource(base.source, working.source);
+    if (source !== undefined) {
+        merged.source = source;
+    }
+    const exclude = mergeExclude({
+        base: base.exclude,
+        working: working.exclude,
+        baseHasSource,
+    });
+    if (exclude !== undefined) {
+        merged.exclude = exclude;
+    }
+    return merged;
 }
 
 /**
@@ -250,6 +329,7 @@ function mergeCoverageEntry(
         command: base.command,
         minimums: mergeMinimums({ base, working }),
         fileMinimums: mergeFileMinimums({ base, working }),
+        ...mergePopulation({ base, working }),
     };
     if (base.satisfies !== undefined) {
         merged.satisfies = base.satisfies;
