@@ -10,6 +10,7 @@ import { afterEach, test } from "node:test";
 
 import type { CommandResult } from "../../lib/proc.mts";
 import { applyBaseFiles, resetBaseFiles } from "../lib/base-session.mts";
+import { escapeRegex } from "../lib/regex-escape.mts";
 import {
     checkFileMinimums,
     checkMinimums,
@@ -649,7 +650,10 @@ for (const [field, line] of MALFORMED_DETAIL) {
         const content = ["SF:src/a.mts", line, "end_of_record"].join("\n");
 
         // Act & Assert
-        assert.throws(() => parseLcovReport({ content }), new RegExp(field));
+        assert.throws(
+            () => parseLcovReport({ content }),
+            new RegExp(escapeRegex(field)),
+        );
     });
 }
 

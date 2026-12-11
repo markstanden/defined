@@ -25,6 +25,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
+import { escapeRegex } from "../runtime/lib/regex-escape.mts";
+
 const CLI_DIR = import.meta.dirname;
 const LAUNCHER = resolve(CLI_DIR, "defined");
 const INSTALL_SH = resolve(CLI_DIR, "install.sh");
@@ -219,7 +221,10 @@ test("installs the launcher and bakes the revision", async () => {
         // Assert
         assert.equal(r.status, 0, r.stderr);
         assert.match(r.stdout, /installed launcher/u);
-        assert.match(r.stdout, new RegExp(`rev ${REV_SHORT}`, "u"));
+        assert.match(
+            r.stdout,
+            new RegExp(`rev ${escapeRegex(REV_SHORT)}`, "u"),
+        );
 
         const target = installedPath(fixture);
         const content = await readFile(target, "utf8");
