@@ -24,15 +24,9 @@ const TEST_PROJECT = [
 
 const APP_PROJECT = '<Project Sdk="Microsoft.NET.Sdk"></Project>\n';
 
-function report(
-    input: Parameters<typeof reviewDotnetDiscovery>[0],
-): ReturnType<typeof reviewDotnetDiscovery> {
-    return reviewDotnetDiscovery(input);
-}
-
 test("a project target reaches its own test project", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Unit/Unit.csproj"],
         command: "dotnet test tests/Unit/Unit.csproj --no-build",
         fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
@@ -51,7 +45,7 @@ test("a solution target reaches the projects it names", () => {
     ].join("\n");
 
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["App.sln", "tests/Unit/Unit.csproj"],
         command: "dotnet test App.sln",
         fileContents: new Map([
@@ -73,7 +67,7 @@ test("an slnx solution target reaches the projects it names", () => {
     ].join("\n");
 
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["App.slnx", "tests/Unit/Unit.csproj"],
         command: "dotnet test App.slnx",
         fileContents: new Map([
@@ -88,7 +82,7 @@ test("an slnx solution target reaches the projects it names", () => {
 
 test("a directory target reaches the projects beneath it", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Unit/Unit.csproj", "tests/Api/Api.csproj"],
         command: "dotnet test tests",
         fileContents: new Map([
@@ -103,7 +97,7 @@ test("a directory target reaches the projects beneath it", () => {
 
 test("an unreached test project reports with the rule id and the remedy", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Unit/Unit.csproj", "tests/Api/Api.csproj"],
         command: "dotnet test tests/Api/Api.csproj",
         fileContents: new Map([
@@ -122,7 +116,7 @@ test("an unreached test project reports with the rule id and the remedy", () => 
 
 test("a non-test project is ignored", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["src/App/App.csproj"],
         command: "dotnet test src/App/App.csproj",
         fileContents: new Map([["src/App/App.csproj", APP_PROJECT]]),
@@ -141,7 +135,7 @@ test("a project-file why-note suppresses a deliberate exclusion", () => {
     ].join("\n");
 
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: [
             "tests/Integration/Integration.csproj",
             "tests/Unit/Unit.csproj",
@@ -165,7 +159,7 @@ test("a vacuous why-note does not suppress", () => {
     ].join("\n");
 
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Integration/Integration.csproj"],
         command: "dotnet test tests/Unit/Unit.csproj",
         fileContents: new Map([
@@ -185,7 +179,7 @@ test("a target-less command uses the sole root solution", () => {
     ].join("\n");
 
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["App.sln", "tests/Unit/Unit.csproj"],
         command: "dotnet test",
         fileContents: new Map([
@@ -200,7 +194,7 @@ test("a target-less command uses the sole root solution", () => {
 
 test("a target-less command with several root solutions is unproven", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["One.sln", "Two.sln"],
         command: "dotnet test",
         fileContents: new Map([
@@ -216,7 +210,7 @@ test("a target-less command with several root solutions is unproven", () => {
 
 test("a command that is not a readable dotnet test is unproven", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Unit/Unit.csproj"],
         command: "npm test",
         fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
@@ -229,7 +223,7 @@ test("a command that is not a readable dotnet test is unproven", () => {
 
 test("a command carrying shell expansion is unproven", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Unit/Unit.csproj"],
         command: "dotnet test $(find . -name '*.csproj')",
         fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
@@ -242,7 +236,7 @@ test("a command carrying shell expansion is unproven", () => {
 
 test("an unread solution is unproven, never clean", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["App.sln", "tests/Unit/Unit.csproj"],
         command: "dotnet test App.sln",
         fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
@@ -255,7 +249,7 @@ test("an unread solution is unproven, never clean", () => {
 
 test("a target naming no tracked project reports at the config", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Unit/Unit.csproj"],
         command: "dotnet test tests/Missing/Missing.csproj",
         fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
@@ -267,23 +261,21 @@ test("a target naming no tracked project reports at the config", () => {
     assert.match(result.findings[0]?.message ?? "", /names no tracked/u);
 });
 
-test("project and solution names are recognised by their suffixes", () => {
+test("project names are recognised by their suffix", () => {
     // Act & Assert
     assert.deepEqual(
-        [
-            "src/App/App.csproj",
-            "src/App/App.fsproj",
-            "App.sln",
-            "App.slnx",
-            "App.sln.bak",
-        ].map((file) => [isProjectFile(file), isSolutionFile(file)]),
-        [
-            [true, false],
-            [false, false],
-            [false, true],
-            [false, true],
-            [false, false],
-        ],
+        ["src/App/App.csproj", "src/App/App.fsproj", "App.csproj"].map(
+            isProjectFile,
+        ),
+        [true, false, true],
+    );
+});
+
+test("solution names are recognised by either suffix", () => {
+    // Act & Assert
+    assert.deepEqual(
+        ["App.sln", "App.slnx", "App.sln.bak"].map(isSolutionFile),
+        [true, true, false],
     );
 });
 
@@ -291,11 +283,12 @@ test("the test-project markers are matched case-insensitively", () => {
     // Act & Assert
     assert.deepEqual(
         [
-            "<Project><IsTestProject>true</IsTestProject></Project>",
+            "<Project><IsTestProject>TRUE</IsTestProject></Project>",
+            '<Project><PackageReference Include="NUnit" /></Project>',
             TEST_PROJECT,
             APP_PROJECT,
         ].map(isTestProject),
-        [true, true, false],
+        [true, true, true, false],
     );
 });
 
@@ -306,7 +299,7 @@ test("a solution resolves project paths against its own directory", () => {
     ].join("\n");
 
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["build/App.sln", "tests/Unit/Unit.csproj"],
         command: "dotnet test build/App.sln",
         fileContents: new Map([
@@ -321,7 +314,7 @@ test("a solution resolves project paths against its own directory", () => {
 
 test("an absolute dotnet binary is still recognised", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Unit/Unit.csproj"],
         command: "/usr/bin/dotnet test tests/Unit/Unit.csproj",
         fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
@@ -333,7 +326,7 @@ test("an absolute dotnet binary is still recognised", () => {
 
 test("a solution naming no projects is unproven", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["App.sln", "tests/Unit/Unit.csproj"],
         command: "dotnet test App.sln",
         fileContents: new Map([
@@ -349,7 +342,7 @@ test("a solution naming no projects is unproven", () => {
 
 test("a target that is neither file, solution nor directory is stale", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Unit/Unit.csproj"],
         command: "dotnet test tests/missing",
         fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
@@ -362,7 +355,7 @@ test("a target that is neither file, solution nor directory is stale", () => {
 
 test("a target-less command uses the sole root project", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["Unit.csproj"],
         command: "dotnet test",
         fileContents: new Map([["Unit.csproj", TEST_PROJECT]]),
@@ -374,7 +367,7 @@ test("a target-less command uses the sole root project", () => {
 
 test("a target-less command with several root projects is unproven", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["One.csproj", "Two.csproj"],
         command: "dotnet test",
         fileContents: new Map([
@@ -390,7 +383,7 @@ test("a target-less command with several root projects is unproven", () => {
 
 test("a project whose content was not read is unproven", () => {
     // Act
-    const result = report({
+    const result = reviewDotnetDiscovery({
         trackedFiles: ["tests/Unit/Unit.csproj"],
         command: "dotnet test tests/Unit/Unit.csproj",
         fileContents: new Map(),
@@ -399,4 +392,36 @@ test("a project whose content was not read is unproven", () => {
     // Assert
     assert.deepEqual(result.findings, []);
     assert.match(result.unproven ?? "", /not read/u);
+});
+
+test("a target preceded by value-taking flags is read, not the flag value", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["App.sln", "tests/Unit/Unit.csproj"],
+        command:
+            "dotnet test -c Release --filter FullyQualifiedName~Unit App.sln",
+        fileContents: new Map([
+            [
+                "App.sln",
+                'Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Unit", "tests/Unit/Unit.csproj", "{11111111-1111-1111-1111-111111111111}"',
+            ],
+            ["tests/Unit/Unit.csproj", TEST_PROJECT],
+        ]),
+    });
+
+    // Assert
+    assert.deepEqual(result, { findings: [], unproven: null });
+});
+
+test("a target-less command with no root solution or project is unproven", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["lib/Core/Core.csproj"],
+        command: "dotnet test",
+        fileContents: new Map([["lib/Core/Core.csproj", APP_PROJECT]]),
+    });
+
+    // Assert
+    assert.deepEqual(result.findings, []);
+    assert.match(result.unproven ?? "", /no solution or project/u);
 });

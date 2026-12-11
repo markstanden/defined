@@ -226,26 +226,88 @@ function targetProjects({
     return new Set();
 }
 
+/** `dotnet test` options that consume the following word, so it is not a target. */
+const VALUE_FLAGS = new Set([
+    "-c",
+    "--configuration",
+    "-f",
+    "--framework",
+    "-r",
+    "--runtime",
+    "-o",
+    "--output",
+    "-l",
+    "--logger",
+    "-a",
+    "--test-adapter-path",
+    "--filter",
+    "--collect",
+    "--results-directory",
+    "--settings",
+    "--arch",
+    "--os",
+    "--diag",
+    "--blame-hang-timeout",
+    "--blame-hang-dump-type",
+    "--maxcpucount",
+    "--verbosity",
+]);
+
+/** The position of a readable `dotnet test` pair, or -1. */
+function dotnetTestPosition(words: readonly string[]): number {
+    return words.findIndex(
+        (word, position) =>
+            (word === "dotnet" || word.endsWith("/dotnet")) &&
+            words[position + 1] === "test",
+    );
+}
+
+/** The first target word after `start`, skipping flags and their values. */
+function targetWord(
+    words: readonly string[],
+    start: number,
+): { word?: string } | { unproven: string } {
+    for (let position = start; position < words.length; position++) {
+        const word = words[position] as string;
+        if (word === "--") {
+            return {};
+        }
+        if (word.startsWith("-")) {
+            if (VALUE_FLAGS.has(word)) {
+                position += 1;
+            }
+            continue;
+        }
+        if (EXPANSION_RE.test(word)) {
+            return {
+                unproven:
+                    "coverage.dotnet.command target uses shell expansion; .NET test discovery is unproven",
+            };
+        }
+        return { word };
+    }
+    return {};
+}
+
 /** The target a `dotnet test` invocation names, or why there is none. */
 function commandTarget(words: readonly string[]): {
     target?: string;
     unproven: string | null;
 } {
-    const index = words.findIndex(
-        (word, position) =>
-            (word === "dotnet" || word.endsWith("/dotnet")) &&
-            words[position + 1] === "test",
-    );
+    const index = dotnetTestPosition(words);
     if (index === -1) {
         return {
             unproven:
                 "coverage.dotnet.command is opaque (no readable 'dotnet test'); .NET test discovery is unproven",
         };
     }
-    const target = words
-        .slice(index + 2)
-        .find((word) => !word.startsWith("-") && !word.startsWith("/p:"));
-    return { ...(target === undefined ? {} : { target }), unproven: null };
+    const found = targetWord(words, index + 2);
+    if ("unproven" in found) {
+        return { unproven: found.unproven };
+    }
+    return found.word === undefined
+        ? { unproven: null }
+        : { target: found.word, unproven: null };
 }
 
 /** The root solution or project a target-less command would run, or a reason. */
@@ -272,7 +334,9 @@ function rootTargets(
     }
     return {
         unproven:
-            "coverage.dotnet.command names no target and the root project is ambiguous; .NET test discovery is unproven",
+            projects.length === 0
+                ? "coverage.dotnet.command names no target and the root holds no solution or project; .NET test discovery is unproven"
+                : "coverage.dotnet.command names no target and the root project is ambiguous; .NET test discovery is unproven",
     };
 }
 
@@ -286,16 +350,7 @@ function reachedProjects({
     trackedFiles: readonly string[];
     fileContents: ReadonlyMap<string, string>;
 }): { reached: Set<string>; unproven: string | null; stale: string | null } {
-    const words = commandWords(command);
-    if (words.some((word) => EXPANSION_RE.test(word))) {
-        return {
-            reached: new Set(),
-            unproven:
-                "coverage.dotnet.command uses shell expansion; .NET test discovery is unproven",
-            stale: null,
-        };
-    }
-    const parsed = commandTarget(words);
+    const parsed = commandTarget(commandWords(command));
     if (parsed.unproven !== null) {
         return { reached: new Set(), unproven: parsed.unproven, stale: null };
     }
