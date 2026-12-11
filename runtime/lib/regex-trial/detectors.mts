@@ -18,11 +18,15 @@
 //
 // R3 `word-alternation`: a literal whose group holds four or more literal-word
 // branches and which is used for membership (`.test`). That grammar is a list
-// in disguise; a `Set` or table is testable one entry per row.
+// in disguise; a `Set` or table is testable one entry per row. The detector
+// sees the call site only: a list bound to a constant and tested elsewhere
+// reads as `usage: "other"`, so a zero finding count is not proof of absence.
 //
 // R4 `multi-capture-extraction`: a literal with two or more capture groups used
 // to extract rather than to test. Each extra field is another decision in one
-// literal; tokenising gives each field a name.
+// literal; the finding is a review lead, not a verdict — a fixed wire format
+// (an lcov `DA` line, a YAML field) can be clearer as a two-group literal, and
+// P1's hand classification is what settled it.
 
 import type { RegexSite } from "./census.mts";
 
