@@ -1428,6 +1428,50 @@ test("reports every determinism rule on every surface", () => {
     );
 });
 
+// Why use property here: each row is a distinct language spelling (a different
+// API name or whitespace class), not a swept numeric range; a generator would
+// have to invent third-party API names.
+test("reports every determinism spelling across whitespace variants", () => {
+    // Arrange
+    const cases = [
+        ["ambient-clock", "const now = new Date ();"],
+        ["sleep", "Thread.Sleep (5);"],
+        ["sleep", "Thread.Sleep(5);"],
+        ["sleep", "time.sleep(1);"],
+        ["sleep", "sleep (1);"],
+        ["randomness", "Guid.NewGuid();"],
+        ["randomness", "UUID.randomUUID ();"],
+        ["real-network", "await fetch (url);"],
+        ["real-network", "http.Get(url);"],
+        ["real-network", "axios.get(url);"],
+        ["real-filesystem", "fs.readFile (file);"],
+        ["real-filesystem", "fs.readFileSync(file);"],
+        ["real-filesystem", "Path.GetTempPath();"],
+        ["real-filesystem", "File.ReadAllText(file);"],
+        ["process-spawn", "spawn (command);"],
+        ["process-spawn", "execFile (command);"],
+        ["process-spawn", "subprocess.run(command);"],
+        ["debug-output", "console.log (value);"],
+        ["debug-output", 'Debug.WriteLine("x");'],
+        ["debug-output", 'Console.Write("x");'],
+    ] as const;
+
+    // Act
+    const found = cases.map(([, statement]) =>
+        reviewRulesOf(
+            reviewTestSources([
+                { path: "a.test.ts", content: declaredBody(statement) },
+            ]),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        cases.map(([rule]) => [rule]),
+    );
+});
+
 test("reports the line and evidence of a determinism lead", () => {
     // Arrange
     const source = {
