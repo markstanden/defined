@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import type { CommandResult } from "../../lib/proc.mts";
-import { applyBaseFiles, resetBaseFiles } from "../lib/config.mts";
+import { applyBaseFiles, resetBaseFiles } from "../lib/base-session.mts";
 import {
     checkFileMinimums,
     checkMinimums,

@@ -56,12 +56,11 @@ import {
 } from "../lib/bounded-output.mts";
 import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
 import {
-    baseFileInventory,
-    baseTreeDir,
     loadConfig,
     type DefinedConfig,
     type LegacyMigration,
 } from "../lib/config.mts";
+import { baseFileInventory, baseTreeDir } from "../lib/base-session.mts";
 import {
     applyEslintMigrations,
     houseMigrations,

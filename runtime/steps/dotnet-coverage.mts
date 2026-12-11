@@ -37,13 +37,13 @@ import { defaultFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
-    isBaseFile,
     loadConfig,
     type CoverageConfig,
     type CoverageMinimums,
     type DefinedConfig,
     type LegacyMigration,
 } from "../lib/config.mts";
+import { isBaseFile } from "../lib/base-session.mts";
 import {
     coverageMigration,
     fileFloorsForFile,

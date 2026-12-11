@@ -33,12 +33,8 @@ import {
     type ManagedFile,
 } from "./lib/managed-files.mts";
 import { gateConfigPath, standardsDir } from "./lib/config-path.mts";
-import {
-    loadConfig,
-    SEED_TOKENS,
-    type DefinedConfig,
-    type SeedToken,
-} from "./lib/config.mts";
+import { loadConfig, type DefinedConfig } from "./lib/config.mts";
+import { SEED_TOKENS, type SeedToken } from "./lib/config-parse.mts";
 import { hasConsumerEslintConfig } from "./lib/eslint-config.mts";
 import { removeExample } from "./lib/eslint-example.mts";
 import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";

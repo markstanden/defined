@@ -19,7 +19,7 @@ import {
     applyBaseTreeDir,
     resetBaseFiles,
     resetBaseTreeDir,
-} from "../lib/config.mts";
+} from "../lib/base-session.mts";
 import { ESLINT_EXAMPLE_NAME } from "../lib/eslint-config.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
