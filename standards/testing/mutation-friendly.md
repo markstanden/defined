@@ -189,20 +189,35 @@ its result. Classify it as a missing assertion, a boundary never crossed, an
 equivalent mutant (with the argument) or wiring that belongs in an integration
 test. Fix the test or delete the dead code; do not exclude the module.
 
+Tee the run so the summary can record its dry-run net time, then diff two
+audits by survivor identity:
+
+```bash
+npm --prefix tools/mutation run mutation 2>&1 | tee .mutation-testing/run.log
+npm --prefix tools/mutation run mutation:summary
+npm --prefix tools/mutation run mutation:compare -- \
+  before/survivors.csv .mutation-testing/summary/survivors.csv
+```
+
 ### Reading a round
 
 Compare module survivor counts and decision sites, not the percentage. A score
 moves for reasons that have nothing to do with the tests: a timeout conversion,
 a wider selection, a generated file.
 
-- **Record the run's net time** (the dry-run wall clock) with the totals, and
-  report kills excluding timeouts alongside them; a timeout that becomes a
-  survivor is a test-shape change, not a new gap.
+- **Pin the timeout inputs.** A mutant timeout is
+  `timeoutFactor * netTime + timeoutMS + overhead`, so `timeoutMS` and
+  `timeoutFactor` are campaign pins: changing either makes two runs
+  incomparable. Record the run's net time (the dry-run wall clock) with the
+  totals, and report kills excluding timeouts alongside them; a timeout that
+  becomes a survivor is a test-shape change, not a new gap.
 - **Relocation is neutral; collapse is the lever.** Moving a decision into a
   helper keeps its mutants. Only a decision that stops existing — a table, a
   predicate, a named result — removes them.
 - **Compare like with like.** Diff survivors per module by file, mutator and
-  replacement text, not by line number: an insertion shifts every line.
+  replacement text, not by line number: an insertion shifts every line. The
+  compare command ignores line and column for exactly that reason, and counts
+  duplicate identities rather than collapsing them.
 - **The shape floor is a readability ratchet.** It proves a shape, never an
   oracle. A killed mutant proves the oracle; a green shape gate does not.
 - **Decision sites need a caller graph.** Counting them is an audit measure,
