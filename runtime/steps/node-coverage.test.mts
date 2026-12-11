@@ -2197,6 +2197,56 @@ test("a source file absent from the report fails by name", async () => {
     );
 });
 
+test("a branch coverage command cannot hide a file in the base source population", async () => {
+    // Arrange — the base declares the population; the branch narrows its own
+    // command so the report it produces omits `src/b.mts`.
+    applyBaseConfig({
+        version: TEST_SHA,
+        coverage: {
+            node: { command: "npm t", source: ["src/**/*.mts"] },
+        },
+    });
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm run test:narrow",
+                    source: ["src/**/*.mts"],
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
+            "\n",
+        ),
+    });
+
+    // Act
+    const { result, calls } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json", "src/a.mts", "src/b.mts"],
+    });
+
+    // Assert — the working command ran, and the base population still fails.
+    assert.ok(
+        calls.some((call) => call.includes("npm run test:narrow")),
+        "the working command governs once the base declares a population",
+    );
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => ({
+            rule: error.rule,
+            file: error.file,
+        })),
+        [{ rule: "coverage/source", file: "src/b.mts" }],
+    );
+});
+
 test("a declared source exclusion passes when the file is absent", async () => {
     // Arrange
     const dir = await makeTempDir("quality-nc-");

@@ -15,6 +15,14 @@
 // The policy, in one table (the Phase 0.5 effective-config table):
 //   coverage minimums           higher wins; an absent value is the house 80
 //   coverage fileMinimums       higher wins; an absent value is the low default
+//   coverage source/exclude/root  base-governed once a population exists:
+//                               `source` unions, `exclude` keeps base entries
+//                               the branch also lists, a branch `root` is
+//                               ignored
+//   coverage command            the working command governs once the base
+//                               declares `source`; otherwise the base command
+//                               governs while it exists
+//   coverage satisfies          base-governed while the base declares it
 //   eslint complexity ceilings  lower wins; `false` (dropped) is weakest
 //   eslint requireJsdoc         dropped only when both sides drop it
 //   eslint recommended          dropped only when both sides drop it
@@ -33,12 +41,16 @@
 //   legacyCodebase.migrations   base entries kept; a working entry applies
 //                               only when its target is stricter
 //
-// Two settings cannot be ordered by strictness: a coverage command and its
-// `satisfies` wiring, and a node check's command (with a package's restore
-// setting). The base's value governs while the base declares one, so changing
-// them is a base-level decision. A changed command on a branch is ignored
-// rather than trusted. The image `version` follows the working tree: the
-// launcher resolves it and the gate never uses it.
+// A command cannot be ordered by strictness. A coverage command is safe to
+// follow the branch only when the base pins the checked set with `source`:
+// then a branch command that hides a base file still fails the population
+// check, so widening the command (a new selector, a new directory) is not a
+// weakening. Without a base population the command *is* the population, so
+// the base's command governs and a branch change is ignored. `satisfies` and
+// a node check's command (with a package's restore setting) stay base-governed
+// while the base declares them: changing those is a base-level decision. The
+// image `version` follows the working tree: the launcher resolves it and the
+// gate never uses it.
 
 import type {
     CoverageConfig,
@@ -309,9 +321,11 @@ function mergePopulation({
 }
 
 /**
- * Merge one ecosystem's coverage entry. Both sides present: the base's command
- * and `satisfies` wiring govern, the floors merge upward. A removed entry is
- * ignored, and a lone entry still declares its effective floors.
+ * Merge one ecosystem's coverage entry. Both sides present: the command
+ * follows the working tree once the base declares a `source` population (the
+ * base command otherwise), the population and `satisfies` wiring stay
+ * base-governed, and the floors merge upward. A removed entry is ignored, and
+ * a lone entry still declares its effective floors.
  */
 function mergeCoverageEntry(
     base: CoverageConfig | undefined,
@@ -326,7 +340,12 @@ function mergeCoverageEntry(
         return normaliseCoverageEntry(base);
     }
     const merged: CoverageConfig = {
-        command: base.command,
+        // A command cannot be ordered by strictness. Once the base pins the
+        // population with `source`, a branch may widen what its command runs
+        // and measures without shrinking the checked set, so the working
+        // command governs. Without a base population the command *is* the
+        // population, so the base governs and a branch change is ignored.
+        command: base.source === undefined ? base.command : working.command,
         minimums: mergeMinimums({ base, working }),
         fileMinimums: mergeFileMinimums({ base, working }),
         ...mergePopulation({ base, working }),
