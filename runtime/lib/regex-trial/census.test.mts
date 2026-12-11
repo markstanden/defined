@@ -28,6 +28,17 @@ test("records a regex literal with its path, line and source", () => {
     assert.equal(sites[0]?.form, "literal");
 });
 
+test("counts lines through CRLF source", () => {
+    // Arrange
+    const text = "const first = 1;\r\nconst r = /x/;\r\n";
+
+    // Act
+    const site = analyse(text)[0];
+
+    // Assert
+    assert.equal(site?.line, 2);
+});
+
 test("records every literal in source order", () => {
     // Arrange
     const text = "const a = /one/;\nconst b = /two/;\n";

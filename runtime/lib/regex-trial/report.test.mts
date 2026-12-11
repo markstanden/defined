@@ -46,6 +46,20 @@ test("a multi-line constructor site stays one output line", () => {
     assert.ok(!lines[0]?.includes("\n"));
 });
 
+test("a multi-line constructor with CRLF stays one output line", () => {
+    // Arrange
+    const sources = {
+        "sample.mts": 'const r = new RegExp(\r\n    "^a$",\r\n);\r\n',
+    };
+
+    // Act
+    const { lines } = run(["sample.mts"], sources);
+
+    // Assert
+    assert.equal(lines.length, 1);
+    assert.ok(!lines[0]?.includes("\r"));
+});
+
 test("reads every named path once", () => {
     // Arrange
     const sources = {
