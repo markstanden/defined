@@ -11,6 +11,7 @@
 //   siteLine(site) — the tab-separated record for one site.
 //   summaryLines({ paths, rows }) — the `--summary` block, dense rows included.
 
+import { DEFAULT_REGEX_DENSITY_MAX } from "../../../standards/regex-density.mjs";
 import { analyseRegexSites, type RegexSite } from "./census.mts";
 
 /** The two effects the runner needs, injected so the module stays pure. */
@@ -20,9 +21,6 @@ export interface ReportDependencies {
     /** Write one output line. */
     readonly write: (line: string) => void;
 }
-
-/** Threshold from the density rule: a literal over this wants a named home. */
-const DENSE_OVER = 6;
 
 /** Census the named paths and write the report; returns the site count. */
 export function main(
@@ -67,7 +65,9 @@ export function summaryLines({
         sites.filter((site) => site.form === "constructor").length;
     const interpolated = (sites: readonly RegexSite[]) =>
         sites.filter((site) => site.interpolated).length;
-    const dense = rows.filter((site) => site.density > DENSE_OVER);
+    const dense = rows.filter(
+        (site) => site.density > DEFAULT_REGEX_DENSITY_MAX,
+    );
     const shipping = rows.filter((site) => !isTestPath(site.path));
     return [
         `files: ${paths.length}`,
@@ -77,7 +77,7 @@ export function summaryLines({
         `interpolated: ${interpolated(rows)}`,
         `named: ${rows.filter((site) => site.named).length}`,
         `shipping sites: ${shipping.length} (constructors: ${constructors(shipping)}, interpolated: ${interpolated(shipping)})`,
-        `dense over ${DENSE_OVER}: ${dense.length} (inline: ${dense.filter((site) => !site.named).length})`,
+        `dense over ${DEFAULT_REGEX_DENSITY_MAX}: ${dense.length} (inline: ${dense.filter((site) => !site.named).length})`,
         ...dense.map(
             (site) =>
                 `${site.path}:${site.line}\t${site.named ? "named" : "inline"}\t${site.density}\t${oneLine(site.source)}`,

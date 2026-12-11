@@ -195,13 +195,10 @@ function staticPattern(node: ts.Expression | undefined): string | null {
 /** Whether the site is bound to a name or an array/object table. */
 function isNamed(node: ts.Node): boolean {
     let current: ts.Node = node;
-    while (current.parent !== undefined && isNamingContainer(current.parent)) {
+    while (isNamingContainer(current.parent)) {
         current = current.parent;
     }
     const parent = current.parent;
-    if (parent === undefined) {
-        return false;
-    }
     const bindsInitializer =
         ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent);
     return bindsInitializer && parent.initializer === current;
