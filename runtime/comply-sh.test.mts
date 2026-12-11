@@ -70,6 +70,18 @@ if [[ "$1" == "image" && "$2" == "inspect" ]]; then
     exit 0
 fi
 if [[ "$1" == "build" ]]; then
+    # With FAKE_WAIT_FOR_INSPECTS set, hold the build until that many shims
+    # have inspected: the overlap is the race, so the test cannot pass by
+    # running the two shims one after the other.
+    for _ in $(seq 1 250); do
+        if [[ -z "\${FAKE_WAIT_FOR_INSPECTS:-}" ]]; then
+            break
+        fi
+        if [[ "$(grep -c '^image inspect' "${join(bin, "podman.log")}")" -ge "\${FAKE_WAIT_FOR_INSPECTS}" ]]; then
+            break
+        fi
+        sleep 0.02
+    done
     sleep "\${FAKE_BUILD_SLEEP:-0}"
     if [[ -n "\${FAKE_BUILD_MARKER:-}" ]]; then
         : > "\${FAKE_BUILD_MARKER}"
@@ -323,12 +335,14 @@ function runShimAsync(
 
 test("builds a cold image once when concurrent runs race for it", async () => {
     await withFixture(async (fixture) => {
-        // Arrange — the tag is absent until a slow build writes its marker, so
-        // both shims reach the build together, as the parallel fixtures do.
+        // Arrange — the tag is absent until a build writes its marker, and the
+        // build waits for both shims to inspect, so the overlap is guaranteed
+        // rather than timing-dependent.
         await fakeEngine(fixture.bin, {
             FAKE_IMAGE_ABSENT: "1",
             FAKE_BUILD_MARKER: join(fixture.bin, "built"),
             FAKE_BUILD_SLEEP: "0.3",
+            FAKE_WAIT_FOR_INSPECTS: "2",
         });
 
         // Act
