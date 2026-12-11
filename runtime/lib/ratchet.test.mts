@@ -139,8 +139,9 @@ test("ratchetConfig adds a coverage entry the branch introduces", () => {
     assert.deepEqual(effective.coverage?.dotnet?.minimums, { line: 70 });
 });
 
-test("ratchetConfig keeps the base coverage command when the branch changes it", () => {
-    // Arrange
+test("ratchetConfig keeps the base coverage command when neither side declares a population", () => {
+    // Arrange — with no declared `source`, the command itself defines the
+    // population, so a branch change could hide files: the base governs.
     const base = coverageRepo({ command: "coverage-full" });
     const working = coverageRepo({ command: "coverage-subset" });
 
@@ -149,6 +150,73 @@ test("ratchetConfig keeps the base coverage command when the branch changes it",
 
     // Assert
     assert.equal(effective.coverage?.node?.command, "coverage-full");
+});
+
+test("ratchetConfig lets the working coverage command govern when the base declares a population", () => {
+    // Arrange — the base `source` is the anti-weakening guarantee, so the
+    // branch may widen its command (new selectors) without weakening it.
+    const base = coverageRepo({
+        command: "coverage-full",
+        source: ["src/**/*.mts"],
+    });
+    const working = coverageRepo({
+        command: "coverage-with-new-tests",
+        source: ["src/**/*.mts"],
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.coverage?.node?.command, "coverage-with-new-tests");
+});
+
+test("ratchetConfig keeps the base population and satisfies wiring when the command changes", () => {
+    // Arrange — the command may follow the branch, but the declared
+    // population, its root, the exclusions and the check it satisfies do not.
+    const base = coverageRepo({
+        command: "coverage-full",
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**"],
+        root: "packages/app",
+        satisfies: { package: "", check: "tests" },
+    });
+    const working = coverageRepo({
+        command: "coverage-narrow",
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**", "src/other/**"],
+        root: "packages/other",
+        satisfies: { package: "", check: "other" },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.source, ["src/**/*.mts"]);
+    assert.deepEqual(effective.coverage?.node?.exclude, ["src/generated/**"]);
+    assert.equal(effective.coverage?.node?.root, "packages/app");
+    assert.deepEqual(effective.coverage?.node?.satisfies, {
+        package: "",
+        check: "tests",
+    });
+});
+
+test("ratchetConfig keeps a base source population the branch omits", () => {
+    // Arrange — dropping `source` must not buy the branch command freedom it
+    // did not have: the population survives, so a hidden file still fails.
+    const base = coverageRepo({
+        command: "coverage-full",
+        source: ["src/**/*.mts"],
+    });
+    const working = coverageRepo({ command: "coverage-narrow" });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.source, ["src/**/*.mts"]);
+    assert.equal(effective.coverage?.node?.command, "coverage-narrow");
 });
 
 test("ratchetConfig keeps the base satisfies wiring when the branch changes it", () => {
