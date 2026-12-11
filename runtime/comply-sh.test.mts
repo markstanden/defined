@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
     chmod,
     mkdir,
@@ -166,6 +167,14 @@ function repoHash(repo: string): string {
     return createHash("sha256").update(repo).digest("hex").slice(0, 12);
 }
 
+/** The image pin the shim keys its named volumes by. */
+function pinHash(): string {
+    return createHash("sha256")
+        .update(readFileSync(resolve(import.meta.dirname, "tool-versions.env")))
+        .digest("hex")
+        .slice(0, 12);
+}
+
 test("writes one JSON error line when run outside a git repository", async () => {
     await withFixture(async (fixture) => {
         // Arrange — a git that cannot resolve a top level, as outside a checkout.
@@ -235,6 +244,26 @@ test("mounts the machine-global npm and nuget stores", async () => {
     });
 });
 
+test("labels the per-repo volumes with the checkout path", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange — the engine reports the image present, so nothing builds.
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, []);
+
+        // Assert — `defined prune` joins the label path back to the checkout.
+        assert.equal(r.status, 0, r.stderr);
+        const creates = r.log.filter((line) =>
+            line.startsWith("volume create"),
+        );
+        assert.deepEqual(creates, [
+            `volume create --label defined.repo.path=${fixture.repo} defined-node-${pinHash()}-${repoHash(fixture.repo)}`,
+            `volume create --label defined.repo.path=${fixture.repo} defined-cache-${pinHash()}-${repoHash(fixture.repo)}`,
+        ]);
+    });
+});
+
 test("mounts no deps volume and creates no mount point for explain", async () => {
     await withFixture(async (fixture) => {
         // Arrange
@@ -249,6 +278,10 @@ test("mounts no deps volume and creates no mount point for explain", async () =>
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "explain must invoke the engine");
         assert.doesNotMatch(run!, /defined-node-/u, "explain writes nothing");
+        assert.ok(
+            !r.log.some((line) => line.startsWith("volume create")),
+            "explain creates no volumes",
+        );
         assert.deepEqual(r.observed, ["absent:0:0"]);
         await assert.rejects(stat(deps));
     });
