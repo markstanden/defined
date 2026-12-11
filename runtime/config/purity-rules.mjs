@@ -1426,6 +1426,15 @@ function inventoryOf(program, effectAt, effectNames) {
  * one imported from another declared adapter, which forwards to wiring that
  * file owns.
  */
+/** The runtime local names an import declaration binds; type-only ones bind nothing. */
+function runtimeBindings(node) {
+    return node.specifiers
+        .filter((binding) => binding.importKind !== "type")
+        .map((binding) => binding.local.name);
+}
+
+/** A local name reaches an effect when it is bound to an effect built-in or to
+ * another declared adapter, which forwards to wiring that file owns. */
 function effectNamesOf(program, file, adapterFiles) {
     const names = new Set();
     walkAst(program, (node) => {
@@ -1446,8 +1455,8 @@ function effectNamesOf(program, file, adapterFiles) {
         if (!reachesAdapter && builtinEffect(specifier) === null) {
             return;
         }
-        for (const binding of node.specifiers) {
-            names.add(binding.local.name);
+        for (const name of runtimeBindings(node)) {
+            names.add(name);
         }
     });
     return names;

@@ -1,7 +1,7 @@
 ---
 Area: issues
 Keywords: adapter-surface, purity.effects, effect adapter, calibration, false positive, reach model, parameter defaults, mutation survivors, coverage floor, round 4, WS3
-Summary: The measured calibration of the planned defined/adapter-surface rule against this repo: three reach-model corrections took 58 findings to 31 to 16, and five committed moves took 16 to 11. Records the corrections (effect-import bindings, cross-adapter forwarding, parameter defaults), the remaining exports, and why the rule is prototyped but unregistered.
+Summary: The measured calibration of defined/adapter-surface against this repo: four reach-model corrections took 58 findings to 31 to 16, committed moves cleared the rest, and the rule is registered with this repo at zero findings. Records the corrections (effect-import bindings, cross-adapter forwarding, parameter defaults, type-only specifiers), the moves, and the known ceiling.
 ---
 
 # defined/adapter-surface: the calibration, in numbers
@@ -13,11 +13,12 @@ Summary: The measured calibration of the planned defined/adapter-surface rule ag
   effect adapter is wiring, so a pure export inside one is behaviour escaping
   the per-file coverage floor (the round-4 evidence: exempt adapters held about
   29% of system-config's mutation survivors).
-- **The rule is implemented and measured, but not shipped.** Registering it
-  reds this repo until its own adapters are clean, and the clean-up is a
-  sequence of moves, not a migration. The source is parked outside the repo in
-  the round-4 plan directory (`adapter-surface.mjs.txt`) rather than left in
-  the tree as dead code.
+- **The rule is implemented, measured and now registered** as
+  `defined/adapter-surface` beside `defined/effect-adapter`. Registration waited
+  until this repo's own adapters were clean: the clean-up is a sequence of
+  moves, not a migration. The measured source was parked outside the repo in
+  the round-4 plan directory (`adapter-surface.mjs.txt`) so it was not dead
+  code while unregistered.
 - First run against this repo: **58 findings** across 14 of its 16 adapters.
 - **Correction 1 -- effect-import bindings.** A name bound from an effect
   built-in (`readFile` from `node:fs/promises`) reaches that capability when
@@ -36,8 +37,19 @@ Summary: The measured calibration of the planned defined/adapter-surface rule ag
   `base-session.mts` (`3fda23c`); `lib/proc.mts` 2 into `lib/proc-result.mts`
   and `cache.mts` 3 into `runtime/lib/cache-metrics.mts` (`6f9d21b`).
   16 to 11.
-- **Remaining 11:** `ctx.parseCommand`, `explain.renderExplanation`,
-  `fixture.{broken,clean}FixtureFiles`,
+- **Adoption complete:** the last 11 moved into `argv.mts`,
+  `explain-render.mts`, `fixture-files.mts`, `node-package-plan.mts`,
+  `property-seed-resolve.mts` and `tree-snapshot.mts`; `createTimings` keeps a
+  why-note for its default-argument seam. 11 to 0.
+- **Correction 4 -- type-only specifiers.** A `type` specifier inside a runtime
+  import (`import { run, type CommandResult }`) was counted as an effect name
+  like the value bindings, so an export that merely mentioned the type read as
+  wiring. It shielded `detail` — a pure forwarding alias — in
+  `runtime/lib/node-packages.mts`. Type-only specifiers now bind nothing; the
+  alias was deleted in favour of `failureDetail`. The purity fixture pins the
+  case with a signature that names another adapter's type.
+- **The last 11 before the final moves:** `ctx.parseCommand`,
+  `explain.renderExplanation`, `fixture.{broken,clean}FixtureFiles`,
   `node-packages.{filterPackageJsons,packageLabel,packagesToRestore,resolvePackageDir}`,
   `property-seed.resolveSeed`, `scratch.treeChanged`, `timings.createTimings`.
 - **Known ceiling:** a default argument that _references_ an effectful local
@@ -66,13 +78,15 @@ Summary: The measured calibration of the planned defined/adapter-surface rule ag
 --check-only` gives `compliant` at `6f9d21b`.
 - Each count above is a `comply --check-only` run with the rule temporarily
   registered and `PURITY_RULES` widened; the registration was reverted so the
-  tree stayed green.
+  tree stayed green while it was unregistered.
+- With the rule registered and the last 11 moved: no findings on this repo,
+  `node --test` 1888 pass and `comply --check-only` compliant (`c15b00d` plus
+  the review fix). The purity fixture now pins five adapter-surface cases.
 
 ## Open questions
 
-- Is a why-note acceptable for an adapter export that is genuinely wiring
-  through a default (`timings.createTimings`), or should the model follow
-  references to effectful locals?
+- The rule ships with the why-note for `timings.createTimings`; whether the
+  model should follow references to effectful locals instead remains open.
 - Does the rule need a deliberate opt-in per repo rather than "every file in
   `purity.effects.allow`", given that adoption is a refactor rather than a
   migration?

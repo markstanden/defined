@@ -100,11 +100,6 @@ export async function runWithLocalBin({
     });
 }
 
-/** stdout first: test/build failures land there; stderr can be first-run noise. */
-export function detail(result: CommandResult): string {
-    return failureDetail({ result });
-}
-
 /**
  * Do the manifest and lockfile bytes match between the warm tree's root and
  * the working root? A frozen-lockfile install is deterministic, so byte-equal
@@ -262,7 +257,7 @@ async function restoreOnePackage({
     if (result.status !== 0) {
         return {
             verdict: "skipped",
-            failure: `${label}: install failed: ${detail(result)}`,
+            failure: `${label}: install failed: ${failureDetail({ result })}`,
         };
     }
     return { verdict: "restored" };

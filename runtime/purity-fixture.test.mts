@@ -982,6 +982,11 @@ const ADAPTER_FILES: Record<string, string> = {
     "lib/io.mts": [
         'import { readFile } from "node:fs/promises";',
         "",
+        "/** The shape a caller may pass. */",
+        "export interface Options {",
+        "    path: string;",
+        "}",
+        "",
         "/** Reads a file as UTF-8 text. */",
         "export async function read(path: string) {",
         '    return readFile(path, "utf8");',
@@ -1016,7 +1021,7 @@ const ADAPTER_FILES: Record<string, string> = {
     ].join("\n"),
     "lib/delegate.mts": [
         'import { readFile } from "node:fs/promises";',
-        'import { read } from "./io.mts";',
+        'import { read, type Options } from "./io.mts";',
         "",
         "/** Forwards to the other declared adapter. */",
         "export async function load(path: string) {",
@@ -1031,6 +1036,11 @@ const ADAPTER_FILES: Record<string, string> = {
         "/** A pure helper inside the adapter. */",
         "export function label() {",
         '    return "delegate";',
+        "}",
+        "",
+        "/** Merely names the other adapter's type in its signature. */",
+        "export function describe(options: Options) {",
+        "    return options.path;",
         "}",
         "",
     ].join("\n"),
@@ -1089,6 +1099,7 @@ test(
             assert.deepEqual(
                 surface.map((error) => `${error.file}:${error.message}`).sort(),
                 [
+                    'lib/delegate.mts:export "describe" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/delegate.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/io.mts:export "baseName" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                 ],
@@ -1101,7 +1112,10 @@ test(
                 ["defined/adapter-surface"],
             );
             assert.deepEqual(byFile("lib/forward-local.mts"), []);
-            assert.deepEqual(byFile("lib/delegate.mts").length, 1);
+            assert.deepEqual(
+                byFile("lib/delegate.mts").map((error) => error.rule),
+                ["defined/adapter-surface", "defined/adapter-surface"],
+            );
 
             // The surface follows reach, not declaration: an undeclared effect
             // is the frontier rule's finding, reported once, never twice.

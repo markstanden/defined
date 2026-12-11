@@ -38,7 +38,8 @@ import {
     type NodePackageConfig,
 } from "../lib/config.mts";
 import { packageLabel, resolvePackageDir } from "../lib/node-package-plan.mts";
-import { detail, runWithLocalBin } from "../lib/node-packages.mts";
+import { failureDetail } from "../../lib/proc-result.mts";
+import { runWithLocalBin } from "../lib/node-packages.mts";
 
 export interface NodeChecksRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */
@@ -82,7 +83,7 @@ async function runCheck({
         });
         return fixed.status === 0
             ? null
-            : `${label}: fix "${check.name}" failed: ${detail(fixed)}`;
+            : `${label}: fix "${check.name}" failed: ${failureDetail({ result: fixed })}`;
     }
     const result = await runWithLocalBin({
         runner,
@@ -92,7 +93,7 @@ async function runCheck({
     });
     return result.status === 0
         ? null
-        : `${label}: ${check.name} failed: ${detail(result)}`;
+        : `${label}: ${check.name} failed: ${failureDetail({ result })}`;
 }
 
 /** The `coverage.node.satisfies` relationship, or undefined when unset (#66). */
