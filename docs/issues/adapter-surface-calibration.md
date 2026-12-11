@@ -56,6 +56,22 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   without calling it (`sink = writeToStderr`) is unread, so
   `timings.createTimings` reports although it wires stderr. Its honest remedy
   is a why-note, not a move.
+- **Six-consumer distribution (2026-12-11, read-only `scan --full` with the
+  source runtime):** system-config **25** findings across 10 of its 20 declared
+  adapters; f1, rdd-astro, cv-server--ts, opencode-test-container and
+  opencode-docs-plugin **0** each, because none declares `purity.effects`.
+  system-config holds the whole estate's exposure: 7 in the caveman-native
+  plugin, 4 in the observe-loop plugin, 3 each in epub-tools and mgsv-mods-cli,
+  2 each in healthcheck-cli and observe, and 1 each in session-usage-cli,
+  system-status-cli, test-review-cli and the commands plugin. All are real
+  behaviour in an exempt file; the plugin seam factories may take a why-note.
+- **The enforcement gap:** `legacyCodebase` migration belongs to the ESLint
+  step; the purity step has no staging. A consumer with adapter findings can
+  therefore not bump onto the rule without first finishing the split, unless a
+  dated file-granular staging is added to purity. system-config's dated split
+  list is in
+  `/home/mark/bin/system-config/docs/testing/house-gate-adherence-on-system-config.md`
+  (due 2027-01-31).
 
 ## Inferred
 
@@ -65,8 +81,9 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
 - The same three corrections will matter for every consumer: each of the six
   pins its own adapters, and any one that delegates across adapters or takes
   its effects through defaults would otherwise collect false positives.
-- A calibration run on the six consumers should be done with these corrections
-  in place before the pin, and its distribution recorded per consumer.
+- The six-consumer run confirmed the rule needs an adapter declaration to have
+  anything to judge: the five repos without `purity.effects` are silent, so the
+  calibration cost is concentrated and the adoption risk is one repo's split.
 
 ## Tested
 
