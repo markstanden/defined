@@ -411,6 +411,9 @@ export function removeGateVolumes(
     }
     spawnSync(engine, ["volume", "rm", "-f", ...gateVolumeNames(dir)], {
         stdio: "ignore",
+        // A wedged engine must not hang the fixture's cleanup: the volume is a
+        // cache and `defined prune` can still claim it by label.
+        timeout: 30_000,
     });
 }
 
@@ -420,8 +423,11 @@ export function removeGateVolumes(
  * @param root The fixture repository path.
  */
 export async function removeFixtureRepo(root: string): Promise<void> {
-    removeGateVolumes(root);
-    await rm(root, { recursive: true, force: true });
+    try {
+        removeGateVolumes(root);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
 }
 
 /**

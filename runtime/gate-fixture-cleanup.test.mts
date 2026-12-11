@@ -14,8 +14,8 @@ const RUNTIME = import.meta.dirname;
 /** The shim call looked for, built so this file never matches itself. */
 const GATE_CALL = "gateShim" + "(";
 
-/** The cleanup contract each container fixture must honour. */
-const CLEANUP_CALL = "removeFixtureRepo(";
+/** The cleanup contract each container fixture must honour: an awaited call. */
+const CLEANUP_CALL = "await removeFixtureRepo(";
 
 /** Fixture sources that drive a real container run through the shim. */
 function containerFixtureSources(): Map<string, string> {
