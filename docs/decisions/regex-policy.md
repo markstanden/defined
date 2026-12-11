@@ -26,12 +26,13 @@ the personal lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
 
 ## Facts
 
-- **The dense-literal population is healthy.** 955 sites across 174 files: 927
-  literals, 28 constructors (all interpolated). Ten literals score over the
-  density budget and all ten are named grammar homes; none is inline.
-- **Inline literals are not hidden grammars.** 91 shipping literals are inline
-  and 139 named; the inline set is one-liners (`\s+`, `^\d+$`-shaped). A path
-  allowlist (R2) would flag all 91 and buy nothing.
+- **The dense-literal population is healthy.** At the adoption commit, 960
+  sites across 180 files: 931 literals, 29 constructors (all interpolated).
+  Ten literals score over the density budget and all ten are named grammar
+  homes; none is inline. The population includes the trial's own tooling.
+- **Inline literals are not hidden grammars.** 90 shipping literals are inline
+  and 143 named (233 shipping literals); the inline set is one-liners (`\s+`,
+  `^\d+$`-shaped). A path allowlist (R2) would flag all 90 and buy nothing.
 - **The real defect is unescaped interpolation.** R1 found 12 shipping
   constructors. Hand classification: nine interpolate data (an identifier or a
   captured name) and are true positives; three interpolate pattern source
