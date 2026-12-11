@@ -264,6 +264,7 @@ export const SUPPRESSIBLE_RULES = [
     "property-sampling-missing",
     "property-trigger-unmet",
     "test-discovery-parity",
+    "dotnet-test-discovery-parity",
     "temp-cleanup-after",
     "temp-cleanup-missing",
 ] as const;

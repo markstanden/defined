@@ -93,7 +93,7 @@ export function isTestFilePath(file: string): boolean {
 }
 
 /** Every shell word in a command or script, quotes stripped. */
-function commandTokens(text: string): string[] {
+export function commandWords(text: string): string[] {
     const tokens: string[] = [];
     for (const match of text.matchAll(TOKEN_RE)) {
         const token = (match[1] ?? match[2] ?? match[3]) as string;
@@ -193,7 +193,7 @@ function selectorsFromScript({
         .split("\n")
         .entries()) {
         const found = selectorsFromTokens({
-            tokens: commandTokens(line),
+            tokens: commandWords(line),
             dir: command.dir,
             source: path,
             line: index + 1,
@@ -241,7 +241,7 @@ function scriptSelectors({
     scripts: ReadonlyMap<string, string>;
 }): Selector[] | string {
     const selectors: Selector[] = [];
-    for (const token of commandTokens(command.command)) {
+    for (const token of commandWords(command.command)) {
         const found = scriptTokenSelectors({ token, command, scripts });
         if (found === null) {
             continue;
@@ -265,7 +265,7 @@ function extractSelectors({
     const selectors: Selector[] = [];
     for (const command of commands) {
         const direct = selectorsFromTokens({
-            tokens: commandTokens(command.command),
+            tokens: commandWords(command.command),
             dir: command.dir,
             source: command.source,
             line: 1,
@@ -304,7 +304,7 @@ export function suiteScriptPaths({
     const inventory = new Set(trackedFiles);
     const paths = new Set<string>();
     for (const command of commands) {
-        for (const token of commandTokens(command.command)) {
+        for (const token of commandWords(command.command)) {
             if (
                 isTestSelector(token) ||
                 !SCRIPT_FILE_RE.test(token) ||
