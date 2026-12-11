@@ -98,7 +98,7 @@ export interface SurvivorDiff {
 }
 
 /** Codepoint order; never `localeCompare`, whose answer depends on the host. */
-function byText(left: string, right: string): number {
+export function codepointOrder(left: string, right: string): number {
     if (left < right) {
         return -1;
     }
@@ -114,8 +114,8 @@ function percent(numerator: number, denominator: number): number {
 function csvField(value: string): string {
     return value
         .replaceAll('"', '""')
-        .replaceAll("\r\n", "\\n")
-        .replaceAll("\n", "\\n");
+        .replaceAll("\r\n", String.raw`\n`)
+        .replaceAll("\n", String.raw`\n`);
 }
 
 /**
@@ -247,8 +247,12 @@ function summaryConsole({
     survivorsByMutator: Readonly<Record<string, number>>;
 }): string[] {
     const mutators = Object.entries(survivorsByMutator).sort(
-        (left, right) => right[1] - left[1] || byText(left[0], right[0]),
+        (left, right) =>
+            right[1] - left[1] || codepointOrder(left[0], right[0]),
     );
+    const mutatorCounts = mutators
+        .map(([name, count]) => `${name}:${count}`)
+        .join(" ");
     const lines = [
         `total=${totals.mutants} killed=${totals.killed} survived=${totals.survived} timeout=${totals.timeout} noCoverage=${totals.noCoverage} strict=${percent(totals.killed, totals.mutants).toFixed(2)}%`,
     ];
@@ -264,7 +268,7 @@ function summaryConsole({
                 (row) =>
                     `  ${String(row.survived).padStart(4)} ${row.score.padStart(6)}% ${row.file}`,
             ),
-        `survivors by mutator: ${mutators.map(([name, count]) => `${name}:${count}`).join(" ")}`,
+        `survivors by mutator: ${mutatorCounts}`,
     );
     return lines;
 }
@@ -349,7 +353,8 @@ export function summariseMutation({
 
     rows.sort(
         (left, right) =>
-            right.survived - left.survived || byText(left.file, right.file),
+            right.survived - left.survived ||
+            codepointOrder(left.file, right.file),
     );
     const sum = (key: keyof ModuleRow) =>
         rows.reduce((acc, row) => acc + Number(row[key]), 0);
@@ -558,7 +563,7 @@ export function compareReport(diff: SurvivorDiff): CompareReport {
     const ordered = [...rows.values()].sort(
         (left, right) =>
             right.added + right.removed - (left.added + left.removed) ||
-            byText(left.file, right.file),
+            codepointOrder(left.file, right.file),
     );
     const markdown =
         [

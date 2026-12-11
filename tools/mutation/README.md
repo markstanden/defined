@@ -38,9 +38,24 @@ npm --prefix tools/mutation run mutation:compare -- \
 The scripts use `cd ../..` because Stryker resolves relative globs from
 `process.cwd()`; running the config from `tools/mutation/` would match nothing.
 
+## Layout
+
+The files here are effect adapters: each resolves paths, binds `fs`,
+`child_process` or Stryker and calls one command in
+`runtime/lib/mutation-commands.mts`. The command logic — argument handling,
+scope selection, config building, the changed-survivor verdict — lives in that
+module, is pure given injected effects, and is tested beside it, so the audit's
+commands are covered by the gate's suite without a git checkout, a coverage run
+or a Stryker run. Report parsing and changed-module selection stay in
+`runtime/lib/mutation-report.mts` and `runtime/lib/mutation-changed.mts`.
+
+The adapters run `git` and `sh` by fixed absolute path (`/usr/bin/git`,
+`/bin/sh`), not through `PATH`, so a tampered `PATH` cannot redirect the audit.
+A host whose git lives elsewhere edits the adapter, deliberately.
+
 ## Scope
 
-`stryker.config.mjs` mutates:
+`stryker.config.mts` mutates:
 
 - `lib/**/*.mts` and `runtime/**/*.mts`
 - `standards/*.mjs`
@@ -85,7 +100,7 @@ A new test is in scope by default; add an exclusion only with a measured reason.
   summary prints **strict kills** (`killed / total`, timeouts excluded) beside
   the headline score, and records the dry-run **net time** when the run log is
   passed. Compare strict kills and net time, not the two-decimal percentage.
-- `timeoutMS` and `timeoutFactor` are pinned in `stryker.config.mjs`: every
+- `timeoutMS` and `timeoutFactor` are pinned in `stryker.config.mts`: every
   mutant timeout is `timeoutFactor * netTime + timeoutMS + overhead`, so a
   change to either makes two runs incomparable. Pin them per campaign.
 - The audit is read-only: mutants live in `.mutation-testing/sandbox/`, never in

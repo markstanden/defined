@@ -1,47 +1,23 @@
-// tools/mutation/mutation-summary.mts — the audit's summary command.
+// tools/mutation/mutation-summary.mts — the summary command's effect adapter.
 //
-// Reads a Stryker JSON report and a fresh lcov report, writes the per-module
-// table and the survivor/no-coverage ledger, and prints the console summary.
-// The pure parsing and rendering live in runtime/lib/mutation-report.mts.
+// The command's logic and tests live in runtime/lib/mutation-commands.mts; this
+// file only binds the effects.
 //
 // Usage:
 //   node tools/mutation/mutation-summary.mts <stryker.json> <lcov.info> <out-dir> [run.log]
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 
-import {
-    parseDryRunNetMs,
-    summariseMutation,
-    type MutationReport,
-} from "../../runtime/lib/mutation-report.mts";
+import { runSummary } from "../../runtime/lib/mutation-commands.mts";
 
-const USAGE =
-    "usage: node mutation-summary.mts <stryker.json> <lcov.info> <out-dir> [run.log]";
-
-const [reportPath, lcovPath, outDir, logPath] = process.argv.slice(2);
-if (
-    reportPath === undefined ||
-    lcovPath === undefined ||
-    outDir === undefined
-) {
-    console.error(USAGE);
-    process.exit(2);
-}
-
-const report = JSON.parse(readFileSync(reportPath, "utf8")) as MutationReport;
-const lcov = readFileSync(lcovPath, "utf8");
-const dryRunNetMs =
-    logPath !== undefined && existsSync(logPath)
-        ? parseDryRunNetMs(readFileSync(logPath, "utf8"))
-        : null;
-
-const summary = summariseMutation({ report, lcov, dryRunNetMs });
-
-mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "module-summary.md"), summary.markdown);
-writeFileSync(join(outDir, "survivors.csv"), summary.ledger);
-
-for (const line of summary.console) {
-    console.log(line);
+if (import.meta.main) {
+    process.exitCode = runSummary({
+        argv: process.argv.slice(2),
+        readFile: (path) => readFileSync(path, "utf8"),
+        exists: (path) => existsSync(path),
+        mkdir: (path) => mkdirSync(path, { recursive: true }),
+        writeFile: (path, content) => writeFileSync(path, content),
+        log: (line) => console.log(line),
+        error: (line) => console.error(line),
+    });
 }

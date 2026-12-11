@@ -3,8 +3,8 @@
     "private": true,
     "description": "Isolated mutation-testing audit tool for defined (own lockfile and TypeScript pin).",
     "scripts": {
-        "mutation:dry": "cd ../.. && mkdir -p .mutation-testing && tools/mutation/node_modules/.bin/stryker run tools/mutation/stryker.config.mjs --dryRunOnly",
-        "mutation": "cd ../.. && mkdir -p .mutation-testing && tools/mutation/node_modules/.bin/stryker run tools/mutation/stryker.config.mjs",
+        "mutation:dry": "cd ../.. && mkdir -p .mutation-testing && tools/mutation/node_modules/.bin/stryker run tools/mutation/stryker.config.mts --dryRunOnly",
+        "mutation": "cd ../.. && mkdir -p .mutation-testing && tools/mutation/node_modules/.bin/stryker run tools/mutation/stryker.config.mts",
         "mutation:coverage": "cd ../.. && node tools/mutation/coverage.mts",
         "mutation:summary": "cd ../.. && node tools/mutation/mutation-summary.mts .mutation-testing/report.json .mutation-testing/lcov.info .mutation-testing/summary .mutation-testing/run.log",
         "mutation:compare": "cd ../.. && node tools/mutation/mutation-compare.mts"
