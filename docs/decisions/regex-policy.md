@@ -24,9 +24,10 @@ the personal lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
   character but not a word character, so `\b$name\b` never matches.
 - **Keep the census as an audit tool, with one self-check.** `tools/regex-trial/census.sh`
   and `runtime/lib/regex-trial/` stay report-only; `runtime/lib/regex-trial/self-audit.test.mts`
-  runs the detectors over the tracked sources and asserts the population of
-  unescaped interpolations is exactly the documented fragments, so a new site
-  fails the suite rather than waiting for a human to run the script.
+  runs the detectors over the repository's source files and asserts the
+  population of unescaped interpolations is exactly the documented fragments,
+  so a new site fails the suite rather than waiting for a human to run the
+  script.
 - **R2–R4 are review guidance, not rules.** Measured rejection, below.
 
 ## Facts
@@ -111,11 +112,12 @@ the personal lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
 - `node --test runtime/lib/regex-trial/*.test.mts` — the census records a
   non-template argument as one fragment, and the self-audit test reports four
   documented exemptions. Adding an unescaped site fails it.
-- `./runtime/comply.sh --check-only` → `{"status":"compliant"}`; the full suite
-  passes.
+- `./runtime/comply.sh --check-only` → `{"status":"compliant"}`; 2,049 tests
+  pass.
 - Mutation: `tools/mutation/stryker-trial.conf.json`, 2,950 mutants, 3 m 29 s;
-  after the control-arm rows 3 m 25 s, 83.56% / 85.21%. A later run at HEAD:
-  2,948 mutants, 83.58% / 85.23%, 427 survivors, Regex survivors 123.
+  after the control-arm rows 3 m 25 s, 83.56% / 85.21%. A later run on the
+  pre-review head: 2,948 mutants, 83.58% / 85.23%, 427 survivors, Regex
+  survivors 123.
 - The census after the fix reports two compiled grammar fragments, one literal
   ESC fragment and one deliberate falsification row; no shipping data site.
 
