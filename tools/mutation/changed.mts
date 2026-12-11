@@ -112,7 +112,7 @@ writeFileSync(
             timeoutFactor: 0.1,
             dryRunTimeoutMinutes: 20,
             thresholds: { high: 100, low: 0, break: null },
-            incremental: true,
+            incremental: false,
             incrementalFile: ".mutation-testing/changed-incremental.json",
             jsonReporter: { fileName: ".mutation-testing/changed.json" },
             tempDirName: ".mutation-testing/changed-sandbox",

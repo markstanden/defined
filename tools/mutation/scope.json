@@ -15,6 +15,9 @@
     ],
     "excludedTests": {
         "runtime/fixture.test.mts": "59 s container integration; imports lib/proc.mts, so every proc mutant would pay it",
-        "runtime/lib/regex-trial/self-audit.test.mts": "asserts the source population verbatim; Stryker's instrumented copy changes it"
+        "runtime/lib/regex-trial/self-audit.test.mts": "asserts the source population verbatim; Stryker's instrumented copy changes it",
+        "runtime/comply-sh.test.mts": "shell/container integration; not in-process",
+        "runtime/containerfile.test.mts": "container build; not in-process",
+        "runtime/purity-fixture.test.mts": "container fixture; not in-process"
     }
 }

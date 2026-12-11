@@ -42,10 +42,7 @@ jobs:
                   npm ci --prefix tools/mutation
 
             - name: Fresh coverage
-              run: |
-                  npm run test:coverage
-                  mkdir -p .mutation-testing
-                  cp coverage/lcov.info .mutation-testing/lcov.info
+              run: node tools/mutation/coverage.mts
 
             - name: Changed-module survivors
               run: node tools/mutation/changed.mts "origin/${{ github.base_ref }}"
