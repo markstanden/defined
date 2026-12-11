@@ -202,6 +202,23 @@ test("ratchetConfig keeps the base population and satisfies wiring when the comm
     });
 });
 
+test("ratchetConfig keeps a base source population the branch omits", () => {
+    // Arrange — dropping `source` must not buy the branch command freedom it
+    // did not have: the population survives, so a hidden file still fails.
+    const base = coverageRepo({
+        command: "coverage-full",
+        source: ["src/**/*.mts"],
+    });
+    const working = coverageRepo({ command: "coverage-narrow" });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.source, ["src/**/*.mts"]);
+    assert.equal(effective.coverage?.node?.command, "coverage-narrow");
+});
+
 test("ratchetConfig keeps the base satisfies wiring when the branch changes it", () => {
     // Arrange
     const base = coverageRepo({
