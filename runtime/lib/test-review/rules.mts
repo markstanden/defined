@@ -200,7 +200,7 @@ import {
     precedingAttributes,
     scanTestDeclarations,
 } from "./declarations.mts";
-import { escapeRegex } from "../regex-escape.mts";
+import { escapeRegex, identifierPattern } from "../regex-escape.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
 import { maskTestSource } from "./mask.mts";
 import {
@@ -1227,7 +1227,7 @@ function typeScriptMatrix({
         /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=/gu,
     )) {
         const name = match[1]!;
-        if (!new RegExp(String.raw`\b${escapeRegex(name)}\b`, "u").test(body)) {
+        if (!new RegExp(identifierPattern(name), "u").test(body)) {
             continue;
         }
         const after = match.index! + match[0].length;
@@ -2614,7 +2614,7 @@ function typeScriptClauseNameFindings({
             continue;
         }
         const called = new RegExp(
-            String.raw`\b${escapeRegex(clause.name)}\s*\(`,
+            String.raw`${identifierPattern(clause.name)}\s*\(`,
             "u",
         );
         const fromALaw = laws.some(({ declaration }) =>
@@ -2729,7 +2729,7 @@ function uncoveredTypeScriptClauseFindings({
             continue;
         }
         const called = new RegExp(
-            String.raw`\b${escapeRegex(clause.name)}\s*\(`,
+            String.raw`${identifierPattern(clause.name)}\s*\(`,
             "u",
         );
         if (!called.test(law.maskedBody ?? "") || called.test(matrix.text)) {
@@ -3210,11 +3210,10 @@ function flagThenAssert({
     if (!ASSERTION_VERB.test(after)) {
         return false;
     }
-    return [...contents.matchAll(/\b([A-Za-z_$][\w$]*)\s*=(?!=)/gu)].some(
-        (match) =>
-            new RegExp(String.raw`\b${escapeRegex(match[1]!)}\b`, "u").test(
-                after,
-            ),
+    return [
+        ...contents.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*=(?!=)/gu),
+    ].some((match) =>
+        new RegExp(identifierPattern(match[1]!), "u").test(after),
     );
 }
 
