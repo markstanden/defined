@@ -56,6 +56,7 @@ export const PURITY_RULES = new Set([
     "defined/cqs-query",
     "defined/cqs-targets",
     "defined/effect-adapter",
+    "defined/adapter-surface",
     "defined/import-boundary",
 ]);
 

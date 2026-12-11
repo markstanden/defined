@@ -962,3 +962,278 @@ test("a boolean parameter with no function body is safe", () => {
     // Assert
     assert.deepEqual(flags, []);
 });
+
+// --- parameter-derived properties -------------------------------------------
+
+const thisExpr = (): Node => ({ type: "ThisExpression" });
+const thisMember = (name: string): Node => member(thisExpr(), ident(name));
+const thisAssignment = (name: string, right: Node): Node =>
+    expr(assign(thisMember(name), right));
+
+test("a parameter stored on this and read in another method's condition reports", () => {
+    // Arrange — the constructor stores the flag, a later method branches on it.
+    const constructor = method(
+        "constructor",
+        "constructor",
+        [booleanParam("recursive")],
+        block(thisAssignment("recursive", ident("recursive"))),
+    );
+    const walk = method(
+        "walk",
+        "method",
+        [],
+        block(ifStmt(unary("!", thisMember("recursive")), block())),
+    );
+
+    // A plain field is not a method and must not disturb the scan.
+    const field: Node = {
+        type: "PropertyDefinition",
+        key: ident("visited"),
+        value: literal(0),
+        computed: false,
+        static: false,
+    };
+
+    // Act
+    const flags = flagsIn(program(klass("Walker", constructor, field, walk)));
+
+    // Assert
+    assert.deepEqual(
+        flags.map((flag) => [flag.fnName, flag.name, flag.property]),
+        [["constructor", "recursive", "this.recursive"]],
+    );
+});
+
+test("the assignment and its condition in one method report", () => {
+    // Arrange
+    const fn = method(
+        "configure",
+        "method",
+        [booleanParam("strict")],
+        block(
+            thisAssignment("strict", ident("strict")),
+            ifStmt(thisMember("strict"), block()),
+        ),
+    );
+
+    // Act
+    const flags = flagsIn(program(klass("Options", fn)));
+
+    // Assert
+    assert.deepEqual(
+        flags.map((flag) => flag.property),
+        ["this.strict"],
+    );
+});
+
+test("a literal lifecycle property stays silent", () => {
+    // Arrange — `this.stopped = true` is data, not a parameter-derived flag.
+    const stop = method(
+        "stop",
+        "method",
+        [booleanParam("force")],
+        block(thisAssignment("stopped", literal(true))),
+    );
+    const tick = method(
+        "tick",
+        "method",
+        [],
+        block(ifStmt(thisMember("stopped"), block())),
+    );
+
+    // Act
+    const flags = flagsIn(program(klass("Walker", stop, tick)));
+
+    // Assert
+    assert.deepEqual(flags, []);
+});
+
+test("a property read with no parameter assignment stays silent", () => {
+    // Arrange
+    const walk = method(
+        "walk",
+        "method",
+        [],
+        block(ifStmt(thisMember("recursive"), block())),
+    );
+
+    // Act
+    const flags = flagsIn(program(klass("Walker", walk)));
+
+    // Assert
+    assert.deepEqual(flags, []);
+});
+
+test("a non-boolean parameter stored on this stays silent", () => {
+    // Arrange
+    const constructor = method(
+        "constructor",
+        "constructor",
+        [
+            {
+                ...ident("count"),
+                typeAnnotation: {
+                    type: "TSTypeAnnotation",
+                    typeAnnotation: { type: "TSNumberKeyword" },
+                },
+            },
+        ],
+        block(thisAssignment("count", ident("count"))),
+    );
+    const read = method(
+        "read",
+        "method",
+        [],
+        block(ifStmt(thisMember("count"), block())),
+    );
+
+    // Act
+    const flags = flagsIn(program(klass("Counter", constructor, read)));
+
+    // Assert
+    assert.deepEqual(flags, []);
+});
+
+test("the rule names the property in the house message", () => {
+    // Arrange
+    const constructor = method(
+        "constructor",
+        "constructor",
+        [booleanParam("recursive")],
+        block(thisAssignment("recursive", ident("recursive"))),
+    );
+    const walk = method(
+        "walk",
+        "method",
+        [],
+        block(ifStmt(thisMember("recursive"), block())),
+    );
+    const reports: Array<{ node: unknown; messageId: string; data: unknown }> =
+        [];
+    const context = {
+        options: [],
+        report: (descriptor: {
+            node: unknown;
+            messageId: string;
+            data: unknown;
+        }) => reports.push(descriptor),
+    };
+    const rule = noBooleanFlagRule.create(context) as {
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- visitor API key
+        Program: (root: Node) => void;
+    };
+
+    // Act
+    rule.Program(program(klass("Walker", constructor, walk)));
+
+    // Assert
+    assert.deepEqual(reports[0]?.data, {
+        name: "recursive",
+        fn: "constructor",
+        property: "this.recursive",
+    });
+    assert.equal(reports[0]?.messageId, "booleanProperty");
+});
+
+test("a short-circuit expression statement selects behaviour", () => {
+    // Arrange — `flag && run()` outside an if still branches on the parameter.
+    const fn = fnDecl(
+        "scan",
+        [booleanParam("verbose")],
+        block(expr(logical("&&", ident("verbose"), call(ident("log"))))),
+    );
+
+    // Act
+    const flags = flagsIn(program(fn));
+
+    // Assert
+    assert.equal(flags.length, 1);
+});
+
+test("a read from a nested class is unread", () => {
+    // Arrange — the nested class's `this` is a different object.
+    const nested: Node = {
+        type: "ClassExpression",
+        id: null,
+        superClass: null,
+        body: {
+            type: "ClassBody",
+            body: [
+                method(
+                    "check",
+                    "method",
+                    [],
+                    block(ifStmt(thisMember("recursive"), block())),
+                ),
+            ],
+        },
+    };
+    const constructor = method(
+        "constructor",
+        "constructor",
+        [booleanParam("recursive")],
+        block(thisAssignment("recursive", ident("recursive"))),
+    );
+    const scan = method("scan", "method", [], block(expr(nested)));
+
+    // Act
+    const flags = flagsIn(program(klass("Walker", constructor, scan)));
+
+    // Assert
+    assert.deepEqual(flags, []);
+});
+
+test("a property read in a sibling class stays silent", () => {
+    // Arrange — the storing class is not the reading class.
+    const storing = klass(
+        "Storing",
+        method(
+            "constructor",
+            "constructor",
+            [booleanParam("recursive")],
+            block(thisAssignment("recursive", ident("recursive"))),
+        ),
+    );
+    const reading = klass(
+        "Reading",
+        method(
+            "walk",
+            "method",
+            [],
+            block(ifStmt(thisMember("recursive"), block())),
+        ),
+    );
+
+    // Act
+    const flags = flagsIn(program(storing, reading));
+
+    // Assert
+    assert.deepEqual(flags, []);
+});
+
+test("a computed property read stays silent", () => {
+    // Arrange — `this["recursive"]` is not a static property read.
+    const constructor = method(
+        "constructor",
+        "constructor",
+        [booleanParam("recursive")],
+        block(thisAssignment("recursive", ident("recursive"))),
+    );
+    const walk = method(
+        "walk",
+        "method",
+        [],
+        block(
+            ifStmt(
+                { ...member(thisExpr(), literal("recursive")), computed: true },
+                block(),
+            ),
+        ),
+    );
+
+    // Act
+    const flags = flagsIn(program(klass("Walker", constructor, walk)));
+
+    // Assert
+    assert.deepEqual(flags, []);
+});

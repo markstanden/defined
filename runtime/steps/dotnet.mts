@@ -27,7 +27,8 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { ensureScratch, type Scratch } from "../lib/scratch.mts";
-import { run, failureDetail, type CommandResult } from "../../lib/proc.mts";
+import { run, type CommandResult } from "../../lib/proc.mts";
+import { failureDetail } from "../../lib/proc-result.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
 import { join } from "node:path";
 

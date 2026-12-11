@@ -26,6 +26,12 @@ function writeToStderr(line: string): void {
 /**
  * A timings sink. Durations are rounded to whole milliseconds: they guide
  * optimisation, they are not a billing record.
+ *
+ * Why use adapter-surface here: the default `sink` references the effectful
+ * `writeToStderr` local without calling it, so the reach model cannot follow
+ * the wiring. The seam is deliberate: tests inject a sink, the gate writes
+ * stderr, and the alternative — a caller-supplied default at every site —
+ * would spread the same wiring across every step.
  */
 export function createTimings({
     sink = writeToStderr,

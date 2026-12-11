@@ -152,14 +152,18 @@ the plan and noise on every run after that:
 - **`status`** — `compliant` or `not_compliant`; always present, and always
   agrees with the exit code.
 - **`errors`** — actionable diagnostics for failing checks and bootstrap drift
-  (`check`, `kind`, `message`, and `file`/`line`/`column`/`rule` where known).
+  (`check`, `kind`, `message`, and `file`/`line`/`column`/`rule`/`source` where
+  known; `source` is the finding's code line, clamped for display).
   Present whenever there is at least one; omitted on success, in both modes.
 - **`notices`** — advisory, present only when found; it never affects `status`
   or the exit code. Each entry is
-  `{ "kind": "config" | "selection", "message", "file"? }`: `config` means a
+  `{ "kind": "config" | "selection" | "migration", "message", "file"? }`:
+  `config` means a
   `.defined.json` override weakens the house floor (an `eslint`/`dotnet`
   `disable` switch, a coverage line minimum below the house default of 80, or a
-  `scope.include` that narrows what the content checks judge), and `selection`
+  `scope.include` that narrows what the content checks judge), `migration`
+  means a `legacyCodebase` migration still grandfathers findings and names the
+  count per file and the deadline, and `selection`
   means a `scan --files` run narrowed the content checks, with the message
   naming the steps that still judge the whole repository. Opted-in artefact
   drift is not a notice — that stays a bootstrap failure. `scan` has no
@@ -443,6 +447,24 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                                                                                                                      |
     | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                                                                                                                         |
 
+    ### SonarQube and gate-owned files
+
+    A seeded artefact is not consumer source: it has no consumer tests, so
+    Sonar measures it as uncovered, and a finding in it cannot be fixed locally
+    because `comply` restores the gate's copy. A consumer that seeds
+    `eslintConfig` should therefore add `eslint.config.mjs` and its five rule
+    modules (`cognitive-complexity.mjs`, `no-boolean-flag.mjs`,
+    `duplicate-shapes.mjs`, `regex-density.mjs`, `ast-walk.mjs`) to
+    `sonar.coverage.exclusions` — coverage only, never `sonar.exclusions`.
+
+    Keeping them in issue analysis is deliberate: a Sonar issue in a
+    gate-owned file is a gate defect, and its appearance across the estate is
+    the signal that forces the fix at the source. Report it in `defined`; never
+    fork or edit the seeded file. If a consumer's quality gate is blocked and
+    the fix cannot land first, `sonar.exclusions` is a temporary exception —
+    cite the upstream ticket in a comment and remove the entry when the
+    release ships.
+
     Add optional `node` project checks to run the consumer's own
     ESLint/`tsc`/tests (and any other declared command) — the gate restores the
     package's dependencies first and resolves the consumer's local binaries, not
@@ -582,7 +604,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     without an implementation are reported, never skipped. Rules:
     `defined/pure-module`, `defined/cqs-command`, `defined/cqs-query`,
     `defined/cqs-targets`, `defined/effect-adapter`,
-    `defined/import-boundary`. Full table and limits:
+    `defined/adapter-surface`, `defined/import-boundary`. Full table and limits:
     [`standards/node-purity.md`](standards/node-purity.md). `purity` is uncached
     in v1, so a policy or source change cannot replay a stale green.
 

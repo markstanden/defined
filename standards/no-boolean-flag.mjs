@@ -11,6 +11,14 @@
 // `!`, a `&&`/`||` operand, or a loop test. A boolean that is only stored or
 // forwarded is data, not a selector, and stays silent.
 //
+// The same flag reaches a condition through a property: `this.recursive =
+// recursive` in a constructor and `if (!this.recursive)` in a later method of
+// the same class reports through "this.recursive". A literal assignment
+// (`this.stopped = true`) is lifecycle data and stays silent, as does a
+// property with no parameter behind it. The property read is same-class only,
+// non-computed (`this["x"]` is unread), and does not follow an alias or a
+// nested class.
+//
 // Exempt by shape: an inline callback passed as a call argument, because the
 // library owns that signature and there is no caller-side branch to name.
 // Test and fixture files are exempt in the config, not here: a test helper's
@@ -164,47 +172,61 @@ function referencesName(node, name) {
     return childReferences(node, name);
 }
 
-/** True when a node is a negated reference to the parameter. */
-function negatedReference(node, name) {
-    return (
-        node.type === "UnaryExpression" &&
-        node.operator === "!" &&
-        referencesName(node.argument, name)
+/** True when any child sits in a condition matching `reads`. */
+function childCondition(node, reads, shadowed, skip) {
+    return childNodes(node).some((child) =>
+        usedInCondition(child, reads, shadowed, skip),
     );
 }
 
-/** True when a node is a `&&`/`||` expression reading the parameter. */
-function logicalReference(node, name) {
-    return (
-        node.type === "LogicalExpression" &&
-        (node.operator === "&&" || node.operator === "||") &&
-        referencesName(node, name)
-    );
+/** True when the node itself is a condition holding a match for `reads`. */
+function conditionMatches(node, reads) {
+    if (CONDITION_TESTS.has(node.type)) {
+        return reads(node.test);
+    }
+    if (node.type === "UnaryExpression") {
+        return node.operator === "!" && reads(node.argument);
+    }
+    if (node.type === "LogicalExpression") {
+        return (
+            (node.operator === "&&" || node.operator === "||") && reads(node)
+        );
+    }
+    return false;
 }
 
-/** True when any child sits in a condition reading the parameter. */
-function childCondition(node, name) {
-    return childNodes(node).some((child) => usedInCondition(child, name));
+/**
+ * True when a condition under `body` holds a match for `reads`. A nested
+ * function matching `shadowed` is a different scope and is not entered; a
+ * node matching `skip` (a nested class) is opaque.
+ */
+function usedInCondition(
+    body,
+    reads,
+    shadowed = () => false,
+    skip = () => false,
+) {
+    if (!isNode(body) || skip(body)) {
+        return false;
+    }
+    if (FUNCTIONS.has(body.type)) {
+        return (
+            !shadowed(body) && usedInCondition(body.body, reads, shadowed, skip)
+        );
+    }
+    if (conditionMatches(body, reads)) {
+        return true;
+    }
+    return childCondition(body, reads, shadowed, skip);
 }
 
 /** True when the parameter `name` is read inside a condition under `body`. */
-function usedInCondition(body, name) {
-    if (!isNode(body)) {
-        return false;
-    }
-    if (FUNCTIONS.has(body.type) && bindsName(body, name)) {
-        return false;
-    }
-    if (CONDITION_TESTS.has(body.type) && referencesName(body.test, name)) {
-        return true;
-    }
-    if (negatedReference(body, name) || logicalReference(body, name)) {
-        return true;
-    }
-    if (FUNCTIONS.has(body.type)) {
-        return usedInCondition(body.body, name);
-    }
-    return childCondition(body, name);
+function parameterInCondition(body, name) {
+    return usedInCondition(
+        body,
+        (node) => referencesName(node, name),
+        (fn) => bindsName(fn, name),
+    );
 }
 
 /** The static name carried by a key node, or undefined. */
@@ -258,13 +280,151 @@ function functionFlags(node, parent) {
     const fnName = functionName(node, parent);
     return (node.params ?? []).flatMap((param) =>
         booleanBindings(param)
-            .filter((binding) => usedInCondition(node.body, binding.name))
+            .filter((binding) => parameterInCondition(node.body, binding.name))
             .map((binding) => ({
                 node: binding.node,
                 name: binding.name,
                 fnName,
             })),
     );
+}
+
+/** True for a class node: a nested class's `this` is a different object. */
+function isClassNode(node) {
+    return (
+        node.type === "ClassBody" ||
+        node.type === "ClassDeclaration" ||
+        node.type === "ClassExpression"
+    );
+}
+
+/** The `this.<prop>` name a member expression reads, or undefined. */
+function thisPropertyName(node) {
+    if (
+        node?.type !== "MemberExpression" ||
+        node.object?.type !== "ThisExpression" ||
+        node.computed === true
+    ) {
+        return undefined;
+    }
+    const name = nameOfKey(node.property);
+    return name === undefined ? undefined : `this.${name}`;
+}
+
+/** True when the tree under `node` reads `this.<property>`. */
+function readsThisProperty(node, property) {
+    if (!isNode(node)) {
+        return false;
+    }
+    if (thisPropertyName(node) === property) {
+        return true;
+    }
+    return childNodes(node).some((child) => readsThisProperty(child, property));
+}
+
+/** The boolean bindings a function declares, keyed by parameter name. */
+function bindingNodes(fn) {
+    return new Map(
+        (fn.params ?? [])
+            .flatMap((param) => booleanBindings(param))
+            .map((binding) => [binding.name, binding.node]),
+    );
+}
+
+/** The `this.<prop> = <boolean param>` assignment a node makes, if any. */
+function propertyAssignment(node, bindings) {
+    if (node.type !== "AssignmentExpression" || node.operator !== "=") {
+        return undefined;
+    }
+    const property = thisPropertyName(node.left);
+    const name =
+        node.right?.type === "Identifier" ? node.right.name : undefined;
+    if (property === undefined || name === undefined || !bindings.has(name)) {
+        return undefined;
+    }
+    return { property, name, node: bindings.get(name) };
+}
+
+/** The `this.<prop> = <boolean param>` assignments a function body makes. */
+function propertyAssignments(fn) {
+    const bindings = bindingNodes(fn);
+    if (bindings.size === 0) {
+        return [];
+    }
+    const found = [];
+    const visit = (node) => {
+        if (!isNode(node) || isClassNode(node)) {
+            return;
+        }
+        const assignment = propertyAssignment(node, bindings);
+        if (assignment !== undefined) {
+            found.push(assignment);
+        }
+        for (const child of childNodes(node)) {
+            visit(child);
+        }
+    };
+    visit(fn.body);
+    return found;
+}
+
+/** The functions one class body declares directly, with their reader-facing names. */
+function classMethods(classBody) {
+    return (classBody.body ?? []).flatMap((entry) => {
+        const fn = entry?.value;
+        if (!isNode(fn) || !FUNCTIONS.has(fn.type)) {
+            return [];
+        }
+        return [{ fn, fnName: keyName(entry) ?? "<anonymous>" }];
+    });
+}
+
+/**
+ * Flags whose parameter is stored on `this` in one method and read in a
+ * condition in the same class: `this.recursive = recursive`, later
+ * `if (!this.recursive)`. A literal assignment (`this.stopped = true`) is
+ * lifecycle data and stays silent; nested classes are unread.
+ */
+function classPropertyFlags(classBody) {
+    const methods = classMethods(classBody);
+    const assignments = methods.flatMap(({ fn, fnName }) =>
+        propertyAssignments(fn).map((assignment) => ({
+            ...assignment,
+            fnName,
+        })),
+    );
+    if (assignments.length === 0) {
+        return [];
+    }
+    const properties = new Set(
+        assignments.map((assignment) => assignment.property),
+    );
+    const read = new Set();
+    for (const { fn } of methods) {
+        for (const property of properties) {
+            if (read.has(property)) {
+                continue;
+            }
+            if (
+                usedInCondition(
+                    fn.body,
+                    (node) => readsThisProperty(node, property),
+                    () => false,
+                    isClassNode,
+                )
+            ) {
+                read.add(property);
+            }
+        }
+    }
+    return assignments
+        .filter((assignment) => read.has(assignment.property))
+        .map(({ node, name, fnName, property }) => ({
+            node,
+            name,
+            fnName,
+            property,
+        }));
 }
 
 /**
@@ -280,6 +440,9 @@ export function booleanFlags(root) {
             return;
         }
         flags.push(...functionFlags(node, parent));
+        if (node.type === "ClassBody") {
+            flags.push(...classPropertyFlags(node));
+        }
         for (const child of childNodes(node)) {
             visit(child, node);
         }
@@ -300,6 +463,8 @@ export const noBooleanFlagRule = {
         messages: {
             booleanFlag:
                 'boolean parameter "{{name}}" in "{{fn}}" selects behaviour — use a caller branch or two named functions.',
+            booleanProperty:
+                'boolean parameter "{{name}}" in "{{fn}}" selects behaviour through "{{property}}" — use a caller branch or two named functions.',
         },
     },
     /** Build the rule visitor; ESLint calls it once per file. */
@@ -312,8 +477,17 @@ export const noBooleanFlagRule = {
                 for (const flag of booleanFlags(program)) {
                     context.report({
                         node: flag.node,
-                        messageId: "booleanFlag",
-                        data: { name: flag.name, fn: flag.fnName },
+                        messageId:
+                            flag.property === undefined
+                                ? "booleanFlag"
+                                : "booleanProperty",
+                        data: {
+                            name: flag.name,
+                            fn: flag.fnName,
+                            ...(flag.property === undefined
+                                ? {}
+                                : { property: flag.property }),
+                        },
                     });
                 }
             },

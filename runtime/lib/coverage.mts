@@ -12,7 +12,8 @@
 // floored percentage.
 
 import { resolveWorkingRoot, type Scratch } from "./scratch.mts";
-import { run, failureDetail, type CommandResult } from "../../lib/proc.mts";
+import { run, type CommandResult } from "../../lib/proc.mts";
+import { failureDetail } from "../../lib/proc-result.mts";
 
 type Runner = typeof run;
 

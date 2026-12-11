@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { explainTopic, renderExplanation, STEP_IDS } from "./explain.mts";
+import { explainTopic, STEP_IDS } from "./explain.mts";
+import { renderExplanation } from "./explain-render.mts";
 import {
     DEFECT_RULES,
     INTENT_LEAD_RULES,
@@ -528,6 +529,7 @@ test("explainTopic_purityRules_routeToThePurityDoc", async () => {
         "defined/cqs-query",
         "defined/cqs-targets",
         "defined/effect-adapter",
+        "defined/adapter-surface",
         "defined/import-boundary",
     ];
 

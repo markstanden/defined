@@ -6,7 +6,7 @@ import { test } from "node:test";
 import fc from "fast-check";
 
 import { PROPERTY_SEED } from "./property-seed.mts";
-import { identityHash } from "./cache.mts";
+import { identityHash } from "./cache-metrics.mts";
 
 /** Hashes a parts record; the law and canary inject the real or a mutant. */
 type HashParts = (parts: Record<string, string>) => string;

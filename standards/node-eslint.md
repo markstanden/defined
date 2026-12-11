@@ -150,16 +150,44 @@ test and fixture files.
   fix is a caller branch or two named functions. A boolean only stored or
   forwarded is data and stays silent, and an inline callback passed as a call
   argument is exempt because the library owns its signature. Class methods and
-  constructors are judged like any other function. Example:
+  constructors are judged like any other function.
+
+    A flag stored on `this` in one method and read in a condition in another
+    method of the same class reports through the property
+    (`this.recursive = recursive` … `if (!this.recursive)`). A literal
+    assignment (`this.stopped = true`) is lifecycle data and stays silent, as
+    does a property with no parameter behind it. The read is same-class and
+    non-computed; an alias or a nested class is unread. A boolean added to an
+    options bag is still a flag: the same second decision, one property deeper.
+    Examples:
 
     ```js
     // reports: parse(input, strict)
     function parse(input, strict) {
         return strict ? JSON.parse(input) : input;
     }
-    // silent: a boolean stored as data
+    // reports through "this.recursive"
+    class Walker {
+        constructor(recursive) {
+            this.recursive = recursive;
+        }
+        walk(input) {
+            if (!this.recursive) return input;
+            return this.descend(input);
+        }
+    }
+    // silent: a boolean stored as data, with no condition reading it
     function setVisible(flag) {
         this.visible = flag;
+    }
+    // silent: literal lifecycle state
+    class Stopper {
+        stop() {
+            this.stopped = true;
+        }
+        tick() {
+            if (this.stopped) return;
+        }
     }
     ```
 
@@ -181,8 +209,10 @@ test and fixture files.
   dense literal bound to a named constant, class property or array table is
   already a grammar home and is exempt: the rule reports only an **inline**
   dense literal, where the grammar is buried in the decision that consumes it.
-  A string passed to `new RegExp(...)` is not read. This rule sits above the
-  existing `regexp/*` super-linear floor; it is about the grammar a reader
+  A string passed to `new RegExp(...)` is not read. Hoisting a single-use
+  literal into a named constant is documentation, not a win: the named-home
+  exemption is for a grammar read in more than one place. This rule sits above
+  the existing `regexp/*` super-linear floor; it is about the grammar a reader
   meets, not backtracking.
 
 ### How a code-shape rule is staged
@@ -206,17 +236,23 @@ migration:
 ```
 
 The eslint step lints the materialised base tree with the same baked config and
-derives a key per finding (`path:line:column:rule`). A working finding with a
-base key, before the due date, is grandfathered. The same finding on a new
-line, a new file, or a new rule has no base key and fails. A migration with no
-base finding left is stale and must be removed; a past-due migration
-grandfathers nothing. There is deliberately no rule-level off switch: the
-migration is the sanctioned path, and it cannot exempt new code. A repo-owned
+derives a key per finding — `path:rule:<trimmed source line>` — with a count per
+key. A working finding whose key is present at the base, and whose count is up
+to the base count, is grandfathered before the due date. An insertion or a
+re-indent above a finding leaves its key alone; editing the finding's own line,
+a second identical copy above the base count, a new file, or a new rule has no
+allowance and fails. The key is the code text, because that is what an agent
+greps and what a refactor preserves; the report prints the source line beside
+`path:line:rule` (clamped for display only — the key is never truncated). A
+migration with no base finding left is stale and must be removed; a past-due
+migration grandfathers nothing. There is deliberately no rule-level off switch:
+the migration is the sanctioned path, and it cannot exempt new code. A repo-owned
 ESLint config governs itself and sees no migration.
 
-The report names the rule, the grandfathered count and the deadline on every
-run. A base finding that is a false positive is a rule defect to fix before the
-pin bump, never a migration entry.
+Every run emits a `migration` notice naming the rule, the grandfathered count
+distributed per file and the deadline, in the compact line as well as with
+`--full`. A base finding that is a false positive is a rule defect
+to fix before the pin bump, never a migration entry.
 
 ## The naming floor (2026-10-12)
 

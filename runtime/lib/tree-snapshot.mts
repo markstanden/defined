@@ -1,0 +1,29 @@
+// lib/tree-snapshot.mts — the stat identity snapshots a copy is bracketed by.
+//
+// Pure: maps in, a verdict out. lib/scratch.mts builds the snapshots (fs) and
+// owns the retry; this module owns the comparison.
+
+/** One source subtree's stat identity, keyed by its relative path. */
+export type TreeSnapshot = ReadonlyMap<string, string>;
+
+/**
+ * Whether two snapshots differ: the copy they bracket is unprovable.
+ *
+ * @param before The source's identity before the copy.
+ * @param after The source's identity after the copy.
+ * @returns True when any entry appeared, vanished or changed.
+ */
+export function treeChanged(
+    before: TreeSnapshot,
+    after: TreeSnapshot,
+): boolean {
+    if (before.size !== after.size) {
+        return true;
+    }
+    for (const [path, identity] of before) {
+        if (after.get(path) !== identity) {
+            return true;
+        }
+    }
+    return false;
+}

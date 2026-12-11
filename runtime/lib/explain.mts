@@ -339,7 +339,7 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
     legacyCodebase: {
         kind: "guide",
         docRel: "testing/mutation-friendly.md",
-        notice: ".defined.json legacyCodebase: a dated migration raises a repo to a stricter standard; it never weakens a ratchet or exempts new code",
+        notice: ".defined.json legacyCodebase: a dated migration raises a repo to a stricter standard; it never weakens a ratchet or exempts new code, and a house-rule finding is staged by path:rule:<trimmed source line>",
         owner: (ctx) =>
             ctx.config.legacyCodebase !== undefined
                 ? {
@@ -415,7 +415,7 @@ const SHELLCHECK_RE = /^SC\d{3,4}$/u;
 const REGEXP_RE = /^regexp\/.+$/u;
 const JSDOC_RE = /^jsdoc\/.+$/u;
 const PURITY_RULE_RE =
-    /^defined\/(?:pure-module|cqs-command|cqs-query|cqs-targets|effect-adapter|import-boundary)$/u;
+    /^defined\/(?:pure-module|cqs-command|cqs-query|cqs-targets|effect-adapter|adapter-surface|import-boundary)$/u;
 
 const RULE_ENTRIES: Record<string, TopicEntry> = {
     shellcheck: {
@@ -545,6 +545,8 @@ function unknownTopic(raw: string): Error {
             "regexp/<rule>, jsdoc/<rule>, " +
             "@typescript-eslint/naming-convention, defined/pure-module, " +
             "defined/cqs-command, defined/cqs-query, defined/cqs-targets, " +
+            "defined/effect-adapter, defined/adapter-surface, " +
+            "defined/import-boundary, " +
             "and the test-review rule ids (standards/testing/test-review.md)",
     );
 }
@@ -624,9 +626,4 @@ export async function explainTopic({
         explanation.notice = entry.notice;
     }
     return explanation;
-}
-
-/** Render an explanation as the single compact JSON line explain prints. */
-export function renderExplanation(explanation: Explanation): string {
-    return JSON.stringify(explanation);
 }

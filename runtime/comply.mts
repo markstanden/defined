@@ -31,12 +31,10 @@
 
 import {
     createRunContext,
-    parseCommand,
-    type ParsedCommand,
     type RunContext,
     type StepMode,
-    type Verb,
 } from "./lib/ctx.mts";
+import { parseCommand, type ParsedCommand, type Verb } from "./lib/argv.mts";
 import { homedir } from "node:os";
 import { trackedFiles, absoluteGitDir } from "../lib/git.mts";
 import { run } from "../lib/proc.mts";
@@ -83,7 +81,8 @@ import { resolveScope } from "./lib/scope.mts";
 import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";
 import { acquireLock, type LockHandle } from "./lib/lock.mts";
 import { createTimings, measure, now, type Timings } from "./lib/timings.mts";
-import { explainTopic, renderExplanation } from "./lib/explain.mts";
+import { explainTopic } from "./lib/explain.mts";
+import { renderExplanation } from "./lib/explain-render.mts";
 
 /** Child-process runner a pass injects into its steps (lib/proc.mts). */
 type Runner = typeof run;

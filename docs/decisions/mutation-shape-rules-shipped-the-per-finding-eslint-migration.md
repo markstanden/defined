@@ -1,12 +1,12 @@
 ---
 Area: decisions
-Keywords: mutation testing, shape gates, eslint rules, legacyCodebase, per-finding migration, boolean flag, duplicate conditionals, optional spread, regex density, temp cleanup
-Summary: The 2026-12-10 shape-rule PR ships house/no-boolean-flag, duplicate-conditionals, optional-spread-duplication and regex-density in the house ESLint config, and temp-cleanup-after in test-hygiene. An ESLint migration grandfathers a finding by path:line:column:rule, derived by linting the materialised base tree; a new line, file or rule fails, a stale or past-due migration is a finding.
+Keywords: mutation testing, shape gates, eslint rules, legacyCodebase, per-finding migration, boolean flag, duplicate conditionals, optional spread, regex density, temp cleanup, temp cleanup missing
+Summary: The 2026-12-10 shape-rule PR ships house/no-boolean-flag, duplicate-conditionals, optional-spread-duplication and regex-density in the house ESLint config, and the temp-cleanup pair in test-hygiene. An ESLint migration grandfathers a finding derived by linting the materialised base tree (keyed `path:rule:<trimmed source line>` since the WS0 supersession), and a new finding, file or rule fails; a stale or past-due migration is a finding.
 ---
 
 # Mutation shape rules shipped: the per-finding ESLint migration
 
-_2026-12-10. Implementation record for the rulebook phases 3–4; the contract is [`standards/node-eslint.md`](../../standards/node-eslint.md) and [`standards/testing/test-review.md`](../../standards/testing/test-review.md). The estate decision is `decisions/mutation-shape-gates-gated-with-migrations.md` in the personal lake._
+_2026-12-10. Implementation record for the rulebook phases 3–4; the contract is [`standards/node-eslint.md`](../../standards/node-eslint.md) and [`standards/testing/test-review.md`](../../standards/testing/test-review.md). The estate decision is `decisions/mutation-shape-gates-gated-with-migrations.md` in the personal lake. The finding identity recorded below is superseded by [`migration-identity-by-source-line.md`](migration-identity-by-source-line.md): `path:rule:<trimmed source line>` with a per-key count._
 
 ## Facts
 
@@ -14,11 +14,12 @@ _2026-12-10. Implementation record for the rulebook phases 3–4; the contract i
 - **The rule stays pure; the step owns the policy.** An ESLint rule cannot see the base tree, write a `.defined.json` diagnostic, or run the base lint. The shared helper is `runtime/lib/eslint-migration.mts`; the rule modules only report.
 - **The base run uses the baked config for every consumer.** A seeded consumer stages a gate-owned rule, so the gate's own toolchain derives its legacy set. A repo-owned config governs itself and sees no migration.
 - **The cache stores raw findings.** Migration filtering happens after the per-file cache merge, so a base change or a removed migration is never masked by a cached verdict.
-- **`house/no-boolean-flag`** flags a shipping-code boolean parameter read in a condition. Stored/forwarded booleans are data, an inline call-argument callback is exempt, and class methods, constructors and TypeScript parameter properties are judged.
+- **`house/no-boolean-flag`** flags a shipping-code boolean parameter read in a condition. Stored/forwarded booleans are data, an inline call-argument callback is exempt, and class methods, constructors and TypeScript parameter properties are judged. A parameter stored on `this` and read in a condition in the same class reports through the property; a literal assignment stays silent, as does a computed read, an alias or a nested class.
 - **`house/duplicate-conditionals`** flags a **composite** condition (`&&`/`||`) occurring three or more times in a file, from the second occurrence. The first pass without the threshold found 206 findings in `defined` — ordinary guards repeated across parser visitors, not debt. The composite-plus-three threshold leaves three conditions (15 occurrences of `raw is absent`, and two others) and is the calibrated rule.
 - **`house/optional-spread-duplication`** flags `...(x !== undefined ? { x } : {})` from the second occurrence in a file; the consequent must be one shorthand object and the alternate empty.
 - **`house/regex-density`** scores alternations, optional quantifiers and classes; over 6 reports. A dense literal bound to a named constant, class property or array table is a grammar home and is exempt: only an **inline** dense literal reports. All nine dense literals in `defined` were named parser grammars, so the inline-only rule cleared the gate without changing them.
 - **`test-hygiene/temp-cleanup-after`** flags a direct `mkdtemp`/`mkdtempSync` in a test whose only cleanup is a file-level `after()`/`afterAll()`. A try/finally, `t.after`, or `afterEach` is prompt; a why-note records a suite-shared root.
+- **`test-hygiene/temp-cleanup-missing`** flags the same direct creation with no prompt cleanup anywhere: no removal in the test body, no `t.after` in the test, no `afterEach` that removes the root. The after-only shape stays the sibling rule, so a file-level after hook that cleans keeps this one silent; the why-note and helper ceiling are the same.
 - **Review-only stays explicit.** Non-total results, the CLI shell budget and the data-table contract are not gated: a lexical non-total detector would flag legitimate void helpers, the gate's own 2,673-line CLI has no safe budget inside the PR, and no data-vs-behaviour classifier exists. The status is documented in `standards/testing/mutation-friendly.md`; the proposed detectors stay in the plan.
 
 ## Inferred

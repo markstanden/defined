@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { afterEach, test } from "node:test";
 
-import { loadConfig, SEED_TOKENS } from "./config.mts";
+import { loadConfig } from "./config.mts";
+import { SEED_TOKENS } from "./config-parse.mts";
 import { cleanupTempDirs, makeTempDir, TEST_SHA } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);

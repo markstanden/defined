@@ -90,7 +90,9 @@ Four rules are gated in the house ESLint config, not just advised:
 `house/no-boolean-flag`, `house/duplicate-conditionals`,
 `house/optional-spread-duplication` and `house/regex-density`.
 `test-hygiene` gates `temp-cleanup-after` for a temp root whose only cleanup
-is a file-level `after()`. Each has a `defined explain` entry and a pre-existing
+is a file-level `after()`, and `temp-cleanup-missing` for a root with no
+prompt cleanup at all (no removal in the body, no `t.after`, no removing
+`afterEach`). Each has a `defined explain` entry and a pre-existing
 finding can be staged only by a dated `legacyCodebase` migration; new code
 meets the rule from day one. Non-total results, the CLI shell budget and the
 data-table contract stay **review-only** until a decidable detector exists: a
@@ -169,6 +171,9 @@ A change is mutation-friendly when:
   is not a contract; a table literal is not branch logic.
 - **No CLI entry shell as a unit.** Argument parsing is a decision worth
   testing; process startup is wiring.
+- **No temp cleanup by proxy.** A temp root created inside a helper is the same
+  leak; the lexical read cannot see it, so the helper owns its own cleanup or a
+  why-note says why it need not.
 
 ## Running the audit
 
@@ -184,6 +189,44 @@ its result. Classify it as a missing assertion, a boundary never crossed, an
 equivalent mutant (with the argument) or wiring that belongs in an integration
 test. Fix the test or delete the dead code; do not exclude the module.
 
+Tee the run so the summary can record its dry-run net time, then diff two
+audits by survivor identity:
+
+```bash
+npm --prefix tools/mutation run mutation 2>&1 | tee .mutation-testing/run.log
+npm --prefix tools/mutation run mutation:summary
+npm --prefix tools/mutation run mutation:compare -- \
+  before/survivors.csv .mutation-testing/summary/survivors.csv
+```
+
+### Reading a round
+
+Compare module survivor counts and decision sites, not the percentage. A score
+moves for reasons that have nothing to do with the tests: a timeout conversion,
+a wider selection, a generated file.
+
+- **Pin the timeout inputs.** A mutant timeout is
+  `timeoutFactor * netTime + timeoutMS + overhead`, so `timeoutMS` and
+  `timeoutFactor` are campaign pins: changing either makes two runs
+  incomparable. Record the run's net time (the dry-run wall clock) with the
+  totals, and report kills excluding timeouts alongside them; a timeout that
+  becomes a survivor is a test-shape change, not a new gap.
+- **Relocation is neutral; collapse is the lever.** Moving a decision into a
+  helper keeps its mutants. Only a decision that stops existing — a table, a
+  predicate, a named result — removes them.
+- **Compare like with like.** Diff survivors per module by file, mutator and
+  replacement text, not by line number: an insertion shifts every line. The
+  compare command ignores line and column for exactly that reason, and counts
+  duplicate identities rather than collapsing them.
+- **The shape floor is a readability ratchet.** It proves a shape, never an
+  oracle. A killed mutant proves the oracle; a green shape gate does not.
+- **Decision sites need a caller graph.** Counting them is an audit measure,
+  not a gate: the content cache is file-local.
+
+A round earns its cost when the module table shows fewer survivors in the same
+module and the same decision family — not when the total moves by a fraction of
+a percent.
+
 ## Ratchets and staged migrations
 
 A tightening applies immediately on the branch. A weakening is ignored: the
@@ -195,9 +238,11 @@ base. An agent cannot get green by weakening a check in the same pull request.
 points downward. It names the rule, `from` and `to`, an owner, a ticket and a
 due date. The legacy set is derived from the base tree, so new code meets the
 target from day one; pre-existing findings are grandfathered and counted on
-every run until the due date. A finding absent from the base is never
-grandfathered, a past-due migration fails, and a stale one (no gap left) is a
-finding to remove.
+every run until the due date. For a shape rule the identity is the source line
+(`path:rule:<trimmed line>`, counted per key): an insertion or a re-indent above
+a finding is free, while editing the finding's own line is the work. A finding
+absent from the base is never grandfathered, a past-due migration fails, and a
+stale one (no gap left) is a finding to remove.
 
 The file coverage floor uses this shape. An absent `fileMinimums` defaults to
 `{ line: min(80, aggregate line) }` — a workaround that stops a repo opting out

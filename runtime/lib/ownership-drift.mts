@@ -13,10 +13,11 @@ export const HOUSE_COVERAGE_LINE_MINIMUM = 80;
 /** One advisory ownership-drift notice. */
 export interface DriftNotice {
     /**
-     * Consumer config weakening (`config`), or the steps a `scan --files` run
-     * left whole (`selection`).
+     * Consumer config weakening (`config`), the steps a `scan --files` run
+     * left whole (`selection`), or staged debt a migration still grandfathers
+     * (`migration`).
      */
-    kind: "config" | "selection";
+    kind: "config" | "selection" | "migration";
     /** Single-line, single-phrase description of the drift. */
     message: string;
     /** Repo-relative file that owns the drift, when one does. */

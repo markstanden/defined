@@ -38,9 +38,9 @@ import { run } from "../../lib/proc.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
 import {
     packagesToRestore,
-    restoreNodePackages,
     type RestoreTarget,
-} from "../lib/node-packages.mts";
+} from "../lib/node-package-plan.mts";
+import { restoreNodePackages } from "../lib/node-packages.mts";
 
 export interface NodeDepsRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */

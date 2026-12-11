@@ -18,7 +18,7 @@ import {
     type CoberturaRate,
 } from "./dotnet-coverage.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
-import { applyBaseFiles, resetBaseFiles } from "../lib/config.mts";
+import { applyBaseFiles, resetBaseFiles } from "../lib/base-session.mts";
 import {
     cleanupTempDirs,
     makeTempDir,

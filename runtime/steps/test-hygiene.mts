@@ -23,6 +23,11 @@ import { join } from "node:path";
 
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
 import {
+    isSolutionFile,
+    isProjectFile,
+    reviewDotnetDiscovery,
+} from "../lib/test-review/dotnet-discovery.mts";
+import {
     isTestFilePath,
     reviewDiscovery,
     suiteScriptPaths,
@@ -108,9 +113,9 @@ async function readSources({
 
 /**
  * The suite commands a repo declares: the coverage command that claims the
- * suite, else a `node.checks` entry named `test`/`tests`. A .NET-only coverage
- * entry defers with a reason; an absent command is left for the detector to
- * report as unproven.
+ * suite, else a `node.checks` entry named `test`/`tests`. .NET discovery is its
+ * own comparison (lib/test-review/dotnet-discovery.mts); an absent command is
+ * left for the detector to report as unproven.
  */
 function suiteCommands(config: DefinedConfig): {
     commands: SuiteCommand[];
@@ -134,13 +139,6 @@ function suiteCommands(config: DefinedConfig): {
     );
     if (checks.length > 0) {
         return { commands: checks, unproven: null };
-    }
-    if (config.coverage?.dotnet !== undefined) {
-        return {
-            commands: [],
-            unproven:
-                "dotnet test discovery is not yet supported; test discovery is unproven",
-        };
     }
     return { commands: [], unproven: null };
 }
@@ -207,20 +205,24 @@ interface HygieneInputs {
     scripts: Map<string, string>;
     /** Candidate test sources, for the file-level why-note. */
     fileContents: Map<string, string>;
+    /** Project and solution files the .NET discovery check reads. */
+    dotnetFiles: Map<string, string>;
 }
 
-/** Read the content sources, suite scripts and candidate test sources. */
+/** Read the content sources, suite scripts, candidate test sources and .NET files. */
 async function readHygieneInputs({
     repoRoot,
     files,
     suite,
     inventoryFiles,
+    dotnetCommand,
     reader,
 }: {
     repoRoot: string;
     files: readonly string[];
     suite: { commands: SuiteCommand[] };
     inventoryFiles: readonly string[];
+    dotnetCommand: string | undefined;
     reader: Reader;
 }): Promise<HygieneInputs | string> {
     const sources = await readSources({ repoRoot, files, reader });
@@ -250,7 +252,20 @@ async function readHygieneInputs({
     if (typeof fileContents === "string") {
         return fileContents;
     }
-    return { sources, scripts, fileContents };
+    const dotnetFiles = await readNamed({
+        repoRoot,
+        paths:
+            dotnetCommand === undefined
+                ? []
+                : inventoryFiles.filter(
+                      (file) => isProjectFile(file) || isSolutionFile(file),
+                  ),
+        reader,
+    });
+    if (typeof dotnetFiles === "string") {
+        return dotnetFiles;
+    }
+    return { sources, scripts, fileContents, dotnetFiles };
 }
 
 /** The pass notice: files checked, or discovery clean, plus an unproven reason. */
@@ -297,6 +312,61 @@ function failureNotice({
         : `test-hygiene: ${count} finding(s); discovery unproven: ${unproven}`;
 }
 
+/** The suite and .NET discovery findings, plus any unproven reason. */
+function discoveryPass({
+    suite,
+    dotnetCommand,
+    inventoryFiles,
+    inputs,
+}: {
+    suite: { commands: SuiteCommand[]; unproven: string | null };
+    dotnetCommand: string | undefined;
+    inventoryFiles: readonly string[];
+    inputs: HygieneInputs;
+}): { findings: TestHygieneFinding[]; unproven: string | null } {
+    const discovery =
+        suite.commands.length === 0 && dotnetCommand !== undefined
+            ? { findings: [], unproven: null }
+            : reviewDiscovery({
+                  trackedFiles: inventoryFiles,
+                  commands: suite.commands,
+                  scripts: inputs.scripts,
+                  fileContents: inputs.fileContents,
+              });
+    const dotnet =
+        dotnetCommand === undefined
+            ? undefined
+            : reviewDotnetDiscovery({
+                  trackedFiles: inventoryFiles,
+                  command: dotnetCommand,
+                  fileContents: inputs.dotnetFiles,
+              });
+    return {
+        findings: [...discovery.findings, ...(dotnet?.findings ?? [])],
+        unproven:
+            suite.unproven ?? discovery.unproven ?? dotnet?.unproven ?? null,
+    };
+}
+
+/** The skipped result when the repo declares nothing this step could read. */
+function emptyPass({
+    files,
+    suite,
+    dotnetCommand,
+}: {
+    files: readonly string[];
+    suite: { commands: SuiteCommand[] };
+    dotnetCommand: string | undefined;
+}): StepResult | null {
+    const nothing =
+        files.length === 0 &&
+        suite.commands.length === 0 &&
+        dotnetCommand === undefined;
+    return nothing
+        ? skipped({ notice: "test-hygiene: no sources to read" })
+        : null;
+}
+
 /**
  * Run the test-hygiene rules over the scoped sources, then the discovery check
  * over the whole tracked inventory.
@@ -332,31 +402,34 @@ export async function runTestHygieneStep({
     const loadedConfig =
         config ?? (await loadConfig({ repoRoot: ctx.repoRoot }));
     const suite = suiteCommands(loadedConfig);
+    const dotnetCommand = loadedConfig.coverage?.dotnet?.command;
     const files = filterTestHygieneFiles({ files: trackedFiles });
-    if (files.length === 0 && suite.commands.length === 0) {
-        return skipped({ notice: "test-hygiene: no sources to read" });
+    const empty = emptyPass({ files, suite, dotnetCommand });
+    if (empty !== null) {
+        return empty;
     }
     const inputs = await readHygieneInputs({
         repoRoot: ctx.repoRoot,
         files,
         suite,
         inventoryFiles,
+        dotnetCommand,
         reader: cachedReader(reader),
     });
     if (typeof inputs === "string") {
         return errored({ message: inputs });
     }
-    const discovery = reviewDiscovery({
-        trackedFiles: inventoryFiles,
-        commands: suite.commands,
-        scripts: inputs.scripts,
-        fileContents: inputs.fileContents,
+    const discovered = discoveryPass({
+        suite,
+        dotnetCommand,
+        inventoryFiles,
+        inputs,
     });
     const findings = [
         ...reviewTestSources(inputs.sources),
-        ...discovery.findings,
+        ...discovered.findings,
     ].sort(compareFindings);
-    const unproven = suite.unproven ?? discovery.unproven;
+    const unproven = discovered.unproven;
     if (findings.length === 0) {
         return passed({ notice: cleanNotice({ files, unproven }) });
     }

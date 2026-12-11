@@ -25,14 +25,13 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { treeChanged, type TreeSnapshot } from "./tree-snapshot.mts";
+
 /** Mutable box shared by the write-capable steps so one scratch serves a pass. */
 export interface Scratch {
     /** Absolute scratch root; null until `ensureScratch` creates it. */
     dir: string | null;
 }
-
-/** One source subtree's stat identity, keyed by its relative path. */
-export type TreeSnapshot = ReadonlyMap<string, string>;
 
 /** How many copy attempts a drifting source gets before the pass errors. */
 const SCRATCH_ATTEMPTS = 3;
@@ -92,28 +91,6 @@ function snapshotFiles(root: string, files: readonly string[]): TreeSnapshot {
         }
     }
     return entries;
-}
-
-/**
- * Whether two snapshots differ: the copy they bracket is unprovable.
- *
- * @param before The source's identity before the copy.
- * @param after The source's identity after the copy.
- * @returns True when any entry appeared, vanished or changed.
- */
-export function treeChanged(
-    before: TreeSnapshot,
-    after: TreeSnapshot,
-): boolean {
-    if (before.size !== after.size) {
-        return true;
-    }
-    for (const [path, identity] of before) {
-        if (after.get(path) !== identity) {
-            return true;
-        }
-    }
-    return false;
 }
 
 /**

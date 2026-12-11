@@ -16,16 +16,16 @@ import {
     resolveBaseRef,
     type BaseTreeRunner,
 } from "./base-tree.mts";
+import type { DefinedConfig } from "./config.mts";
+import { parseConfigText } from "./config-parse.mts";
 import {
     applyBaseConfig,
     applyBaseFiles,
     applyBaseTreeDir,
-    parseConfigText,
     resetBaseConfig,
     resetBaseFiles,
     resetBaseTreeDir,
-    type DefinedConfig,
-} from "./config.mts";
+} from "./base-session.mts";
 import type { DriftNotice } from "./ownership-drift.mts";
 
 /** One open ratchet: the applied base config and its post-run cleanup. */

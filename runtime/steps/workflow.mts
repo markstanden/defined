@@ -39,7 +39,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { failed, passed, type StepResult } from "../lib/step-result.mts";
-import { run, failureDetail, type CommandResult } from "../../lib/proc.mts";
+import { run, type CommandResult } from "../../lib/proc.mts";
+import { failureDetail } from "../../lib/proc-result.mts";
 import {
     filterFixableFiles,
     filterWorkflowAuditFiles,

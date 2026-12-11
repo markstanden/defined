@@ -388,3 +388,94 @@ test("reads a named file from disk", async () => {
         await rm(repoRoot, { recursive: true, force: true });
     }
 });
+
+/** A minimal .NET test project the discovery checks recognise. */
+const DOTNET_TEST_PROJECT = [
+    '<Project Sdk="Microsoft.NET.Sdk">',
+    "  <ItemGroup>",
+    '    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.0.0" />',
+    "  </ItemGroup>",
+    "</Project>",
+    "",
+].join("\n");
+
+test("passes .NET discovery when the declared target reaches the test project", async () => {
+    // Arrange
+    const config = {
+        version: "",
+        coverage: { dotnet: { command: "dotnet test tests/Unit/Unit.csproj" } },
+    } as DefinedConfig;
+
+    // Act
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: [],
+        inventoryFiles: ["tests/Unit/Unit.csproj"],
+        reader: readerFor({ "tests/Unit/Unit.csproj": DOTNET_TEST_PROJECT }),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /discovery clean/u);
+});
+
+test("reports a .NET test project the declared target does not reach", async () => {
+    // Arrange
+    const config = {
+        version: "",
+        coverage: { dotnet: { command: "dotnet test tests/Api/Api.csproj" } },
+    } as DefinedConfig;
+    const sources = {
+        "tests/Unit/Unit.csproj": DOTNET_TEST_PROJECT,
+        "tests/Api/Api.csproj": '<Project Sdk="Microsoft.NET.Sdk"></Project>\n',
+    };
+
+    // Act
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: [],
+        inventoryFiles: ["tests/Unit/Unit.csproj", "tests/Api/Api.csproj"],
+        reader: readerFor(sources),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => ({
+            rule: error.rule,
+            file: error.file,
+            line: error.line,
+        })),
+        [
+            {
+                rule: "dotnet-test-discovery-parity",
+                file: "tests/Unit/Unit.csproj",
+                line: 1,
+            },
+        ],
+    );
+});
+
+test("an opaque .NET command passes with an unproven notice", async () => {
+    // Arrange
+    const config = {
+        version: "",
+        coverage: { dotnet: { command: "make test" } },
+    } as DefinedConfig;
+
+    // Act
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: [],
+        inventoryFiles: ["tests/Unit/Unit.csproj"],
+        reader: readerFor({ "tests/Unit/Unit.csproj": DOTNET_TEST_PROJECT }),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /discovery unproven/u);
+    assert.match(result.notice ?? "", /opaque/u);
+});

@@ -34,6 +34,7 @@
 // runner and notify sink are injected so tests need no host binaries and can
 // capture the sidecar advisory.
 
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
@@ -46,7 +47,8 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
-import { run, outcomeLabel, type CommandResult } from "../../lib/proc.mts";
+import { run, type CommandResult } from "../../lib/proc.mts";
+import { outcomeLabel } from "../../lib/proc-result.mts";
 import {
     boundedTail,
     boundText,
@@ -55,15 +57,15 @@ import {
 } from "../lib/bounded-output.mts";
 import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
 import {
-    baseFileInventory,
-    baseTreeDir,
     loadConfig,
     type DefinedConfig,
     type LegacyMigration,
 } from "../lib/config.mts";
+import { baseFileInventory, baseTreeDir } from "../lib/base-session.mts";
 import {
     applyEslintMigrations,
     houseMigrations,
+    migrationNotices,
     migrationStatusSuffix,
     type LocatedFinding,
 } from "../lib/eslint-migration.mts";
@@ -77,11 +79,10 @@ import { filterJsTsFiles } from "../lib/js-files.mts";
 import {
     createFileCache,
     hashFile,
-    identityHash,
     partitionByHash,
-    reportCacheMetric,
     type FileCache,
 } from "../lib/cache.mts";
+import { identityHash, reportCacheMetric } from "../lib/cache-metrics.mts";
 
 export interface EslintRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */
@@ -258,22 +259,37 @@ interface Finding {
     column: number;
     rule: string;
     message: string;
+    /** The full source line at `line`; "" when the file cannot be read. */
+    source: string;
+}
+
+/** A file's lines, or [] when it cannot be read (a stale path, a deleted file). */
+function sourceLines(file: string): string[] {
+    try {
+        return readFileSync(file, "utf8").split("\n");
+    } catch {
+        return [];
+    }
 }
 
 function toFinding({
     file,
+    lines,
     message,
 }: {
     file: string;
+    lines: readonly string[];
     message: EslintMessage;
 }): Finding {
+    const line = typeof message.line === "number" ? message.line : 0;
     return {
         file,
-        line: typeof message.line === "number" ? message.line : 0,
+        line,
         column: typeof message.column === "number" ? message.column : 0,
         rule:
             typeof message.ruleId === "string" ? message.ruleId : "parse error",
         message: typeof message.message === "string" ? message.message : "",
+        source: line > 0 ? (lines[line - 1] ?? "") : "",
     };
 }
 
@@ -284,9 +300,14 @@ function fileFindings({ raw }: { raw: EslintFileResult }): Finding[] {
     if (typeof file !== "string" || !Array.isArray(messages)) {
         return [];
     }
-    return (messages as EslintMessage[])
-        .filter((message) => message?.severity === 2)
-        .map((message) => toFinding({ file, message }));
+    const failures = (messages as EslintMessage[]).filter(
+        (message) => message?.severity === 2,
+    );
+    if (failures.length === 0) {
+        return [];
+    }
+    const lines = sourceLines(file);
+    return failures.map((message) => toFinding({ file, lines, message }));
 }
 
 /** Error-severity messages from ESLint's JSON output; [] when unparseable. */
@@ -320,6 +341,7 @@ function findingsToDiagnostics({
         column: finding.column,
         rule: finding.rule,
         message: finding.message,
+        ...(finding.source === "" ? {} : { source: finding.source }),
     }));
 }
 
@@ -904,7 +926,7 @@ async function baseTreeFindings({
     return { findings: findingsToDiagnostics({ findings, workingRoot: dir }) };
 }
 
-/** A diagnostic always carries the location fields a finding key needs. */
+/** A diagnostic always carries the fields a finding key needs. */
 function locatedFindings(
     diagnostics: readonly StepDiagnostic[],
 ): LocatedFinding[] {
@@ -914,6 +936,7 @@ function locatedFindings(
         column: diagnostic.column ?? 0,
         rule: diagnostic.rule ?? "eslint",
         message: diagnostic.message,
+        text: diagnostic.source ?? "",
     }));
 }
 
@@ -953,22 +976,27 @@ function concludeEslint({
         message: `stale migration ${migration.rule}: no base finding is left — remove the entry`,
     }));
     const errors: StepDiagnostic[] = [
-        ...outcome.findings.map((finding) => ({
+        ...outcome.findings.map(({ text, ...finding }) => ({
             kind: "finding" as const,
             ...finding,
+            ...(text === "" ? {} : { source: text }),
         })),
         ...stale,
     ];
     const suffix = migrationStatusSuffix(outcome.statuses);
     const joined = suffix === "" ? "" : `; ${suffix}`;
+    const notices = migrationNotices(outcome.statuses);
+    const withNotices = notices.length > 0 ? { notices } : {};
     if (errors.length > 0) {
         return failed({
             notice: `eslint: ${errors.length} finding(s) (${label}${counts})${joined}`,
+            ...withNotices,
             errors,
         });
     }
     return passed({
         notice: `eslint: ${scopeSize} file(s) clean (${label}${counts})${joined}`,
+        ...withNotices,
     });
 }
 

@@ -61,5 +61,8 @@ export const cqsTargetsRule: unknown;
 /** The ESLint rule object for the effect frontier. */
 export const effectAdapterRule: unknown;
 
+/** The ESLint rule object for the adapter export surface. */
+export const adapterSurfaceRule: unknown;
+
 /** The ESLint rule object for import boundaries. */
 export const importBoundaryRule: unknown;

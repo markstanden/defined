@@ -11,12 +11,12 @@ import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
 import {
-    failureDetail,
     run,
     TRUNCATION_MARKER,
     type CommandResult,
     type SpawnFn,
 } from "./proc.mts";
+import { failureDetail } from "./proc-result.mts";
 
 /** A shared baseline so each failureDetail case names only what it varies. */
 function result(overrides: Partial<CommandResult> = {}): CommandResult {

@@ -51,14 +51,15 @@ The short version:
 
 ## The rules
 
-| rule id                   | contract                                                                                                                     | rejected                                                                                                                                                                                                                                                       | allowed                                                                                                                                                                |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defined/pure-module`     | a selected file takes no runtime Node built-in edge, no loader, no ambient effect, and does not write a parameter's property | bare/`node:` built-in imports and re-exports, side-effect imports, empty `export {} from`, dynamic `import()`, ambient `require`, runtime `import x = require()`, the ambient globals below, `Date()`/`new Date()`/`Date.now`/`Math.random`, `input.count = 1` | type-only imports/exports, static imports of ordinary dependencies, relative pure helpers, `Math.max`, `new Date(0)`, `Date.parse`, shadowed names, local accumulators |
-| `defined/cqs-command`     | a declared command returns no value                                                                                          | `return value`, expression-bodied arrows, async payloads, `return undefined` where `undefined` is shadowed                                                                                                                                                     | fallthrough, bare `return`, unshadowed `return undefined`, `return void call()`; returns inside nested callbacks                                                       |
-| `defined/cqs-query`       | a declared query writes no parameter property, captured binding or ambient global                                            | `input.count = 1`, `state = value` on an outer/module binding, `delete`, `++`, `for…of` assignment to an outer binding                                                                                                                                         | reading external state, local accumulators, returning a calculated value                                                                                               |
-| `defined/cqs-targets`     | every declared symbol resolves to a supported, implemented top-level declaration                                             | missing symbol, overload signatures without an implementation, methods, generators, `let`/`var`-bound functions, non-callable values                                                                                                                           | top-level function declarations, const-bound arrows/function expressions, exported or private, async                                                                   |
-| `defined/effect-adapter`  | a frontier file uses no effect its `allow` entry does not name, and loads nothing dynamically                                | an undeclared effect (an effect built-in import, an ambient global, `Date()`/`now`, `Math.random`, a timer), `import()`, `require()`, a declared effect the file never uses                                                                                    | a declared effect, deterministic built-ins (`node:path`, `node:url`, `node:crypto`), static relative helpers, types, a colocated test file                             |
-| `defined/import-boundary` | a file matched by a boundary rule does not import a file its `deny` list names                                               | a static import, a re-export, a literal `import()` or `require()` of a denied relative target                                                                                                                                                                  | type-only imports and re-exports, bare package and built-in specifiers, every direction a rule does not deny                                                           |
+| rule id                   | contract                                                                                                                                  | rejected                                                                                                                                                                                                                                                       | allowed                                                                                                                                                                                        |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defined/pure-module`     | a selected file takes no runtime Node built-in edge, no loader, no ambient effect, and does not write a parameter's property              | bare/`node:` built-in imports and re-exports, side-effect imports, empty `export {} from`, dynamic `import()`, ambient `require`, runtime `import x = require()`, the ambient globals below, `Date()`/`new Date()`/`Date.now`/`Math.random`, `input.count = 1` | type-only imports/exports, static imports of ordinary dependencies, relative pure helpers, `Math.max`, `new Date(0)`, `Date.parse`, shadowed names, local accumulators                         |
+| `defined/cqs-command`     | a declared command returns no value                                                                                                       | `return value`, expression-bodied arrows, async payloads, `return undefined` where `undefined` is shadowed                                                                                                                                                     | fallthrough, bare `return`, unshadowed `return undefined`, `return void call()`; returns inside nested callbacks                                                                               |
+| `defined/cqs-query`       | a declared query writes no parameter property, captured binding or ambient global                                                         | `input.count = 1`, `state = value` on an outer/module binding, `delete`, `++`, `for…of` assignment to an outer binding                                                                                                                                         | reading external state, local accumulators, returning a calculated value                                                                                                                       |
+| `defined/cqs-targets`     | every declared symbol resolves to a supported, implemented top-level declaration                                                          | missing symbol, overload signatures without an implementation, methods, generators, `let`/`var`-bound functions, non-callable values                                                                                                                           | top-level function declarations, const-bound arrows/function expressions, exported or private, async                                                                                           |
+| `defined/effect-adapter`  | a frontier file uses no effect its `allow` entry does not name, and loads nothing dynamically                                             | an undeclared effect (an effect built-in import, an ambient global, `Date()`/`now`, `Math.random`, a timer), `import()`, `require()`, a declared effect the file never uses                                                                                    | a declared effect, deterministic built-ins (`node:path`, `node:url`, `node:crypto`), static relative helpers, types, a colocated test file                                                     |
+| `defined/adapter-surface` | every exported function of an allow-listed adapter reaches one of that file's capabilities, directly or through a local function it calls | a pure exported function or public class method that reaches no declared effect                                                                                                                                                                                | an export that reaches a declared effect, one-hop forwarding to an effectful local, a call into another declared adapter, exported constants and types, a `Why use adapter-surface here:` note |
+| `defined/import-boundary` | a file matched by a boundary rule does not import a file its `deny` list names                                                            | a static import, a re-export, a literal `import()` or `require()` of a denied relative target                                                                                                                                                                  | type-only imports and re-exports, bare package and built-in specifiers, every direction a rule does not deny                                                                                   |
 
 The rules are deliberately distinct: an effect frontier confines an effect to
 its named adapters without judging a module's dependency direction, while a
@@ -126,6 +127,32 @@ reports once. Grouping is deliberately coarse within a category —
 `process.cwd()` and `process.kill()` are both `process*` — so the declaration
 states the capability, not every call site.
 
+## The adapter surface
+
+An allow-listed file is wiring, so every function it exports must reach one of
+the capabilities declared for it — directly (an effect site anywhere in the
+function, parameter defaults included), or through a local function it calls,
+transitively within the file. A name imported from another declared adapter is
+wiring too: calling it forwards to effects that file owns.
+
+- **A pure export is the finding.** A formatter, a label or a resolver sitting
+  in an adapter is behaviour behind an exemption from the per-file coverage
+  floor; move it into its own module. Exported constants and types are not
+  behaviour and are exempt.
+- **A deliberate seam carries a note.** `Why use adapter-surface here:` above
+  the export records a genuine seam instead of contorting the code. A default
+  argument that _references_ an effectful local without calling it
+  (`sink = writeToStderr`) is unread, and the note is the honest remedy.
+- **The rule follows reach, not declaration.** An effect the file reaches but
+  never declares is `defined/effect-adapter`'s finding, reported once there.
+
+Limits: a call through a variable, a property or a cross-file function is
+unread — only a direct call to a local function or to a name imported from a
+declared adapter forwards. An exported class is judged by its public methods; a
+binding re-exported from another module and an expression-bodied default export
+are unread, because the first is owned and measured where it is declared and the
+second carries no name to report.
+
 ## Import boundaries
 
 `purity.boundaries` states which direction the dependency graph may not cross.
@@ -157,8 +184,7 @@ Each rule names the importing files (`from`) and the modules they may not reach
   across the boundary it proves.
 
 Limits: this is a direct-edge check, not a graph analysis. It does not detect
-cycles, a dependency reached two modules away, or a target imported through a
-re-export chain. House law requires extensioned relative imports, so `./a` does
+cycles, a dependency reached two modules away, or a target imported through are-export chain. House law requires extensioned relative imports, so `./a` does
 not resolve to `./a.mts` here either. The flattened policy travels through one
 environment string, which Linux caps at 128 KiB — roughly 3,000 deny entries —
 so the step reports the limit and the narrowing fix rather than failing the

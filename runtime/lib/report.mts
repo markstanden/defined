@@ -78,6 +78,8 @@ export interface Diagnostic {
     column?: number;
     /** The rule id (shellcheck/yamllint/eslint), when the tool names one. */
     rule?: string;
+    /** The finding's source line, when the tool reads one (ESLint). */
+    source?: string;
 }
 
 export interface GateResult {
@@ -217,13 +219,35 @@ export function buildResult({
         results[step.id] = step.result.status;
         errors.push(...stepErrors(step));
     }
-    const notices = [...(setup?.drift ?? []), ...(extra ?? [])];
+    const notices = [
+        ...(setup?.drift ?? []),
+        ...steps.flatMap((step) => step.result.notices ?? []),
+        ...(extra ?? []),
+    ];
     return {
         status: errors.length > 0 ? "not_compliant" : "compliant",
         results,
         ...(notices.length > 0 ? { notices } : {}),
         errors,
     };
+}
+
+/** How much of a finding's source line the rendered report shows. */
+const SOURCE_DISPLAY_CHARS = 160;
+
+/**
+ * Clamp a display-only source line, by code point so a surrogate pair is never
+ * split. The migration key uses the full line, so shortening the rendered copy
+ * cannot collide two findings in the gate.
+ */
+function displaySource(source: string): string {
+    if (source.length <= SOURCE_DISPLAY_CHARS) {
+        return source;
+    }
+    const characters = Array.from(source);
+    return characters.length <= SOURCE_DISPLAY_CHARS
+        ? source
+        : `${characters.slice(0, SOURCE_DISPLAY_CHARS - 3).join("")}...`;
 }
 
 /** Render the canonical result as one compact JSON line for a presentation. */
@@ -234,7 +258,12 @@ export function renderResult({
     result: GateResult;
     presentation: Presentation;
 }): string {
-    const { status, results, notices, errors } = result;
+    const { status, results, notices } = result;
+    const errors = result.errors.map((error) =>
+        error.source === undefined
+            ? error
+            : { ...error, source: displaySource(error.source) },
+    );
     const withErrors = errors.length > 0 ? { errors } : {};
     const withNotices = notices && notices.length > 0 ? { notices } : {};
     return JSON.stringify(

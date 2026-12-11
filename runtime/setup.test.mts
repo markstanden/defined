@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { BLOCK_START } from "./lib/agents-block.mts";
-import { SEED_TOKENS } from "./lib/config.mts";
+import { SEED_TOKENS } from "./lib/config-parse.mts";
 import { checkSetup, runSetup } from "./setup.mts";
 
 async function makeTempRepo(): Promise<string> {

@@ -45,6 +45,31 @@ test("buildResult_cleanRun_isCompliantWithEveryCheckResult", () => {
     assert.deepEqual(result.errors, []);
 });
 
+test("buildResult_liftStepNotices_intoTheCompactLine", () => {
+    // Arrange — a step with advisory debt that is not a finding.
+    const notice = {
+        kind: "migration" as const,
+        file: ".defined.json",
+        message: "migration house/no-boolean-flag: 1 base finding(s)",
+    };
+
+    // Act
+    const result = buildResult({
+        setup: cleanSetup(),
+        steps: [
+            {
+                id: "eslint",
+                result: passed({ notice: "clean", notices: [notice] }),
+            },
+        ],
+    });
+
+    // Assert — advisory: it never changes the status, but the compact line carries it.
+    assert.equal(result.status, "compliant");
+    assert.deepEqual(result.notices, [notice]);
+    assert.match(renderResult({ result, presentation: "min" }), /"notices"/u);
+});
+
 test("buildResult_withoutAnAgentsOptIn_emitsNoAgentsError", () => {
     // Act
     const result = buildResult({
@@ -252,6 +277,106 @@ test("renderResult_min_failureKeepsEveryDiagnosticAndDropsResults", () => {
         renderResult({ result, presentation: "min" }),
         '{"status":"not_compliant","errors":[{"check":"eslint","kind":"finding","message":"eslint: 1 finding"}]}',
     );
+});
+
+test("renderResult_clampsALongSourceLineForDisplayOnly", () => {
+    // Arrange
+    const source = "x".repeat(200);
+    const result = buildResult({
+        steps: [
+            {
+                id: "eslint",
+                result: failed({
+                    notice: "eslint: 1 finding",
+                    errors: [
+                        {
+                            kind: "finding",
+                            file: "src/a.ts",
+                            line: 3,
+                            rule: "house/no-boolean-flag",
+                            message: "boolean parameter",
+                            source,
+                        },
+                    ],
+                }),
+            },
+        ],
+    });
+
+    // Act
+    const rendered = JSON.parse(
+        renderResult({ result, presentation: "min" }),
+    ) as { errors: Array<{ source: string }> };
+
+    // Assert
+    assert.equal(rendered.errors[0]?.source.length, 160);
+    assert.match(rendered.errors[0]?.source ?? "", /\.\.\.$/u);
+});
+
+test("renderResult_keepsAShortSourceLineWhole", () => {
+    // Arrange
+    const source = "    if (flag) {";
+    const result = buildResult({
+        steps: [
+            {
+                id: "eslint",
+                result: failed({
+                    notice: "eslint: 1 finding",
+                    errors: [
+                        {
+                            kind: "finding",
+                            file: "src/a.ts",
+                            line: 3,
+                            rule: "house/no-boolean-flag",
+                            message: "boolean parameter",
+                            source,
+                        },
+                    ],
+                }),
+            },
+        ],
+    });
+
+    // Act
+    const rendered = JSON.parse(
+        renderResult({ result, presentation: "min" }),
+    ) as { errors: Array<{ source: string }> };
+
+    // Assert
+    assert.equal(rendered.errors[0]?.source, source);
+});
+
+test("renderResult_keepsALineOfWideCharactersWhole", () => {
+    // Arrange — 100 emoji are 200 UTF-16 units but 100 characters.
+    const source = "😀".repeat(100);
+    const result = buildResult({
+        steps: [
+            {
+                id: "eslint",
+                result: failed({
+                    notice: "eslint: 1 finding",
+                    errors: [
+                        {
+                            kind: "finding",
+                            file: "src/a.ts",
+                            line: 3,
+                            rule: "house/no-boolean-flag",
+                            message: "boolean parameter",
+                            source,
+                        },
+                    ],
+                }),
+            },
+        ],
+    });
+
+    // Act
+    const rendered = JSON.parse(
+        renderResult({ result, presentation: "min" }),
+    ) as { errors: Array<{ source: string }> };
+
+    // Assert
+    assert.equal(rendered.errors[0]?.source, source);
 });
 
 // Why use assertion-in-loop here: the loop covers both fixtures, and each

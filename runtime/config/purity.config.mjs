@@ -14,6 +14,7 @@
 import tseslint from "typescript-eslint";
 
 import {
+    adapterSurfaceRule,
     cqsCommandRule,
     cqsQueryRule,
     cqsTargetsRule,
@@ -73,6 +74,7 @@ export default [
                     "cqs-query": cqsQueryRule,
                     "cqs-targets": cqsTargetsRule,
                     "effect-adapter": effectAdapterRule,
+                    "adapter-surface": adapterSurfaceRule,
                     "import-boundary": importBoundaryRule,
                 },
             },
@@ -84,6 +86,7 @@ export default [
             "defined/cqs-command": ["error", options],
             "defined/cqs-query": ["error", options],
             "defined/effect-adapter": ["error", options],
+            "defined/adapter-surface": ["error", options],
             "defined/import-boundary": ["error", options],
         },
     },

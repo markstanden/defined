@@ -55,9 +55,10 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
-import { run, failureDetail } from "../../lib/proc.mts";
+import { run } from "../../lib/proc.mts";
+import { failureDetail } from "../../lib/proc-result.mts";
 import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
-import { filterPackageJsons } from "../lib/node-packages.mts";
+import { filterPackageJsons } from "../lib/node-package-plan.mts";
 import {
     CONSUMER_PRETTIER_CONFIGS,
     hasConsumerPrettierConfig,
@@ -65,11 +66,10 @@ import {
 import {
     createFileCache,
     hashFile,
-    identityHash,
     partitionByHash,
-    reportCacheMetric,
     type FileCache,
 } from "../lib/cache.mts";
+import { identityHash, reportCacheMetric } from "../lib/cache-metrics.mts";
 
 export interface NodeRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */

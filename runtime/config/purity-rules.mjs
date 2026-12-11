@@ -4,7 +4,7 @@
 // imports only Node built-ins and receives everything else from ESLint's
 // context, so the step never imports a consumer module or executes source.
 //
-// Six rules share one policy object (repo-relative paths resolved by
+// Seven rules share one policy object (repo-relative paths resolved by
 // lib/purity.mts):
 //   defined/pure-module     — a declared pure module may not take a runtime
 //                             dependency (built-in import/re-export, dynamic
@@ -12,6 +12,9 @@
 //                             enumerated ambient effects, or mutate a parameter.
 //   defined/effect-adapter  — a frontier file uses no effect its allow entry
 //                             does not name, and loads nothing dynamically.
+//   defined/adapter-surface — every exported function of a frontier file reaches
+//                             one of that file's declared effects, or carries a
+//                             `Why use adapter-surface here:` note.
 //   defined/import-boundary — a file may not import a module its boundary rule
 //                             denies it.
 //   defined/cqs-command     — a declared command may not return a value.
@@ -1024,6 +1027,232 @@ export const cqsTargetsRule = {
 };
 
 /**
+ * Classify the effect one AST node carries.
+ *
+ * One grammar home: the adapter rule asks "is this file's effect declared?",
+ * and any rule that asks "does this code reach an effect?" reads the same
+ * answer instead of growing a second detector. `capability` is a policy
+ * capability name, or `"loader"` for a dynamic loader, which no declaration
+ * permits.
+ *
+ * @param root0 the classifier's inputs
+ * @param root0.sourceCode ESLint's source accessor for the file
+ * @param root0.references Identifier references, so an ambient global can be
+ *   told from a parameter of the same name
+ * @returns A function from a node to `{ capability, detail }`, or null when
+ *   the node carries no effect
+ */
+function effectClassifier({ sourceCode, references }) {
+    const ambient = (identifier) =>
+        isAmbientReference(references.get(identifier));
+    const effect = (capability, detail) => ({ capability, detail });
+    const loader = (detail) => effect("loader", detail);
+
+    /**
+     * The static key prefix above `node`, and whether the chain then
+     * continues through a computed link. A fully static chain belongs to
+     * `memberEffect`, which reports once at its outermost link; a dynamic
+     * one would otherwise be invisible, so the root is reported with the
+     * prefix it does carry (`process.env[name]` → `env`).
+     */
+    function staticMemberPrefix(node) {
+        const keys = [];
+        let current = node;
+        while (
+            current.parent?.type === "MemberExpression" &&
+            current.parent.object === current
+        ) {
+            const key = staticMemberKey(current.parent);
+            if (key === null) {
+                return { keys, dynamic: true };
+            }
+            keys.push(key);
+            current = current.parent;
+        }
+        return { keys, dynamic: false };
+    }
+
+    /**
+     * The keys a computed member chain contributes, or null when the chain
+     * is fully static and belongs to `memberEffect`.
+     */
+    function dynamicPrefixKeys(node) {
+        if (
+            node.parent?.type !== "MemberExpression" ||
+            node.parent.object !== node
+        ) {
+            return [];
+        }
+        const prefix = staticMemberPrefix(node);
+        return prefix.dynamic ? prefix.keys : null;
+    }
+
+    function importEffect(node) {
+        if (isTypeOnlyImport(node)) {
+            return null;
+        }
+        const specifier = node.source.value;
+        const capability = builtinEffect(specifier);
+        return capability === null
+            ? null
+            : effect(capability, `imports "${specifier}"`);
+    }
+
+    function exportNamedEffect(node) {
+        if (
+            node.source === null ||
+            node.source === undefined ||
+            isTypeOnlyExportNamed(node)
+        ) {
+            return null;
+        }
+        const capability = builtinEffect(node.source.value);
+        return capability === null
+            ? null
+            : effect(capability, `re-exports "${node.source.value}"`);
+    }
+
+    function exportAllEffect(node) {
+        if (isTypeOnlyExportAll(node)) {
+            return null;
+        }
+        const capability = builtinEffect(node.source.value);
+        return capability === null
+            ? null
+            : effect(capability, `re-exports all of "${node.source.value}"`);
+    }
+
+    /** The clock read a bare `Date` callee names, when it is ambient. */
+    function ambientDateCallEffect(callee) {
+        return isAmbientDate(callee, ambient)
+            ? effect("clock", "calls Date()")
+            : null;
+    }
+
+    function callEffect(node) {
+        const callee = unwrap(node.callee);
+        if (callee?.type === "Identifier") {
+            if (callee.name === "require" && ambient(callee)) {
+                return loader("uses the ambient require() loader");
+            }
+            return ambientDateCallEffect(callee);
+        }
+        if (isGlobalThisMember(callee, "Date", ambient)) {
+            return effect("clock", "calls globalThis.Date()");
+        }
+        return null;
+    }
+
+    function newEffect(node) {
+        if (node.arguments.length !== 0) {
+            return null;
+        }
+        const callee = unwrap(node.callee);
+        if (
+            callee?.type === "Identifier" &&
+            callee.name === "Date" &&
+            ambient(callee)
+        ) {
+            return effect("clock", "reads the clock via new Date()");
+        }
+        if (isGlobalThisMember(callee, "Date", ambient)) {
+            return effect("clock", "reads the clock via new globalThis.Date()");
+        }
+        return null;
+    }
+
+    function identifierEffect(node) {
+        if (isInTypeQuery(sourceCode, node)) {
+            return null;
+        }
+        const keys = dynamicPrefixKeys(node);
+        if (keys === null) {
+            return null;
+        }
+        const capability = ambientEffect(node.name, keys);
+        if (capability === null || !ambient(node)) {
+            return null;
+        }
+        return effect(capability, `reads "${node.name}"`);
+    }
+
+    function globalThisEffect(node, keys) {
+        const inner = keys[0];
+        if (inner === undefined) {
+            return null;
+        }
+        const rest = keys.slice(1);
+        if (inner === "Date" && rest.join(".") === "now") {
+            return effect("clock", "reads globalThis.Date.now()");
+        }
+        if (inner === "Math" && rest.join(".") === "random") {
+            return effect("random", "calls globalThis.Math.random()");
+        }
+        const capability = ambientEffect(inner, rest);
+        return capability === null
+            ? null
+            : effect(capability, `reads "globalThis.${inner}"`);
+    }
+
+    function namedMemberEffect(base, keys) {
+        const dotted = keys.join(".");
+        if (base.name === "Date" && dotted === "now") {
+            return effect("clock", "reads Date.now()");
+        }
+        if (base.name === "Math" && dotted === "random") {
+            return effect("random", "calls Math.random()");
+        }
+        const capability = ambientEffect(base.name, keys);
+        return capability === null
+            ? null
+            : effect(capability, `reads "${base.name}"`);
+    }
+
+    function memberEffect(node) {
+        if (isMemberLink(node) || isInTypeQuery(sourceCode, node)) {
+            return null;
+        }
+        const path = memberPath(node);
+        if (path === null || !ambient(path.base)) {
+            return null;
+        }
+        if (path.base.name === "globalThis") {
+            return globalThisEffect(node, path.keys);
+        }
+        return namedMemberEffect(path.base, path.keys);
+    }
+
+    const BY_NODE_TYPE = new Map([
+        ["ImportDeclaration", importEffect],
+        ["ExportNamedDeclaration", exportNamedEffect],
+        ["ExportAllDeclaration", exportAllEffect],
+        ["ImportExpression", () => loader("uses dynamic import()")],
+        [
+            "TSImportEqualsDeclaration",
+            (node) =>
+                node.importKind === "type"
+                    ? null
+                    : loader("uses a runtime import-equals loader"),
+        ],
+        ["CallExpression", callEffect],
+        ["NewExpression", newEffect],
+        ["Identifier", identifierEffect],
+        ["MemberExpression", memberEffect],
+    ]);
+
+    return function effectAt(node) {
+        const classify = BY_NODE_TYPE.get(node.type);
+        return classify === undefined ? null : classify(node);
+    };
+}
+
+/** True when this member is the object of a longer chain. */
+function isMemberLink(node) {
+    const parent = node.parent;
+    return parent?.type === "MemberExpression" && parent.object === node;
+}
+
+/**
  * The adapter rule: a file inside the effect frontier uses no effect that its
  * `purity.effects.allow` entry does not name. Any other effect, and any dynamic
  * loader, is a finding; a declared effect the file never exercises is dead
@@ -1056,8 +1285,7 @@ export const effectAdapterRule = {
         const used = new Set();
         const sourceCode = context.sourceCode;
         const references = referenceIndex(sourceCode);
-        const ambient = (identifier) =>
-            isAmbientReference(references.get(identifier));
+        const effectAt = effectClassifier({ sourceCode, references });
 
         function reportEffect(node, capability, detail) {
             used.add(capability);
@@ -1077,199 +1305,17 @@ export const effectAdapterRule = {
             });
         }
 
-        function checkImport(node) {
-            if (isTypeOnlyImport(node)) {
+        /** Report the effect a node carries, if any; the loader has its own text. */
+        function visit(node) {
+            const site = effectAt(node);
+            if (site === null) {
                 return;
             }
-            const specifier = node.source.value;
-            const capability = builtinEffect(specifier);
-            if (capability !== null) {
-                reportEffect(node, capability, `imports "${specifier}"`);
-            }
-        }
-
-        function checkExportNamed(node) {
-            if (
-                node.source === null ||
-                node.source === undefined ||
-                isTypeOnlyExportNamed(node)
-            ) {
+            if (site.capability === "loader") {
+                reportLoader(node, site.detail);
                 return;
             }
-            const capability = builtinEffect(node.source.value);
-            if (capability !== null) {
-                reportEffect(
-                    node,
-                    capability,
-                    `re-exports "${node.source.value}"`,
-                );
-            }
-        }
-
-        function checkExportAll(node) {
-            if (isTypeOnlyExportAll(node)) {
-                return;
-            }
-            const capability = builtinEffect(node.source.value);
-            if (capability !== null) {
-                reportEffect(
-                    node,
-                    capability,
-                    `re-exports all of "${node.source.value}"`,
-                );
-            }
-        }
-
-        function checkCall(node) {
-            const callee = unwrap(node.callee);
-            if (callee?.type === "Identifier") {
-                if (isAmbientDate(callee, ambient)) {
-                    reportEffect(node, "clock", "calls Date()");
-                } else if (callee.name === "require" && ambient(callee)) {
-                    reportLoader(node, "uses the ambient require() loader");
-                }
-                return;
-            }
-            if (isGlobalThisMember(callee, "Date", ambient)) {
-                reportEffect(node, "clock", "calls globalThis.Date()");
-            }
-        }
-
-        function checkNew(node) {
-            if (node.arguments.length !== 0) {
-                return;
-            }
-            const callee = unwrap(node.callee);
-            if (
-                callee?.type === "Identifier" &&
-                callee.name === "Date" &&
-                ambient(callee)
-            ) {
-                reportEffect(node, "clock", "reads the clock via new Date()");
-            } else if (isGlobalThisMember(callee, "Date", ambient)) {
-                reportEffect(
-                    node,
-                    "clock",
-                    "reads the clock via new globalThis.Date()",
-                );
-            }
-        }
-
-        /**
-         * The static key prefix above `node`, and whether the chain then
-         * continues through a computed link. A fully static chain belongs to
-         * `checkMember`, which reports once at its outermost link; a dynamic
-         * one would otherwise be invisible, so the root is reported with the
-         * prefix it does carry (`process.env[name]` → `env`).
-         */
-        function staticMemberPrefix(node) {
-            const keys = [];
-            let current = node;
-            while (
-                current.parent?.type === "MemberExpression" &&
-                current.parent.object === current
-            ) {
-                const key = staticMemberKey(current.parent);
-                if (key === null) {
-                    return { keys, dynamic: true };
-                }
-                keys.push(key);
-                current = current.parent;
-            }
-            return { keys, dynamic: false };
-        }
-
-        /**
-         * The keys a computed member chain contributes, or null when the chain
-         * is fully static and belongs to checkMember.
-         */
-        function dynamicPrefixKeys(node) {
-            if (
-                node.parent?.type !== "MemberExpression" ||
-                node.parent.object !== node
-            ) {
-                return [];
-            }
-            const prefix = staticMemberPrefix(node);
-            return prefix.dynamic ? prefix.keys : null;
-        }
-
-        function checkIdentifier(node) {
-            if (isInTypeQuery(sourceCode, node)) {
-                return;
-            }
-            const keys = dynamicPrefixKeys(node);
-            if (keys === null) {
-                return;
-            }
-            const capability = ambientEffect(node.name, keys);
-            if (capability === null || !ambient(node)) {
-                return;
-            }
-            reportEffect(node, capability, `reads "${node.name}"`);
-        }
-
-        function checkGlobalThis(node, keys) {
-            const inner = keys[0];
-            if (inner === undefined) {
-                return;
-            }
-            const rest = keys.slice(1);
-            if (inner === "Date" && rest.join(".") === "now") {
-                reportEffect(node, "clock", "reads globalThis.Date.now()");
-                return;
-            }
-            if (inner === "Math" && rest.join(".") === "random") {
-                reportEffect(node, "random", "calls globalThis.Math.random()");
-                return;
-            }
-            const capability = ambientEffect(inner, rest);
-            if (capability !== null) {
-                reportEffect(node, capability, `reads "globalThis.${inner}"`);
-            }
-        }
-
-        function checkMember(node) {
-            if (isMemberLink(node) || isInTypeQuery(sourceCode, node)) {
-                return;
-            }
-            const path = memberPath(node);
-            if (path === null || !ambient(path.base)) {
-                return;
-            }
-            reportMemberPath(node, path);
-        }
-
-        /** True when this member is the object of a longer chain. */
-        function isMemberLink(node) {
-            const parent = node.parent;
-            return (
-                parent?.type === "MemberExpression" && parent.object === node
-            );
-        }
-
-        function reportMemberPath(node, { base, keys }) {
-            if (base.name === "globalThis") {
-                checkGlobalThis(node, keys);
-                return;
-            }
-            reportNamedMember(node, base, keys);
-        }
-
-        function reportNamedMember(node, base, keys) {
-            const dotted = keys.join(".");
-            if (base.name === "Date" && dotted === "now") {
-                reportEffect(node, "clock", "reads Date.now()");
-                return;
-            }
-            if (base.name === "Math" && dotted === "random") {
-                reportEffect(node, "random", "calls Math.random()");
-                return;
-            }
-            const capability = ambientEffect(base.name, keys);
-            if (capability !== null) {
-                reportEffect(node, capability, `reads "${base.name}"`);
-            }
+            reportEffect(node, site.capability, site.detail);
         }
 
         function reportUnused() {
@@ -1283,26 +1329,351 @@ export const effectAdapterRule = {
                 });
             }
         }
-
         return {
-            ["ImportDeclaration"]: checkImport,
-            ["ExportNamedDeclaration"]: checkExportNamed,
-            ["ExportAllDeclaration"]: checkExportAll,
-            ["ImportExpression"]: (node) => {
-                reportLoader(node, "uses dynamic import()");
-            },
-            ["TSImportEqualsDeclaration"]: (node) => {
-                if (node.importKind === "type") {
-                    return;
-                }
-                reportLoader(node, "uses a runtime import-equals loader");
-            },
-            ["CallExpression"]: checkCall,
-            ["NewExpression"]: checkNew,
-            ["Identifier"]: checkIdentifier,
-            ["MemberExpression"]: checkMember,
+            ["ImportDeclaration"]: visit,
+            ["ExportNamedDeclaration"]: visit,
+            ["ExportAllDeclaration"]: visit,
+            ["ImportExpression"]: visit,
+            ["TSImportEqualsDeclaration"]: visit,
+            ["CallExpression"]: visit,
+            ["NewExpression"]: visit,
+            ["Identifier"]: visit,
+            ["MemberExpression"]: visit,
             ["Program:exit"]: reportUnused,
         };
+    },
+};
+
+/** AST keys a structural walk never descends: back-edges and location data. */
+const WALK_SKIPPED = new Set([
+    "parent",
+    "loc",
+    "range",
+    "tokens",
+    "comments",
+    "leadingComments",
+    "trailingComments",
+]);
+
+/** True for a parsed node rather than a token or a location. */
+function isAstNode(value) {
+    return (
+        value !== null &&
+        typeof value === "object" &&
+        typeof value.type === "string"
+    );
+}
+
+/** Every direct child node of `node`, in field order. */
+function astChildren(node) {
+    return Object.entries(node)
+        .filter(([key]) => !WALK_SKIPPED.has(key))
+        .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+        .filter(isAstNode);
+}
+
+/** Visit `root` and every node under it, depth first. */
+function walkAst(root, visit) {
+    visit(root);
+    for (const child of astChildren(root)) {
+        walkAst(child, visit);
+    }
+}
+
+/** The function a declarator's initialiser holds, when it is one. */
+function initialiserFunction(init) {
+    const value = unwrap(init);
+    if (
+        value?.type === "ArrowFunctionExpression" ||
+        value?.type === "FunctionExpression"
+    ) {
+        return value;
+    }
+    return null;
+}
+
+/** The named function a declaration node binds, when it binds one. */
+function functionBinding(node) {
+    if (node.type === "FunctionDeclaration" && node.id?.type === "Identifier") {
+        return { name: node.id.name, fn: node };
+    }
+    if (node.type !== "VariableDeclarator" || node.id?.type !== "Identifier") {
+        return null;
+    }
+    const fn = initialiserFunction(node.init);
+    return fn === null ? null : { name: node.id.name, fn };
+}
+
+/** Every effect site and every named function in one program. */
+function inventoryOf(program, effectAt, effectNames) {
+    const effects = new Set();
+    const functions = new Map();
+    walkAst(program, (node) => {
+        if (effectAt(node) !== null) {
+            effects.add(node);
+        }
+        const binding = functionBinding(node);
+        if (binding !== null) {
+            functions.set(binding.name, binding.fn);
+        }
+    });
+    return { effects, functions, effectNames };
+}
+
+/**
+ * Local names whose use reaches an effect without an effect node of their own:
+ * a binding from an effect built-in (`readFile` from `node:fs/promises`), or
+ * one imported from another declared adapter, which forwards to wiring that
+ * file owns.
+ */
+/** The runtime local names an import declaration binds; type-only ones bind nothing. */
+function runtimeBindings(node) {
+    return node.specifiers
+        .filter((binding) => binding.importKind !== "type")
+        .map((binding) => binding.local.name);
+}
+
+/** A local name reaches an effect when it is bound to an effect built-in or to
+ * another declared adapter, which forwards to wiring that file owns. */
+function effectNamesOf(program, file, adapterFiles) {
+    const names = new Set();
+    walkAst(program, (node) => {
+        if (node.type !== "ImportDeclaration" || isTypeOnlyImport(node)) {
+            return;
+        }
+        const specifier = node.source.value;
+        const target = boundaryTargets({ file, specifier });
+        const candidates =
+            target === null
+                ? []
+                : [target.base, target.source].filter(
+                      (candidate) => candidate !== null,
+                  );
+        const reachesAdapter = candidates.some((candidate) =>
+            adapterFiles.has(candidate),
+        );
+        if (!reachesAdapter && builtinEffect(specifier) === null) {
+            return;
+        }
+        for (const name of runtimeBindings(node)) {
+            names.add(name);
+        }
+    });
+    return names;
+}
+
+/** The local functions a body calls by name. */
+function calledLocals(fn, functions) {
+    const called = new Set();
+    walkAst(fn, (node) => {
+        if (
+            node.type === "CallExpression" &&
+            node.callee?.type === "Identifier"
+        ) {
+            const next = functions.get(node.callee.name);
+            if (next !== undefined) {
+                called.add(next);
+            }
+        }
+    });
+    return [...called];
+}
+
+/**
+ * True when a function itself reaches an effect: an effect site anywhere in it
+ * (a parameter default included), or a name bound to an effect.
+ */
+function bodyHoldsEffect(fn, { effects, effectNames }) {
+    let found = false;
+    walkAst(fn, (node) => {
+        found = found || effects.has(node);
+        if (node.type === "Identifier" && effectNames.has(node.name)) {
+            found = true;
+        }
+        if (
+            node.type === "MemberExpression" &&
+            node.object?.type === "Identifier" &&
+            effectNames.has(node.object.name)
+        ) {
+            found = true;
+        }
+    });
+    return found;
+}
+
+/**
+ * True when a function reaches an effect directly, or through a local function
+ * it calls, transitively within the file.
+ */
+function effectReached(fn, inventory) {
+    const seen = new Set();
+    const queue = [fn];
+    while (queue.length > 0) {
+        const current = queue.pop();
+        if (seen.has(current)) {
+            continue;
+        }
+        seen.add(current);
+        if (bodyHoldsEffect(current, inventory)) {
+            return true;
+        }
+        queue.push(
+            ...calledLocals(current, inventory.functions).filter(
+                (next) => !seen.has(next),
+            ),
+        );
+    }
+    return false;
+}
+
+/** The public methods of an exported class, constructor excluded. */
+function classExports(declaration, anchor) {
+    return (declaration.body?.body ?? [])
+        .filter(
+            (member) =>
+                member.type === "MethodDefinition" &&
+                member.kind !== "constructor" &&
+                member.computed !== true,
+        )
+        .flatMap((member) => {
+            const name = staticMemberKey(member);
+            return name === null ? [] : [{ name, fn: member.value, anchor }];
+        });
+}
+
+/** The exported functions a variable declaration binds. */
+function declaratorExports(declaration, anchor) {
+    return declaration.declarations.flatMap((declarator) => {
+        const fn = initialiserFunction(declarator.init);
+        if (fn === null || declarator.id?.type !== "Identifier") {
+            return [];
+        }
+        return [{ name: declarator.id.name, fn, anchor }];
+    });
+}
+
+/** The exported functions a declaration node carries. */
+function declarationExports(declaration, anchor) {
+    if (declaration.type === "FunctionDeclaration") {
+        return [
+            {
+                name: declaration.id?.name ?? "<default>",
+                fn: declaration,
+                anchor,
+            },
+        ];
+    }
+    if (declaration.type === "ClassDeclaration") {
+        return classExports(declaration, anchor);
+    }
+    if (declaration.type === "VariableDeclaration") {
+        return declaratorExports(declaration, anchor);
+    }
+    return [];
+}
+
+/** The exported functions one export statement carries. */
+function exportFunctions(node, functions) {
+    if (node.declaration !== null && node.declaration !== undefined) {
+        return declarationExports(node.declaration, node);
+    }
+    return (node.specifiers ?? []).flatMap((specifier) => {
+        const fn = functions.get(specifier.local?.name);
+        return fn === undefined
+            ? []
+            : [
+                  {
+                      name: specifier.exported?.name ?? specifier.local?.name,
+                      fn,
+                      anchor: node,
+                  },
+              ];
+    });
+}
+
+/** Every function a program exports, with the node that carries its export. */
+function exportedFunctions(program, functions) {
+    const exports = [];
+    walkAst(program, (node) => {
+        if (
+            node.type === "ExportNamedDeclaration" ||
+            node.type === "ExportDefaultDeclaration"
+        ) {
+            exports.push(...exportFunctions(node, functions));
+        }
+    });
+    return exports;
+}
+
+/**
+ * The adapter-surface rule: an effect adapter is wiring, so every export of a
+ * `purity.effects.allow` file must reach one of that file's capabilities —
+ * directly, or through a local function it calls. A pure export inside an
+ * adapter is behaviour escaping the per-file coverage floor; the remedy is a
+ * move, not a comment.
+ *
+ * Exported constants and types are not behaviour and are exempt. A deliberate
+ * test seam carries `Why use adapter-surface here:` above the export.
+ *
+ * Deliberate ceilings: a call through a variable, a property or a cross-file
+ * function is unread, and a class export judges only its methods.
+ */
+export const adapterSurfaceRule = {
+    meta: {
+        type: "problem",
+        docs: {
+            description:
+                "Every export of an effect adapter reaches one of the capabilities that file declares; a pure helper belongs in its own module.",
+        },
+        schema: POLICY_OPTIONS,
+    },
+    /** Build the rule visitor for one file. */
+    create(context) {
+        const policy = policyOf(context);
+        const file = repoFile(context);
+        const effects = policy?.effects;
+        const declared = effects?.allow?.[file];
+        if (effects === undefined || declared === undefined) {
+            return {};
+        }
+        const sourceCode = context.sourceCode;
+        const references = referenceIndex(sourceCode);
+        const effectAt = effectClassifier({ sourceCode, references });
+
+        /** True when a `Why use adapter-surface here:` note sits above a node. */
+        function noted(entry) {
+            return [entry.anchor, entry.fn].some((node) =>
+                sourceCode
+                    .getCommentsBefore(node)
+                    .some((comment) =>
+                        /Why use adapter-surface here:/u.test(comment.value),
+                    ),
+            );
+        }
+
+        function reportProgram() {
+            const program = sourceCode.ast;
+            const adapterFiles = new Set(Object.keys(effects.allow ?? {}));
+            const inventory = inventoryOf(
+                program,
+                effectAt,
+                effectNamesOf(program, file, adapterFiles),
+            );
+            for (const entry of exportedFunctions(
+                program,
+                inventory.functions,
+            )) {
+                if (noted(entry) || effectReached(entry.fn, inventory)) {
+                    continue;
+                }
+                context.report({
+                    node: entry.fn,
+                    message: `export "${entry.name}" reaches none of the effects declared for this adapter (${declared.join(", ")}): move a pure helper into its own module, or record "Why use adapter-surface here:" above it`,
+                });
+            }
+        }
+
+        return { ["Program:exit"]: reportProgram };
     },
 };
 

@@ -578,6 +578,7 @@ test(
             ["purity", "step"],
             ["defined/pure-module", "rule"],
             ["defined/cqs-command", "rule"],
+            ["defined/adapter-surface", "rule"],
         ] as const;
         try {
             // Act
@@ -604,15 +605,16 @@ test(
                 answers.map(({ status, stderr }) =>
                     status === 0 ? "ok" : stderr,
                 ),
-                ["ok", "ok", "ok"],
+                ["ok", "ok", "ok", "ok"],
             );
             assert.deepEqual(
                 answers.map(({ answer }) => answer.kind),
-                ["step", "rule", "rule"],
+                ["step", "rule", "rule", "rule"],
             );
             assert.deepEqual(
                 answers.map(({ answer }) => answer.doc),
                 [
+                    "standards/node-purity.md",
                     "standards/node-purity.md",
                     "standards/node-purity.md",
                     "standards/node-purity.md",
@@ -624,6 +626,7 @@ test(
                     answer.guidance.includes("defined/cqs-query"),
                 ]),
                 [
+                    [true, true],
                     [true, true],
                     [true, true],
                     [true, true],
@@ -952,6 +955,174 @@ test(
             assert.deepEqual(byFile("lib/core/typed.mts"), []);
             assert.deepEqual(byFile("lib/core/clean.mts"), []);
             assert.deepEqual(byFile("lib/infra/store.mts"), []);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+);
+
+const ADAPTER_FILES: Record<string, string> = {
+    ".defined.json": `${JSON.stringify(
+        {
+            purity: {
+                effects: {
+                    scope: ["lib/**"],
+                    allow: {
+                        "lib/io.mts": ["fs"],
+                        "lib/forward-local.mts": ["fs"],
+                        "lib/delegate.mts": ["fs"],
+                        "lib/undeclared.mts": ["env"],
+                    },
+                },
+            },
+        },
+        null,
+        4,
+    )}\n`,
+    "lib/io.mts": [
+        'import { readFile } from "node:fs/promises";',
+        "",
+        "/** The shape a caller may pass. */",
+        "export interface Options {",
+        "    path: string;",
+        "}",
+        "",
+        "/** Reads a file as UTF-8 text. */",
+        "export async function read(path: string) {",
+        '    return readFile(path, "utf8");',
+        "}",
+        "",
+        "/** The file's base name. */",
+        "export function baseName(path: string) {",
+        '    return path.split("/").pop();',
+        "}",
+        "",
+        "/** The deliberate test seam. */",
+        "// Why use adapter-surface here: the fixture pins the honest escape",
+        "export function seam(): number {",
+        "    return 1;",
+        "}",
+        "",
+        "export const VERSION = 1;",
+        "",
+    ].join("\n"),
+    "lib/forward-local.mts": [
+        'import { readFile } from "node:fs/promises";',
+        "",
+        "function load() {",
+        "    return readFile;",
+        "}",
+        "",
+        "/** Forwards to the effectful local. */",
+        "export function forward() {",
+        "    return load();",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/delegate.mts": [
+        'import { readFile } from "node:fs/promises";',
+        'import { read, type Options } from "./io.mts";',
+        "",
+        "/** Forwards to the other declared adapter. */",
+        "export async function load(path: string) {",
+        "    return read(path);",
+        "}",
+        "",
+        "/** Exercises the declared fs capability directly. */",
+        "export async function bytes(path: string) {",
+        "    return readFile(path);",
+        "}",
+        "",
+        "/** A pure helper inside the adapter. */",
+        "export function label() {",
+        '    return "delegate";',
+        "}",
+        "",
+        "/** Merely names the other adapter's type in its signature. */",
+        "export function describe(options: Options) {",
+        "    return options.path;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/undeclared.mts": [
+        'import { readFile } from "node:fs/promises";',
+        "",
+        "/** Reads through an effect this file never declared. */",
+        "export async function read(path: string) {",
+        '    return readFile(path, "utf8");',
+        "}",
+        "",
+        "/** Reads the declared environment capability. */",
+        "export function home() {",
+        "    return process.env.HOME;",
+        "}",
+        "",
+    ].join("\n"),
+};
+
+test(
+    "the adapter surface reports pure exports and lets declared, forwarded and noted wiring through",
+    { skip: !hasContainerEngine() },
+    async () => {
+        // Arrange
+        const root = await makeGitRepo({
+            files: ADAPTER_FILES,
+            prefix: "quality-purity-fixture-",
+        });
+        try {
+            // Act
+            const check = await run({
+                cmd: gateShim(),
+                args: ["--check-only", "--full"],
+                cwd: root,
+            });
+
+            // Assert
+            assert.equal(check.status, 1, `must fail, got:\n${check.stdout}`);
+            const gate = parseGate(check.stdout);
+            assert.equal(
+                gate.results.purity,
+                "fail",
+                `purity must report findings, got:\n${check.stdout}`,
+            );
+            const errors = (gate.errors ?? []).filter(
+                (error) => error.check === "purity",
+            );
+            const byFile = (file: string): GateError[] =>
+                errors.filter((error) => error.file === file);
+
+            // A pure export inside an adapter is the finding, and it names the
+            // move-or-note remedy.
+            const surface = errors.filter(
+                (error) => error.rule === "defined/adapter-surface",
+            );
+            assert.deepEqual(
+                surface.map((error) => `${error.file}:${error.message}`).sort(),
+                [
+                    'lib/delegate.mts:export "describe" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/delegate.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/io.mts:export "baseName" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                ],
+            );
+
+            // Reaching the declared effect, one-hop local forwarding, a call
+            // into another declared adapter, and a noted seam all stand.
+            assert.deepEqual(
+                byFile("lib/io.mts").map((error) => error.rule),
+                ["defined/adapter-surface"],
+            );
+            assert.deepEqual(byFile("lib/forward-local.mts"), []);
+            assert.deepEqual(
+                byFile("lib/delegate.mts").map((error) => error.rule),
+                ["defined/adapter-surface", "defined/adapter-surface"],
+            );
+
+            // The surface follows reach, not declaration: an undeclared effect
+            // is the frontier rule's finding, reported once, never twice.
+            const undeclared = byFile("lib/undeclared.mts");
+            assert.equal(undeclared.length, 1);
+            assert.equal(undeclared[0]?.rule, "defined/effect-adapter");
+            assert.match(undeclared[0]?.message ?? "", /"fs"/u);
         } finally {
             await rm(root, { recursive: true, force: true });
         }

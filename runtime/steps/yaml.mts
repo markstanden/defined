@@ -20,7 +20,8 @@ import {
     type StepDiagnostic,
     type StepResult,
 } from "../lib/step-result.mts";
-import { run, failureDetail } from "../../lib/proc.mts";
+import { run } from "../../lib/proc.mts";
+import { failureDetail } from "../../lib/proc-result.mts";
 import { gateConfigPath } from "../lib/config-path.mts";
 
 export const YAML_EXTENSIONS = [".yml", ".yaml"] as const;
