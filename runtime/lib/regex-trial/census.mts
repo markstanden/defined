@@ -219,9 +219,7 @@ function isRegExpConstructor(
     node: ts.Node,
 ): node is ts.NewExpression | ts.CallExpression {
     let callee: ts.Expression | undefined;
-    if (ts.isNewExpression(node)) {
-        callee = node.expression;
-    } else if (ts.isCallExpression(node)) {
+    if (ts.isNewExpression(node) || ts.isCallExpression(node)) {
         callee = node.expression;
     }
     return (
