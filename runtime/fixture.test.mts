@@ -33,11 +33,10 @@ import { test } from "node:test";
 
 import {
     cleanFixtureFiles,
-    createBrokenFixture,
-    createFixture,
     brokenFixtureFiles,
     FIXTURE_TSCONFIG,
-} from "./lib/fixture.mts";
+} from "./lib/fixture-files.mts";
+import { createBrokenFixture, createFixture } from "./lib/fixture.mts";
 import { run } from "../lib/proc.mts";
 import {
     gateShim,

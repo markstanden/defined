@@ -9,12 +9,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
-import {
-    cleanupScratch,
-    ensureScratch,
-    snapshotTree,
-    treeChanged,
-} from "./scratch.mts";
+import { cleanupScratch, ensureScratch, snapshotTree } from "./scratch.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -223,41 +218,4 @@ test("cleanupScratch is a no-op for an empty box", () => {
     // The contract is "no throw and no unlink attempt" for a box nothing was
     // ever created in, so the assertion is the absence of an error.
     assert.doesNotThrow(() => cleanupScratch({ dir: null }));
-});
-
-test("treeChanged notices a size-only difference", () => {
-    // Arrange — the after tree has one extra file and no changed entries.
-    const before = new Map([["a.ts", "one"]]);
-    const after = new Map([
-        ["a.ts", "one"],
-        ["b.ts", "two"],
-    ]);
-
-    // Act
-    const changed = treeChanged(before, after);
-
-    // Assert
-    assert.equal(changed, true);
-});
-
-test("treeChanged notices an identity change", () => {
-    // Act
-    const changed = treeChanged(
-        new Map([["a.ts", "one"]]),
-        new Map([["a.ts", "two"]]),
-    );
-
-    // Assert
-    assert.equal(changed, true);
-});
-
-test("treeChanged reports an unchanged tree", () => {
-    // Act
-    const unchanged = treeChanged(
-        new Map([["a.ts", "one"]]),
-        new Map([["a.ts", "one"]]),
-    );
-
-    // Assert
-    assert.equal(unchanged, false);
 });

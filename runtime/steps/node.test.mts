@@ -15,7 +15,7 @@ import {
     prettierIgnoreArgs,
     runNodeStep,
 } from "./node.mts";
-import { filterPackageJsons } from "../lib/node-packages.mts";
+import { filterPackageJsons } from "../lib/node-package-plan.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
     baseCtx,
