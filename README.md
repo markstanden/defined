@@ -604,7 +604,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     without an implementation are reported, never skipped. Rules:
     `defined/pure-module`, `defined/cqs-command`, `defined/cqs-query`,
     `defined/cqs-targets`, `defined/effect-adapter`,
-    `defined/import-boundary`. Full table and limits:
+    `defined/adapter-surface`, `defined/import-boundary`. Full table and limits:
     [`standards/node-purity.md`](standards/node-purity.md). `purity` is uncached
     in v1, so a policy or source change cannot replay a stale green.
 

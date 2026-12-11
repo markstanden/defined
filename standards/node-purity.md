@@ -148,7 +148,10 @@ wiring too: calling it forwards to effects that file owns.
 
 Limits: a call through a variable, a property or a cross-file function is
 unread — only a direct call to a local function or to a name imported from a
-declared adapter forwards. An exported class is judged by its public methods.
+declared adapter forwards. An exported class is judged by its public methods; a
+binding re-exported from another module and an expression-bodied default export
+are unread, because the first is owned and measured where it is declared and the
+second carries no name to report.
 
 ## Import boundaries
 
