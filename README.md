@@ -435,9 +435,11 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     generated, vendored or fixture paths; the ratchet keeps the base's entries
     and ignores a branch's new ones, so hiding a file needs a reviewed base
     change. The check is opt-in per repo (absent `source` skips it) and a
-    selector that matches no tracked file fails. A report written from a package
-    subdirectory (`frontend/src/...` reported as `src/...`) declares `root`; it
-    is a base-level path mapping, not a branch setting.
+    selector that matches no tracked file fails. An excluded file is also
+    skipped by the per-file floor; the aggregate still counts it. A report
+    written from a package subdirectory (`frontend/src/...` reported as
+    `src/...`) declares `root`; it is a base-level path mapping, not a branch
+    setting.
 
     ```jsonc
     "coverage": {

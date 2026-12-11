@@ -42,7 +42,9 @@ line) }`, so a repo at 18% aggregate gets an 18% file floor and a repo at 97%
 - `exclude` — declared exceptions to `source` (generated, vendored, fixtures).
   Each entry needs a reason in the change that adds it. The ratchet keeps the
   base's entries and ignores a branch's new ones, so hiding a file needs a
-  reviewed base change; a branch may remove an exclusion, which is stricter.
+  reviewed base change; a branch may remove an exclusion, which is stricter. An
+  excluded file is also skipped by the per-file floor; the aggregate still
+  counts it.
 - `root` — the repo-relative package root the report's relative `SF:` paths are
   written against (for example `frontend` when Vitest runs there). Absent means
   the report's relative paths are repo-relative. The base's value governs while

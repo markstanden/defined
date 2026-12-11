@@ -808,6 +808,25 @@ function aggregateFailure({
         : failed({ notice: `node-coverage: ${failures.join("; ")}` });
 }
 
+/** The files exempt from the per-file floor: declared adapters and exclusions. */
+function exemptFiles({
+    files,
+    coverage,
+    purity,
+}: {
+    files: readonly LcovFileSummary[];
+    coverage: CoverageConfig;
+    purity: DefinedConfig["purity"];
+}): Set<string> {
+    const excluded = (coverage.exclude ?? []).map(globMatcher);
+    return new Set([
+        ...Object.keys(purity?.effects?.allow ?? {}),
+        ...files
+            .filter((file) => excluded.some((matches) => matches(file.path)))
+            .map((file) => file.path),
+    ]);
+}
+
 /** The per-file floor's failure result, or null when every checked file passes. */
 function fileMinimumsFailure({
     files,
@@ -825,13 +844,7 @@ function fileMinimumsFailure({
     const minimums: CoverageMinimums =
         coverage.fileMinimums ??
         defaultFileMinimums({ minimums: coverage.minimums });
-    const excluded = (coverage.exclude ?? []).map(globMatcher);
-    const exempt = new Set([
-        ...Object.keys(purity?.effects?.allow ?? {}),
-        ...files
-            .filter((file) => excluded.some((matches) => matches(file.path)))
-            .map((file) => file.path),
-    ]);
+    const exempt = exemptFiles({ files, coverage, purity });
     const { pass, failedFiles, failures } = checkFileMinimums({
         files,
         minimums,
@@ -914,13 +927,7 @@ function evaluateFileFloors({
     const minimums: CoverageMinimums =
         coverage.fileMinimums ??
         defaultFileMinimums({ minimums: coverage.minimums });
-    const excluded = (coverage.exclude ?? []).map(globMatcher);
-    const exempt = new Set([
-        ...Object.keys(purity?.effects?.allow ?? {}),
-        ...files
-            .filter((file) => excluded.some((matches) => matches(file.path)))
-            .map((file) => file.path),
-    ]);
+    const exempt = exemptFiles({ files, coverage, purity });
     const rows = files
         .filter((file) => !exempt.has(file.path))
         .map((file) => ({
