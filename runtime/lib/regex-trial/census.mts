@@ -1,0 +1,314 @@
+// runtime/lib/regex-trial/census.mts — an AST census of regex sites.
+//
+// The regex-policy trial needs a trustworthy inventory before it judges any
+// rule: every literal and every RegExp constructor, where it sits, whether it
+// has a name, and the facts the candidate rules measure. A lexical scan cannot
+// do this — a pattern inside a string or a comment is data, and `/` after a
+// name is division — so the census reads the TypeScript syntax tree and reports
+// nodes, not matches.
+//
+// Public surface:
+//   analyseRegexSites({ path, text }) — every regex site in one source file,
+//   in source order. Pure: no filesystem, no clock.
+//
+// A "literal" is a `/pattern/flags` node. A "constructor" is `RegExp(...)` or
+// `new RegExp(...)`; it is `interpolated` unless its pattern argument is
+// statically known (a string literal, an expression-free template, or
+// `String.raw` over one). An interpolated pattern has no static facts, so its
+// captures, density and alternation width are reported as 0, 0 and 1.
+//
+// `named` follows the density rule's grammar-home idea: the site is bound to a
+// variable, a class property, or an element of an array table bound to either.
+
+import ts from "typescript";
+
+import { regexDensity } from "../../../standards/regex-density.mjs";
+
+/** One regex site, with the facts the policy trial measures. */
+export interface RegexSite {
+    /** Repo-relative file path, as supplied by the caller. */
+    readonly path: string;
+    /** 1-based line of the first character of the site. */
+    readonly line: number;
+    /** The literal (`/x/gu`) or the constructor call text. */
+    readonly source: string;
+    /** A regex literal, or a `RegExp(...)` constructor call. */
+    readonly form: "literal" | "constructor";
+    /** Constructor only: the pattern is not statically known. */
+    readonly interpolated: boolean;
+    /** Bound to a variable, class property, or array table. */
+    readonly named: boolean;
+    /** Capturing groups in the static pattern. */
+    readonly captures: number;
+    /** The density rule's score for the static pattern. */
+    readonly density: number;
+    /** Widest alternation at any depth; 1 when there is none. */
+    readonly alternationWidth: number;
+}
+
+/** One source file to census. */
+export interface CensusInput {
+    /** Repo-relative path; it picks the grammar and labels the records. */
+    readonly path: string;
+    /** The file's source text. */
+    readonly text: string;
+}
+
+/** The facts derived from one static pattern. */
+interface PatternFacts {
+    readonly captures: number;
+    readonly alternationWidth: number;
+    readonly density: number;
+}
+
+/** Census every regex site in a source file, in source order. */
+export function analyseRegexSites({ path, text }: CensusInput): RegexSite[] {
+    const sourceFile = ts.createSourceFile(
+        path,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        scriptKind(path),
+    );
+    const sites: RegexSite[] = [];
+
+    visit(sourceFile);
+    return sites;
+
+    /** Walk the tree, recording literal and constructor sites. */
+    function visit(node: ts.Node): void {
+        if (ts.isRegularExpressionLiteral(node)) {
+            sites.push(literalSite(node));
+        } else if (isRegExpConstructor(node)) {
+            sites.push(constructorSite(node));
+        }
+        ts.forEachChild(node, visit);
+    }
+
+    /** A `/pattern/flags` literal and its static pattern facts. */
+    function literalSite(node: ts.RegularExpressionLiteral): RegexSite {
+        const pattern = literalPattern(node.text);
+        return {
+            path,
+            line: lineOf(node),
+            source: node.text,
+            form: "literal",
+            interpolated: false,
+            named: isNamed(node),
+            ...facts(pattern),
+        };
+    }
+
+    /** A `RegExp(...)` call: static when the pattern argument is known. */
+    function constructorSite(
+        node: ts.NewExpression | ts.CallExpression,
+    ): RegexSite {
+        const argument = node.arguments?.[0];
+        const pattern = staticPattern(argument);
+        return {
+            path,
+            line: lineOf(node),
+            source: node.getText(sourceFile),
+            form: "constructor",
+            interpolated: pattern === null,
+            named: isNamed(node),
+            ...(pattern === null ? EMPTY_FACTS : facts(pattern)),
+        };
+    }
+
+    /** 1-based line of a node's first character. */
+    function lineOf(node: ts.Node): number {
+        const { line } = sourceFile.getLineAndCharacterOfPosition(
+            node.getStart(sourceFile),
+        );
+        return line + 1;
+    }
+}
+
+/** Facts for an unknown pattern: nothing static to measure. */
+const EMPTY_FACTS: PatternFacts = {
+    captures: 0,
+    alternationWidth: 1,
+    density: 0,
+};
+
+/** The SelectableScriptKind for a path; TS grammar unless it is plainly JS. */
+function scriptKind(path: string): ts.ScriptKind {
+    if (path.endsWith(".tsx")) {
+        return ts.ScriptKind.TSX;
+    }
+    if (path.endsWith(".jsx")) {
+        return ts.ScriptKind.JSX;
+    }
+    if (
+        path.endsWith(".mts") ||
+        path.endsWith(".ts") ||
+        path.endsWith(".cts")
+    ) {
+        return ts.ScriptKind.TS;
+    }
+    return ts.ScriptKind.JS;
+}
+
+/** Whether a node is `RegExp(...)` or `new RegExp(...)`. */
+function isRegExpConstructor(
+    node: ts.Node,
+): node is ts.NewExpression | ts.CallExpression {
+    const callee = ts.isNewExpression(node)
+        ? node.expression
+        : ts.isCallExpression(node)
+          ? node.expression
+          : undefined;
+    return (
+        callee !== undefined &&
+        ts.isIdentifier(callee) &&
+        callee.text === "RegExp"
+    );
+}
+
+/** The pattern of a `/pattern/flags` literal, without the delimiters. */
+function literalPattern(literal: string): string {
+    const end = literal.lastIndexOf("/");
+    return literal.slice(1, end);
+}
+
+/** The pattern argument when it is statically known, else `null`. */
+function staticPattern(node: ts.Expression | undefined): string | null {
+    if (node === undefined) {
+        return "";
+    }
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+        return node.text;
+    }
+    if (
+        ts.isTaggedTemplateExpression(node) &&
+        ts.isPropertyAccessExpression(node.tag) &&
+        node.tag.getText() === "String.raw"
+    ) {
+        return ts.isNoSubstitutionTemplateLiteral(node.template)
+            ? node.template.text
+            : null;
+    }
+    return null;
+}
+
+/** Whether the site is bound to a name or an array/object table. */
+function isNamed(node: ts.Node): boolean {
+    let current: ts.Node = node;
+    while (current.parent !== undefined && isNamingContainer(current.parent)) {
+        current = current.parent;
+    }
+    const parent = current.parent;
+    if (parent === undefined) {
+        return false;
+    }
+    const bindsInitializer =
+        ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent);
+    return bindsInitializer && parent.initializer === current;
+}
+
+/** Whether a node can carry a grammar home up to its declaration. */
+function isNamingContainer(node: ts.Node): boolean {
+    return (
+        ts.isArrayLiteralExpression(node) ||
+        ts.isObjectLiteralExpression(node) ||
+        ts.isPropertyAssignment(node) ||
+        ts.isParenthesizedExpression(node) ||
+        ts.isAsExpression(node) ||
+        ts.isSatisfiesExpression(node)
+    );
+}
+
+/** Capture, alternation and density facts for one static pattern. */
+function facts(pattern: string): PatternFacts {
+    const { captures, alternationWidth } = scanPattern(pattern);
+    return { captures, alternationWidth, density: regexDensity(pattern).total };
+}
+
+/** Mutable state of one pattern scan. */
+interface ScanState {
+    captures: number;
+    width: number;
+    inClass: boolean;
+    branches: number[];
+}
+
+/** Count capturing groups and the widest alternation, respecting escapes. */
+function scanPattern(pattern: string): {
+    captures: number;
+    alternationWidth: number;
+} {
+    const state: ScanState = {
+        captures: 0,
+        width: 1,
+        inClass: false,
+        branches: [1],
+    };
+    for (let index = 0; index < pattern.length; index += 1) {
+        index = stepPattern(pattern, index, state);
+    }
+    return {
+        captures: state.captures,
+        alternationWidth: Math.max(state.width, state.branches[0] ?? 1),
+    };
+}
+
+/** Consume one pattern character; returns the index to continue from. */
+function stepPattern(pattern: string, index: number, state: ScanState): number {
+    const character = pattern[index];
+    if (character === "\\") {
+        return index + 1;
+    }
+    if (state.inClass) {
+        if (character === "]") {
+            state.inClass = false;
+        }
+        return index;
+    }
+    if (character === "[") {
+        state.inClass = true;
+        return index;
+    }
+    if (character === "(") {
+        openGroup(pattern, index, state);
+        return index;
+    }
+    if (character === ")") {
+        closeGroup(state);
+        return index;
+    }
+    if (character === "|") {
+        addBranch(state);
+    }
+    return index;
+}
+
+/** Open one group: count it when it captures, then start its branch count. */
+function openGroup(pattern: string, index: number, state: ScanState): void {
+    if (isCapturingGroup(pattern, index)) {
+        state.captures += 1;
+    }
+    state.branches.push(1);
+}
+
+/** Close one group: settle its width and return to the enclosing branches. */
+function closeGroup(state: ScanState): void {
+    state.width = Math.max(state.width, state.branches.pop() ?? 1);
+}
+
+/** Record one alternation in the current group. */
+function addBranch(state: ScanState): void {
+    const last = state.branches.length - 1;
+    state.branches[last] = (state.branches[last] ?? 1) + 1;
+}
+
+/** Whether the group opening at `open` captures (named groups do). */
+function isCapturingGroup(pattern: string, open: number): boolean {
+    if (pattern[open + 1] !== "?") {
+        return true;
+    }
+    if (pattern[open + 2] !== "<") {
+        return false;
+    }
+    return pattern[open + 3] !== "=" && pattern[open + 3] !== "!";
+}
