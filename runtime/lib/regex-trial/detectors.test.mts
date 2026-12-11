@@ -24,6 +24,52 @@ test("reports an interpolated pattern that does not escape its fragment", () => 
     assert.equal(found[0]?.evidence, "name");
 });
 
+test("reports a concatenated pattern argument", () => {
+    // Act — no template spans; the detector must judge the argument itself.
+    const found = findings('const r = new RegExp("\\\\b" + name + "\\\\b");\n');
+
+    // Assert
+    assert.equal(found.length, 1);
+    assert.equal(found[0]?.rule, "unescaped-interpolation");
+    assert.match(found[0]?.evidence ?? "", /name/u);
+});
+
+test("reports a bare pattern argument", () => {
+    // Act — a whole pattern passed as a variable is data the detector cannot
+    // see into, so it is a finding until it is wrapped in the escaper.
+    const found = findings("const r = new RegExp(pattern);\n");
+
+    // Assert
+    assert.equal(found[0]?.rule, "unescaped-interpolation");
+    assert.equal(found[0]?.evidence, "pattern");
+});
+
+test("a bare pattern argument through the shared escaper is silent", () => {
+    // Act
+    const found = findings("const r = new RegExp(escapeRegex(pattern));\n");
+
+    // Assert
+    assert.deepEqual(found, []);
+});
+
+test("an identifier boundary through the shared helper is silent", () => {
+    // Act
+    const found = findings("const r = new RegExp(identifierPattern(name));\n");
+
+    // Assert
+    assert.deepEqual(found, []);
+});
+
+test("a hand-rolled identifier boundary is still a finding", () => {
+    // Act — the boundary is not the escaper's job; one shared definition is.
+    const found = findings(
+        "const r = new RegExp(`(?<![\\\\w$])${name}(?![\\\\w$])`);\n",
+    );
+
+    // Assert
+    assert.equal(found[0]?.rule, "unescaped-interpolation");
+});
+
 test("an interpolated pattern through the shared escaper is silent", () => {
     // Act
     const found = findings(

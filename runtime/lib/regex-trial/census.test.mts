@@ -321,6 +321,27 @@ test("records the interpolated fragments in source order", () => {
     assert.deepEqual(site?.fragments, ["name", "suffix"]);
 });
 
+test("records a non-template argument as one fragment", () => {
+    // Act — a concatenation has no template spans, so the whole argument is
+    // the one fragment; [] would read as "no interpolation to judge".
+    const site = analyse(
+        'const r = new RegExp("\\\\b" + name + "\\\\b");\n',
+    )[0];
+
+    // Assert
+    assert.equal(site?.interpolated, true);
+    assert.equal(site?.fragments.length, 1);
+    assert.match(site?.fragments[0] ?? "", /name/u);
+});
+
+test("records a bare argument as one fragment", () => {
+    // Act
+    const site = analyse("const r = new RegExp(pattern);\n")[0];
+
+    // Assert
+    assert.deepEqual(site?.fragments, ["pattern"]);
+});
+
 test("records test usage", () => {
     // Act
     const site = analyse("const ok = /x/u.test(value);\n")[0];

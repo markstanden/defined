@@ -46,7 +46,8 @@ export interface RegexSite {
     readonly density: number;
     /** Widest alternation at any depth; 1 when there is none. */
     readonly alternationWidth: number;
-    /** Interpolated expression texts, in source order; [] when static. */
+    /** Interpolated expression texts, in source order; [] when static. A
+     * non-template argument contributes one fragment, its whole text. */
     readonly fragments: readonly string[];
     /** How the site is consumed at its call site. */
     readonly usage: "test" | "extract" | "replace" | "other";
@@ -136,11 +137,14 @@ export function analyseRegexSites({ path, text }: CensusInput): RegexSite[] {
             argument !== undefined && ts.isTaggedTemplateExpression(argument)
                 ? argument.template
                 : argument;
-        return template !== undefined && ts.isTemplateExpression(template)
-            ? template.templateSpans.map((span) =>
-                  span.expression.getText(sourceFile),
-              )
-            : [];
+        if (template !== undefined && ts.isTemplateExpression(template)) {
+            return template.templateSpans.map((span) =>
+                span.expression.getText(sourceFile),
+            );
+        }
+        // A concatenation or a whole-pattern variable has no spans: the
+        // argument is the one expression to judge, never an empty list.
+        return argument === undefined ? [] : [argument.getText(sourceFile)];
     }
 
     /** 1-based line of a node's first character. */

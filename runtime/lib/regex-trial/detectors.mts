@@ -9,9 +9,10 @@
 //   analyseDetectors(sites) — every candidate finding, in site order.
 //
 // R1 `unescaped-interpolation`: an interpolated RegExp constructor whose
-// template expression is not passed through the shared escaper. A hand-rolled
-// replace is still a finding: the point is one tested escaper, not any local
-// patch.
+// interpolated expression is not passed through the shared escaper. A template
+// span and a whole non-template argument (a concatenation, a variable) are
+// judged alike; a hand-rolled replace is still a finding: the point is one
+// tested escaper, not any local patch.
 //
 // R2 (regex outside a grammar home) is a measurement, not a finding: the census
 // already reports `named`, and shipping inline counts come from the summary.
@@ -46,9 +47,10 @@ export interface DetectorFinding {
     readonly evidence: string;
 }
 
-/** A shared escaper call; a hand-rolled replace is still a finding. */
+/** A shared escaper call — an export of `regex-escape.mts`; a hand-rolled
+ * replace or boundary is still a finding. */
 const ESCAPE_CALL =
-    /^\s*(?:(?:escape|sanitize)\w*regex\w*|\w*regex(?:escape|sanitize)\w*)\s*\(/iu;
+    /^\s*(?:(?:escape|sanitize)\w*regex\w*|\w*regex(?:escape|sanitize)\w*|identifierPattern)\s*\(/iu;
 
 /** The fewest literal-word branches a group needs to be a list in disguise. */
 const WORD_LIST_MIN = 4;
