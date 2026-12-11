@@ -449,6 +449,58 @@ test("prefers podman over docker", async () => {
     });
 });
 
+test("warns when podman volume pressure approaches the num_locks ceiling", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        const volumes = join(fixture.bin, "volumes.txt");
+        await writeFile(
+            volumes,
+            Array.from({ length: 2001 }, (_, index) => `volume-${index}`).join(
+                "\n",
+            ) + "\n",
+        );
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["verify"],
+            engines: ["podman"],
+            env: { FAKE_VOLUMES_FILE: volumes },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.match(r.stderr, /2001 podman volumes/u);
+        assert.match(r.stderr, /num_locks ceiling is 2048/u);
+        assert.match(r.stderr, /prune/u);
+    });
+});
+
+test("does not warn at the volume pressure boundary", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        const volumes = join(fixture.bin, "volumes.txt");
+        await writeFile(
+            volumes,
+            Array.from({ length: 2000 }, (_, index) => `volume-${index}`).join(
+                "\n",
+            ) + "\n",
+        );
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["verify"],
+            engines: ["podman"],
+            env: { FAKE_VOLUMES_FILE: volumes },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.doesNotMatch(r.stderr, /num_locks ceiling/u);
+    });
+});
+
 test("fails loudly when no engine is available", async () => {
     // Arrange
     await withFixture("abc12345", async (fixture) => {

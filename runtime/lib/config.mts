@@ -65,6 +65,26 @@ export interface CoverageConfig {
      * and the coverage command runs once. Never inferred from command text.
      */
     satisfies?: CoverageSatisfies;
+    /**
+     * The source population the report must contain: repo-relative selectors
+     * over the git inventory. A tracked file matching `source`, not matching
+     * `exclude` and absent from the report fails the step, so a module no test
+     * loads cannot leave the denominator. Omitted = no population check.
+     */
+    source?: string[];
+    /**
+     * Declared exceptions to `source` (generated, vendored, fixtures). Each
+     * entry needs a reason in the change that adds it; the ratchet keeps the
+     * base's entries and ignores a branch's new ones.
+     */
+    exclude?: string[];
+    /**
+     * Repo-relative package root the report's relative `SF:` paths are written
+     * against (for example `frontend` when Vitest runs there). Absent means
+     * the report's relative paths are repo-relative. The base's value governs
+     * while the base declares one.
+     */
+    root?: string;
 }
 
 /** One consumer-declared Node check (lint/typecheck/test/...). */

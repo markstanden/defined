@@ -551,7 +551,7 @@ export function fileSelectionNotice({
 }): DriftNotice {
     return {
         kind: "selection",
-        message: `scan --files: narrowed ${[...SCOPED_STEP_IDS].join(", ")} to ${files.length} file(s); still judging the whole repository: ${WHOLE_REPO_STEP_IDS.join(", ")}`,
+        message: `scan --files: narrowed ${[...SCOPED_STEP_IDS].join(", ")} to ${files.length} file(s); repo-wide checks: ${WHOLE_REPO_STEP_IDS.join(", ")}`,
     };
 }
 

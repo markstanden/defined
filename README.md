@@ -428,6 +428,31 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     summary-only Cobertura report carries no per-file data; its per-file floor
     is unproven and only the aggregate is judged.
 
+    `source` closes the other half of the denominator: every tracked file
+    matching a source selector must appear in the report, or be named in
+    `exclude`. A module no test loads is absent from a v8 report, so without
+    this check it would have no per-file floor at all. `exclude` is for
+    generated, vendored or fixture paths; the ratchet keeps the base's entries
+    and ignores a branch's new ones, so hiding a file needs a reviewed base
+    change. The check is opt-in per repo (absent `source` skips it) and a
+    selector that matches no tracked file fails. An excluded file is also
+    skipped by the per-file floor; the aggregate still counts it. A report
+    written from a package subdirectory (`frontend/src/...` reported as
+    `src/...`) declares `root`; it is a base-level path mapping, not a branch
+    setting.
+
+    ```jsonc
+    "coverage": {
+        "node": {
+            "command": "npm run test:coverage",
+            "minimums": { "line": 90, "branch": 90 },
+            "fileMinimums": { "line": 90, "branch": 90 },
+            "source": ["src/**/*.mts", "lib/**/*.mts"],
+            "exclude": ["src/generated/**"],
+        },
+    }
+    ```
+
     Nothing is installed unless it is named in the top-level `seed` allowlist.
     A named artefact is **gate-owned**: `comply` keeps it at the gate's copy and
     `verify` gates its drift. An un-opted file on disk is never read, written or

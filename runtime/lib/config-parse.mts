@@ -148,12 +148,63 @@ function validateSatisfies(
 
 function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
     const entry = expectObject(`coverage.${key}`, raw);
+    rejectUnknownKeys(
+        entry,
+        new Set([
+            "command",
+            "minimums",
+            "fileMinimums",
+            "satisfies",
+            "source",
+            "exclude",
+            "root",
+        ]),
+        `coverage.${key}`,
+    );
     return {
         command: expectNonEmptyString(`coverage.${key}.command`, entry.command),
         minimums: validateMinimums(key, entry.minimums),
         fileMinimums: validateMinimums(key, entry.fileMinimums, "fileMinimums"),
         satisfies: validateSatisfies(key, entry.satisfies),
+        ...(entry.source === undefined
+            ? {}
+            : {
+                  source: validateSelectorList(
+                      `coverage.${key}.source`,
+                      entry.source,
+                  ),
+              }),
+        ...(entry.exclude === undefined
+            ? {}
+            : {
+                  exclude: validateSelectorList(
+                      `coverage.${key}.exclude`,
+                      entry.exclude,
+                  ),
+              }),
+        ...(entry.root === undefined
+            ? {}
+            : {
+                  root: validateCoverageRoot(
+                      `coverage.${key}.root`,
+                      entry.root,
+                  ),
+              }),
     };
+}
+
+/** A coverage root: a repo-relative directory, `.` meaning the repo root. */
+function validateCoverageRoot(where: string, raw: unknown): string {
+    const normalised = withoutDotSlash(expectNonEmptyString(where, raw));
+    if (normalised === ".") {
+        return "";
+    }
+    if (!isRepoRelativePath(normalised)) {
+        throw new Error(
+            `.defined.json: "${where}" must be a repo-relative directory`,
+        );
+    }
+    return normalised;
 }
 
 function validateCoverage(raw: unknown): DefinedConfig["coverage"] {

@@ -1,0 +1,526 @@
+// Tests for runtime/lib/mutation-commands.mts: the audit's command wiring and
+// its Stryker config. Injected effects; no git, coverage or Stryker run.
+// Run: node --test runtime/lib/mutation-commands.test.mts
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+    type ChangedIo,
+    type CoverageIo,
+    type MutationScope,
+    type ReportIo,
+    auditConfig,
+    changedRunConfig,
+    runChanged,
+    runCompare,
+    runCoverage,
+    runSummary,
+    selectTestFiles,
+} from "./mutation-commands.mts";
+
+const HEADER = "file,line,column,status,mutator,replacement";
+const REPORT = JSON.stringify({
+    files: {
+        "lib/a.mts": {
+            mutants: [
+                {
+                    mutatorName: "ConditionalExpression",
+                    replacement: "false",
+                    status: "Survived",
+                    location: { start: { line: 10, column: 5 } },
+                },
+            ],
+        },
+    },
+});
+
+/** An io that records every effect, with a config declaring one command. */
+function coverageHarness(
+    config: string = JSON.stringify({
+        coverage: { node: { command: "npm run coverage" } },
+    }),
+): { io: CoverageIo; calls: string[] } {
+    const calls: string[] = [];
+    return {
+        calls,
+        io: {
+            root: "/repo",
+            readFile: (path) => {
+                calls.push(`read ${path}`);
+                return config;
+            },
+            mkdir: (path) => calls.push(`mkdir ${path}`),
+            copyFile: (from, to) => calls.push(`copy ${from} ${to}`),
+            runCommand: (command, cwd) => calls.push(`run ${command} ${cwd}`),
+            error: (line) => calls.push(`error ${line}`),
+        },
+    };
+}
+
+/** An io that serves one report, one lcov record and an optional run log. */
+function reportHarness({
+    argv = ["report.json", "lcov.info", "summary"] as string[],
+    log = null as string | null,
+} = {}): { io: ReportIo; writes: Map<string, string>; logs: string[] } {
+    const writes = new Map<string, string>();
+    const logs: string[] = [];
+    return {
+        writes,
+        logs,
+        io: {
+            argv,
+            readFile: (path) => {
+                if (path === "report.json") {
+                    return REPORT;
+                }
+                if (path === "lcov.info") {
+                    return "SF:lib/a.mts\nDA:10,1\nend_of_record\n";
+                }
+                return log ?? "";
+            },
+            exists: (path) => path === "run.log" && log !== null,
+            mkdir: () => undefined,
+            writeFile: (path, content) => writes.set(path, content),
+            log: (line) => logs.push(line),
+            error: (line) => logs.push(`error ${line}`),
+        },
+    };
+}
+
+test("runCoverage runs the declared command and copies its report into the artefacts", () => {
+    // Arrange
+    const { io, calls } = coverageHarness();
+
+    // Act
+    const status = runCoverage(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(calls, [
+        "read /repo/.defined.json",
+        "run npm run coverage /repo",
+        "mkdir /repo/.mutation-testing",
+        "copy /repo/coverage/lcov.info /repo/.mutation-testing/lcov.info",
+    ]);
+});
+
+test("runCoverage reports a config with no coverage command and runs nothing", () => {
+    // Arrange
+    const { io, calls } = coverageHarness(
+        JSON.stringify({ coverage: { node: {} } }),
+    );
+
+    // Act
+    const status = runCoverage(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.deepEqual(calls, [
+        "read /repo/.defined.json",
+        "error no coverage.node.command in .defined.json",
+    ]);
+});
+
+test("runSummary writes the module summary and the survivor ledger", () => {
+    // Arrange
+    const { io, writes, logs } = reportHarness();
+
+    // Act
+    const status = runSummary(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.match(writes.get("summary/module-summary.md") ?? "", /lib\/a\.mts/);
+    assert.match(
+        writes.get("summary/survivors.csv") ?? "",
+        /^file,line,column,status,mutator,replacement\nlib\/a\.mts,10,5,Survived,ConditionalExpression,"false"\n$/,
+    );
+    assert.match(logs.join("\n"), /total=1 killed=0 survived=1/);
+});
+
+test("runSummary reads the dry-run net time when the run log exists", () => {
+    // Arrange
+    const { io, logs } = reportHarness({
+        argv: ["report.json", "lcov.info", "summary", "run.log"],
+        log: "Ran 1 test in 1 second (net 10945 ms, overhead 1 ms).\n",
+    });
+
+    // Act
+    const status = runSummary(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.ok(logs.includes("dryRunNetMs=10945"));
+});
+
+test("runSummary prints the usage and writes nothing when an argument is missing", () => {
+    // Arrange
+    const { io, writes, logs } = reportHarness({ argv: ["report.json"] });
+
+    // Act
+    const status = runSummary(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.equal(writes.size, 0);
+    assert.match(logs.join("\n"), /^error usage: node mutation-summary\.mts/);
+});
+
+test("runCompare prints the comparison and writes no report without an out-dir", () => {
+    // Arrange
+    const { io, writes, logs } = compareHarness();
+
+    // Act
+    const status = runCompare(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.equal(writes.size, 0);
+    assert.match(logs.join("\n"), /added=1 removed=1 unchanged=0/);
+});
+
+test("runCompare writes the markdown report when an out-dir is given", () => {
+    // Arrange
+    const { io, writes } = compareHarness({
+        argv: ["before.csv", "after.csv", "out"],
+    });
+
+    // Act
+    const status = runCompare(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.match(writes.get("out/compare.md") ?? "", /lib\/b\.mts/);
+});
+
+test("runCompare prints the usage when an argument is missing", () => {
+    // Arrange
+    const { io, logs } = compareHarness({ argv: ["before.csv"] });
+
+    // Act
+    const status = runCompare(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.match(logs.join("\n"), /^error usage: node mutation-compare\.mts/);
+});
+
+/** Two ledgers whose survivor sets differ; an io that records writes. */
+function compareHarness({
+    argv = ["before.csv", "after.csv"] as string[],
+} = {}): { io: ReportIo; writes: Map<string, string>; logs: string[] } {
+    const writes = new Map<string, string>();
+    const logs: string[] = [];
+    return {
+        writes,
+        logs,
+        io: {
+            argv,
+            readFile: (path) =>
+                path === "before.csv"
+                    ? `${HEADER}\nlib/a.mts,10,5,Survived,ConditionalExpression,"false"\n`
+                    : `${HEADER}\nlib/b.mts,20,1,Survived,BlockStatement,"{}"\n`,
+            exists: () => false,
+            mkdir: () => undefined,
+            writeFile: (path, content) => writes.set(path, content),
+            log: (line) => logs.push(line),
+            error: (line) => logs.push(`error ${line}`),
+        },
+    };
+}
+
+const SCOPE: MutationScope = {
+    mutate: ["runtime/**/*.mts"],
+    excludedTests: { "runtime/fixture.test.mts": "container fixture" },
+};
+
+const SHA = "abc1234";
+const CHANGED_REPORT = JSON.stringify({
+    files: {
+        "runtime/lib/a.mts": {
+            mutants: [
+                {
+                    mutatorName: "ConditionalExpression",
+                    replacement: "false",
+                    status: "Survived",
+                    location: { start: { line: 10, column: 5 } },
+                },
+            ],
+        },
+    },
+});
+
+interface ChangedOptions {
+    /** Arguments after the script name. */
+    argv?: string[];
+    /** The diff's changed-file output. */
+    changed?: string;
+    /** The base ledger, or null for a base that carries none. */
+    baseline?: string | null;
+    /** False for a checkout with no lcov copy. */
+    lcov?: boolean;
+    /** Stryker's exit status. */
+    status?: number;
+    /** The changed run's JSON report. */
+    report?: string;
+    /** True when the base ref does not resolve. */
+    revThrows?: boolean;
+}
+
+/** An io that records git calls, writes and console lines. */
+function changedHarness(options: ChangedOptions = {}): {
+    io: ChangedIo;
+    gitCalls: string[][];
+    writes: Map<string, string>;
+    logs: string[];
+} {
+    const gitCalls: string[][] = [];
+    const writes = new Map<string, string>();
+    const logs: string[] = [];
+    return {
+        gitCalls,
+        writes,
+        logs,
+        io: {
+            root: "/repo",
+            scope: SCOPE,
+            argv: options.argv ?? ["origin/main"],
+            concurrency: 3,
+            git: (args) => {
+                gitCalls.push([...args]);
+                if (args[0] === "rev-parse") {
+                    if (options.revThrows === true) {
+                        throw new Error("bad revision");
+                    }
+                    return `${SHA}\n`;
+                }
+                if (args[0] === "diff") {
+                    return options.changed ?? "runtime/lib/a.mts\n";
+                }
+                if (args[0] === "show") {
+                    if (options.baseline === null) {
+                        throw new Error("missing baseline");
+                    }
+                    return options.baseline ?? `${HEADER}\n`;
+                }
+                return "runtime/lib/a.test.mts\nruntime/fixture.test.mts\n";
+            },
+            readFile: (path) =>
+                path.endsWith("changed.json")
+                    ? (options.report ?? CHANGED_REPORT)
+                    : "SF:runtime/lib/a.mts\nDA:10,1\nend_of_record\n",
+            writeFile: (path, content) => writes.set(path, content),
+            exists: () => options.lcov ?? true,
+            runStryker: () => options.status ?? 0,
+            log: (line) => logs.push(line),
+            error: (line) => logs.push(`error ${line}`),
+        },
+    };
+}
+
+test("runChanged prints the usage when the base ref is missing", () => {
+    // Arrange
+    const { io, gitCalls, logs } = changedHarness({ argv: [] });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.deepEqual(gitCalls, []);
+    assert.match(
+        logs.join("\n"),
+        /^error usage: node tools\/mutation\/changed\.mts/,
+    );
+});
+
+test("runChanged rejects a base ref that could read as a git option", () => {
+    // Arrange
+    const { io, gitCalls, logs } = changedHarness({
+        argv: ["--output=/tmp/pwned"],
+    });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.deepEqual(gitCalls, []);
+    assert.match(logs.join("\n"), /^error invalid base ref: --output=/);
+});
+
+test("runChanged reports a base ref git cannot resolve", () => {
+    // Arrange
+    const { io, logs } = changedHarness({ revThrows: true });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.match(logs.join("\n"), /^error unknown base ref: origin\/main/);
+});
+
+test("runChanged diffs against the resolved commit, not the caller's text", () => {
+    // Arrange
+    const { io, gitCalls, logs } = changedHarness({ changed: "" });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(gitCalls[0], [
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        "origin/main^{commit}",
+    ]);
+    assert.deepEqual(gitCalls[1], [
+        "diff",
+        "--name-only",
+        "--diff-filter=ACMR",
+        `${SHA}...HEAD`,
+    ]);
+    assert.deepEqual(logs, ["changedModules=0"]);
+});
+
+test("runChanged fails when the base revision carries no survivor ledger", () => {
+    // Arrange
+    const { io, logs } = changedHarness({ baseline: null });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.match(logs.join("\n"), /no baseline at abc1234:tools\/mutation/);
+});
+
+test("runChanged fails when the fresh lcov copy is absent", () => {
+    // Arrange
+    const { io, logs } = changedHarness({ lcov: false });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.match(logs.join("\n"), /missing \.mutation-testing\/lcov\.info/);
+});
+
+test("runChanged returns Stryker's failure status", () => {
+    // Arrange
+    const { io, logs } = changedHarness({ status: 3 });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 3);
+    assert.match(logs.join("\n"), /mutation run failed with status 3/);
+});
+
+test("runChanged writes the changed config with the modules and the unexcluded tests", () => {
+    // Arrange
+    const { io, writes } = changedHarness();
+
+    // Act
+    runChanged(io);
+
+    // Assert — the config is written before Stryker runs, report or not.
+    const config = JSON.parse(
+        writes.get("/repo/.mutation-testing/changed.config.json") ?? "{}",
+    ) as {
+        mutate: string[];
+        tap: { testFiles: string[] };
+        concurrency: number;
+    };
+    assert.deepEqual(config.mutate, ["runtime/lib/a.mts"]);
+    assert.deepEqual(config.tap.testFiles, ["runtime/lib/a.test.mts"]);
+    assert.equal(config.concurrency, 3);
+});
+
+test("runChanged fails on a survivor the base did not carry", () => {
+    // Arrange
+    const { io, logs } = changedHarness();
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 1);
+    assert.deepEqual(logs, [
+        "new survivor: runtime/lib/a.mts:10 ConditionalExpression -> false",
+        "changedModules=1 newSurvivors=1",
+    ]);
+});
+
+test("runChanged passes when the base already carries the survivor", () => {
+    // Arrange — the base row's line differs, and identity ignores line.
+    const { io, logs } = changedHarness({
+        baseline: `${HEADER}\nruntime/lib/a.mts,99,1,Survived,ConditionalExpression,"false"\n`,
+    });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(logs, ["changedModules=1 newSurvivors=0"]);
+});
+
+test("selectTestFiles drops a named exclusion and sorts by codepoint", () => {
+    // Arrange — b before a, and one excluded file between them.
+    const listFiles = (): string =>
+        "b.test.mts\nfixture.test.mts\na.test.mts\n";
+
+    // Act
+    const testFiles = selectTestFiles({
+        listFiles,
+        excluded: new Set(["fixture.test.mts"]),
+    });
+
+    // Assert
+    assert.deepEqual(testFiles, ["a.test.mts", "b.test.mts"]);
+});
+
+test("auditConfig carries the audit's comparability pins", () => {
+    // Act
+    const options = auditConfig({
+        scope: { mutate: ["lib/**/*.mts"], excludedTests: {} },
+        testFiles: ["a.test.mts"],
+        concurrency: 3,
+    });
+
+    // Assert — changing any pin makes two audits incomparable.
+    assert.equal(options["testRunner"], "tap");
+    assert.deepEqual(options["tap"], { testFiles: ["a.test.mts"] });
+    assert.deepEqual(options["mutate"], ["lib/**/*.mts"]);
+    assert.equal(options["concurrency"], 3);
+    assert.equal(options["timeoutMS"], 5000);
+    assert.equal(options["timeoutFactor"], 0.1);
+    assert.deepEqual(options["thresholds"], {
+        high: 100,
+        low: 0,
+        break: null,
+    });
+    assert.equal(options["tempDirName"], ".mutation-testing/sandbox");
+});
+
+test("changedRunConfig differs only in the run-specific artefacts", () => {
+    // Act
+    const options = changedRunConfig({
+        testFiles: ["a.test.mts"],
+        modules: ["lib/a.mts"],
+        concurrency: 2,
+    });
+
+    // Assert — the comparability pins match the whole-repo audit.
+    assert.deepEqual(options["mutate"], ["lib/a.mts"]);
+    assert.deepEqual(options["reporters"], ["json"]);
+    assert.equal(options["timeoutMS"], 5000);
+    assert.equal(options["timeoutFactor"], 0.1);
+    assert.equal(options["tempDirName"], ".mutation-testing/changed-sandbox");
+});

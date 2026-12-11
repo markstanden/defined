@@ -1,0 +1,168 @@
+# Mutation audit harness
+
+StrykerJS lives here so the mutation audit never enters a product or gate
+dependency graph. It is audit-only: `.defined.json` and the gate carry no
+mutation entry, and nothing here runs in the normal test suite or CI.
+
+## Install
+
+```bash
+npm ci --prefix tools/mutation
+```
+
+`tools/mutation/package.json` is private, has its own lockfile and pins
+`@stryker-mutator/core`, `@stryker-mutator/tap-runner` and `typescript`
+exactly. The local `typescript` exists only for Stryker's TS-config
+preprocessor; the repo's typecheck uses the root compiler. Do not dedupe this
+pin.
+
+## Run
+
+From the repo root (the npm scripts `cd` there for you):
+
+```bash
+# Fresh coverage first: the summary's covered-survivor column is only today's
+# if lcov is today's.
+npm --prefix tools/mutation run mutation:coverage
+
+npm --prefix tools/mutation run mutation:dry    # prove the sandbox and test set
+# Tee the full run: the summary reads the dry-run net time from this log.
+npm --prefix tools/mutation run mutation 2>&1 | tee .mutation-testing/run.log
+npm --prefix tools/mutation run mutation:summary
+
+# After a later audit, diff the two survivor ledgers:
+npm --prefix tools/mutation run mutation:compare -- \
+  .mutation-testing/previous/survivors.csv .mutation-testing/summary/survivors.csv
+```
+
+The scripts use `cd ../..` because Stryker resolves relative globs from
+`process.cwd()`; running the config from `tools/mutation/` would match nothing.
+
+## Layout
+
+The files here are effect adapters: each resolves paths, binds `fs`,
+`child_process` or Stryker and calls one command in
+`runtime/lib/mutation-commands.mts`. The command logic — argument handling,
+scope selection, config building, the changed-survivor verdict — lives in that
+module, is pure given injected effects, and is tested beside it, so the audit's
+commands are covered by the gate's suite without a git checkout, a coverage run
+or a Stryker run. Report parsing and changed-module selection stay in
+`runtime/lib/mutation-report.mts` and `runtime/lib/mutation-changed.mts`.
+
+The adapters run `git` and `sh` by fixed absolute path (`/usr/bin/git`,
+`/bin/sh`), not through `PATH`, so a tampered `PATH` cannot redirect the audit.
+A host whose git lives elsewhere edits the adapter, deliberately.
+
+## Scope
+
+`stryker.config.mts` mutates:
+
+- `lib/**/*.mts` and `runtime/**/*.mts`
+- `standards/*.mjs`
+
+Excluded from mutation:
+
+| Pattern                                            | Why                                      | Cost                  |
+| -------------------------------------------------- | ---------------------------------------- | --------------------- |
+| `**/*.test.mts`, `**/*.test.ts`                    | tests                                    | none                  |
+| `**/fixture.mts`, `**/*.d.mts`                     | fixtures and declarations                | none expected         |
+| `**/test-helpers.mts`, `**/fixture-files.mts`      | test support, not shipping logic         | none expected         |
+| `runtime/config/**`, `standards/eslint.config.mjs` | gate config, not shipping logic          | none expected         |
+| `runtime/lib/property-seed.mts`                    | the docs-snippet guard reads it verbatim | one helper unmeasured |
+
+`tap.testFiles` is computed from
+`git ls-files -co --exclude-standard "*.test.mts" "*.test.ts"` minus a named
+exclusion map. `-co` includes untracked-but-not-ignored tests, so a new test is
+measured before its first commit; a tracked-only query silently measured the
+new module at 0% (the run-7 finding). The tap runner expands `testFiles` with the
+`glob` package, which ignores `!` negation, so a glob cannot express these
+exclusions. Each exclusion is a measured cost:
+
+| Test file                                     | Why excluded                                                           | Cost                                            |
+| --------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------- |
+| `runtime/fixture.test.mts`                    | 59 s container integration; imports `lib/proc.mts`                     | `proc.mts` integration kills missed             |
+| `runtime/lib/regex-trial/self-audit.test.mts` | asserts the source population verbatim; instrumented source changes it | the regex-trial detectors lose one test's kills |
+| `runtime/comply-sh.test.mts`                  | shell/container integration; not in-process                            | shell wrapper kills missed                      |
+| `runtime/containerfile.test.mts`              | container build; not in-process                                        | containerfile kills missed                      |
+| `runtime/purity-fixture.test.mts`             | container fixture; not in-process                                      | purity fixture kills missed                     |
+
+The container integration tests create named podman volumes; a long audit can
+reach the engine's `num_locks` ceiling (2,048) and fail tests with empty output.
+Run `cli/defined prune` before a full audit and keep these tests out of the
+mutation set. They are covered by the normal suite; the audit records the cost.
+
+A new test is in scope by default; add an exclusion only with a measured reason.
+
+## Interpreting the run
+
+- Report `killed` and `timeout` separately. Stryker counts timeouts as killed; a
+  rising score can hide falling raw kills when loop mutants time out. The
+  summary prints **strict kills** (`killed / total`, timeouts excluded) beside
+  the headline score, and records the dry-run **net time** when the run log is
+  passed. Compare strict kills and net time, not the two-decimal percentage.
+- `timeoutMS` and `timeoutFactor` are pinned in `stryker.config.mts`: every
+  mutant timeout is `timeoutFactor * netTime + timeoutMS + overhead`, so a
+  change to either makes two runs incomparable. Pin them per campaign.
+- The audit is read-only: mutants live in `.mutation-testing/sandbox/`, never in
+  the checkout.
+
+## Changed-module PR job
+
+The audit's proof is periodic; the PR job closes the gap between audits. It is
+separate from `defined verify` because the verify scratch has no `.git`, so a
+changed-file list cannot be computed there.
+
+`changed.mts` takes the base ref, computes `git diff <base>...HEAD`, mutates only
+the changed modules, and compares the survivors with
+`tools/mutation/baseline-survivors.csv` **read from the base revision**. A
+survivor the base already carried is grandfathered; a moved survivor is
+unchanged; a new survivor fails the job and is printed as
+`file:line mutator -> replacement`. No percentage is involved.
+
+```bash
+# Fresh coverage and a baseline ledger first (on the default branch).
+npm --prefix tools/mutation run mutation:coverage
+npm --prefix tools/mutation run mutation
+npm --prefix tools/mutation run mutation:summary
+cp .mutation-testing/summary/survivors.csv tools/mutation/baseline-survivors.csv
+
+# On a pull request:
+node tools/mutation/changed.mts origin/main
+```
+
+The job needs the base revision's ledger, so a repo adopts it in two steps:
+run the full audit on the default branch and commit the ledger, then add the
+workflow. `changed-workflow.example.yml` is the template; it is not seeded or
+managed by `comply` because the harness and the baseline are repo-owned.
+
+A new survivor is killed by a named test or carries a one-line argument in the
+ledger. Do not exclude the module, and do not add a global threshold.
+
+## Compare
+
+`mutation-compare.mts` diffs two survivor ledgers by **file + mutator +
+replacement** — never by line, because a refactor that moves a surviving mutant
+has fixed nothing. A survivor that moved is unchanged; a changed replacement is
+one removal plus one addition. Compare runs only when the config pins, the test
+set and the coverage input are the same.
+
+Artefacts (all gitignored) under `.mutation-testing/`:
+
+- `report.json` — Stryker JSON
+- `lcov.info` — coverage copy
+- `summary/module-summary.md`, `summary/survivors.csv`
+- `incremental.json`, `sandbox/`, and `run.log` if you tee the output
+
+## Capacity
+
+Check inodes, not just space, before a long run:
+
+```bash
+df -h . && df -i .
+```
+
+Point `TMPDIR` at a disk-backed path when `/tmp` is a small tmpfs:
+
+```bash
+TMPDIR=/var/tmp/mutation-audit npm --prefix tools/mutation run mutation
+```

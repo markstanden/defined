@@ -176,6 +176,16 @@ function purityOwner(ctx: OwnerContext): Owner {
           };
 }
 
+/** Coverage rule ownership: the consumer config governs when it declares one. */
+function coverageOwner(ctx: OwnerContext): Owner {
+    return ctx.config.coverage !== undefined
+        ? { side: "consumer", detail: ".defined.json coverage" }
+        : {
+              side: "n/a",
+              detail: "skips unless .defined.json declares coverage",
+          };
+}
+
 const STEP_ENTRIES: Record<string, TopicEntry> = {
     naming: {
         kind: "step",
@@ -417,6 +427,9 @@ const JSDOC_RE = /^jsdoc\/.+$/u;
 const PURITY_RULE_RE =
     /^defined\/(?:pure-module|cqs-command|cqs-query|cqs-targets|effect-adapter|adapter-surface|import-boundary)$/u;
 
+/** A coverage diagnostic or migration rule id (`coverage/line`, `coverage.fileMinimums.line`). */
+const COVERAGE_RULE_RE = /^coverage(?:[/.]|$)/u;
+
 const RULE_ENTRIES: Record<string, TopicEntry> = {
     shellcheck: {
         kind: "rule",
@@ -466,6 +479,11 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
         docRel: "node-purity.md",
         owner: purityOwner,
     },
+    coverage: {
+        kind: "rule",
+        docRel: "coverage.md",
+        owner: coverageOwner,
+    },
     "test-review": {
         kind: "rule",
         docRel: "testing/test-review.md",
@@ -490,6 +508,23 @@ function toolRuleEntry(topic: string): TopicEntry | undefined {
 }
 
 /** The rule entry a topic's spelling selects, or undefined. */
+/** The prefix families: regexp, jsdoc, purity and coverage rule ids. */
+function familyRuleEntry(topic: string): TopicEntry | undefined {
+    if (REGEXP_RE.test(topic)) {
+        return RULE_ENTRIES.regexp;
+    }
+    if (JSDOC_RE.test(topic)) {
+        return RULE_ENTRIES.jsdoc;
+    }
+    if (PURITY_RULE_RE.test(topic)) {
+        return RULE_ENTRIES.purity;
+    }
+    if (COVERAGE_RULE_RE.test(topic)) {
+        return RULE_ENTRIES.coverage;
+    }
+    return undefined;
+}
+
 function matchedRuleEntry(topic: string): TopicEntry | undefined {
     const tool = toolRuleEntry(topic);
     if (tool !== undefined) {
@@ -504,14 +539,9 @@ function matchedRuleEntry(topic: string): TopicEntry | undefined {
     if (HOUSE_ESLINT_RULES.has(topic)) {
         return RULE_ENTRIES[topic];
     }
-    if (REGEXP_RE.test(topic)) {
-        return RULE_ENTRIES.regexp;
-    }
-    if (JSDOC_RE.test(topic)) {
-        return RULE_ENTRIES.jsdoc;
-    }
-    if (PURITY_RULE_RE.test(topic)) {
-        return RULE_ENTRIES.purity;
+    const family = familyRuleEntry(topic);
+    if (family !== undefined) {
+        return family;
     }
     if (TEST_REVIEW_RULES.has(topic)) {
         return RULE_ENTRIES["test-review"];
@@ -546,7 +576,7 @@ function unknownTopic(raw: string): Error {
             "@typescript-eslint/naming-convention, defined/pure-module, " +
             "defined/cqs-command, defined/cqs-query, defined/cqs-targets, " +
             "defined/effect-adapter, defined/adapter-surface, " +
-            "defined/import-boundary, " +
+            "defined/import-boundary, coverage/<rule>, " +
             "and the test-review rule ids (standards/testing/test-review.md)",
     );
 }

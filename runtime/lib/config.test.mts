@@ -1853,3 +1853,101 @@ test("loadWorkingConfig leaves the working config unmerged under a base", async 
     // Assert
     assert.equal(config?.coverage?.node?.minimums?.line, 70);
 });
+
+test("loadConfig parses a coverage source population and exclusions", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm run test:coverage",
+                source: ["src/**/*.mts"],
+                exclude: ["src/generated/**"],
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.coverage?.node?.source, ["src/**/*.mts"]);
+    assert.deepEqual(config.coverage?.node?.exclude, ["src/generated/**"]);
+});
+
+test("loadConfig rejects an unknown coverage key", async () => {
+    // Arrange — a misspelled floor would otherwise silently stop gating.
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm run test:coverage",
+                fileMinumums: { line: 90 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        loadConfig({ repoRoot: dir }),
+        /unknown coverage\.node key "fileMinumums"/u,
+    );
+});
+
+test("loadConfig parses a coverage report root", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: { command: "npm run test:coverage", root: "frontend" },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config.coverage?.node?.root, "frontend");
+});
+
+test("loadConfig treats a coverage root of dot as the repo root", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: { command: "npm run test:coverage", root: "." },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config.coverage?.node?.root, "");
+});
+
+test("loadConfig rejects a coverage root that escapes the repo", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: { command: "npm run test:coverage", root: "../elsewhere" },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        loadConfig({ repoRoot: dir }),
+        /must be a repo-relative directory/u,
+    );
+});

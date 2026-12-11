@@ -1,0 +1,48 @@
+name: "Defined Mutation"
+
+# Changed-module mutation job — a template, not a managed workflow.
+#
+# Copy into `.github/workflows/` in a repo that has adopted the audit harness
+# (`tools/mutation/`) and committed a baseline ledger. It is deliberately not
+# seeded by `comply`: the harness and the baseline are repo-owned, and the job
+# needs full git history for the base revision.
+#
+# The job fails only on a survivor the base revision did not already carry. It
+# never gates a percentage, and it is separate from `defined verify` because
+# the verify scratch has no `.git` to compute a changed-file list.
+
+on:
+    pull_request:
+
+concurrency:
+    group: defined-mutation-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    mutation:
+        runs-on: ubuntu-26.04
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  # The job reads the base revision's baseline ledger and
+                  # computes `git diff base...HEAD`.
+                  fetch-depth: 0
+
+            - name: Set up Node
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: 26
+
+            - name: Install
+              run: |
+                  npm ci
+                  npm ci --prefix tools/mutation
+
+            - name: Fresh coverage
+              run: node tools/mutation/coverage.mts
+
+            - name: Changed-module survivors
+              run: node tools/mutation/changed.mts "origin/${{ github.base_ref }}"

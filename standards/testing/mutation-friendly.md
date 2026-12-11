@@ -129,6 +129,28 @@ has no safe budget yet, and no data-vs-behaviour classifier is shipped.
 - **Discovery parity.** Keep the suite command's globs in step with the test
   files; an orphan test is silently unrun.
 
+## Message contracts
+
+User-facing text is the largest measured survivor family: 35–36% of survivors in
+the two CLI/message-heavy repos were `StringLiteral` mutants. The recipe is a
+table plus a grouped contract test, not a gate rule.
+
+- **One table per module.** Export the stable messages as data
+  (`MESSAGES = { refused: "…", empty: "…" }`), not as literals buried in
+  branches. The table is the contract; the branch chooses a key.
+- **One exact assertion per stable line.** A grouped test walks the table and
+  asserts the exact text, with a separate row for each alternative the message
+  has (empty, plural, refusal, success). `toContain("error")` kills no string
+  mutant.
+- **Only contracts.** A label with no consumer, an internal path fragment or a
+  debug string is not a contract; leave it out. A table of every string in the
+  module is a change detector, not a test.
+- **Plural and empty branches are rows.** The branch that chooses a different
+  message is the decision the test must pin, not just the default.
+- **Audit, don't gate.** A scanner can list exported messages with no exact
+  assertion; it is a work list. Do not add a rule that guesses which string is
+  user-facing.
+
 ## Definition of done
 
 A change is mutation-friendly when:

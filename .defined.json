@@ -9,7 +9,7 @@
     ],
     "coverage": {
         "node": {
-            "command": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-exclude='**/*.test.mts' --test-coverage-exclude='**/test-helpers.mts' --test-coverage-exclude='**/fixture.mts' --test-coverage-exclude='runtime/config/**' --test-coverage-exclude='standards/eslint.config.mjs' --test-coverage-exclude='standards/*.d.mts' --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'cli/*.test.mts' 'lib/*.test.mts' 'runtime/**/*.test.mts'",
+            "command": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-exclude='**/*.test.mts' --test-coverage-exclude='**/test-helpers.mts' --test-coverage-exclude='**/fixture.mts' --test-coverage-exclude='runtime/config/**' --test-coverage-exclude='standards/eslint.config.mjs' --test-coverage-exclude='standards/*.d.mts' --test-coverage-exclude='tools/**' --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'cli/*.test.mts' 'lib/*.test.mts' 'runtime/**/*.test.mts'",
             "minimums": {
                 "line": 90,
                 "branch": 90
@@ -18,6 +18,15 @@
                 "line": 90,
                 "branch": 90
             },
+            "source": ["lib/**/*.mts", "runtime/**/*.mts", "standards/*.mjs"],
+            "exclude": [
+                "**/*.test.mts",
+                "**/test-helpers.mts",
+                "**/fixture.mts",
+                "runtime/config/**",
+                "standards/eslint.config.mjs",
+                "tools/**"
+            ],
             "satisfies": {
                 "package": "",
                 "check": "tests"

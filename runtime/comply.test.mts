@@ -1722,7 +1722,7 @@ test("runGate_scan discloses the steps a file selection leaves whole", async () 
     assert.equal(result.notices?.[0]?.kind, "selection");
     assert.match(
         result.notices?.[0]?.message ?? "",
-        /still judging the whole repository: dotnet, dotnet-coverage, naming, node-checks, node-coverage, typecheck, workflow$/u,
+        /repo-wide checks: dotnet, dotnet-coverage, naming, node-checks, node-coverage, typecheck, workflow$/u,
     );
 });
 

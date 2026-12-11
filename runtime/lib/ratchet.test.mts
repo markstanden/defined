@@ -1161,3 +1161,109 @@ test("ratchetConfig fills the house floors into a lone base entry", () => {
     assert.deepEqual(effective.coverage?.node?.minimums, { line: 80 });
     assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 80 });
 });
+
+test("source selectors merge upward across the base and branch", () => {
+    // Arrange
+    const base = coverageRepo({ source: ["src/**/*.mts"] });
+    const working = coverageRepo({ source: ["lib/**/*.mts"] });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert — a branch may add a file to the population, never remove one.
+    assert.deepEqual(effective.coverage?.node?.source, [
+        "src/**/*.mts",
+        "lib/**/*.mts",
+    ]);
+});
+
+test("a branch-added source exclusion is ignored", () => {
+    // Arrange
+    const base = coverageRepo({ source: ["src/**/*.mts"] });
+    const working = coverageRepo({
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**"],
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert — hiding a file needs a base-level, reviewed change.
+    assert.equal(effective.coverage?.node?.exclude, undefined);
+});
+
+test("a branch-kept source exclusion survives the merge", () => {
+    // Arrange
+    const base = coverageRepo({
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**", "src/vendor/**"],
+    });
+    const working = coverageRepo({
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**"],
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert — a branch may narrow the exclusions, never widen them.
+    assert.deepEqual(effective.coverage?.node?.exclude, ["src/generated/**"]);
+});
+
+test("a branch that removes every source exclusion is honoured", () => {
+    // Arrange
+    const base = coverageRepo({
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**"],
+    });
+    const working = coverageRepo({ source: ["src/**/*.mts"] });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert — removing an exclusion is stricter and applies immediately.
+    assert.equal(effective.coverage?.node?.exclude, undefined);
+});
+
+test("the base coverage root governs over a branch change", () => {
+    // Arrange — the base already declares the population the root maps.
+    const base = coverageRepo({ source: ["frontend/**"], root: "frontend" });
+    const working = coverageRepo({ source: ["frontend/**"], root: "src" });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert — a path mapping that could hide files is a base-level decision.
+    assert.equal(effective.coverage?.node?.root, "frontend");
+});
+
+test("a branch adopting a source population keeps its exclusions", () => {
+    // Arrange — the base has a coverage entry but no population check yet.
+    const base = coverageRepo({});
+    const working = coverageRepo({
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**"],
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert — adoption applies as written; there is no population to weaken.
+    assert.deepEqual(effective.coverage?.node?.source, ["src/**/*.mts"]);
+    assert.deepEqual(effective.coverage?.node?.exclude, ["src/generated/**"]);
+});
+
+test("a branch adopting a source population keeps its root", () => {
+    // Arrange — the base has a coverage entry but no population check yet.
+    const base = coverageRepo({});
+    const working = coverageRepo({
+        source: ["frontend/**"],
+        root: "frontend",
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.coverage?.node?.root, "frontend");
+});

@@ -1,0 +1,23 @@
+{
+    "mutate": [
+        "lib/**/*.mts",
+        "runtime/**/*.mts",
+        "standards/*.mjs",
+        "!**/*.test.mts",
+        "!**/*.test.ts",
+        "!**/fixture.mts",
+        "!**/test-helpers.mts",
+        "!**/fixture-files.mts",
+        "!**/*.d.mts",
+        "!runtime/config/**",
+        "!standards/eslint.config.mjs",
+        "!runtime/lib/property-seed.mts"
+    ],
+    "excludedTests": {
+        "runtime/fixture.test.mts": "59 s container integration; imports lib/proc.mts, so every proc mutant would pay it",
+        "runtime/lib/regex-trial/self-audit.test.mts": "asserts the source population verbatim; Stryker's instrumented copy changes it",
+        "runtime/comply-sh.test.mts": "shell/container integration; not in-process",
+        "runtime/containerfile.test.mts": "container build; not in-process",
+        "runtime/purity-fixture.test.mts": "container fixture; not in-process"
+    }
+}
