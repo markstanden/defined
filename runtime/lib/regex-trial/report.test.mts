@@ -60,6 +60,21 @@ test("a multi-line constructor with CRLF stays one output line", () => {
     assert.ok(!lines[0]?.includes("\r"));
 });
 
+test("--detectors prints one line per candidate finding", () => {
+    // Arrange
+    const sources = {
+        "sample.mts": "const ok = /^(?:foo|bar|baz|qux)$/u.test(value);\n",
+    };
+
+    // Act
+    const { lines } = run(["--detectors", "sample.mts"], sources);
+
+    // Assert
+    assert.deepEqual(lines, [
+        "word-alternation\tsample.mts:1\tfoo|bar|baz|qux",
+    ]);
+});
+
 test("reads every named path once", () => {
     // Arrange
     const sources = {

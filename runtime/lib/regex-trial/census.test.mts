@@ -295,6 +295,72 @@ for (const { literal, density } of [
     });
 }
 
+test("records a literal's pattern without its delimiters", () => {
+    // Act
+    const site = analyse("const r = /ab+c/gu;\n")[0];
+
+    // Assert
+    assert.equal(site?.pattern, "ab+c");
+});
+
+test("records a constructor's static pattern", () => {
+    // Act
+    const site = analyse('const r = new RegExp("^a$");\n')[0];
+
+    // Assert
+    assert.equal(site?.pattern, "^a$");
+});
+
+test("records the interpolated fragments in source order", () => {
+    // Act
+    const site = analyse(
+        "const r = new RegExp(String.raw`\\b${name}\\b${suffix}`);\n",
+    )[0];
+
+    // Assert
+    assert.deepEqual(site?.fragments, ["name", "suffix"]);
+});
+
+test("records test usage", () => {
+    // Act
+    const site = analyse("const ok = /x/u.test(value);\n")[0];
+
+    // Assert
+    assert.equal(site?.usage, "test");
+});
+
+test("records extraction usage on a receiver", () => {
+    // Act
+    const site = analyse("const m = /(a)(b)/u.exec(value);\n")[0];
+
+    // Assert
+    assert.equal(site?.usage, "extract");
+});
+
+test("records extraction usage as a call argument", () => {
+    // Act
+    const site = analyse("const all = [...value.matchAll(/x/gu)];\n")[0];
+
+    // Assert
+    assert.equal(site?.usage, "extract");
+});
+
+test("records replacement usage", () => {
+    // Act
+    const site = analyse('const out = value.replace(/x/u, "");\n')[0];
+
+    // Assert
+    assert.equal(site?.usage, "replace");
+});
+
+test("records other usage when the site is only bound", () => {
+    // Act
+    const site = analyse("const re = /x/;\n")[0];
+
+    // Assert
+    assert.equal(site?.usage, "other");
+});
+
 test("returns no sites for source without a regex", () => {
     // Arrange
     const text = "const value = 1;\n";

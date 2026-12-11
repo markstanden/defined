@@ -32,6 +32,8 @@ export interface RegexSite {
     readonly line: number;
     /** The literal (`/x/gu`) or the constructor call text. */
     readonly source: string;
+    /** The static pattern text; "" when the pattern is interpolated. */
+    readonly pattern: string;
     /** A regex literal, or a `RegExp(...)` constructor call. */
     readonly form: "literal" | "constructor";
     /** Constructor only: the pattern is not statically known. */
@@ -44,6 +46,10 @@ export interface RegexSite {
     readonly density: number;
     /** Widest alternation at any depth; 1 when there is none. */
     readonly alternationWidth: number;
+    /** Interpolated expression texts, in source order; [] when static. */
+    readonly fragments: readonly string[];
+    /** How the site is consumed at its call site. */
+    readonly usage: "test" | "extract" | "replace" | "other";
 }
 
 /** One source file to census. */
@@ -92,9 +98,12 @@ export function analyseRegexSites({ path, text }: CensusInput): RegexSite[] {
             path,
             line: lineOf(node),
             source: node.text,
+            pattern,
             form: "literal",
             interpolated: false,
             named: isNamed(node),
+            fragments: [],
+            usage: usageOf(node),
             ...facts(pattern),
         };
     }
@@ -109,11 +118,29 @@ export function analyseRegexSites({ path, text }: CensusInput): RegexSite[] {
             path,
             line: lineOf(node),
             source: node.getText(sourceFile),
+            pattern: pattern ?? "",
             form: "constructor",
             interpolated: pattern === null,
             named: isNamed(node),
+            fragments: templateFragments(argument),
+            usage: usageOf(node),
             ...(pattern === null ? EMPTY_FACTS : facts(pattern)),
         };
+    }
+
+    /** The expression texts inside an interpolated pattern argument. */
+    function templateFragments(
+        argument: ts.Expression | undefined,
+    ): readonly string[] {
+        const template =
+            argument !== undefined && ts.isTaggedTemplateExpression(argument)
+                ? argument.template
+                : argument;
+        return template !== undefined && ts.isTemplateExpression(template)
+            ? template.templateSpans.map((span) =>
+                  span.expression.getText(sourceFile),
+              )
+            : [];
     }
 
     /** 1-based line of a node's first character. */
@@ -148,6 +175,36 @@ function scriptKind(path: string): ts.ScriptKind {
         return ts.ScriptKind.TS;
     }
     return ts.ScriptKind.JS;
+}
+
+/** How a regex site is consumed at its call site. */
+function usageOf(node: ts.Node): "test" | "extract" | "replace" | "other" {
+    const parent = node.parent;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+        return callUsage(parent.name.text);
+    }
+    if (
+        ts.isCallExpression(parent) &&
+        parent.arguments[0] === node &&
+        ts.isPropertyAccessExpression(parent.expression)
+    ) {
+        return callUsage(parent.expression.name.text);
+    }
+    return "other";
+}
+
+/** Map a method name to the usage it implies. */
+function callUsage(name: string): "test" | "extract" | "replace" | "other" {
+    if (name === "test") {
+        return "test";
+    }
+    if (name === "exec" || name === "match" || name === "matchAll") {
+        return "extract";
+    }
+    if (name === "replace" || name === "replaceAll") {
+        return "replace";
+    }
+    return "other";
 }
 
 /** Whether a node is `RegExp(...)` or `new RegExp(...)`. */

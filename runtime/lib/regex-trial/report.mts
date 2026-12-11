@@ -13,6 +13,7 @@
 
 import { DEFAULT_REGEX_DENSITY_MAX } from "../../../standards/regex-density.mjs";
 import { analyseRegexSites, type RegexSite } from "./census.mts";
+import { analyseDetectors, type DetectorFinding } from "./detectors.mts";
 
 /** The two effects the runner needs, injected so the module stays pure. */
 export interface ReportDependencies {
@@ -28,15 +29,29 @@ export function main(
     deps: ReportDependencies,
 ): number {
     const summary = args.includes("--summary");
+    const detectors = args.includes("--detectors");
     const paths = args.filter((argument) => !argument.startsWith("--"));
     const rows = paths.flatMap((path) =>
         analyseRegexSites({ path, text: deps.readFile(path) }),
     );
-    const lines = summary ? summaryLines({ paths, rows }) : rows.map(siteLine);
+    const lines = detectors
+        ? analyseDetectors(rows).map(findingLine)
+        : summary
+          ? summaryLines({ paths, rows })
+          : rows.map(siteLine);
     for (const line of lines) {
         deps.write(line);
     }
     return rows.length;
+}
+
+/** The tab-separated record for one candidate finding. */
+export function findingLine(finding: DetectorFinding): string {
+    return [
+        finding.rule,
+        `${finding.path}:${finding.line}`,
+        finding.evidence,
+    ].join("\t");
 }
 
 /** The tab-separated record for one site. */
