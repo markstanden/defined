@@ -78,12 +78,29 @@ IMAGE="localhost/defined:${PINHASH}"
 source "${RUNTIME_DIR}/tool-versions.env"
 
 if ! "${ENGINE}" image inspect "${IMAGE}" >/dev/null 2>&1; then
-    echo "Building ${IMAGE} ..." >&2
-    "${ENGINE}" build \
-        -f "${RUNTIME_DIR}/Containerfile" \
-        --build-arg "NODE_IMAGE_TAG=${NODE_IMAGE_TAG}" \
-        --build-arg "NODE_IMAGE_DIGEST=${NODE_IMAGE_DIGEST}" \
-        -t "${IMAGE}" "${GATE_ROOT}"
+    # The container fixtures run in parallel on a cold host: each misses the
+    # same tag and races the build. Serialise on the tag (one process builds
+    # while the rest wait), then re-inspect so a waiter reuses the new image
+    # instead of starting a second colliding build.
+    BUILD_LOCK="${TMPDIR:-/tmp}/defined-build-${PINHASH}-$(id -u).lock"
+    LOCKED=""
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"${BUILD_LOCK}"
+        flock 9
+        LOCKED=1
+    fi
+    if ! "${ENGINE}" image inspect "${IMAGE}" >/dev/null 2>&1; then
+        echo "Building ${IMAGE} ..." >&2
+        "${ENGINE}" build \
+            -f "${RUNTIME_DIR}/Containerfile" \
+            --build-arg "NODE_IMAGE_TAG=${NODE_IMAGE_TAG}" \
+            --build-arg "NODE_IMAGE_DIGEST=${NODE_IMAGE_DIGEST}" \
+            -t "${IMAGE}" "${GATE_ROOT}"
+    fi
+    if [[ -n "${LOCKED}" ]]; then
+        flock -u 9
+        exec 9>&-
+    fi
 fi
 
 # The image runs as non-root (uid 1000); map the invoking host user onto that
