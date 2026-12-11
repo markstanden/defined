@@ -45,6 +45,17 @@ test("resolvePackageDir rejects several packages without a dir", () => {
     assert.match(resolved.error, /multiple package\.json/u);
 });
 
+test("resolvePackageDir rejects a tree with no tracked manifest", () => {
+    // Act
+    const resolved = resolvePackageDir({
+        files: ["lib/main.mts"],
+        dir: undefined,
+    });
+
+    // Assert
+    assert.deepEqual(resolved, { error: "no tracked package.json found" });
+});
+
 test("resolvePackageDir honours an explicit root dir", () => {
     // Act & Assert
     assert.deepEqual(

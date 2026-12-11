@@ -148,6 +148,14 @@ test("parseCommand_reportsHelp", () => {
     });
 });
 
+test("parseCommand_rejectsArgumentsAfterHelp", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["--help", "extra"] }),
+        /unexpected argument/u,
+    );
+});
+
 test("parseCommand_rejectsAMissingCommand", () => {
     // Act & Assert
     assert.throws(() => parseCommand({ argv: [] }), /missing command/u);
