@@ -199,9 +199,7 @@ function isNamed(node: ts.Node): boolean {
         current = current.parent;
     }
     const parent = current.parent;
-    const bindsInitializer =
-        ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent);
-    return bindsInitializer && parent.initializer === current;
+    return ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent);
 }
 
 /** Whether a node can carry a grammar home up to its declaration. */
