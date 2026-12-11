@@ -1915,3 +1915,39 @@ test("loadConfig parses a coverage report root", async () => {
     // Assert
     assert.equal(config.coverage?.node?.root, "frontend");
 });
+
+test("loadConfig treats a coverage root of dot as the repo root", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: { command: "npm run test:coverage", root: "." },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.equal(config.coverage?.node?.root, "");
+});
+
+test("loadConfig rejects a coverage root that escapes the repo", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: { command: "npm run test:coverage", root: "../elsewhere" },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        loadConfig({ repoRoot: dir }),
+        /must be a repo-relative directory/u,
+    );
+});

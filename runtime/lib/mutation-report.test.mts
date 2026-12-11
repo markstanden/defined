@@ -370,3 +370,37 @@ test("compareReport groups churn by module and keeps moved rows neutral", () => 
     );
     assert.match(report.markdown, /Unchanged survivors: \*\*1\*\*/u);
 });
+
+test("summariseMutation renders the dry-run net time when given", () => {
+    // Arrange
+    const report: MutationReport = {
+        files: {
+            "lib/a.mts": { mutants: [mutant("Killed", 1)] },
+        },
+    };
+
+    // Act
+    const summary = summariseMutation({ report, lcov: "", dryRunNetMs: 1234 });
+
+    // Assert
+    assert.match(summary.markdown, /Dry-run net: 1234 ms/u);
+    assert.match(summary.console[1] ?? "", /dryRunNetMs=1234/u);
+});
+
+test("compareReport counts two added survivors in one module", () => {
+    // Arrange
+    const diff = compareSurvivors(
+        [],
+        [
+            survivor({ file: "lib/a.mts", line: 1 }),
+            survivor({ file: "lib/a.mts", line: 2 }),
+        ],
+    );
+
+    // Act
+    const report = compareReport(diff);
+
+    // Assert
+    assert.equal(report.rows[0]?.added, 2);
+    assert.equal(report.totals.added, 2);
+});
