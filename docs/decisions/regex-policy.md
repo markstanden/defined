@@ -8,7 +8,7 @@ Summary: No new regex gate rule: the measured cost is unescaped interpolation, n
 
 _2026-12-11. Outcome of the trial planned in
 `~/.opencode/plan/defined/PLAN_regex-policy-trial.md`; phase records live in
-the personal lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
+the knowledge lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
 `-p1.md`, `-p2-p4.md`)._
 
 ## Decision

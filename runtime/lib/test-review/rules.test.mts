@@ -5347,7 +5347,7 @@ test("a why-note suppresses the missing-canary lead for one law", () => {
         "    public void ExpiryWindow_WhenAnyDateIsGenerated_StaysInsideTheDomain(DateOnly today)",
         "    {",
         "        // Act",
-        "        DateOnly windowStart = LoyaltyExpiryDates.Window(today, 1).Start;",
+        "        DateOnly windowStart = ExpiryDates.Window(today, 1).Start;",
         "",
         "        // Assert",
         "        windowStart.ShouldBeGreaterThanOrEqualTo(new DateOnly(2000, 1, 1));",

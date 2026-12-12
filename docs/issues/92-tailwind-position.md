@@ -25,7 +25,7 @@ Reasoning against the issue's three asks:
   prefers a consumer prettier config (`runtime/lib/prettier-config.mts`), and
   sorting accuracy needs the repo's own Tailwind context (config, version,
   tokens) — a baked default sorts worse than the consumer plugin it would
-  displace. Sorting is already served: rdd-astro's `prettier.config.mjs` +
+  displace. Sorting is already served: an Astro site's `prettier.config.mjs` +
   `prettier-plugin-tailwindcss` run under the gate with deps restored (#40).
 - **`tailwind` ESLint entry?** Not yet. `eslint-plugin-tailwindcss` is dormant;
   the maintained line is `better-tailwindcss`. Its real value is conflict

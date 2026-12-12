@@ -47,7 +47,7 @@ export function createTimings({
 
 /**
  * Time `fn` under `label`, reporting its duration even when it throws. With no
- * timings object the work runs untouched — instrumentation is free when off.
+ * timings object the run is untouched — instrumentation is free when off.
  */
 export async function measure<T>(
     timings: Timings | undefined,

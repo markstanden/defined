@@ -1477,8 +1477,8 @@ test("loadConfig parses dotnet.workspaces in declared order", async () => {
         JSON.stringify({
             dotnet: {
                 workspaces: [
-                    "tests/FunctionAppLoyalty.Tests/FunctionAppLoyalty.Tests.csproj",
-                    "./D365i.sln",
+                    "tests/FunctionApp.Tests/FunctionApp.Tests.csproj",
+                    "./Integration.sln",
                 ],
             },
         }),
@@ -1489,8 +1489,8 @@ test("loadConfig parses dotnet.workspaces in declared order", async () => {
 
     // Assert
     assert.deepEqual(config.dotnet?.workspaces, [
-        "tests/FunctionAppLoyalty.Tests/FunctionAppLoyalty.Tests.csproj",
-        "D365i.sln",
+        "tests/FunctionApp.Tests/FunctionApp.Tests.csproj",
+        "Integration.sln",
     ]);
 });
 
@@ -1555,10 +1555,7 @@ test("loadConfig parses scope.include and normalises a trailing slash", async ()
         dir,
         JSON.stringify({
             scope: {
-                include: [
-                    "./src/FunctionAppLoyalty/**",
-                    "tests/FunctionAppLoyalty.Tests/",
-                ],
+                include: ["./src/FunctionApp/**", "tests/FunctionApp.Tests/"],
             },
         }),
     );
@@ -1568,8 +1565,8 @@ test("loadConfig parses scope.include and normalises a trailing slash", async ()
 
     // Assert
     assert.deepEqual(config.scope?.include, [
-        "src/FunctionAppLoyalty/**",
-        "tests/FunctionAppLoyalty.Tests/**",
+        "src/FunctionApp/**",
+        "tests/FunctionApp.Tests/**",
     ]);
 });
 

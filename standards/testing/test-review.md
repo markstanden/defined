@@ -320,7 +320,7 @@ grammar. A defect has no escape even though the note parses.
   receiver the scan cannot root is unread; a filter on the array `fc.sample`
   returns shares the `fc` root and reports, and the why-note is the escape. C#
   filtering is unread: the fluent `.Where` overlaps LINQ `Where`, so it waits
-  for the d365i measurement.
+  for the .NET integration measurement.
 - `property-one-law` counts `fc.assert` calls in a property declaration's
   masked body. An alias, a bare `fc.assert` outside a property declaration, or
   a law in a module-scope helper is unread; a why-note above the declaration
