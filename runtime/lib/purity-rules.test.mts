@@ -12,6 +12,7 @@ import {
     ambientEffect,
     boundaryTargets,
     builtinEffect,
+    importBoundaryRule,
     isBuiltinSpecifier,
     isTypeOnlyExportAll,
     isTypeOnlyExportNamed,
@@ -315,4 +316,78 @@ test("boundaryTargets rejects a specifier that climbs out of the repository", ()
 
     // Assert
     assert.equal(actual, null);
+});
+
+/**
+ * The smallest ESLint context `importBoundaryRule` accepts: the flattened
+ * policy, the importing file, and a report sink. The rule's boundary branch
+ * reads no scope information, so the scope manager is empty.
+ */
+function boundaryContext({
+    file,
+    denied,
+}: {
+    file: string;
+    denied: string[];
+}): { context: Record<string, unknown>; reports: unknown[] } {
+    const reports: unknown[] = [];
+    return {
+        reports,
+        context: {
+            cwd: "/repo",
+            filename: `/repo/${file}`,
+            options: [{ policy: { boundaries: { [file]: denied } } }],
+            sourceCode: { scopeManager: { scopes: [] } },
+            report: (descriptor: unknown) => reports.push(descriptor),
+        },
+    };
+}
+
+/** Run the boundary rule's visitor for one import in `file`. */
+function importIn(context: Record<string, unknown>, specifier: string): void {
+    const visitor = (
+        importBoundaryRule as {
+            create: (value: Record<string, unknown>) => {
+                // eslint-disable-next-line @typescript-eslint/naming-convention -- visitor API key
+                ImportDeclaration: (node: unknown) => void;
+            };
+        }
+    ).create(context);
+    visitor.ImportDeclaration({
+        importKind: "value",
+        source: { value: specifier },
+        specifiers: [],
+    });
+}
+
+test("importBoundaryRule reports an import of a file in the resolved deny set", () => {
+    // Arrange
+    const { context, reports } = boundaryContext({
+        file: "lib/core/use.mts",
+        denied: ["lib/infra/store.mts"],
+    });
+
+    // Act
+    importIn(context, "../infra/store.mts");
+
+    // Assert
+    assert.equal(reports.length, 1);
+    assert.match(
+        (reports[0] as { message: string }).message,
+        /"lib\/infra\/store\.mts", which purity\.boundaries forbids/u,
+    );
+});
+
+test("importBoundaryRule lets a directory index in the allowed set through", () => {
+    // Arrange
+    const { context, reports } = boundaryContext({
+        file: "lib/core/use.mts",
+        denied: ["lib/infra/store.mts"],
+    });
+
+    // Act
+    importIn(context, "../infra");
+
+    // Assert
+    assert.deepEqual(reports, []);
 });

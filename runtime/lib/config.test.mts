@@ -1395,6 +1395,31 @@ test("loadConfig parses import boundaries in declared order", async () => {
     ]);
 });
 
+test("loadConfig parses an import allow boundary in declared order", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            purity: {
+                boundaries: [
+                    { from: ["lib/**"], allow: ["./lib/core/**"] },
+                    { from: ["runtime/**"], allow: ["runtime/lib/**"] },
+                ],
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.purity?.boundaries, [
+        { from: ["lib/**"], allow: ["lib/core/**"] },
+        { from: ["runtime/**"], allow: ["runtime/lib/**"] },
+    ]);
+});
+
 test("loadConfig rejects malformed import boundaries", async () => {
     // Arrange
     const cases: Array<[unknown, RegExp]> = [
@@ -1403,7 +1428,11 @@ test("loadConfig rejects malformed import boundaries", async () => {
         [["lib/**"], /"purity\.boundaries\[0\]" must be an object/u],
         [
             [{ from: ["lib/**"] }],
-            /"purity\.boundaries\[0\]\.deny" must be a non-empty array/u,
+            /"purity\.boundaries\[0\]" must declare exactly one of "deny" or "allow"/u,
+        ],
+        [
+            [{ from: ["lib/**"], deny: ["cli/**"], allow: ["cli/**"] }],
+            /"purity\.boundaries\[0\]" must declare exactly one of "deny" or "allow"/u,
         ],
         [
             [{ deny: ["cli/**"] }],
@@ -1424,6 +1453,10 @@ test("loadConfig rejects malformed import boundaries", async () => {
         [
             [{ from: ["lib/**"], deny: [""] }],
             /"purity\.boundaries\[0\]\.deny\[0\]" must be a non-empty string/u,
+        ],
+        [
+            [{ from: ["lib/**"], allow: [""] }],
+            /"purity\.boundaries\[0\]\.allow\[0\]" must be a non-empty string/u,
         ],
     ];
     for (const [boundaries, re] of cases) {

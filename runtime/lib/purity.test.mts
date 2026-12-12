@@ -365,6 +365,123 @@ test("selectPurityPolicy rejects a boundary selector matching no supported file"
     );
 });
 
+test("selectPurityPolicy resolves an allow rule to the complement of the allowed files", () => {
+    // Arrange
+    const config: PurityConfig = {
+        boundaries: [{ from: ["lib/core/**"], allow: ["lib/core/**"] }],
+    };
+    const files = ["lib/core/keep.mts", "lib/infra/store.mts", "cli/run.mts"];
+
+    // Act
+    const policy = selectPurityPolicy({ config, files });
+
+    // Assert
+    assert.deepEqual(policy.boundaries, {
+        "lib/core/keep.mts": ["cli/run.mts", "lib/infra/store.mts"],
+    });
+});
+
+test("selectPurityPolicy does not deny a file inside the allow set", () => {
+    // Arrange
+    const config: PurityConfig = {
+        boundaries: [{ from: ["lib/core/**"], allow: ["lib/core/**"] }],
+    };
+    const files = [
+        "lib/core/use.mts",
+        "lib/core/helper.mts",
+        "lib/infra/store.mts",
+    ];
+
+    // Act
+    const policy = selectPurityPolicy({ config, files });
+
+    // Assert
+    assert.deepEqual(policy.boundaries, {
+        "lib/core/helper.mts": ["lib/infra/store.mts"],
+        "lib/core/use.mts": ["lib/infra/store.mts"],
+    });
+});
+
+test("selectPurityPolicy denies a file outside the allow set", () => {
+    // Arrange
+    const config: PurityConfig = {
+        boundaries: [{ from: ["lib/infra/**"], allow: ["lib/core/**"] }],
+    };
+    const files = [
+        "lib/core/keep.mts",
+        "lib/infra/other.mts",
+        "lib/infra/store.mts",
+    ];
+
+    // Act
+    const policy = selectPurityPolicy({ config, files });
+
+    // Assert
+    assert.deepEqual(policy.boundaries, {
+        "lib/infra/other.mts": ["lib/infra/other.mts", "lib/infra/store.mts"],
+        "lib/infra/store.mts": ["lib/infra/other.mts", "lib/infra/store.mts"],
+    });
+});
+
+test("selectPurityPolicy keeps test files out of allow rules", () => {
+    // Arrange
+    const config: PurityConfig = {
+        boundaries: [{ from: ["lib/core/**"], allow: ["lib/core/**"] }],
+    };
+    const files = ["lib/core/use.test.mts", "lib/infra/store.mts"];
+
+    // Act
+    const policy = selectPurityPolicy({ config, files });
+
+    // Assert
+    assert.deepEqual(policy.boundaries, {});
+});
+
+test("selectPurityPolicy rejects an allow selector matching no supported file", () => {
+    // Arrange
+    const config: PurityConfig = {
+        boundaries: [{ from: ["lib/**"], allow: ["lib/core/missing/**"] }],
+    };
+
+    // Act & Assert
+    assert.throws(
+        () => selectPurityPolicy({ config, files: ["lib/a.mts"] }),
+        /purity: boundaries\[0\]\.allow selector "lib\/core\/missing\/\*\*" matches no supported file in the git scope/u,
+    );
+});
+
+test("selectPurityPolicy rejects a boundary rule declaring neither list", () => {
+    // Arrange
+    const config: PurityConfig = { boundaries: [{ from: ["lib/**"] }] };
+
+    // Act & Assert
+    assert.throws(
+        () =>
+            selectPurityPolicy({
+                config,
+                files: ["lib/a.mts", "cli/run.mts"],
+            }),
+        /purity: boundaries\[0\] must declare exactly one of "deny" or "allow"/u,
+    );
+});
+
+test("selectPurityPolicy rejects a boundary rule declaring both lists", () => {
+    // Arrange
+    const config: PurityConfig = {
+        boundaries: [{ from: ["lib/**"], deny: ["cli/**"], allow: ["cli/**"] }],
+    };
+
+    // Act & Assert
+    assert.throws(
+        () =>
+            selectPurityPolicy({
+                config,
+                files: ["lib/a.mts", "cli/run.mts"],
+            }),
+        /purity: boundaries\[0\] must declare exactly one of "deny" or "allow"/u,
+    );
+});
+
 test("purityPolicyEnv carries boundaries when declared", () => {
     // Arrange
     const policy = selectPurityPolicy({

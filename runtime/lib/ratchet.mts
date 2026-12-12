@@ -521,7 +521,13 @@ function unionBoundaries(
     const result: PurityBoundaryRule[] = [];
     const seen = new Set<string>();
     for (const rule of [...(left ?? []), ...(right ?? [])]) {
-        const key = JSON.stringify({ from: rule.from, deny: rule.deny });
+        // Both target lists are keyed: an `allow` rule and a `deny` rule may
+        // share a `from`, and two `allow` rules may differ only in `allow`.
+        const key = JSON.stringify({
+            from: rule.from,
+            deny: rule.deny ?? null,
+            allow: rule.allow ?? null,
+        });
         if (!seen.has(key)) {
             seen.add(key);
             result.push(rule);

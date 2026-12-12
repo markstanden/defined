@@ -586,7 +586,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
             }
         },
         "boundaries": [
-            { "from": ["src/core/**"], "deny": ["src/infra/**"] }
+            { "from": ["src/core/**"], "deny": ["src/infra/**"] },
+            { "from": ["src/ui/**"], "allow": ["src/ui/**", "src/core/**"] }
         ]
     }
     ```
@@ -606,9 +607,12 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     directories where the discipline matters and grow outward.
 
     `boundaries` states dependency direction: a file matching `from` may not
-    import one matching `deny`. Both lists are selector globs resolved against
-    the git inventory before the rule runs, so the finding names the exact
-    target. Only relative specifiers are judged — a bare name is a package or
+    import one matching `deny`, or — with `allow` instead — may import only the
+    files it names. Exactly one of the two lists is declared per rule; `allow`
+    is a closed set resolved against the gated files, so every other supported
+    file is denied and a target outside `scope.include` is never judged. Every
+    list is selector globs resolved against the git inventory before the rule
+    runs, so the finding names the exact target. Only relative specifiers are judged — a bare name is a package or
     built-in — and type-only imports and re-exports cross freely because they
     erase. A literal `import()`, `require()` or `import x = require()` is a
     dependency edge and is judged; the compiled spelling (`../store.mjs` naming

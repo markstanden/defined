@@ -16,7 +16,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 
@@ -877,12 +877,14 @@ const BOUNDARY_FILES: Record<string, string> = {
         "",
     ].join("\n"),
     "lib/core/helper.mts": [
+        "/** A local helper. */",
         "export function helper() {",
         "    return 1;",
         "}",
         "",
     ].join("\n"),
     "lib/infra/store.mts": [
+        "/** A store read. */",
         "export function read() {",
         "    return 1;",
         "}",
@@ -955,6 +957,97 @@ test(
             assert.deepEqual(byFile("lib/core/typed.mts"), []);
             assert.deepEqual(byFile("lib/core/clean.mts"), []);
             assert.deepEqual(byFile("lib/infra/store.mts"), []);
+        } finally {
+            await removeFixtureRepo(root);
+        }
+    },
+);
+
+const ALLOW_BOUNDARY_FILES: Record<string, string> = {
+    ".defined.json": `${JSON.stringify(
+        {
+            purity: {
+                boundaries: [{ from: ["lib/core/**"], allow: ["lib/core/**"] }],
+            },
+        },
+        null,
+        4,
+    )}\n`,
+    "lib/core/use.mts": [
+        'import { read } from "../infra/store.mts";',
+        "export const value = read;",
+        "",
+    ].join("\n"),
+    "lib/core/clean.mts": [
+        'import { helper } from "./helper.mts";',
+        "export const value = helper();",
+        "",
+    ].join("\n"),
+    "lib/core/helper.mts": [
+        "/** A local helper. */",
+        "export function helper() {",
+        "    return 1;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/infra/store.mts": [
+        "/** A store read. */",
+        "export function read() {",
+        "    return 1;",
+        "}",
+        "",
+    ].join("\n"),
+};
+
+test(
+    "an allow boundary flags an import outside the set and passes once repaired",
+    { skip: !hasContainerEngine() },
+    async () => {
+        // Arrange
+        const root = await makeGitRepo({
+            files: ALLOW_BOUNDARY_FILES,
+            prefix: "quality-purity-allow-fixture-",
+        });
+        try {
+            // Act
+            const red = await run({
+                cmd: gateShim(),
+                args: ["--check-only", "--full"],
+                cwd: root,
+            });
+
+            // Assert
+            assert.equal(red.status, 1, `must fail, got:\n${red.stdout}`);
+            const breaches = (parseGate(red.stdout).errors ?? []).filter(
+                (error) => error.rule === "defined/import-boundary",
+            );
+            assert.equal(breaches.length, 1);
+            assert.equal(breaches[0]?.file, "lib/core/use.mts");
+            assert.match(breaches[0]?.message ?? "", /lib\/infra\/store\.mts/u);
+
+            // Act
+            writeFileSync(
+                join(root, "lib/core/use.mts"),
+                [
+                    'import { helper } from "./helper.mts";',
+                    "export const value = helper();",
+                    "",
+                ].join("\n"),
+            );
+            const green = await run({
+                cmd: gateShim(),
+                args: ["--check-only", "--full"],
+                cwd: root,
+            });
+
+            // Assert
+            assert.equal(green.status, 0, `must pass, got:\n${green.stdout}`);
+            assert.deepEqual(
+                (parseGate(green.stdout).errors ?? []).filter(
+                    (error) => error.rule === "defined/import-boundary",
+                ),
+                [],
+            );
         } finally {
             await removeFixtureRepo(root);
         }
