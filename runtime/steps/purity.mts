@@ -19,8 +19,9 @@
 // because a review selection is not a content scope. Findings carry the stable
 // rule id, file, line, column and an actionable message.
 
-import { readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 
 import { baseFileInventory, baseTreeDir } from "../lib/base-session.mts";
 import { gateConfigPath } from "../lib/config-path.mts";
@@ -39,7 +40,7 @@ import { hasJsTsExtension } from "../lib/js-files.mts";
 import { purityMigrations } from "../lib/purity-migration.mts";
 import {
     compareStrings,
-    purityPolicyEnv,
+    purityPolicyJson,
     selectPurityPolicy,
     type PurityPolicy,
 } from "../lib/purity.mts";
@@ -73,13 +74,6 @@ export const PURITY_RULES = new Set([
     "defined/adapter-surface",
     "defined/import-boundary",
 ]);
-
-/**
- * Linux caps one environment string at 128 KiB (`MAX_ARG_STRLEN`), and the
- * resolved policy travels in one. Leave headroom and name the fix rather than
- * letting the spawn fail with an opaque `E2BIG`.
- */
-const POLICY_ENV_LIMIT = 112 * 1024;
 
 interface PurityMessage {
     ruleId?: unknown;
@@ -421,59 +415,80 @@ function verdict({
     });
 }
 
-/** Invoke the baked purity ESLint config over `files`, rooted at `root`. */
+/**
+ * Invoke the baked purity ESLint config over `files`, rooted at `root`. The
+ * policy travels through a temporary JSON file: Linux caps one environment
+ * string at 128 KiB, and an `allow` boundary compiles to the deny set of every
+ * gated file outside its set, which overruns that cap on a large repository.
+ * The file is removed when the run returns, whatever its outcome.
+ */
 async function lintRun({
     root,
     files,
-    policyEnv,
+    policyJson,
     runner,
 }: {
     root: string;
     files: string[];
-    policyEnv: string;
+    policyJson: string;
     runner: Runner;
 }): Promise<
     | { findings: PurityFinding[]; result: CommandResult }
     | { failure: StepResult }
 > {
-    let result: CommandResult;
+    let policyDir: string;
     try {
-        result = await runner({
-            cmd: "eslint",
-            args: [
-                "--no-config-lookup",
-                "--config",
-                gateConfigPath({ name: "purity.config.mjs" }),
-                "--format",
-                "json",
-                "--no-inline-config",
-                ...files,
-            ],
-            cwd: root,
-            env: {
-                ...process.env,
-                DEFINED_PURITY_POLICY: policyEnv,
-            },
-        });
+        policyDir = mkdtempSync(join(tmpdir(), "defined-purity-"));
+        writeFileSync(join(policyDir, "policy.json"), policyJson);
     } catch (err) {
         return {
             failure: errored({
-                message: `purity: eslint could not run: ${errorMessage(err)}`,
+                message: `purity: could not stage the policy file: ${errorMessage(err)}`,
             }),
         };
     }
-    const parsed = runFindings({ result, selected: files, repoRoot: root });
-    if ("failure" in parsed) {
-        return parsed;
+    try {
+        let result: CommandResult;
+        try {
+            result = await runner({
+                cmd: "eslint",
+                args: [
+                    "--no-config-lookup",
+                    "--config",
+                    gateConfigPath({ name: "purity.config.mjs" }),
+                    "--format",
+                    "json",
+                    "--no-inline-config",
+                    ...files,
+                ],
+                cwd: root,
+                env: {
+                    ...process.env,
+                    DEFINED_PURITY_POLICY_FILE: join(policyDir, "policy.json"),
+                },
+            });
+        } catch (err) {
+            return {
+                failure: errored({
+                    message: `purity: eslint could not run: ${errorMessage(err)}`,
+                }),
+            };
+        }
+        const parsed = runFindings({ result, selected: files, repoRoot: root });
+        if ("failure" in parsed) {
+            return parsed;
+        }
+        if (result.status === 1 && parsed.findings.length === 0) {
+            return {
+                failure: errored({
+                    message: `purity: eslint failed without findings: ${firstLine({ result })}`,
+                }),
+            };
+        }
+        return { findings: parsed.findings, result };
+    } finally {
+        rmSync(policyDir, { recursive: true, force: true });
     }
-    if (result.status === 1 && parsed.findings.length === 0) {
-        return {
-            failure: errored({
-                message: `purity: eslint failed without findings: ${firstLine({ result })}`,
-            }),
-        };
-    }
-    return { findings: parsed.findings, result };
 }
 
 /**
@@ -513,12 +528,12 @@ function baseJudgeFiles({
 async function baseFindings({
     policy,
     config,
-    policyEnv,
+    policyJson,
     runner,
 }: {
     policy: PurityPolicy;
     config: DefinedConfig;
-    policyEnv: string;
+    policyJson: string;
     runner: Runner;
 }): Promise<{ findings: PurityFinding[] } | { failure: StepResult }> {
     const dir = baseTreeDir();
@@ -529,7 +544,7 @@ async function baseFindings({
     if (files.length === 0) {
         return { findings: [] };
     }
-    const run = await lintRun({ root: dir, files, policyEnv, runner });
+    const run = await lintRun({ root: dir, files, policyJson, runner });
     if ("failure" in run) {
         return {
             failure: errored({
@@ -617,7 +632,7 @@ function stagedVerdict({
 /**
  * Run the opt-in purity/CQS policy. Skips in fix mode and when `.defined.json`
  * declares nothing; otherwise selects the gated files, runs one baked ESLint
- * pass with the policy in the environment, and classifies the result. A purity
+ * pass with the policy in a staged file, and classifies the result. A purity
  * migration adds a second pass over the base tree and grandfathers its findings
  * by source line.
  */
@@ -669,7 +684,7 @@ export async function runPurityStep({
     const working = await lintRun({
         root: ctx.repoRoot,
         files: prepared.selected,
-        policyEnv: prepared.policyEnv,
+        policyJson: prepared.policyJson,
         runner,
     });
     if ("failure" in working) {
@@ -686,7 +701,7 @@ export async function runPurityStep({
     return stagedResult({
         policy: prepared.policy,
         config,
-        policyEnv: prepared.policyEnv,
+        policyJson: prepared.policyJson,
         reviewFiles,
         selected: prepared.selected,
         working: working.findings,
@@ -697,9 +712,8 @@ export async function runPurityStep({
 }
 
 /**
- * Resolve the policy, judge list and environment string, or the step result
- * that stops the run: a stale selector, an empty judge list, or a policy too
- * large for one environment string.
+ * Resolve the policy and judge list, or the step result that stops the run: a
+ * stale selector or an empty judge list.
  */
 function preparedRun({
     purity,
@@ -712,7 +726,7 @@ function preparedRun({
     scratchFiles: string[];
     reviewFiles?: readonly string[];
 }):
-    | { policy: PurityPolicy; selected: string[]; policyEnv: string }
+    | { policy: PurityPolicy; selected: string[]; policyJson: string }
     | { failure: StepResult } {
     let policy: PurityPolicy;
     try {
@@ -728,22 +742,14 @@ function preparedRun({
     if (selected.length === 0) {
         return { failure: emptyJudgeResult({ reviewFiles }) };
     }
-    const policyEnv = purityPolicyEnv({ policy });
-    if (policyEnv.length > POLICY_ENV_LIMIT) {
-        return {
-            failure: errored({
-                message: `purity: the resolved policy is ${Math.ceil(policyEnv.length / 1024)} KB, over the ${POLICY_ENV_LIMIT / 1024} KB the step can pass through the environment — narrow purity.boundaries or purity.effects.scope so it resolves to fewer files`,
-            }),
-        };
-    }
-    return { policy, selected, policyEnv };
+    return { policy, selected, policyJson: purityPolicyJson({ policy }) };
 }
 
 /** Apply a staged migration set: base pass, per-finding filter, verdict. */
 async function stagedResult({
     policy,
     config,
-    policyEnv,
+    policyJson,
     reviewFiles,
     selected,
     working,
@@ -753,7 +759,7 @@ async function stagedResult({
 }: {
     policy: PurityPolicy;
     config: DefinedConfig;
-    policyEnv: string;
+    policyJson: string;
     reviewFiles?: readonly string[];
     selected: string[];
     working: readonly PurityFinding[];
@@ -761,7 +767,7 @@ async function stagedResult({
     today: string;
     runner: Runner;
 }): Promise<StepResult> {
-    const base = await baseFindings({ policy, config, policyEnv, runner });
+    const base = await baseFindings({ policy, config, policyJson, runner });
     if ("failure" in base) {
         return base.failure;
     }
