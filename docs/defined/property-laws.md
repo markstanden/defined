@@ -57,25 +57,81 @@ Summary: Run `defined explain property-canary-missing` for the rule and its owne
 
 ## Worked example
 
-Illustrative:
+Illustrative — the canonical TypeScript shape: one law, one named generator,
+the seed channel, a sampling proof and a canary matrix.
 
 ```ts
-/** Reversing twice is the identity for every string. */
-const reversible = fc.string();
+import assert from "node:assert/strict";
+import fc from "fast-check";
+import { PROPERTY_SEED } from "../property-seed.mts";
 
-test("reverse_reverse_isIdentity", () => {
+/** Any string: empty, astral and combining marks included. */
+const anyString = fc.string();
+
+/** Reversing twice is the identity. */
+function isReversalIdentity(
+    reverse: (value: string) => string,
+    value: string,
+): boolean {
+    return reverse(reverse(value)) === value;
+}
+
+test("reverse_ForAnyString_IsItsOwnInverse", () => {
+    // Act & Assert
     fc.assert(
-        fc.property(reversible, (value) => {
-            expect(reverse(reverse(value))).toBe(value);
-        }),
-        { seed: seedFromEnvironment() },
+        fc.property(anyString, (value) => isReversalIdentity(reverse, value)),
+        { seed: PROPERTY_SEED },
     );
 });
 
+test("anyString_reachesTheEmptyString", () => {
+    // Act
+    const samples = fc.sample(anyString, {
+        seed: PROPERTY_SEED,
+        numRuns: 200,
+    });
+
+    // Assert
+    assert.equal(samples.includes(""), true, "the empty string is reached");
+});
+
+/** One row of the canary matrix: a judgement and the verdict it must return. */
+interface MutationCase {
+    readonly because: string;
+    readonly expected: boolean;
+    readonly judge: () => boolean;
+}
+
+const dropLast = (value: string): string => value.slice(0, -1);
+
+const MUTATIONS: MutationCase[] = [
+    {
+        because: "control: the real reverse is its own inverse",
+        expected: true,
+        judge: () => isReversalIdentity(reverse, "abc"),
+    },
+    {
+        because:
+            "drop-last cannot restore the input, so the identity clause must reject it",
+        expected: false,
+        judge: () => isReversalIdentity(dropLast, "abc"),
+    },
+];
+
 test("reverse_WhenTheImplementationIsMutated_IsFalsified", () => {
-    // canary table: each mutant must be falsified; the control row passes
+    // Act
+    const failed = MUTATIONS.filter(
+        ({ expected, judge }) => judge() !== expected,
+    ).map(({ because }) => because);
+
+    // Assert
+    assert.deepEqual(failed, []);
 });
 ```
+
+The control row comes first: the real implementation must satisfy the law
+before a mutant is judged, or an always-false law would pass a canary that only
+checks its mutants. One aggregate assertion reports every failed row.
 
 ## Not the fix
 
@@ -87,8 +143,8 @@ test("reverse_WhenTheImplementationIsMutated_IsFalsified", () => {
 
 ## Tested
 
-- The rule set is pinned by the engine's property fixtures; the 2026-12-10
-  adoption recorded the canary and cleanup rules in
-  [`docs/decisions/mutation-shape-rules-shipped-the-per-finding-eslint-migration.md`](../decisions/mutation-shape-rules-shipped-the-per-finding-eslint-migration.md).
+- The rule set is pinned by the engine's property fixtures; the law, generator,
+  seed channel, sampling proof and canary matrix above follow
+  [`standards/testing/property-testing-typescript.md`](../../standards/testing/property-testing-typescript.md).
 - This doc's nudges resolve through
   [`runtime/lib/explain-docs.test.mts`](../../runtime/lib/explain-docs.test.mts).

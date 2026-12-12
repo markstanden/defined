@@ -44,19 +44,22 @@ same condition, the mutant set is unchanged.
 Illustrative:
 
 ```ts
-// before: a branch factory with an untestable host read
+// before: a boolean flag and an untestable host read
 function read(flag: boolean): string {
     return flag ? readFileSync("a") : readFileSync("b");
 }
 
-// after: a decision, a total result, an injected reader
+// after: the caller names the decision; the read is injected
 type Source = { readonly file: string };
-function choose(flag: boolean): Source {
-    return { file: flag ? "a" : "b" };
-}
+const PRIMARY: Source = { file: "a" };
+const FALLBACK: Source = { file: "b" };
+
 function read(source: Source, reader: (file: string) => string): string {
     return reader(source.file);
 }
+
+// no boolean parameter to branch on: the caller chooses
+read(PRIMARY, readFileSync);
 ```
 
 ## Not the fix

@@ -42,13 +42,23 @@ controlled or why it does not apply>`, in the contiguous comment block above
 
 Illustrative:
 
-```text
-### before: nothing checks the response, and the host is a deployment
-GET https://staging.example.test/customers
+```yaml
+# before: nothing checks the response, and the host is a deployment
+http:
+    method: GET
+    url: https://staging.example.test/customers
+```
 
-### after: the environment is data and the contract is asserted
-GET {{baseUrl}}/customers
-script:expect(res.status).to.equal(200)
+```yaml
+# after: the environment is data and the contract is asserted
+http:
+  method: GET
+  url: {{baseUrl}}/customers
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
 ```
 
 ## Not the fix

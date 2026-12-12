@@ -25,27 +25,29 @@ Summary: Run `defined explain house/regex-density` for the rule and its owner; t
 
 Move the grammar out of the decision that consumes it and into a **name that
 states the language it matches**. A constant such as
-`const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u;` is the home; the call site reads as
-`IDENTIFIER.test(value)`. When several related literals form one language, a
-table of named cases is better than one giant pattern, because each row is
-assertable and a test can add a boundary row.
+`const HTTP_METHOD = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)$/u;` is
+the home; the call site reads as `HTTP_METHOD.test(value)`. When several
+related literals form one language, a table of named cases is better than one
+giant pattern, because each row is assertable and a test can add a boundary
+row.
 
 The exemption is for a grammar **read in more than one place**. Hoisting a
-single-use literal into a constant is documentation, not a win: the rule
-deliberately still reports the inline one.
+single-use literal into a named constant does silence the rule — a named home is
+exempt — but it is documentation, not a win: the design is a grammar with more
+than one reader.
 
 ## Worked example
 
 Illustrative:
 
 ```ts
-// before: the grammar is buried in the decision
-if (/^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(method)) {
+// before: seven alternatives score 7, over the budget of 6, so this reports
+if (/^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)$/.test(method)) {
     handle(method);
 }
 
 // after: one named grammar, one test
-const HTTP_METHOD = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/u;
+const HTTP_METHOD = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)$/u;
 
 if (HTTP_METHOD.test(method)) {
     handle(method);
