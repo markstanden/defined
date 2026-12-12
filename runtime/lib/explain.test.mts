@@ -352,6 +352,46 @@ test("explainTopic_eslintDisabled_reportsConsumerOwnership", async () => {
     });
 });
 
+test("explainTopic_coverageRule_reportsConsumerOwnershipWhenDeclared", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "coverage/line",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: {
+                version: "",
+                coverage: { node: { command: "node --test --coverage" } },
+            },
+        }),
+    });
+
+    // Assert
+    assert.deepEqual(e.owner, {
+        side: "consumer",
+        detail: ".defined.json coverage",
+    });
+});
+
+test("explainTopic_dotnetCoverageStep_reportsConsumerOwnershipWhenDeclared", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "dotnet-coverage",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: {
+                version: "",
+                coverage: { dotnet: { command: "dotnet test" } },
+            },
+        }),
+    });
+
+    // Assert
+    assert.deepEqual(e.owner, {
+        side: "consumer",
+        detail: ".defined.json coverage.dotnet",
+    });
+});
+
 test("isKnownTopic_knownRuleAndStep_areKnownAndAForeignRuleIsNot", () => {
     // Act — pure recognition, no filesystem or image reach.
     const verdicts = [
