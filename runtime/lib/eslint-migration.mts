@@ -8,8 +8,6 @@
 import type { LegacyMigration } from "./config.mts";
 import {
     applyMigrations,
-    migrationNotices,
-    migrationStatusSuffix,
     type LocatedFinding,
     type MigrationOutcome,
     type MigrationStatus,
@@ -31,7 +29,10 @@ export type EslintMigrationOutcome = MigrationOutcome;
 export { findingKey } from "./finding-migrations.mts";
 
 /** One migration's run notices, shared with every gated step. */
-export { migrationNotices, migrationStatusSuffix };
+export {
+    migrationNotices,
+    migrationStatusSuffix,
+} from "./finding-migrations.mts";
 
 /** The migration prefix the eslint step owns. */
 const HOUSE_RULE_PREFIX = "house/";
