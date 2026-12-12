@@ -40,11 +40,7 @@ import {
     normaliseCoveragePath,
     runScopedCommand,
 } from "../lib/coverage.mts";
-import {
-    missingSourceFiles,
-    sourcePopulation,
-    sourceSelectorsMatchNothing,
-} from "../lib/coverage-population.mts";
+import { populationFailure } from "../lib/coverage-population.mts";
 import { defaultFileMinimums } from "../lib/ratchet.mts";
 import { globMatcher } from "../lib/glob.mts";
 import type { Scratch } from "../lib/scratch.mts";
@@ -955,58 +951,24 @@ function sourcePopulationFailure({
     report: LcovReport;
     workingRoot: string;
 }): StepResult | null {
-    if (coverage.source === undefined) {
-        return null;
-    }
-    if (
-        sourceSelectorsMatchNothing({
-            trackedFiles,
-            source: coverage.source,
-        })
-    ) {
-        return failed({
-            notice: "node-coverage: coverage.node.source matches no tracked file",
-            errors: [
-                {
-                    kind: "finding",
-                    file: ".defined.json",
-                    line: 0,
-                    column: 0,
-                    rule: "coverage/source",
-                    message:
-                        "the declared source selectors match no tracked file; correct the glob or remove the key",
-                },
-            ],
-        });
-    }
-    const population = sourcePopulation({
+    const failure = populationFailure({
+        ecosystem: "node",
         trackedFiles,
         source: coverage.source,
         exclude: coverage.exclude,
+        reportFiles: report.files.map((file) =>
+            normaliseCoveragePath({
+                path: file.path,
+                root: workingRoot,
+                coverageRoot: coverage.root,
+            }),
+        ),
+        absentMessage:
+            "not in the coverage report; load it from a test, include-all in the coverage command, or declare it in coverage.node.exclude",
     });
-    const reportFiles = report.files.map((file) =>
-        normaliseCoveragePath({
-            path: file.path,
-            root: workingRoot,
-            coverageRoot: coverage.root,
-        }),
-    );
-    const missing = missingSourceFiles({ population, reportFiles });
-    if (missing.length === 0) {
-        return null;
-    }
-    return failed({
-        notice: `node-coverage: ${missing.length} source ${missing.length === 1 ? "file is" : "files are"} absent from the report`,
-        errors: missing.map((file) => ({
-            kind: "finding",
-            file,
-            line: 0,
-            column: 0,
-            rule: "coverage/source",
-            message:
-                "not in the coverage report; load it from a test, include-all in the coverage command, or declare it in coverage.node.exclude",
-        })),
-    });
+    return failure === null
+        ? null
+        : failed({ ...failure, errors: [...failure.errors] });
 }
 
 /** One run's parsed report and the working root it came from, or a failure. */

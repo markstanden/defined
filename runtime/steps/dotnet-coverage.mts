@@ -42,11 +42,7 @@ import {
     normaliseCoveragePath,
     runScopedCommand,
 } from "../lib/coverage.mts";
-import {
-    missingSourceFiles,
-    sourcePopulation,
-    sourceSelectorsMatchNothing,
-} from "../lib/coverage-population.mts";
+import { populationFailure } from "../lib/coverage-population.mts";
 import { globMatcher } from "../lib/glob.mts";
 import { defaultFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
@@ -857,51 +853,18 @@ function sourcePopulationFailure({
     /** Report paths, already repo-relative. */
     reportFiles: readonly string[];
 }): StepResult | null {
-    if (coverage.source === undefined) {
-        return null;
-    }
-    if (
-        sourceSelectorsMatchNothing({
-            trackedFiles,
-            source: coverage.source,
-        })
-    ) {
-        return failed({
-            notice: "dotnet-coverage: coverage.dotnet.source matches no tracked file",
-            errors: [
-                {
-                    kind: "finding",
-                    file: ".defined.json",
-                    line: 0,
-                    column: 0,
-                    rule: "coverage/source",
-                    message:
-                        "the declared source selectors match no tracked file; correct the glob or remove the key",
-                },
-            ],
-        });
-    }
-    const population = sourcePopulation({
+    const failure = populationFailure({
+        ecosystem: "dotnet",
         trackedFiles,
         source: coverage.source,
         exclude: coverage.exclude,
+        reportFiles,
+        absentMessage:
+            "not in the coverage report; add the project to the coverage command, or declare it in coverage.dotnet.exclude",
     });
-    const missing = missingSourceFiles({ population, reportFiles });
-    if (missing.length === 0) {
-        return null;
-    }
-    return failed({
-        notice: `dotnet-coverage: ${missing.length} source ${missing.length === 1 ? "file is" : "files are"} absent from the report`,
-        errors: missing.map((file) => ({
-            kind: "finding",
-            file,
-            line: 0,
-            column: 0,
-            rule: "coverage/source",
-            message:
-                "not in the coverage report; add the project to the coverage command, or declare it in coverage.dotnet.exclude",
-        })),
-    });
+    return failure === null
+        ? null
+        : failed({ ...failure, errors: [...failure.errors] });
 }
 
 /**
