@@ -206,6 +206,40 @@ one environment string, which Linux caps at 128 KiB — roughly 3,000 deny
 entries — and an `allow` complement is larger than a deny list on a big repo, so
 the step reports the limit and the narrowing fix rather than failing the spawn.
 
+## Staging a pre-existing violation
+
+`defined/effect-adapter` and `defined/adapter-surface` are adopted whole, so an
+existing violation is staged by a dated `legacyCodebase` entry rather than by
+narrowing the rule or exempting a file:
+
+```jsonc
+"legacyCodebase": {
+    "migrations": [
+        {
+            "rule": "defined/effect-adapter",
+            "from": "off",
+            "to": "on",
+            "owner": "mark",
+            "ticket": "#123",
+            "due": "2027-01-01"
+        }
+    ]
+}
+```
+
+- The step lints the base tree with the same resolved policy and keys each
+  finding by `path:rule:<trimmed source line>`. A base key is grandfathered up
+  to its count; a new key fails from the first commit. An insertion above the
+  finding keeps its identity; editing the finding's own line does not.
+- At the due date grandfathering stops: the finding fails and the run says it
+  is past due.
+- A migration with no base finding left is stale and must be removed, and an
+  expired migration grandfathers nothing.
+- With no base revision to compare, nothing is grandfathered — a migration
+  never exempts code it has no evidence for.
+- Under `scan --files`, only the base side is judged for staleness; the
+  working side is the selection.
+
 ## Pure modules: the dependency boundary
 
 `defined/pure-module` rejects a **runtime** edge to any Node built-in, detected

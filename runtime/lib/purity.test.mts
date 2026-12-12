@@ -4,13 +4,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { PurityConfig } from "./config.mts";
+import type { DefinedConfig, PurityConfig } from "./config.mts";
 import {
     compareStrings,
     purityPolicyEnv,
     selectPurityPolicy,
     selectorMatches,
 } from "./purity.mts";
+import { ratchetConfig } from "./ratchet.mts";
 
 test("selectorMatches compares an exact path literally", () => {
     // Arrange
@@ -480,6 +481,40 @@ test("selectPurityPolicy rejects a boundary rule declaring both lists", () => {
             }),
         /purity: boundaries\[0\] must declare exactly one of "deny" or "allow"/u,
     );
+});
+
+test("a branch cannot widen a boundary allow set into an exemption", () => {
+    // Arrange
+    const base: DefinedConfig = {
+        version: "",
+        purity: {
+            boundaries: [{ from: ["src/**"], allow: ["src/core/**"] }],
+        },
+    };
+    const working: DefinedConfig = {
+        ...base,
+        purity: {
+            boundaries: [
+                {
+                    from: ["src/**"],
+                    allow: ["src/core/**", "src/db/**"],
+                },
+            ],
+        },
+    };
+    const files = ["src/core/a.ts", "src/db/b.ts", "src/db/c.ts"];
+
+    // Act
+    const policy = selectPurityPolicy({
+        config: ratchetConfig({ base, working }).purity!,
+        files,
+    });
+
+    // Assert
+    assert.deepEqual(policy.boundaries?.["src/db/b.ts"], [
+        "src/db/b.ts",
+        "src/db/c.ts",
+    ]);
 });
 
 test("purityPolicyEnv carries boundaries when declared", () => {

@@ -19,11 +19,24 @@
 // because a review selection is not a content scope. Findings carry the stable
 // rule id, file, line, column and an actionable message.
 
+import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 
+import { baseFileInventory, baseTreeDir } from "../lib/base-session.mts";
 import { gateConfigPath } from "../lib/config-path.mts";
-import { loadConfig } from "../lib/config.mts";
+import {
+    loadConfig,
+    type DefinedConfig,
+    type PurityConfig,
+} from "../lib/config.mts";
+import {
+    applyMigrations,
+    migrationNotices,
+    migrationStatusSuffix,
+    type LocatedFinding,
+} from "../lib/finding-migrations.mts";
 import { hasJsTsExtension } from "../lib/js-files.mts";
+import { purityMigrations } from "../lib/purity-migration.mts";
 import {
     compareStrings,
     purityPolicyEnv,
@@ -38,6 +51,7 @@ import {
     type StepDiagnostic,
     type StepResult,
 } from "../lib/step-result.mts";
+import { resolveScope } from "../lib/scope.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 
 export interface PurityRunContext {
@@ -87,6 +101,8 @@ interface PurityFinding {
     column: number;
     rule: string;
     message: string;
+    /** The full source line at `line`; "" when the file cannot be read. */
+    source: string;
 }
 
 /** The sorted, deduped file list one run needs a verdict for. */
@@ -183,19 +199,32 @@ function parseResults({
     return Array.isArray(parsed) ? (parsed as PurityFileResult[]) : null;
 }
 
+/** A file's lines, or [] when it cannot be read (a stale path, a deleted file). */
+function sourceLines(file: string): string[] {
+    try {
+        return readFileSync(file, "utf8").split("\n");
+    } catch {
+        return [];
+    }
+}
+
 function toFinding({
     file,
+    lines,
     message,
 }: {
     file: string;
+    lines: readonly string[];
     message: PurityMessage;
 }): PurityFinding {
+    const line = typeof message.line === "number" ? message.line : 0;
     return {
         file,
-        line: typeof message.line === "number" ? message.line : 0,
+        line,
         column: typeof message.column === "number" ? message.column : 0,
         rule: typeof message.ruleId === "string" ? message.ruleId : "unknown",
         message: typeof message.message === "string" ? message.message : "",
+        source: line > 0 ? (lines[line - 1] ?? "") : "",
     };
 }
 
@@ -278,22 +307,70 @@ function collectFile({
             message: `purity: malformed eslint result for "${file}" (no messages array)`,
         });
     }
+    const lines = sourceLines(fileResult.filePath);
     for (const message of fileResult.messages as PurityMessage[]) {
         const problem = messageProblem({ file, message });
         if (problem !== null) {
             return problem;
         }
         if (message.severity === 2) {
-            findings.push(toFinding({ file, message }));
+            findings.push(toFinding({ file, lines, message }));
         }
     }
     return null;
 }
 
 /**
+ * Read one ESLint run's findings, or the execution error that stops the run:
+ * a crash, unreadable JSON, a parse error, an unexpected warning or rule, or a
+ * selected file with no verdict. Never a silent pass.
+ */
+function runFindings({
+    result,
+    selected,
+    repoRoot,
+}: {
+    result: CommandResult;
+    selected: string[];
+    repoRoot: string;
+}): { findings: PurityFinding[] } | { failure: StepResult } {
+    if (result.status !== 0 && result.status !== 1) {
+        return {
+            failure: errored({
+                message: `purity: eslint failed: ${firstLine({ result })}`,
+            }),
+        };
+    }
+    const raw = parseResults({ stdout: result.stdout });
+    if (raw === null) {
+        return {
+            failure: errored({
+                message: `purity: unreadable eslint JSON output: ${firstLine({ result })}`,
+            }),
+        };
+    }
+    const findings: PurityFinding[] = [];
+    const seen = new Set<string>();
+    for (const fileResult of raw) {
+        const problem = collectFile({ fileResult, repoRoot, findings, seen });
+        if (problem !== null) {
+            return { failure: problem };
+        }
+    }
+    const missing = selected.find((file) => !seen.has(file));
+    if (missing !== undefined) {
+        return {
+            failure: errored({
+                message: `purity: no eslint verdict for "${missing}" (the file was ignored or not parsed)`,
+            }),
+        };
+    }
+    return { findings };
+}
+
+/**
  * Classify one ESLint run: findings fail with stable diagnostics, and anything
- * that is not a per-file verdict (crash, parse error, ignored file, unexpected
- * warning/rule) is an execution error — never a pass.
+ * that is not a per-file verdict is an execution error — never a pass.
  */
 export function purityVerdict({
     result,
@@ -304,32 +381,11 @@ export function purityVerdict({
     selected: string[];
     repoRoot: string;
 }): StepResult {
-    if (result.status !== 0 && result.status !== 1) {
-        return errored({
-            message: `purity: eslint failed: ${firstLine({ result })}`,
-        });
+    const run = runFindings({ result, selected, repoRoot });
+    if ("failure" in run) {
+        return run.failure;
     }
-    const raw = parseResults({ stdout: result.stdout });
-    if (raw === null) {
-        return errored({
-            message: `purity: unreadable eslint JSON output: ${firstLine({ result })}`,
-        });
-    }
-    const findings: PurityFinding[] = [];
-    const seen = new Set<string>();
-    for (const fileResult of raw) {
-        const problem = collectFile({ fileResult, repoRoot, findings, seen });
-        if (problem !== null) {
-            return problem;
-        }
-    }
-    const missing = selected.find((file) => !seen.has(file));
-    if (missing !== undefined) {
-        return errored({
-            message: `purity: no eslint verdict for "${missing}" (the file was ignored or not parsed)`,
-        });
-    }
-    return verdict({ findings, selected, result });
+    return verdict({ findings: run.findings, selected, result });
 }
 
 /** The pass/fail verdict once every selected file has a clean parsed verdict. */
@@ -357,6 +413,7 @@ function verdict({
         column: finding.column,
         rule: finding.rule,
         message: finding.message,
+        ...(finding.source.trim() === "" ? {} : { source: finding.source }),
     }));
     return failed({
         notice: `purity: ${findings.length} finding(s)`,
@@ -364,16 +421,212 @@ function verdict({
     });
 }
 
+/** Invoke the baked purity ESLint config over `files`, rooted at `root`. */
+async function lintRun({
+    root,
+    files,
+    policyEnv,
+    runner,
+}: {
+    root: string;
+    files: string[];
+    policyEnv: string;
+    runner: Runner;
+}): Promise<
+    | { findings: PurityFinding[]; result: CommandResult }
+    | { failure: StepResult }
+> {
+    let result: CommandResult;
+    try {
+        result = await runner({
+            cmd: "eslint",
+            args: [
+                "--no-config-lookup",
+                "--config",
+                gateConfigPath({ name: "purity.config.mjs" }),
+                "--format",
+                "json",
+                "--no-inline-config",
+                ...files,
+            ],
+            cwd: root,
+            env: {
+                ...process.env,
+                DEFINED_PURITY_POLICY: policyEnv,
+            },
+        });
+    } catch (err) {
+        return {
+            failure: errored({
+                message: `purity: eslint could not run: ${errorMessage(err)}`,
+            }),
+        };
+    }
+    const parsed = runFindings({ result, selected: files, repoRoot: root });
+    if ("failure" in parsed) {
+        return parsed;
+    }
+    if (result.status === 1 && parsed.findings.length === 0) {
+        return {
+            failure: errored({
+                message: `purity: eslint failed without findings: ${firstLine({ result })}`,
+            }),
+        };
+    }
+    return { findings: parsed.findings, result };
+}
+
+/**
+ * The base files this run judges: the same policy and content scope over the
+ * base inventory, or [] when no ratchet session is open. A path the base does
+ * not carry cannot be grandfathered, which is the stricter direction.
+ */
+function baseJudgeFiles({
+    policy,
+    config,
+}: {
+    policy: PurityPolicy;
+    config: DefinedConfig;
+}): string[] {
+    const inventory = baseFileInventory();
+    if (inventory === null) {
+        return [];
+    }
+    const scoped = new Set(
+        resolveScope({
+            files: inventory.filter((file) => hasJsTsExtension({ file })),
+            include: config.scope?.include,
+        }),
+    );
+    // The whole base scope, never the `scan --files` selection: staleness is a
+    // fact about the base tree, not about what this run happened to read.
+    return [...new Set(judgeFiles({ policy }))]
+        .filter((file) => scoped.has(file))
+        .sort(compareStrings);
+}
+
+/**
+ * Derive the base finding set under the same resolved policy. With no base tree
+ * registered nothing is grandfathered — a migration cannot exempt code it has
+ * no evidence for.
+ */
+async function baseFindings({
+    policy,
+    config,
+    policyEnv,
+    runner,
+}: {
+    policy: PurityPolicy;
+    config: DefinedConfig;
+    policyEnv: string;
+    runner: Runner;
+}): Promise<{ findings: PurityFinding[] } | { failure: StepResult }> {
+    const dir = baseTreeDir();
+    if (dir === null) {
+        return { findings: [] };
+    }
+    const files = baseJudgeFiles({ policy, config });
+    if (files.length === 0) {
+        return { findings: [] };
+    }
+    const run = await lintRun({ root: dir, files, policyEnv, runner });
+    if ("failure" in run) {
+        return {
+            failure: errored({
+                message: `purity: base-tree eslint failed (migration set): ${
+                    run.failure.notice ?? "no detail"
+                }`,
+            }),
+        };
+    }
+    return { findings: run.findings };
+}
+
+/** The located shape the migration engine keys findings by. */
+function located(findings: readonly PurityFinding[]): LocatedFinding[] {
+    return findings.map((finding) => ({
+        file: finding.file,
+        line: finding.line,
+        column: finding.column,
+        rule: finding.rule,
+        message: finding.message,
+        text: finding.source,
+    }));
+}
+
+/**
+ * Apply the staged migrations and render the verdict: grandfathered findings
+ * are silent but counted, a new or past-due finding fails, and a migration with
+ * no base finding left is stale and must be removed.
+ */
+function stagedVerdict({
+    working,
+    base,
+    migrations,
+    today,
+    scope,
+    selected,
+}: {
+    working: readonly PurityFinding[];
+    base: readonly PurityFinding[];
+    migrations: ReturnType<typeof purityMigrations>;
+    today: string;
+    scope: "whole" | "narrowed";
+    selected: string[];
+}): StepResult {
+    const outcome = applyMigrations({
+        findings: located(working),
+        baseFindings: located(base),
+        migrations,
+        today,
+        scope,
+    });
+    const stale: StepDiagnostic[] = outcome.stale.map((migration) => ({
+        kind: "finding",
+        file: ".defined.json",
+        line: 0,
+        column: 0,
+        rule: "legacyCodebase",
+        message: `stale migration ${migration.rule}: no base finding is left — remove the entry`,
+    }));
+    const errors: StepDiagnostic[] = [
+        ...outcome.findings.map(({ text, ...finding }) => ({
+            kind: "finding" as const,
+            ...finding,
+            ...(text.trim() === "" ? {} : { source: text }),
+        })),
+        ...stale,
+    ];
+    const suffix = migrationStatusSuffix(outcome.statuses);
+    const joined = suffix === "" ? "" : `; ${suffix}`;
+    const notices = migrationNotices(outcome.statuses);
+    const withNotices = notices.length > 0 ? { notices } : {};
+    if (errors.length > 0) {
+        return failed({
+            notice: `purity: ${errors.length} finding(s)${joined}`,
+            ...withNotices,
+            errors,
+        });
+    }
+    return passed({
+        notice: `purity: ${selected.length} file(s) clean${joined}`,
+        ...withNotices,
+    });
+}
+
 /**
  * Run the opt-in purity/CQS policy. Skips in fix mode and when `.defined.json`
  * declares nothing; otherwise selects the gated files, runs one baked ESLint
- * pass with the policy in the environment, and classifies the result.
+ * pass with the policy in the environment, and classifies the result. A purity
+ * migration adds a second pass over the base tree and grandfathers its findings
+ * by source line.
  */
 export async function runPurityStep({
     ctx,
     trackedFiles,
     scratchFiles = trackedFiles,
     reviewFiles,
+    today = new Date().toISOString().slice(0, 10),
     runner = run,
 }: {
     ctx: PurityRunContext;
@@ -391,6 +644,8 @@ export async function runPurityStep({
      * policy's own file list.
      */
     reviewFiles?: readonly string[];
+    /** The run's `YYYY-MM-DD` date; the migration due date is inclusive. */
+    today?: string;
     runner?: Runner;
 }): Promise<StepResult> {
     if (ctx.mode === "fix") {
@@ -402,52 +657,120 @@ export async function runPurityStep({
     if (config.purity === undefined) {
         return skipped({ notice: "purity: not declared in .defined.json" });
     }
+    const prepared = preparedRun({
+        purity: config.purity,
+        trackedFiles,
+        scratchFiles,
+        reviewFiles,
+    });
+    if ("failure" in prepared) {
+        return prepared.failure;
+    }
+    const working = await lintRun({
+        root: ctx.repoRoot,
+        files: prepared.selected,
+        policyEnv: prepared.policyEnv,
+        runner,
+    });
+    if ("failure" in working) {
+        return working.failure;
+    }
+    const migrations = purityMigrations(config.legacyCodebase?.migrations);
+    if (migrations.length === 0) {
+        return verdict({
+            findings: working.findings,
+            selected: prepared.selected,
+            result: working.result,
+        });
+    }
+    return stagedResult({
+        policy: prepared.policy,
+        config,
+        policyEnv: prepared.policyEnv,
+        reviewFiles,
+        selected: prepared.selected,
+        working: working.findings,
+        migrations,
+        today,
+        runner,
+    });
+}
+
+/**
+ * Resolve the policy, judge list and environment string, or the step result
+ * that stops the run: a stale selector, an empty judge list, or a policy too
+ * large for one environment string.
+ */
+function preparedRun({
+    purity,
+    trackedFiles,
+    scratchFiles,
+    reviewFiles,
+}: {
+    purity: PurityConfig;
+    trackedFiles: string[];
+    scratchFiles: string[];
+    reviewFiles?: readonly string[];
+}):
+    | { policy: PurityPolicy; selected: string[]; policyEnv: string }
+    | { failure: StepResult } {
     let policy: PurityPolicy;
     try {
         policy = selectPurityPolicy({
-            config: config.purity,
+            config: purity,
             files: reviewFiles === undefined ? trackedFiles : scratchFiles,
             allFiles: scratchFiles,
         });
     } catch (err) {
-        return errored({ message: errorMessage(err) });
+        return { failure: errored({ message: errorMessage(err) }) };
     }
-    const selected = judgeFiles({
-        policy,
-        reviewFiles,
-    });
+    const selected = judgeFiles({ policy, reviewFiles });
     if (selected.length === 0) {
-        return emptyJudgeResult({ reviewFiles });
+        return { failure: emptyJudgeResult({ reviewFiles }) };
     }
     const policyEnv = purityPolicyEnv({ policy });
     if (policyEnv.length > POLICY_ENV_LIMIT) {
-        return errored({
-            message: `purity: the resolved policy is ${Math.ceil(policyEnv.length / 1024)} KB, over the ${POLICY_ENV_LIMIT / 1024} KB the step can pass through the environment — narrow purity.boundaries or purity.effects.scope so it resolves to fewer files`,
-        });
+        return {
+            failure: errored({
+                message: `purity: the resolved policy is ${Math.ceil(policyEnv.length / 1024)} KB, over the ${POLICY_ENV_LIMIT / 1024} KB the step can pass through the environment — narrow purity.boundaries or purity.effects.scope so it resolves to fewer files`,
+            }),
+        };
     }
-    let result: CommandResult;
-    try {
-        result = await runner({
-            cmd: "eslint",
-            args: [
-                "--no-config-lookup",
-                "--config",
-                gateConfigPath({ name: "purity.config.mjs" }),
-                "--format",
-                "json",
-                "--no-inline-config",
-                ...selected,
-            ],
-            cwd: ctx.repoRoot,
-            env: {
-                ...process.env,
-                DEFINED_PURITY_POLICY: policyEnv,
-            },
-        });
-    } catch (err) {
-        return errored({
-            message: `purity: eslint could not run: ${errorMessage(err)}`,
-        });
+    return { policy, selected, policyEnv };
+}
+
+/** Apply a staged migration set: base pass, per-finding filter, verdict. */
+async function stagedResult({
+    policy,
+    config,
+    policyEnv,
+    reviewFiles,
+    selected,
+    working,
+    migrations,
+    today,
+    runner,
+}: {
+    policy: PurityPolicy;
+    config: DefinedConfig;
+    policyEnv: string;
+    reviewFiles?: readonly string[];
+    selected: string[];
+    working: readonly PurityFinding[];
+    migrations: ReturnType<typeof purityMigrations>;
+    today: string;
+    runner: Runner;
+}): Promise<StepResult> {
+    const base = await baseFindings({ policy, config, policyEnv, runner });
+    if ("failure" in base) {
+        return base.failure;
     }
-    return purityVerdict({ result, selected, repoRoot: ctx.repoRoot });
+    return stagedVerdict({
+        working,
+        base: base.findings,
+        migrations,
+        today,
+        scope: reviewFiles === undefined ? "whole" : "narrowed",
+        selected,
+    });
 }
