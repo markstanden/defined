@@ -106,8 +106,8 @@ defined scan --files src/order.ts tests/order.test.ts
 ```
 
 The named files replace `scope.include` for that run and are handed to the
-seven content steps (`node`, `eslint`, `purity`, `test-hygiene`, `shell`,
-`yaml`, `tofu`); every step reports the same rule set as `verify`, so a
+eight content steps (`node`, `eslint`, `purity`, `architecture`,
+`test-hygiene`, `shell`, `yaml`, `tofu`); every step reports the same rule set as `verify`, so a
 narrowed pass is the full gate over fewer files. `tofu` format-checks the named
 `.tf` files but runs `tflint` and `validate` per module directory, so those
 phases can name an unnamed sibling `.tf` file. Every other step still judges the
@@ -313,8 +313,9 @@ The two settings may not disagree: the only mode that combines with offline is
 `none`.
 
 The gate detects the stack (steps are named in the order `naming → node-deps →
-node → eslint → purity → node-checks → typecheck → node-coverage → dotnet →
-dotnet-coverage → shell → smoke → yaml → workflow → tofu`; in the no-fix pass
+node → eslint → purity → architecture → node-checks → typecheck →
+node-coverage → dotnet → dotnet-coverage → shell → smoke → yaml → workflow →
+tofu`; in the no-fix pass
 independent steps may run concurrently), skips cleanly when an ecosystem is
 absent, and fails loudly when a pinned tool is missing. `verify` and `scan`
 never write to the repo, so their write-capable steps — `node-deps`, `node`,
@@ -653,6 +654,16 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     the policy files: a named pure module is still judged, an undeclared file
     simply has no rule to break, and config selectors are validated against the
     whole inventory rather than the selection.
+
+    Import cycles are always on, with no key to declare: each file's relative
+    imports are parsed with the image's TypeScript, and every strongly connected
+    component is reported once at the import that closes it. Type-only imports,
+    bare specifiers, and an extension-less import that names no directory index
+    are not edges; test files are exempt; `scope.include` or `scan --files`
+    narrows the judged files. The only escape is a
+    `// Why use import-cycle here: <reason>` note above the closing import,
+    which silences the finding but stays counted in the step notice. Contract
+    and limits: [`standards/architecture.md`](standards/architecture.md).
 
     `.editorconfig`, `.gitattributes`, `eslint.config.mjs`,
     `Directory.Build.props`, `tsconfig.json`, the gate workflow and the AGENTS
@@ -1014,6 +1025,7 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/testing/mutation-friendly.md`](standards/testing/mutation-friendly.md) — mutation-friendly code and test rules, the five predictors, non-vacuity, and staged migrations
 - [`standards/node-eslint.md`](standards/node-eslint.md) — the house ESLint step: what it owns, how to override, the v1→v2 growth plan
 - [`standards/node-purity.md`](standards/node-purity.md) — the opt-in purity, effect-frontier and CQS step: rule and exception table, supported grammar and limits
+- [`standards/architecture.md`](standards/architecture.md) — the default-on import-cycle step: the cycle contract, edge rules, why-note and limits
 - [`standards/typecheck.md`](standards/typecheck.md) — the house typecheck step: compiler, seeded floor, door, no-cache rationale and ceilings
 - [`standards/documentation.md`](standards/documentation.md) — the API-documentation doctrine and the durable knowledge-doc convention
 - [`practices/architecture.md`](practices/architecture.md) — delivery, structure, code and working-style preferences

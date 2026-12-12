@@ -28,6 +28,7 @@ export const STEP_IDS: readonly string[] = [
     "node",
     "eslint",
     "purity",
+    "architecture",
     "test-hygiene",
     "node-checks",
     "typecheck",
@@ -181,6 +182,12 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
         docRel: "node-purity.md",
         notice: "opt-in pure modules and command/query contracts from .defined.json purity",
         owner: purityOwner,
+    },
+    architecture: {
+        kind: "step",
+        docRel: "architecture.md",
+        notice: "default-on import cycles: one finding per cycle at the closing import, with a why-note escape",
+        owner: house("standards/architecture.md"),
     },
     "test-hygiene": {
         kind: "step",
@@ -431,6 +438,7 @@ export const OWNED_RULE_IDS: readonly string[] = [
     "complexity",
     "house/cognitive-complexity",
     ...PURITY_RULE_IDS,
+    "defined/import-cycle",
     ...COVERAGE_RULE_IDS,
 ];
 
@@ -482,6 +490,11 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
         kind: "rule",
         docRel: "node-purity.md",
         owner: purityOwner,
+    },
+    "import-cycle": {
+        kind: "rule",
+        docRel: "architecture.md",
+        owner: house("standards/architecture.md"),
     },
     coverage: {
         kind: "rule",
@@ -543,6 +556,9 @@ function matchedRuleEntry(topic: string): TopicEntry | undefined {
     if (HOUSE_ESLINT_RULES.has(topic)) {
         return RULE_ENTRIES[topic];
     }
+    if (topic === "defined/import-cycle" || topic === "import-cycle") {
+        return RULE_ENTRIES["import-cycle"];
+    }
     const family = familyRuleEntry(topic);
     if (family !== undefined) {
         return family;
@@ -590,7 +606,7 @@ export function unknownTopic(raw: string): Error {
             "@typescript-eslint/naming-convention, defined/pure-module, " +
             "defined/cqs-command, defined/cqs-query, defined/cqs-targets, " +
             "defined/effect-adapter, defined/adapter-surface, " +
-            "defined/import-boundary, coverage/<rule>, " +
+            "defined/import-boundary, defined/import-cycle, coverage/<rule>, " +
             "and the test-review rule ids (standards/testing/test-review.md)",
     );
 }

@@ -1429,6 +1429,7 @@ test("runPass fails the scoped steps when the scope matches nothing", async () =
 test("the run plan scopes exactly the content checks", async () => {
     // Arrange
     const expected = [
+        "architecture",
         "eslint",
         "node",
         "purity",
@@ -2010,9 +2011,13 @@ test("the step plan declares its prerequisites and resources", () => {
         ].map((id) => byId.get(id)?.needs),
         dotnetNeeds: byId.get("dotnet-coverage")?.needs,
         uses: consumerSteps.map((id) => byId.get(id)?.uses),
-        independentUses: ["purity", "shell", "yaml", "smoke"].map(
-            (id) => byId.get(id)?.uses,
-        ),
+        independentUses: [
+            "purity",
+            "architecture",
+            "shell",
+            "yaml",
+            "smoke",
+        ].map((id) => byId.get(id)?.uses),
     };
 
     // Assert

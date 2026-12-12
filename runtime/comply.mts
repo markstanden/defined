@@ -22,8 +22,8 @@
 //
 // Named comply.mts because it owns the `comply` verb — the always-use loop;
 // `verify` shares the orchestrator. Steps are named in fixed order (naming →
-// node-deps → node → eslint → purity → node-checks → typecheck →
-// node-coverage → dotnet → dotnet-coverage → shell → smoke → yaml → workflow
+// node-deps → node → eslint → purity → architecture → node-checks → typecheck
+// → node-coverage → dotnet → dotnet-coverage → shell → smoke → yaml → workflow
 // → tofu). Repair runs strictly sequentially; verification runs with bounded
 // concurrency over the declared dependency edges and shared-resource locks
 // (#70) — results stay deterministic in step order, and a signal cancels
@@ -59,6 +59,7 @@ import { runTypecheckStep } from "./steps/typecheck.mts";
 import { runNodeDepsStep } from "./steps/node-deps.mts";
 import { runNodeStep } from "./steps/node.mts";
 import { runNodeCoverageStep } from "./steps/node-coverage.mts";
+import { runArchitectureStep } from "./steps/architecture.mts";
 import { runPurityStep } from "./steps/purity.mts";
 import { runShellStep } from "./steps/shell.mts";
 import { runTestHygieneStep } from "./steps/test-hygiene.mts";
@@ -274,6 +275,21 @@ const STEPS: Step[] = [
                 scratchFiles: files,
                 ...reviewFilesInput(reviewFiles),
                 runner,
+            }),
+    },
+    {
+        // Read-only and image-owned: the TypeScript parser travels with the
+        // image, so no dependency on node-deps, no consumer config and no
+        // cache. Default-on: there is no `.defined.json` key to opt in, only
+        // `scope.include` or a `scan --files` selection to narrow it. Fix mode
+        // skips it, so comply's verification pass is the only judge.
+        id: "architecture",
+        scoped: true,
+        run: ({ mode, repoRoot, files, checkFiles }) =>
+            runArchitectureStep({
+                ctx: { mode, repoRoot },
+                trackedFiles: checkFiles,
+                inventoryFiles: files,
             }),
     },
     {
