@@ -12,7 +12,12 @@
 // local top-level binding names — the rule reports a stale or unsupported
 // symbol against the source.
 
-import type { PurityConfig, PurityEffect, PurityTarget } from "./config.mts";
+import type {
+    PurityBoundaryRule,
+    PurityConfig,
+    PurityEffect,
+    PurityTarget,
+} from "./config.mts";
 import { matchesGlob } from "./glob.mts";
 import { hasJsTsExtension, isTestFile } from "./js-files.mts";
 
@@ -169,8 +174,10 @@ function selectFiles({
 /**
  * Resolve each import-direction rule to the exact files it forbids. Flattening
  * the globs here keeps the baked rule free of the selector dialect: it compares
- * one resolved path against a set. Test files are exempt, as they are from the
- * effect frontier: a test may legitimately reach across the boundary it proves.
+ * one resolved path against a set. A `deny` rule names the forbidden targets; an
+ * `allow` rule names the only permitted ones, so every other gated file is
+ * denied. Test files are exempt, as they are from the effect frontier: a test
+ * may legitimately reach across the boundary it proves.
  */
 function selectBoundaries({
     config,
@@ -192,11 +199,11 @@ function selectBoundaries({
             supportedAll,
             label: `boundaries[${index}].from`,
         });
-        const deny = selectFiles({
-            selectors: rule.deny,
+        const deny = selectBoundaryTargets({
+            rule,
+            index,
             supported,
             supportedAll,
-            label: `boundaries[${index}].deny`,
         });
         for (const file of from) {
             if (isTestFile({ file })) {
@@ -208,6 +215,48 @@ function selectBoundaries({
         }
     });
     return boundaries;
+}
+
+/**
+ * The exact files one boundary rule forbids: the declared `deny` list, or the
+ * complement of the `allow` list over the gated files. Exactly one of the two
+ * is declared; a hand-built policy violating that is a policy error.
+ */
+function selectBoundaryTargets({
+    rule,
+    index,
+    supported,
+    supportedAll,
+}: {
+    rule: PurityBoundaryRule;
+    index: number;
+    supported: string[];
+    supportedAll: string[];
+}): string[] {
+    const declared =
+        Number(rule.deny !== undefined) + Number(rule.allow !== undefined);
+    if (declared !== 1) {
+        throw new Error(
+            `purity: boundaries[${index}] must declare exactly one of "deny" or "allow"`,
+        );
+    }
+    if (rule.deny !== undefined) {
+        return selectFiles({
+            selectors: rule.deny,
+            supported,
+            supportedAll,
+            label: `boundaries[${index}].deny`,
+        });
+    }
+    const allowed = new Set(
+        selectFiles({
+            selectors: rule.allow ?? [],
+            supported,
+            supportedAll,
+            label: `boundaries[${index}].allow`,
+        }),
+    );
+    return supported.filter((file) => !allowed.has(file));
 }
 
 /** Throw for every declared command or query outside the gated files. */

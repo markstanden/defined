@@ -865,15 +865,30 @@ function validatePureModules(raw: unknown): string[] {
     return validateSelectorList("purity.pureModules", raw);
 }
 
-const BOUNDARY_KEYS = new Set(["from", "deny"]);
+const BOUNDARY_KEYS = new Set(["from", "deny", "allow"]);
 
-/** One import-direction rule: both selector lists are required and non-empty. */
+/** One import-direction rule: `from` plus exactly one of `deny` and `allow`. */
 function validateBoundaryRule(where: string, raw: unknown): PurityBoundaryRule {
     const entry = expectObject(where, raw);
     rejectUnknownKeys(entry, BOUNDARY_KEYS, where);
+    const declared = [entry.deny, entry.allow].filter(
+        (list) => list !== undefined,
+    );
+    if (declared.length !== 1) {
+        throw new Error(
+            `.defined.json: "${where}" must declare exactly one of "deny" or "allow"`,
+        );
+    }
+    const from = validateSelectorList(`${where}.from`, entry.from);
+    if (entry.deny !== undefined) {
+        return {
+            from,
+            deny: validateSelectorList(`${where}.deny`, entry.deny),
+        };
+    }
     return {
-        from: validateSelectorList(`${where}.from`, entry.from),
-        deny: validateSelectorList(`${where}.deny`, entry.deny),
+        from,
+        allow: validateSelectorList(`${where}.allow`, entry.allow),
     };
 }
 

@@ -540,6 +540,27 @@ test("ratchetConfig unions purity boundaries without duplicates", () => {
     ]);
 });
 
+test("ratchetConfig keeps allow rules distinct when they share a from list", () => {
+    // Arrange
+    const working = config({
+        purity: {
+            boundaries: [
+                { from: ["lib/**"], allow: ["lib/core/**"] },
+                { from: ["lib/**"], allow: ["lib/ui/**"] },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base: config(), working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.boundaries, [
+        { from: ["lib/**"], allow: ["lib/core/**"] },
+        { from: ["lib/**"], allow: ["lib/ui/**"] },
+    ]);
+});
+
 test("ratchetConfig unions purity command declarations", () => {
     // Arrange
     const base = config({

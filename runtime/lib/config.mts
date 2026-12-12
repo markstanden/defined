@@ -243,8 +243,17 @@ export interface PurityEffectsConfig {
 export interface PurityBoundaryRule {
     /** Repo-relative paths or globs naming the importing files. */
     from: string[];
-    /** Repo-relative paths or globs naming the files they may not import. */
-    deny: string[];
+    /**
+     * Repo-relative paths or globs naming the files they may not import.
+     * Exactly one of `deny` and `allow` is declared.
+     */
+    deny?: string[];
+    /**
+     * Repo-relative paths or globs naming the only files they may import:
+     * every gated file outside the set is denied to them. Exactly one of `deny` and
+     * `allow` is declared.
+     */
+    allow?: string[];
 }
 
 /** Consumer purity/CQS policy (`.defined.json` `purity` key). */

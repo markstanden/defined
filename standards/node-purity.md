@@ -32,7 +32,10 @@ The short version:
                 "lib/lock.mts": ["fs", "clock", "timer"]
             }
         },
-        "boundaries": [{ "from": ["src/core/**"], "deny": ["src/infra/**"] }]
+        "boundaries": [
+            { "from": ["src/core/**"], "deny": ["src/infra/**"] },
+            { "from": ["src/ui/**"], "allow": ["src/ui/**", "src/core/**"] }
+        ]
     }
 }
 ```
@@ -59,7 +62,7 @@ The short version:
 | `defined/cqs-targets`     | every declared symbol resolves to a supported, implemented top-level declaration                                                          | missing symbol, overload signatures without an implementation, methods, generators, `let`/`var`-bound functions, non-callable values                                                                                                                           | top-level function declarations, const-bound arrows/function expressions, exported or private, async                                                                                           |
 | `defined/effect-adapter`  | a frontier file uses no effect its `allow` entry does not name, and loads nothing dynamically                                             | an undeclared effect (an effect built-in import, an ambient global, `Date()`/`now`, `Math.random`, a timer), `import()`, `require()`, a declared effect the file never uses                                                                                    | a declared effect, deterministic built-ins (`node:path`, `node:url`, `node:crypto`), static relative helpers, types, a colocated test file                                                     |
 | `defined/adapter-surface` | every exported function of an allow-listed adapter reaches one of that file's capabilities, directly or through a local function it calls | a pure exported function or public class method that reaches no declared effect                                                                                                                                                                                | an export that reaches a declared effect, one-hop forwarding to an effectful local, a call into another declared adapter, exported constants and types, a `Why use adapter-surface here:` note |
-| `defined/import-boundary` | a file matched by a boundary rule does not import a file its `deny` list names                                                            | a static import, a re-export, a literal `import()` or `require()` of a denied relative target                                                                                                                                                                  | type-only imports and re-exports, bare package and built-in specifiers, every direction a rule does not deny                                                                                   |
+| `defined/import-boundary` | a file matched by a boundary rule does not import a target the rule denies                                                                | a static import, a re-export, a literal `import()` or `require()` of a denied relative target, and any target outside the rule's `allow` set                                                                                                                   | type-only imports and re-exports, bare package and built-in specifiers, an allowed target or a direction no rule names                                                                         |
 
 The rules are deliberately distinct: an effect frontier confines an effect to
 its named adapters without judging a module's dependency direction, while a
@@ -156,12 +159,19 @@ second carries no name to report.
 ## Import boundaries
 
 `purity.boundaries` states which direction the dependency graph may not cross.
-Each rule names the importing files (`from`) and the modules they may not reach
-(`deny`); every direction a rule does not name stays legal.
+Each rule names the importing files (`from`) and exactly one of two target
+lists: `deny` names the modules they may not reach, while `allow` names the only
+modules they may reach, so every gated file outside the set is denied to them.
+A rule declares one of the two, never both and never neither; every direction no
+rule names stays legal.
 
-- **Selectors resolve before the rule runs.** The step expands both lists
+- **Selectors resolve before the rule runs.** The step expands the lists
   against the git inventory, so the baked rule compares one resolved relative
   specifier against an exact path set and never carries the glob dialect.
+- **`allow` compiles to a deny set.** The step resolves the allowed files and
+  denies each `from` file every supported file outside the set, so one flattened
+  policy shape reaches the rule and `allow` and `deny` cannot disagree about a
+  target.
 - **Only relative specifiers are edges.** A bare name is a package or a
   built-in and has no direction to hold, so boundaries say nothing about it.
   That is also why this contract composes with the effect frontier rather than
@@ -175,20 +185,26 @@ Each rule names the importing files (`from`) and the modules they may not reach
   the deny list matches either. A directory import (`../infra`) is a breach when
   the index module it resolves to is denied; a directory that merely contains a
   denied one is not.
-- **Both lists must match a file.** A `from` selector that matches nothing
-  judges nothing, and a `deny` selector that matches nothing forbids nothing —
-  each is a configuration error, not a clean run.
+- **Every selector must match a file.** A `from` selector that matches nothing
+  judges nothing, and a `deny` or `allow` selector that matches nothing is a
+  configuration error, not a clean run.
 - **A boundary-only policy judges its `from` files.** The step widens the run to
   every file the policy constrains, so the rule needs no separate selection.
-- **Test files are exempt**, as from the frontier: a test may legitimately reach
-  across the boundary it proves.
+- **Test files are exempt as importers**, as from the frontier: a test may
+  legitimately reach across the boundary it proves. A test file is still an
+  ordinary target for an `allow` complement, so name it in the allowed set if a
+  source file legitimately imports it.
 
 Limits: this is a direct-edge check, not a graph analysis. It does not detect
-cycles, a dependency reached two modules away, or a target imported through are-export chain. House law requires extensioned relative imports, so `./a` does
-not resolve to `./a.mts` here either. The flattened policy travels through one
-environment string, which Linux caps at 128 KiB — roughly 3,000 deny entries —
-so the step reports the limit and the narrowing fix rather than failing the
-spawn.
+cycles, a dependency reached two modules away, or a target imported through a
+re-export chain. House law requires extensioned relative imports, so `./a` does
+not resolve to `./a.mts` here either. An `allow` rule closes the set over the
+**gated content scope** (`scope.include`), not the whole inventory: a target
+outside the scope is never judged, and `scope.include` is base-owned by the
+ratchet, so a branch cannot widen the hole. The flattened policy travels through
+one environment string, which Linux caps at 128 KiB — roughly 3,000 deny
+entries — and an `allow` complement is larger than a deny list on a big repo, so
+the step reports the limit and the narrowing fix rather than failing the spawn.
 
 ## Pure modules: the dependency boundary
 
