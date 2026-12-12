@@ -15,7 +15,9 @@ Summary: Run `defined explain test-discovery-parity` for the rule and its owner;
   inventory: a tracked Node/TypeScript test file the suite never reaches is a
   finding, as is a selector that reaches no file.
 - `dotnet-test-discovery-parity` does the same for a test project not reached by
-  `coverage.dotnet.command`.
+  `coverage.dotnet.command`. Measured on a .NET integration corpus, 2026-12-12: a config declaring
+  one suite against 27 test projects needed 26 project-file notes to pass, and
+  `scan --files` does not avoid them (private lake calibration record).
 - `temp-cleanup-after` reports a direct `mkdtemp`/`mkdtempSync` cleaned only in
   a file-level `after()`/`afterAll()`; `temp-cleanup-missing` reports no prompt
   cleanup at all.

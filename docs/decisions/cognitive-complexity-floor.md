@@ -6,8 +6,7 @@ Summary: Added an in-house cognitive-complexity rule to the house ESLint floor a
 
 # The cognitive-complexity floor
 
-The house ESLint floor has a cyclomatic ceiling but no cognitive one. The
-`magento.seeding` miss showed the gap: a function at cyclomatic 8 (gate green)
+The house ESLint floor has a cyclomatic ceiling but no cognitive one. A miss in a TypeScript database seeding engine showed the gap: a function at cyclomatic 8 (gate green)
 scored 16 on Sonar's `typescript:S3776` (CRITICAL). Nesting weight, not branch
 count, is what the cyclomatic metric cannot see.
 
@@ -98,6 +97,6 @@ function may trip both.
   matrix and this repo's functions? A divergence found against the reference
   becomes a row; there is no target count.
 - The estate rollout (`defined update` then `comply` per consumer) happens as
-  each consumer's checkout is available; `magento.seeding` is the known
+  each consumer's checkout is available; the TypeScript database seeding engine is the known
   `eslintConfig` consumer, and other checkouts must be swept with
   `jq -r '.seed[]?' .defined.json | grep -qx eslintConfig`.
