@@ -44,6 +44,13 @@ Where to look:
 
 ## Working here
 
+- **Inner loop.** `./runtime/comply.sh scan --files <paths>` narrows the eight
+  content steps to the files you touched and runs the same rule set — measured
+  at 27 s over three source files, against the full `comply`. The repo-wide
+  steps (both coverage steps, `dotnet`, `naming`, `node-checks`, `typecheck`,
+  `workflow`) still run, so it shortens the lint/format side, not the suite.
+  Keep one full `./runtime/comply.sh` for the commit boundary; the gate owns
+  formatting, so a hand-run prettier is not a substitute for it.
 - Keep it green on both levels: `node --test` **and** `./runtime/comply.sh` (the
   internal source-development shim; `--check-only` is its read-only pass).
   Host-green does not mean gate-green.
