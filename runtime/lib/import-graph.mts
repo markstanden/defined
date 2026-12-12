@@ -110,7 +110,7 @@ function importCandidate(
         return null;
     }
     if (
-        node.importClause?.isTypeOnly === true ||
+        node.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword ||
         importAllTypeOnly(node.importClause)
     ) {
         return null;

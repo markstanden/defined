@@ -98,7 +98,7 @@ function cycleDiagnostic(cycle: ImportCycle): {
  *   Defaults to the judged files.
  * @returns Skip, pass or fail with one finding per cycle.
  */
-export async function runArchitectureStep({
+export function runArchitectureStep({
     ctx,
     trackedFiles,
     inventoryFiles = trackedFiles,
@@ -107,6 +107,21 @@ export async function runArchitectureStep({
     trackedFiles: string[];
     inventoryFiles?: string[];
 }): Promise<StepResult> {
+    return Promise.resolve(
+        architectureResult({ ctx, trackedFiles, inventoryFiles }),
+    );
+}
+
+/** The synchronous body of one architecture run. */
+function architectureResult({
+    ctx,
+    trackedFiles,
+    inventoryFiles,
+}: {
+    ctx: ArchitectureRunContext;
+    trackedFiles: string[];
+    inventoryFiles: string[];
+}): StepResult {
     if (ctx.mode === "fix") {
         return skipped({
             notice: "architecture: read-only; checked in the verification pass",
