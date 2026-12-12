@@ -1,20 +1,20 @@
 ---
 Area: issues
-Keywords: dotnet, mutation testing, stryker.net, fscheck, .NET integration, pilot, survivor classes, gate evidence, measured 2026-12-12
+Keywords: dotnet, mutation testing, stryker.net, fscheck, .NET integrations, pilot, survivor classes, gate evidence, integration corpus, measured 2026-12-12
 Summary: The .NET mutation pilot brief and its measured result: the 2026-12-12 integration-corpus run (Stryker.NET 5.2.0, 831 mutants tested, 69.92% after the gap pass; discovery parity 1 reached of 27 test projects). No C# shape rule gates: boolean flags, duplicate conditionals and temp cleanup are recorded as non-binding guidance, and a follow-up run supplies the measures the first run did not record.
 ---
 
-# .NET mutation pilot: an integration corpus
+# .NET mutation pilot
 
 **Status:** measured 2026-12-12 — no C# shape rule gates; a follow-up run is
 briefed in the lake
 `projects/defined/2026-12-12_dotnet-corpus-gate-evidence-work-brief.md`.
 
-The mutation evidence is four Node/TypeScript scans (this repo, a CLI/config
-bundle, a docs plugin and a test container). The gate's .NET surface — `dotnet`
-and `dotnet-coverage` steps, C# property rules, Cobertura floors — had no
-mutation evidence until this pilot. The pilot measures whether the Node survivor
-classes and shape rules transfer; it is not a score gate.
+The mutation evidence is four Node/TypeScript scans — this repo and three
+consumer repos. The gate's .NET surface — `dotnet` and `dotnet-coverage` steps,
+C# property rules, Cobertura floors — had no mutation evidence until this pilot.
+The pilot measures whether the Node survivor classes and shape rules transfer;
+it is not a score gate.
 
 ## Questions the run must answer
 
@@ -36,11 +36,10 @@ classes and shape rules transfer; it is not a score gate.
 
 ## Method
 
-Run on the integration's machine; the agent cannot reach the checkout or push
-it.
+Run on a separate machine; the agent cannot reach the checkout or push it.
 
-1. **Baseline.** Clean integration checkout, current gate pin, `defined verify`
-   compliant. Record the test count and coverage command.
+1. **Baseline.** Clean .NET integration checkout, current gate pin,
+   `defined verify` compliant. Record the test count and coverage command.
 2. **Harness.** Add an isolated `tools/mutation/` package (its own lockfile) with
    `dotnet-stryker` pinned, a config that mutates the main project and selects
    the test project(s), and `.mutation-testing/` artefacts. Do not add the tool
@@ -104,8 +103,8 @@ rather than recorded in the first (Part A of the follow-up brief).
 
 ## Constraints
 
-- The integration lives on an external machine; the agent cannot run, push or
-  bump it.
+- The integrations live on a separate machine; the agent cannot run, push or
+  bump them.
 - Do not infer .NET operator families from the Node scans: Stryker.NET's
   mutators and FsCheck's harness differ.
 - The integration may need a database or vendor SDK; a bounded project is the
@@ -113,12 +112,12 @@ rather than recorded in the first (Part A of the follow-up brief).
 
 ## Facts
 
-- Four Node/TypeScript mutation scans exist (this repo plus three consumer
-  repositories), ~54,800 mutants; every survivor line was covered.
+- Four Node/TypeScript mutation scans exist — this repo and three consumer
+  repos — ~54,800 mutants; every survivor line was covered.
 - The .NET surface was measured on 2026-12-12: Stryker.NET 5.2.0 on the
   integration corpus, 831 mutants tested, 69.92% after the gap pass, 49 s at
-  concurrency 8. The report is in the private lake.
-- The corpus's discovery-parity calibration is recorded in the private lake.
+  concurrency 8. The report is in the knowledge lake.
+- The corpus's discovery-parity calibration is recorded in the knowledge lake.
 
 ## Inferred
 
@@ -132,7 +131,7 @@ rather than recorded in the first (Part A of the follow-up brief).
 
 - The five measures the first run did not record (follow-up brief, Part A).
 - The three shape counts that would turn the guidance into evidence (Part B).
-- Is a changed-module PR job affordable on the integration's machine?
+- Is a changed-module PR job affordable on a separate machine?
 - Does the integration's test project move to Microsoft.Testing.Platform
   permanently, so the harness stops patching a tracked file?
 

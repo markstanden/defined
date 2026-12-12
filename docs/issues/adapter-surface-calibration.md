@@ -12,7 +12,7 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   must reach one of that file's declared capabilities. Its claim is that an
   effect adapter is wiring, so a pure export inside one is behaviour escaping
   the per-file coverage floor (the round-4 evidence: exempt adapters held about
-  29% of system-config's mutation survivors).
+  29% of the dotfiles consumer's mutation survivors).
 - **The rule is implemented, measured and now registered** as
   `defined/adapter-surface` beside `defined/effect-adapter`. Registration waited
   until this repo's own adapters were clean: the clean-up is a sequence of
@@ -57,10 +57,10 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   `timings.createTimings` reports although it wires stderr. Its honest remedy
   is a why-note, not a move.
 - **Six-consumer distribution (2026-12-11, read-only `scan --full` with the
-  source runtime):** system-config **25** findings across 10 of its 20 declared
-  adapters; f1, rdd-astro, cv-server--ts, opencode-test-container and
-  opencode-docs-plugin **0** each, because none declares `purity.effects`.
-  system-config holds the whole estate's exposure: 7 in the caveman-native
+  source runtime):** the dotfiles consumer **25** findings across 10 of its 20
+  declared adapters; the other five consumers **0** each, because none declares
+  `purity.effects`. The dotfiles consumer holds the whole estate's exposure:
+  7 in the caveman-native
   plugin, 4 in the observe-loop plugin, 3 each in epub-tools and mgsv-mods-cli,
   2 each in healthcheck-cli and observe, and 1 each in session-usage-cli,
   system-status-cli, test-review-cli and the commands plugin. All are real
@@ -68,10 +68,8 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
 - **The enforcement gap:** `legacyCodebase` migration belongs to the ESLint
   step; the purity step has no staging. A consumer with adapter findings can
   therefore not bump onto the rule without first finishing the split, unless a
-  dated file-granular staging is added to purity. system-config's dated split
-  list is in
-  `/home/mark/bin/system-config/docs/testing/house-gate-adherence-on-system-config.md`
-  (due 2027-01-31).
+  dated file-granular staging is added to purity. The dotfiles consumer keeps
+  its own dated split list in its docs (due 2027-01-31).
 
 ## Inferred
 

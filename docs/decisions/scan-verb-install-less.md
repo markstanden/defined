@@ -1,6 +1,6 @@
 ---
 Area: decisions
-Keywords: scan, install-less, read-only, bootstrap, agents block, adoption, work repos, ignored .defined.json, launcher cache
+Keywords: scan, install-less, read-only, bootstrap, agents block, adoption, consumer repos, ignored .defined.json, launcher cache
 Summary: A third result verb, `scan`, runs the gate's lint/scan steps read-only with the bootstrap check skipped, so a repo can be tried without adopting it; `cli/scan.sh` caches the launcher for an install-less one-liner.
 ---
 
@@ -24,7 +24,7 @@ Summary: A third result verb, `scan`, runs the gate's lint/scan steps read-only 
   (scratch copies for write-capable steps). The single JSON result line,
   `--min`/`--full`/`--timings` and the exit contract are unchanged. (Amended by
   [scope-and-workspaces](scope-and-workspaces.md): `scan` now reports `config`
-  notices, so a narrowed content scope is visible where a work repo runs it.)
+  notices, so a narrowed content scope is visible where a consumer repo runs it.)
 - `scan` also accepts `--files <paths…>`: the named files replace
   `scope.include` for the seven content steps, a path outside the git inventory
   is a usage error, and the report names the steps that still judge the whole
@@ -40,7 +40,7 @@ Summary: A third result verb, `scan`, runs the gate's lint/scan steps read-only 
   cover different suites).
 - Config is read from the mounted repo root (`loadConfig({ repoRoot })`), not
   from the git scope, so a **gitignored `.defined.json` is honoured**. That is
-  the work-repo path: keep the config in `.git/info/exclude`, run `scan`, and
+  the consumer-repo path: keep the config in `.git/info/exclude`, run `scan`, and
   nothing gate-related enters the committed tree. Caveats: CI never sees an
   ignored config, and declared commands run against the scratch copy of the git
   scope, so gitignored fixtures/`.env` files are absent there — identical to

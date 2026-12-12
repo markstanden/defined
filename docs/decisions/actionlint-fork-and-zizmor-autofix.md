@@ -1,12 +1,12 @@
 ---
 Area: decisions
-Keywords: actionlint, zizmor, self-repository, autofix, toolchain conflict, reusable workflow, rdd-astro
+Keywords: actionlint, zizmor, self-repository, autofix, toolchain conflict, reusable workflow, Astro site
 Summary: The zizmor 1.30.1 `self-repository` audit across 24 reusable-workflow calls, and the toolchain conflict that made its autofix unsafe in `comply`.
 ---
 
 # Plan — actionlint upstream, and zizmor autofix in `comply`
 
-Found while adopting the gate into `rdd-astro` (Astro monorepo). Repinning to a
+Found while adopting the gate into an Astro monorepo. Repinning to a
 gate build carrying **zizmor 1.30.1** surfaced a new audit — `self-repository`
 (added in zizmor v1.30.0) — across 24 in-repo reusable-workflow calls. Chasing
 the autofix exposed a toolchain conflict, which is the real subject of this
@@ -14,7 +14,7 @@ record.
 
 ## Evidence
 
-`defined verify` in rdd-astro after the repin: `workflow` is the only red step —
+`defined verify` in the Astro site after the repin: `workflow` is the only red step —
 
 ```text
 help[self-repository]: use GitHub's dedicated self-repository syntax
@@ -104,18 +104,18 @@ breakage can never read as success.
   a zizmor crash in `stale-action-refs`, so this needs care.)
 - **Persona is `regular`**, which hides medium-confidence `excessive-permissions`
   and pedantic `undocumented-permissions`/`concurrency-limits` — 25 suppressed
-  findings on rdd-astro, 11 of them medium. Deliberate signal/noise, but an
+  findings on the Astro site, 11 of them medium. Deliberate signal/noise, but an
   inherited default rather than a recorded decision.
 - **The actionlint download carries no checksum** (true before and after this
   change) — the only tool fetched without one.
-- **rdd-astro still has to adopt `$/`** (a deliberate semantic change, so not
+- **The Astro site still has to adopt `$/`** (a deliberate semantic change, so not
   something safe-only autofix does for it), after the fork image is published
   and repinned.
 
 ## Consumer rollout
 
 1. Merge → `defined--publish.yml` publishes pinhash + shortsha tags.
-2. In rdd-astro: `defined update latest`, convert `./` → `$/` across the five
+2. In the Astro site: `defined update latest`, convert `./` → `$/` across the five
    workflows, commit, `defined comply` green.
 
 ## Status
@@ -124,4 +124,4 @@ breakage can never read as success.
 - [x] Decision 2 — safe-only zizmor autofix — `steps/workflow.mts`, `lib/workflow-files.mts`, `setup.mts`
 - [x] Tests — `steps/workflow.test.mts` (fix ordering, status-ignored, re-check verdict, managed exclusion, dependabot-only)
 - [x] Gate green: `node --test` (317) and `./runtime/comply.sh`
-- [ ] Publish image, repin rdd-astro, adopt `$/`
+- [ ] Publish image, repin the Astro site, adopt `$/`

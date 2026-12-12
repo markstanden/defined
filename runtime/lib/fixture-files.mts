@@ -42,8 +42,9 @@ export function brokenFixtureFiles(): Record<string, string> {
         // a semantic type error, so no fixer can turn it green.
         "tsconfig.json": FIXTURE_TSCONFIG,
 
-        // eslint offence 1: the super-linear-regex spelling from system-config's
-        // lib/healthcheck.mts (Sonar typescript:S8786), fixed in its PR #62.
+        // eslint offence 1: the super-linear-regex spelling from the dotfiles
+        // consumer's lib/healthcheck.mts (Sonar typescript:S8786), fixed in its
+        // PR #62.
         // Not auto-fixable, so it stays red after comply like the workflow
         // finding; the regression proof that the house rule catches it.
         "lib/healthcheck.mts":

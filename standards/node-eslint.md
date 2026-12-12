@@ -80,8 +80,8 @@ opt-out its entry names so a repo can take a deliberate, temporary exception.
   floor (forwarded as `DEFINED_ESLINT_REQUIRE_JSDOC=off`);
 - the **recommended sets** (2026-10-12): core `@eslint/js`
   (`js.configs.recommended`) first, then `tseslint.configs.recommended` — the
-  latter ported from `opencode-docs-plugin`'s repo config so that repo (and any
-  repo like it) can drop its own `eslint.config.*`. `languageOptions.globals` is
+  latter ported from a TypeScript OpenCode plugin's repo config so that repo
+  (and any repo like it) can drop its own `eslint.config.*`. `languageOptions.globals` is
   `globals.node`, so the core `no-undef` rule does not flag
   `process`/`console`/`module` in `.js`/`.mjs`/`.cjs` (typescript-eslint
   switches `no-undef` off for TS — the compiler does the checking there).
@@ -278,9 +278,9 @@ Oracle-verified on ESLint 10.12.0 / typescript-eslint 8.71.1 /
 
 - without the `import` selector the `variable` format applies and every
   PascalCase class import reports — a rule defect, not a code smell
-  (`rdd-astro`: 29 findings, all correct imports);
+  (an Astro site: 29 findings, all correct imports);
 - `requiresQuotes` must be repeated per key-bearing selector — `property` alone
-  does not cover object-literal members (`system-config`: 3 wire event names);
+  does not cover object-literal members (the dotfiles consumer: 3 wire event names);
 - `*.config.{mjs,ts,mts}` and `**/*.d.ts` are exempt: a tool config's keys are
   data, and a declaration file describes a framework's shapes (Astro's ambient
   `const Component`), not the repo's to rename.

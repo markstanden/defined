@@ -12,7 +12,7 @@ bake this plan proposed was rejected; the outcome is recorded in
 no astro bake, Astro linting arrives as a consumer task (or a repo-owned config
 today).
 **Issue:** #91 — open; the design resolves as "no bake". Proving ground:
-`markstanden/rdd-astro`.
+an Astro site.
 
 ## 1. The idea
 
@@ -134,7 +134,7 @@ complexity mattering.
 - step test: repo with no `.astro` files — behaviour identical to today.
 - config test: `.astro` file present, no repo eslint config — house config
   selected; sidecar story unchanged.
-- proving ground: rdd-astro drops its `eslint.config.mjs`, runs the gate, keeps
+- proving ground: an Astro site drops its `eslint.config.mjs`, runs the gate, keeps
   Astro linting + the floor. Close #91 on that evidence.
 
 ## 7. Order of work
@@ -144,4 +144,4 @@ complexity mattering.
 3. Config object + step extension + tests.
 4. `standards/node-eslint.md` + README contract line if the README names the
    linted extensions.
-5. rdd-astro proving-ground run; PR; close #91.
+5. the Astro proving-ground run; PR; close #91.

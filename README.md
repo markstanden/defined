@@ -84,7 +84,7 @@ Nothing is installed and nothing is added to `PATH`; `--min`/`--full`/
 
 A `.defined.json` is honoured when present — including a **gitignored** one:
 config is read from the mounted repo, never from the git scope, so a
-work-repo config can stay uncommitted. Put `.defined.json` in
+consumer-repo config can stay uncommitted. Put `.defined.json` in
 `.git/info/exclude` and `scan` runs your declared checks and coverage
 thresholds locally. Three caveats: CI never sees an ignored config (a fresh
 clone has no file), so a `scope.include` kept out of the commit narrows local
@@ -170,8 +170,8 @@ the plan and noise on every run after that:
   naming the steps that still judge the whole repository. Opted-in artefact
   drift is not a notice — that stays a bootstrap failure. `scan` has no
   bootstrap check, so it emits no bootstrap errors, but it does report `config`
-  notices: a narrowed scope must be visible on the verb a work repo actually
-  runs.
+  notices: a narrowed scope must be visible on the verb a consumer repo
+  actually runs.
 - **`results`** — every check in the run plan, including skipped ones, keyed by
   stable id (`pass`, `fail`, `skip`, `error`, `blocked`). Present with `--full`
   only. On `scan`, `bootstrap` is `skip`.

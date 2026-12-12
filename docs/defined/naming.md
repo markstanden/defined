@@ -23,11 +23,11 @@ Summary: Run `defined explain @typescript-eslint/naming-convention` for the rule
   selectors and oracle notes are in
   [`standards/node-eslint.md`](../../standards/node-eslint.md) § The naming
   floor.
-- Real occurrences: the 2026-10-12 oracle run found 29 false positives in
-  `rdd-astro`, all correct PascalCase class imports, because the `import`
-  selector was missing; `system-config` had three wire event names that needed
-  the `requiresQuotes` selector. Both were **rule defects fixed in the config**,
-  not code to rename.
+- Real occurrences: the 2026-10-12 oracle run found 29 false positives in an
+  Astro site, all correct PascalCase class imports, because the `import`
+  selector was missing; the dotfiles consumer had three wire event names that
+  needed the `requiresQuotes` selector. Both were **rule defects fixed in the
+  config**, not code to rename.
 
 ## The preferred move
 

@@ -16,9 +16,9 @@ audit rather than a threshold.
 
 - **The evidence is four Node/TypeScript scans.** `defined` 12,393 mutants /
   1,666 survivors (84.04% total, 86.21% on covered lines);
-  `system-config` 19,363 / 4,499 (71.66%, 75.51%);
-  `opencode-docs-plugin` 3,324 / 432 (85.62%, 86.82%);
-  `opencode-test-container` 19,681 / 4,178 (64.29%, 75.18%). Every survivor
+  the dotfiles consumer 19,363 / 4,499 (71.66%, 75.51%);
+  a TypeScript OpenCode plugin 3,324 / 432 (85.62%, 86.82%);
+  a TypeScript container harness 19,681 / 4,178 (64.29%, 75.18%). Every survivor
   line was covered: the gap is assertion strength, not execution.
 - **Small and pure is a proxy, not the cause.** The predictors are independent
   behaviours per assertion, grammar/branch density, equivalent-mutant surface,
@@ -41,9 +41,9 @@ audit rather than a threshold.
   `house/no-boolean-flag`, with a staged migration for the existing estate.
   The remaining shape rules ship in waves, each with its own migration.
 - **The per-file coverage floor defaults low.** An absent `fileMinimums` is
-  `{ line: min(80, aggregate line) }`, node and .NET: 80 for `system-config`
-  (97% aggregate), 18 for `cv-server--ts` (18%), 80 where no aggregate is
-  declared. Omitting the key no longer disables the per-file check. The real
+  `{ line: min(80, aggregate line) }`, node and .NET: 80 for the dotfiles
+  consumer (97% aggregate), 18 for a TypeScript server (18%), 80 where no
+  aggregate is declared. Omitting the key no longer disables the per-file check. The real
   standard is the repo aggregate applied per file; a dated migration raises the
   target while existing files are grandfathered and new files meet it from day
   one. The low default is a workaround, not the bar.
@@ -78,8 +78,8 @@ audit rather than a threshold.
 - 2026-12-10: the node and .NET coverage steps default an absent
   `fileMinimums` to `min(80, aggregate line)`, including the low-aggregate and
   high-aggregate caps; an explicit floor still wins.
-- 2026-12-10 estate: `system-config` 97/91/98 and `cv-server--ts` 18/20/21
-  declare no `fileMinimums`; the other five consumers declare one.
+- 2026-12-10 estate: the dotfiles consumer 97/91/98 and a TypeScript server
+  18/20/21 declare no `fileMinimums`; the other five consumers declare one.
 - Discovery parity is measured in fixtures: an orphan test file, a stale
   selector, a tracked script, an opaque command, a file-level why-note and a
   package-relative selector.

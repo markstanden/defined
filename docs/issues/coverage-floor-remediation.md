@@ -1,6 +1,6 @@
 ---
 Area: issues
-Keywords: coverage, fileMinimums, per-file floor, migration, system-config, cv-server--ts, remediation
+Keywords: coverage, fileMinimums, per-file floor, migration, dotfiles consumer, TypeScript server, remediation
 Summary: The low per-file coverage default is a guardrail, not the standard; this is the per-repo work list that raises each repo's file floor to its aggregate and removes the dated migration when the gap reaches zero.
 ---
 
@@ -22,20 +22,19 @@ off.
 - **The target.** The repo's own aggregate minimums, applied per file. New files
   meet the target immediately; files present at the base are grandfathered and
   counted on every run until the due date.
-- **`system-config`** declares `97 / 91 / 98` aggregate and no `fileMinimums`
-  on `main`; the migration target is the aggregate, `from 80, to 97` line (with
-  the branch and function targets added where the report supports them). Its
-  in-flight `refactor/house-default-gates` branch lifts every file to
-  `97 / 91 / 98`, so the migration's remaining gap is expected to be small or
-  zero at the pin bump.
-- **`cv-server--ts`** declares `18 / 20 / 21` aggregate and no
+- **The dotfiles consumer** declares `97 / 91 / 98` aggregate and no
+  `fileMinimums` on `main`; the migration target is the aggregate (the
+  `from 80, to 97` line, with the branch and function targets added where the
+  report supports them). Its in-flight `refactor/house-default-gates` branch
+  lifts every file to `97 / 91 / 98`, so the migration's remaining gap is
+  expected to be small or zero at the pin bump.
+- **A TypeScript server** declares `18 / 20 / 21` aggregate and no
   `fileMinimums`. The default file floor is already 18, so a migration to 18 is
   not a raise: the remaining files below 18 need tests, an effect-adapter
   declaration, or a reviewed base-level exception. The untested frontend
   renderers and the GitHub data store are the known gap; reaching the house 80
   is a separate frontend test build-out needing a DOM environment.
-- **The other five home consumers** (`defined`, `f1`, `opencode-docs-plugin`,
-  `opencode-test-container`, `rdd-astro`) already declare a per-file floor; this
+- **The other five consumers** already declare a per-file floor; this
   list does not lower it. Their remaining gaps are ordinary test work, not a
   migration.
 - **Classification** — each file below the target is one of: a real test gap
@@ -45,10 +44,10 @@ off.
 
 ## Work list
 
-| Repo            | Aggregate (line/branch/function) | Current file floor    | Target       | Owner | Due        |
-| --------------- | -------------------------------- | --------------------- | ------------ | ----- | ---------- |
-| `system-config` | 97 / 91 / 98                     | low default (80 line) | 97 / 91 / 98 | mark  | 2026-12-31 |
-| `cv-server--ts` | 18 / 20 / 21                     | low default (18 line) | 18 / 20 / 21 | mark  | 2026-12-31 |
+| Repo                  | Aggregate (line/branch/function) | Current file floor    | Target       | Owner | Due        |
+| --------------------- | -------------------------------- | --------------------- | ------------ | ----- | ---------- |
+| the dotfiles consumer | 97 / 91 / 98                     | low default (80 line) | 97 / 91 / 98 | mark  | 2026-12-31 |
+| a TypeScript server   | 18 / 20 / 21                     | low default (18 line) | 18 / 20 / 21 | mark  | 2026-12-31 |
 
 The ticket for each row is the consumer PR that carries its `legacyCodebase`
 entry; the migration report names the remaining files on every gate run.
@@ -87,7 +86,7 @@ entry; the migration report names the remaining files on every gate run.
 
 ## Open questions
 
-- Whether `cv-server--ts` should be taken to the house 80 line floor with a
+- Whether a TypeScript server should be taken to the house 80 line floor with a
   frontend test build-out, or stay at its 18 baseline with a reviewed
   base-level exception.
 - How the .NET estate's Cobertura class data maps to source files when a class

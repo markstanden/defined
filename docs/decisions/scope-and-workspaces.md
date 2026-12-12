@@ -1,6 +1,6 @@
 ---
 Area: decisions
-Keywords: scope, allowlist, scope.include, dotnet.workspaces, work repos, content checks, scratch, notices, scan, glob
+Keywords: scope, allowlist, scope.include, dotnet.workspaces, consumer repos, content checks, scratch, notices, scan, glob
 Summary: A repository can narrow the content checks to a declared allowlist (`scope.include`) and pin the .NET workspaces it gates (`dotnet.workspaces`), while the repository stays the default scope and the working copy stays whole.
 ---
 
@@ -9,7 +9,7 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
 ## Facts
 
 - The gate's scope is git's: `git ls-files -co --exclude-standard`
-  (`lib/git.mts`). Tracked files cannot be ignored out of it, so a work repo
+  (`lib/git.mts`). Tracked files cannot be ignored out of it, so a consumer repo
   with trees that will never be house-clean had no way to gate part of itself.
 - The `.defined.json` grammar had no path concept. Its keys were `version`,
   `coverage.{node,dotnet}`, `node`, `naming`, `tofu`, `eslint`, `workflow`,
@@ -51,7 +51,7 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
   `scope: scope.include matches no file in the git scope (N selector(s))`;
   machinery steps still report.
 - `configDrift` is exported and computed for `scan`, so a narrowed scope is
-  visible on the verb a work repo runs. `buildResult` merges it through a new
+  visible on the verb a consumer repo runs. `buildResult` merges it through a new
   `notices` input; comply/verify output is unchanged.
 - The glob dialect moved to `runtime/lib/glob.mts`; purity imports it and keeps
   exporting `selectorMatches`, so its documented behaviour is unchanged.
@@ -176,6 +176,6 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
   scope is what emptied it. The `scope.include` notice is always alongside, so
   the operator can tell, but the per-step wording does not distinguish the two
   cases.
-- **CI parity.** A gitignored scope config narrows local runs only. If a work
+- **CI parity.** A gitignored scope config narrows local runs only. If a consumer
   repo ever runs the gate in CI, the committed config (or its absence) decides
   there, so local green does not imply merge green for that repo.

@@ -407,7 +407,7 @@ test(
 );
 
 test(
-    "scan honours a locally ignored .defined.json (work-repo use)",
+    "scan honours a locally ignored .defined.json (consumer-repo use)",
     { skip: !hasContainerEngine() },
     async () => {
         // Arrange — a clean repo whose config is present on disk but gitignored,
@@ -526,8 +526,8 @@ test(
             ].join("\n");
             await writeFile(workflowPath, repaired);
 
-            // Repair the ESLint findings: the post-fix regex from
-            // system-config PR #62 (exclude `[` from the class, written
+            // Repair the ESLint findings: the post-fix regex from the dotfiles
+            // consumer's PR #62 (exclude `[` from the class, written
             // `[^[\]]` — the spelling the core no-useless-escape rule
             // accepts), and the documentation floor's real prose — written by
             // hand, never autofilled, matching the house style (4-space

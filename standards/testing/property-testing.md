@@ -714,8 +714,8 @@ property. Surface it to the owner; do not let a generated test settle it.
 - The sampling test is review-only in C#: `property-sampling-missing` is
   planned for TypeScript first, so a reviewer holds PT7 here.
 - Filtering a wider generator is review-only in C#: the fluent `.Where`
-  overlaps LINQ `Where`, so the gate waits for the .NET integration measurement before it
-  reads the FsCheck filter forms. The reviewer asks for the viable set by
+  overlaps LINQ `Where`, so the gate waits for the .NET integration measurement
+  before it reads the FsCheck filter forms. The reviewer asks for the viable set by
   construction.
 - The shrinker and the unrecorded failing seed are review-only: no gate rule can
   see a missing shrinker or an unrecorded seed; reviewers hold that line.
