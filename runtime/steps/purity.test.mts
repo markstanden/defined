@@ -3,9 +3,11 @@
 //
 // The rule semantics themselves are exercised by the baked-rule fixture
 // (runtime/purity-fixture.test.mts); these tests pin the step's edge contract:
-// skip before invocation, one batch, policy in env, and no silent pass.
+// skip before invocation, one batch, policy in a staged file, and no silent
+// pass.
 
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -61,6 +63,33 @@ function eslintResult({
         cancelled: false,
         truncated: false,
     };
+}
+
+/**
+ * A recording runner that reads the staged policy file at call time. It
+ * captures the parsed policy and the path, so a test can prove both what the
+ * step sent and that the file was removed afterwards.
+ */
+function capturingPolicyRunner(
+    outcomes: Parameters<typeof recordingRunner>[0] = {},
+): {
+    runner: typeof import("../../lib/proc.mts").run;
+    calls: ReturnType<typeof recordingRunner>["calls"];
+    policies: unknown[];
+    paths: string[];
+} {
+    const { runner, calls } = recordingRunner(outcomes);
+    const policies: unknown[] = [];
+    const paths: string[] = [];
+    const capture = (async (input: Parameters<typeof runner>[0]) => {
+        const path = input.env?.DEFINED_PURITY_POLICY_FILE;
+        if (path !== undefined) {
+            paths.push(path);
+            policies.push(JSON.parse(readFileSync(path, "utf8")));
+        }
+        return runner(input);
+    }) as typeof runner;
+    return { runner: capture, calls, policies, paths };
 }
 
 test("purity skips in fix mode without loading the policy or invoking ESLint", async () => {
@@ -275,7 +304,7 @@ test("purity reports a target outside the gated files before invoking ESLint", a
     assert.equal(calls.length, 0);
 });
 
-test("purity runs one ESLint batch over the baked config with the policy in env", async () => {
+test("purity runs one ESLint batch over the baked config with the policy in a staged file", async () => {
     // Arrange
     const dir = await makeRepo({
         purity: {
@@ -285,7 +314,7 @@ test("purity runs one ESLint batch over the baked config with the policy in env"
         },
     });
     const files = ["lib/a.ts", "lib/receipts.mts", "lib/nested/b.ts"];
-    const { runner, calls } = recordingRunner({
+    const { runner, calls, policies, paths } = capturingPolicyRunner({
         eslint: {
             status: 0,
             stdout: eslintResult({ root: dir, files }).stdout,
@@ -318,12 +347,15 @@ test("purity runs one ESLint batch over the baked config with the policy in env"
         "lib/nested/b.ts",
         "lib/receipts.mts",
     ]);
-    const policy = JSON.parse(call.env?.DEFINED_PURITY_POLICY ?? "{}") as {
+    assert.equal(call.env?.DEFINED_PURITY_POLICY, undefined);
+    assert.equal(policies.length, 1);
+    const policy = policies[0] as {
         pure: string[];
         cqs: Record<string, unknown>;
     };
     assert.deepEqual(policy.pure, ["lib/a.ts", "lib/nested/b.ts"]);
     assert.deepEqual(Object.keys(policy.cqs), ["lib/receipts.mts"]);
+    assert.equal(existsSync(paths[0] ?? ""), false);
 });
 
 test("purity fails with stable diagnostics for each baked-rule finding", async () => {
@@ -694,12 +726,42 @@ test("purity reports a missing eslint binary as an execution error", async () =>
     );
 });
 
+// Why use ambient-environment here: the test sets TMPDIR itself and restores
+// it in finally, so the host value never decides the result
+test("purity reports a staging failure when the temp directory is unusable", async () => {
+    // Arrange
+    const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = join(dir, "missing");
+    const { runner, calls } = recordingRunner();
+
+    try {
+        // Act
+        const result = await runPurityStep({
+            ctx: { mode: "no-fix", repoRoot: dir },
+            trackedFiles: ["lib/a.ts"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "error");
+        assert.match(result.notice ?? "", /could not stage the policy file/u);
+        assert.equal(calls.length, 0);
+    } finally {
+        if (previous === undefined) {
+            delete process.env.TMPDIR;
+        } else {
+            process.env.TMPDIR = previous;
+        }
+    }
+});
+
 test("purity re-reads the policy every run and never replays a stale verdict", async () => {
     // Arrange
     const dir = await makeRepo({
         purity: { queries: [{ file: "lib/a.ts", name: "read" }] },
     });
-    const { runner, calls } = recordingRunner({
+    const { runner, calls, policies } = capturingPolicyRunner({
         eslint: {
             status: 0,
             stdout: eslintResult({ root: dir, files: ["lib/a.ts"] }).stdout,
@@ -736,12 +798,8 @@ test("purity re-reads the policy every run and never replays a stale verdict", a
     assert.equal(first.status, "pass");
     assert.equal(second.status, "pass");
     assert.equal(calls.length, 2);
-    const firstPolicy = JSON.parse(
-        calls[0]!.env?.DEFINED_PURITY_POLICY ?? "{}",
-    ) as { cqs: Record<string, unknown> };
-    const secondPolicy = JSON.parse(
-        calls[1]!.env?.DEFINED_PURITY_POLICY ?? "{}",
-    ) as { cqs: Record<string, unknown> };
+    const firstPolicy = policies[0] as { cqs: Record<string, unknown> };
+    const secondPolicy = policies[1] as { cqs: Record<string, unknown> };
     assert.deepEqual(firstPolicy.cqs["lib/a.ts"], {
         commands: [],
         queries: ["read"],
@@ -928,7 +986,7 @@ test("purity reports an import-direction breach as a boundary finding", async ()
     assert.equal(result.errors?.[0]?.rule, "defined/import-boundary");
 });
 
-test("purity refuses a policy too large for the environment before invoking ESLint", async () => {
+test("purity stages a policy larger than one environment string without truncating it", async () => {
     // Arrange
     const dir = await makeRepo({
         purity: {
@@ -940,7 +998,12 @@ test("purity refuses a policy too large for the environment before invoking ESLi
         (_, index) => `lib/core/module-${String(index).padStart(4, "0")}.mts`,
     );
     const deny = ["a", "b", "c", "d"].map((name) => `lib/infra/${name}.mts`);
-    const { runner, calls } = recordingRunner();
+    const { runner, calls, policies } = capturingPolicyRunner({
+        eslint: {
+            status: 0,
+            stdout: eslintResult({ root: dir, files: from }).stdout,
+        },
+    });
 
     // Act
     const result = await runPurityStep({
@@ -950,10 +1013,13 @@ test("purity refuses a policy too large for the environment before invoking ESLi
     });
 
     // Assert
-    assert.equal(result.status, "error");
-    assert.match(result.notice ?? "", /over the 112 KB/u);
-    assert.match(result.notice ?? "", /narrow purity\.boundaries/u);
-    assert.equal(calls.length, 0);
+    assert.equal(result.status, "pass");
+    assert.equal(calls.length, 1);
+    assert.equal(policies.length, 1);
+    const staged = policies[0] as { boundaries: Record<string, string[]> };
+    assert.equal(Object.keys(staged.boundaries).length, 3000);
+    assert.deepEqual(staged.boundaries[from[0]!], deny.sort());
+    assert.ok(JSON.stringify(staged).length > 112 * 1024);
 });
 
 test("purity names the content scope when an adapter sits outside it", async () => {

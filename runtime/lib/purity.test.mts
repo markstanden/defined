@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { DefinedConfig, PurityConfig } from "./config.mts";
 import {
     compareStrings,
-    purityPolicyEnv,
+    purityPolicyJson,
     selectPurityPolicy,
     selectorMatches,
 } from "./purity.mts";
@@ -517,7 +517,7 @@ test("a branch cannot widen a boundary allow set into an exemption", () => {
     ]);
 });
 
-test("purityPolicyEnv carries boundaries when declared", () => {
+test("purityPolicyJson carries boundaries when declared", () => {
     // Arrange
     const policy = selectPurityPolicy({
         config: { boundaries: [{ from: ["lib/**"], deny: ["cli/**"] }] },
@@ -525,13 +525,13 @@ test("purityPolicyEnv carries boundaries when declared", () => {
     });
 
     // Act
-    const env = purityPolicyEnv({ policy });
+    const json = purityPolicyJson({ policy });
 
     // Assert
-    assert.match(env, /"boundaries":\{"lib\/a\.mts":\["cli\/run\.mts"\]\}/u);
+    assert.match(json, /"boundaries":\{"lib\/a\.mts":\["cli\/run\.mts"\]\}/u);
 });
 
-test("purityPolicyEnv carries the effect frontier when one is declared", () => {
+test("purityPolicyJson carries the effect frontier when one is declared", () => {
     // Arrange
     const policy = selectPurityPolicy({
         config: {
@@ -541,16 +541,16 @@ test("purityPolicyEnv carries the effect frontier when one is declared", () => {
     });
 
     // Act
-    const env = purityPolicyEnv({ policy });
+    const json = purityPolicyJson({ policy });
 
     // Assert
     assert.match(
-        env,
+        json,
         /"effects":\{"scope":\["lib\/a\.mts"\],"allow":\{"lib\/a\.mts":\["fs"\]\}\}/u,
     );
 });
 
-test("purityPolicyEnv omits the effect frontier when none is declared", () => {
+test("purityPolicyJson omits the effect frontier when none is declared", () => {
     // Arrange
     const policy = selectPurityPolicy({
         config: { pureModules: ["lib/a.mts"] },
@@ -558,13 +558,13 @@ test("purityPolicyEnv omits the effect frontier when none is declared", () => {
     });
 
     // Act
-    const env = purityPolicyEnv({ policy });
+    const json = purityPolicyJson({ policy });
 
     // Assert
-    assert.doesNotMatch(env, /effects/u);
+    assert.doesNotMatch(json, /effects/u);
 });
 
-test("purityPolicyEnv is stable JSON for the baked rule", () => {
+test("purityPolicyJson is stable JSON for the baked rule", () => {
     // Arrange
     const policy = {
         pure: ["lib/a.ts"],
@@ -572,11 +572,11 @@ test("purityPolicyEnv is stable JSON for the baked rule", () => {
     };
 
     // Act
-    const env = purityPolicyEnv({ policy });
+    const json = purityPolicyJson({ policy });
 
     // Assert
     assert.equal(
-        env,
+        json,
         '{"pure":["lib/a.ts"],"cqs":{"lib/b.mts":{"commands":["save"],"queries":[]}}}',
     );
 });

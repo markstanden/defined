@@ -417,7 +417,7 @@ function requireInScope({
     );
 }
 
-/** Serialise the policy for the baked ESLint config's env channel. */
-export function purityPolicyEnv({ policy }: { policy: PurityPolicy }): string {
+/** Serialise the policy for the baked ESLint config's staged policy file. */
+export function purityPolicyJson({ policy }: { policy: PurityPolicy }): string {
     return JSON.stringify(policy);
 }

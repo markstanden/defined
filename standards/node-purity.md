@@ -202,9 +202,9 @@ not resolve to `./a.mts` here either. An `allow` rule closes the set over the
 **gated content scope** (`scope.include`), not the whole inventory: a target
 outside the scope is never judged, and `scope.include` is base-owned by the
 ratchet, so a branch cannot widen the hole. The flattened policy travels through
-one environment string, which Linux caps at 128 KiB — roughly 3,000 deny
-entries — and an `allow` complement is larger than a deny list on a big repo, so
-the step reports the limit and the narrowing fix rather than failing the spawn.
+a temporary JSON file staged by the step, not one environment string, so an
+`allow` complement is carried intact however large it grows. The file is
+removed when the run returns.
 
 ## Staging a pre-existing violation
 
