@@ -847,12 +847,21 @@ function sourcePopulationFailure({
     trackedFiles,
     coverage,
     reportFiles,
+    notices,
 }: {
     trackedFiles: readonly string[];
     coverage: CoverageConfig;
     /** Report paths, already repo-relative. */
     reportFiles: readonly string[];
+    /** Advisory notices a failure keeps in the report. */
+    notices: readonly StepNotice[];
 }): StepResult | null {
+    if (coverage.source !== undefined && reportFiles.length === 0) {
+        return failed({
+            notice: "dotnet-coverage: coverage.dotnet.source cannot be proven from a summary-only report — enable per-file Cobertura class records or remove source",
+            notices,
+        });
+    }
     const failure = populationFailure({
         ecosystem: "dotnet",
         trackedFiles,
@@ -924,6 +933,7 @@ async function evaluateCobertura({
         trackedFiles,
         coverage: coverageConfig,
         reportFiles: normalised.map((file) => file.path),
+        notices,
     });
     if (population !== null) {
         return population;

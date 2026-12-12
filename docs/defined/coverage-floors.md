@@ -28,10 +28,13 @@ Summary: Run `defined explain coverage/line` for the rule and its owner; this do
   the uncovered wiring, not for a large orchestrator. There is no .NET
   equivalent: a C# file that a suite cannot reach needs a test, or an explicit
   `exclude` with its reason.
-- Measured on the work .NET corpus, 2026-12-12: a Cobertura report can list a
+- Measured on a .NET integration corpus, 2026-12-12: a Cobertura report can list a
   referenced assembly the declared suite cannot reach, and the per-file floor
   judges that class record at 0%. Scoping instrumentation to the project under
   test fixed it there; `source` plus `exclude` is the declared alternative.
+- A summary-only Cobertura report has no class records, so it cannot prove a
+  declared `source`; the step names that ceiling rather than reporting every
+  source file absent.
 - The contract is [`standards/coverage.md`](../../standards/coverage.md).
 - Rules in this family: `defined explain coverage/branch`,
   `defined explain coverage/function`, `defined explain coverage/source`,
@@ -44,7 +47,7 @@ Ask **why the line is not covered**, in this order:
 
 1. **A real test gap.** The module has a decision no test drives. Add the test;
    a total result (one return per outcome) makes one test per branch obvious.
-2. **An effect adapter.** The file is thin wiring; declare the effect in
+2. **(Node) An effect adapter.** The file is thin wiring; declare the effect in
    `purity.effects.allow` and cover it with one integration test. Keep the
    adapter small, or it is both an over-broad effect owner and an escape from
    the per-file floor.

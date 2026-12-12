@@ -1567,3 +1567,42 @@ test("no declared source keeps the population check off", async () => {
     // Assert
     assert.equal(result.status, "pass");
 });
+
+test("a summary-only report cannot prove a declared source population", async () => {
+    // Arrange — the report carries an aggregate rate but no class records.
+    const dir = await makeTempDir("quality-dc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    minimums: { line: 50 },
+                    source: ["src/**"],
+                },
+            },
+        },
+        reportPath: "coverage.cobertura.xml",
+        reportContent:
+            '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj", "src/Thing.cs"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert — a named ceiling, not one false finding per source file.
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /cannot be proven from a summary-only report/u,
+    );
+    assert.equal(result.errors, undefined);
+});

@@ -33,7 +33,9 @@ line) }`, so a repo at 18% aggregate gets an 18% file floor and a repo at 97%
   declared an effect adapter in `purity.effects.allow` is exempt; a file matching
   `exclude` is exempt in both ecosystems. The aggregate still counts an exempt
   file. A `.NET` summary-only Cobertura report carries no per-file data and is
-  judged on the aggregate alone.
+  judged on the aggregate alone; with `source` declared it cannot prove the
+  population, so the step fails with a named notice rather than reporting every
+  source file absent.
 - `satisfies` (node only) — names a `node.checks` entry the coverage command
   also runs, so `node-checks` skips it instead of running the suite twice.
 - `source` — repo-relative selectors for the source population the report must

@@ -430,7 +430,9 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     as several records — is merged by union: a line, branch or function any
     record covered counts as covered, and the file is judged once. A .NET
     summary-only Cobertura report carries no per-file data; its per-file floor
-    is unproven and only the aggregate is judged.
+    is unproven and only the aggregate is judged. With `source` declared it
+    cannot prove the population, so the step names that ceiling instead of
+    reporting every source file absent.
 
     `source` closes the other half of the denominator: every tracked file
     matching a source selector must appear in the report, or be named in
