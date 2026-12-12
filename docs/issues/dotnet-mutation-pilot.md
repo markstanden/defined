@@ -1,13 +1,13 @@
 ---
 Area: issues
-Keywords: dotnet, mutation testing, stryker.net, fscheck, d365i, pilot, survivor classes, gate evidence, work machine
-Summary: The .NET mutation pilot brief: the four Node scans leave the work estate unmeasured; this is the d365i run, the measurements to take, the shape rules to test for transfer, and the decision the count must support. No C# rule ships before it.
+Keywords: dotnet, mutation testing, stryker.net, fscheck, .NET integrations, pilot, survivor classes, gate evidence, integration corpus
+Summary: The .NET mutation pilot brief: the four Node scans leave the .NET estate unmeasured; this is the .NET integration run, the measurements to take, the shape rules to test for transfer, and the decision the count must support. No C# rule ships before it.
 ---
 
-# .NET mutation pilot: d365i
+# .NET mutation pilot
 
-The mutation evidence is four Node/TypeScript scans (`defined`, `system-config`,
-`opencode-docs-plugin`, `opencode-test-container`). The gate's .NET surface —
+The mutation evidence is four Node/TypeScript scans — this repo and three
+consumer repos. The gate's .NET surface —
 `dotnet` and `dotnet-coverage` steps, C# property rules, Cobertura floors — has
 no mutation evidence at all. The pilot measures whether the Node survivor
 classes and shape rules transfer; it is not a score gate.
@@ -23,14 +23,14 @@ classes and shape rules transfer; it is not a score gate.
 4. **Shape-rule transfer.** Do the shipped Node rules have a C# analogue:
    boolean flag parameters, duplicate conditionals, temp cleanup, test discovery
    parity, property canaries?
-5. **Cost.** Mutants, wall time, concurrency and the disk/inode footprint on the
-   work machine.
+5. **Cost.** Mutants, wall time, concurrency and the disk/inode footprint on a
+   separate machine.
 
 ## Method
 
-Run on the work machine; the agent cannot reach the checkout or push it.
+Run on a separate machine; the agent cannot reach the checkout or push it.
 
-1. **Baseline.** Clean d365i checkout, current gate pin, `defined verify`
+1. **Baseline.** Clean .NET integration checkout, current gate pin, `defined verify`
    compliant. Record the test count and coverage command.
 2. **Harness.** Add an isolated `tools/mutation/` package (its own lockfile) with
    `dotnet-stryker` pinned, a config that mutates the main project and selects
@@ -87,26 +87,26 @@ its docs before running):
   cost.
 - A decision on which shape rules transfer, and which are Node-only.
 - The dotnet discovery-parity calibration result recorded.
-- **No C# rule ships before the count.** A rule that would red d365i is swept
-  first, under the old pin, like every other rule.
+- **No C# rule ships before the count.** A rule that would red the .NET
+  integrations is swept first, under the old pin, like every other rule.
 
 ## Constraints
 
-- d365i lives on the work machine; the agent cannot run, push or bump it.
+- The .NET integrations live on a separate machine; the agent cannot run, push
+  or bump them.
 - Do not infer .NET operator families from the Node scans: Stryker.NET's
   mutators and FsCheck's harness differ.
-- The work solution may need a database or vendor SDK; a bounded project is the
+- The .NET solution may need a database or vendor SDK; a bounded project is the
   first target, not the whole solution.
 
 ## Facts
 
-- Four Node/TypeScript mutation scans exist (`defined`, `system-config`,
-  `opencode-docs-plugin`, `opencode-test-container`), ~54,800 mutants; every
-  survivor line was covered.
+- Four Node/TypeScript mutation scans exist — this repo and three consumer
+  repos — ~54,800 mutants; every survivor line was covered.
 - The .NET surface — the `dotnet` and `dotnet-coverage` steps and the C# property
   rules — has no mutation evidence.
-- d365i is the work corpus; the dotnet discovery-parity calibration is pending
-  on the work machine.
+- The .NET integrations are the corpus for the discovery-parity calibration,
+  which is pending on a separate machine.
 
 ## Inferred
 
@@ -120,14 +120,14 @@ its docs before running):
 
 - Which mutator classes dominate, and how much is no-coverage or timeout?
 - Do the shipped Node shape rules have a C# analogue worth gating?
-- Is a changed-module PR job affordable on the work machine?
+- Is a changed-module PR job affordable on a separate machine?
 
 ## Related
 
 - `standards/testing/mutation-friendly.md` — the code and test rules the pilot
   tests for transfer.
-- `testing/d365i-dotnet-discovery-parity-calibration.md` (lake) — the pending
-  discovery-parity measurement.
+- The pending .NET discovery-parity calibration (knowledge lake) — the
+  measurement this pilot waits on.
 - `projects/defined/2026-12-09_mutation-full-run-6.md` (lake) — the Node
   baseline and the measurement shape to copy.
 - `tools/mutation/` — the Node harness and the changed-module job this pilot

@@ -34,9 +34,9 @@ third-party plugin with printer-integration risk.
 
 **The gate formats no `.astro` today.** `PRETTIER_EXTENSIONS` in
 `runtime/steps/node.mts` has no `astro`; the baked prettier config declares
-itself pure defaults with zero plugins. Repos with their own prettier config
-(rdd-astro) get astro formatting via the #40 dependency restore; config-less
-repos get nothing.
+itself pure defaults with zero plugins. Repos with their own prettier config —
+an Astro site, say — get astro formatting via the #40 dependency restore;
+config-less repos get nothing.
 
 ## Decisions
 

@@ -19,7 +19,7 @@ all.
 - **A repeated path is merged, not appended.** Node's lcov reporter writes one
   `SF:` record per test process, so a module imported by several test files or
   by a spawned child lands as several records. Comparing fragments failed
-  `lib/git-bin.mts` in `system-config` at 50% branch while the union was 62.5%,
+  `lib/git-bin.mts` in the dotfiles consumer at 50% branch while the union was 62.5%,
   and no test can raise a fragment. `parseLcovReport` now unions the detail
   records (`DA` line, `BRDA` `(line, block, branch)`, `FN`/`FNDA` name) for a
   repeated path: a line, branch or function any record covered counts as
@@ -85,7 +85,7 @@ minimum — 13 more branch hits needed` — so a red run names the work rather
   counts; a `-` branch stays untaken; a function named only by `FNDA` is
   registered; a summary-only first record merges detail from the second; a
   malformed `DA`/`BRDA`/`FN`/`FNDA` line throws naming the directive.
-- The `system-config` union was re-measured after the merge: `lib/git-bin.mts`
+- The dotfiles consumer's union was re-measured after the merge: `lib/git-bin.mts`
   is one record at 100% line and 62.5% branch, the uncovered branch being the
   not-found throw rather than a fragment of the file.
 - `runPass_runsEveryStepInTheRealPlan`: results are one per `STEP_IDS` entry, in

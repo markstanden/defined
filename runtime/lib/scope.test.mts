@@ -8,8 +8,8 @@ import { resolveScope } from "./scope.mts";
 
 const FILES = [
     "AGENTS.md",
-    "src/FunctionAppLoyalty/Program.cs",
-    "tests/FunctionAppLoyalty.Tests/ProgramTests.cs",
+    "src/FunctionApp/Program.cs",
+    "tests/FunctionApp.Tests/ProgramTests.cs",
     "terraform/main.tf",
 ];
 
@@ -31,15 +31,15 @@ test("resolveScope returns the whole inventory for an empty include list", () =>
 
 test("resolveScope keeps only matching files in inventory order", () => {
     // Arrange
-    const include = ["src/FunctionAppLoyalty/**", "tests/**"];
+    const include = ["src/FunctionApp/**", "tests/**"];
 
     // Act
     const actual = resolveScope({ files: FILES, include });
 
     // Assert
     assert.deepEqual(actual, [
-        "src/FunctionAppLoyalty/Program.cs",
-        "tests/FunctionAppLoyalty.Tests/ProgramTests.cs",
+        "src/FunctionApp/Program.cs",
+        "tests/FunctionApp.Tests/ProgramTests.cs",
     ]);
 });
 

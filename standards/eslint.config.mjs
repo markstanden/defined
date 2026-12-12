@@ -17,8 +17,8 @@
 // motivated the step (the local reproduction of Sonar typescript:S8786), the
 // cyclomatic-complexity floor, the public-API documentation floor, and then
 // (2026-10-12) the core @eslint/js and typescript-eslint *recommended* sets
-// plus the naming-convention rule — the latter two ported from
-// opencode-docs-plugin's repo config so that repo (and any repo like it) can
+// plus the naming-convention rule — the latter two ported from a TypeScript
+// OpenCode plugin's repo config so that repo (and any repo like it) can
 // drop its own eslint.config.*. The cognitive-complexity floor (2026-12-08)
 // adds Sonar typescript:S3776's metric at 10, owned in-house so the gate needs
 // no third-party package. The code-shape floor (2026-12-10) adds the boolean
@@ -116,8 +116,8 @@ function requireJsdocFromEnv() {
 const requireJsdoc = requireJsdocFromEnv();
 
 // The recommended sets (2026-10-12): core @eslint/js plus the
-// typescript-eslint set, the latter ported from opencode-docs-plugin's repo
-// config. A baked config cannot read the consumer's .defined.json, so the
+// typescript-eslint set, the latter ported from a TypeScript OpenCode plugin's
+// repo config. A baked config cannot read the consumer's .defined.json, so the
 // eslint step forwards an override as DEFINED_ESLINT_RECOMMENDED: "off" drops
 // both sets, anything else (or unset) keeps them. The door is for a deliberate,
 // temporary exception, not a way to stay loose. A repo-owned config never sees
@@ -228,8 +228,8 @@ const JSDOC_OFF = Object.fromEntries(
 );
 
 // The naming floor (2026-10-12): the reference implementation named in
-// standards/naming/typescript.md, ported from opencode-docs-plugin's repo
-// config. Selector order matters — a later, more specific selector wins — and
+// standards/naming/typescript.md, ported from a TypeScript OpenCode plugin's
+// repo config. Selector order matters — a later, more specific selector wins — and
 // the looser property/typeProperty forms cover wire-format and env-var names,
 // and the docs convention's PascalCase front-matter keys (Area/Keywords/
 // Summary). `requiresQuotes` clears the format for a quoted object key (a path
@@ -325,7 +325,7 @@ export default [
         },
         rules: {
             // 2026-09-26: the regexp floor. no-super-linear-move is the rule
-            // that catches the motivating system-config spelling
+            // that catches the motivating dotfiles consumer spelling
             // /\[[^\]]*\]\(([^)]*)\)/g (fixed in its PR #62); the sibling
             // no-super-linear-backtracking covers the classic exponential cases.
             "regexp/no-super-linear-backtracking": "error",
@@ -363,7 +363,7 @@ export default [
             // 2026-10-12: the naming rule allows a leading underscore, so an
             // intentionally-unused binding may carry one (`_input`); without
             // this the recommended no-unused-vars flags it (2026-10-12 oracle,
-            // system-config).
+            // the dotfiles consumer).
             "@typescript-eslint/no-unused-vars": [
                 "error",
                 {

@@ -13,8 +13,8 @@
 //           the ignore FILE, not CWD (getRelativePath(file, ignoreFile)) — a
 //           travelling/temp ignore must live at the repo root for
 //           repo-relative directory patterns to match.
-// Fix:      prettier --write only. This is the repair pass (#65): check-only
-//           work runs once, in the authoritative no-fix verification pass — a
+// Fix:      prettier --write only. This is the repair pass (#65): the check-only
+//           run happens once, in the authoritative no-fix verification pass — a
 //           fix that leaves diffs is caught there, never read as success here.
 //           (A read-only verify cannot write, so it checks the scratch copy.)
 //
