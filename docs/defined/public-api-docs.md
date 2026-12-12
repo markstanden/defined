@@ -23,6 +23,11 @@ Summary: Run `defined explain jsdoc/require-jsdoc` for the rule and its owner; t
   alone.
 - The contract is
   [`standards/documentation.md`](../../standards/documentation.md).
+- Rules in this family: `defined explain jsdoc/check-param-names`,
+  `defined explain jsdoc/require-param-description`,
+  `defined explain jsdoc/require-param-name`,
+  `defined explain jsdoc/require-returns-description`,
+  `defined explain jsdoc/require-description`.
 
 ## The preferred move
 

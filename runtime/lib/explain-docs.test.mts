@@ -1,8 +1,9 @@
 // Tests for docs/defined: the remedy catalogue's nudge contract.
 //
-// The catalogue is house policy, not an accident record: every rule the gate
-// can emit has one home, every home nudges `defined explain <term>` from its
-// Summary and its opening blockquote, and every term it names must resolve.
+// The catalogue is house policy, not an accident record: every fixed rule id
+// the gate can emit has one home, each unbounded family is represented by its
+// family doc, every home nudges `defined explain <term>` from its Summary and
+// its opening blockquote, and every term it names must resolve.
 // Run: node --test runtime/lib/explain-docs.test.mts
 
 import assert from "node:assert/strict";
@@ -99,15 +100,23 @@ test("remedyDocs_directoryHoldsTheCatalogue", () => {
     assert.ok(files.length > 0, "the catalogue holds at least one doc");
 });
 
-test("remedyDocs_coverEveryRuleTheGateEmits", () => {
-    // Arrange — the fixed ids plus every emitted test-review rule.
+test("remedyDocs_coverEveryFixedRuleAndEachFamily", () => {
+    // Arrange — the fixed ids plus every emitted test-review rule, and one
+    // representative per unbounded family (SC/yamllint are served by one doc).
     const required = [
         ...DEFECT_RULES,
         ...SUPPRESSIBLE_RULES,
         ...OWNED_RULE_IDS,
         "@typescript-eslint/naming-convention",
-        "SC2086",
         "jsdoc/require-jsdoc",
+        "jsdoc/check-param-names",
+        "jsdoc/require-param-description",
+        "jsdoc/require-param-name",
+        "jsdoc/require-returns-description",
+        "jsdoc/require-description",
+        "regexp/no-super-linear-backtracking",
+        "regexp/no-super-linear-move",
+        "SC2086",
         "line-length",
     ];
 
