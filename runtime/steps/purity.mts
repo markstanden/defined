@@ -420,7 +420,7 @@ function verdict({
  * policy travels through a temporary JSON file: Linux caps one environment
  * string at 128 KiB, and an `allow` boundary compiles to the deny set of every
  * gated file outside its set, which overruns that cap on a large repository.
- * The file is removed when the run returns, whatever its outcome.
+ * The staged directory is removed after the ESLint run.
  */
 async function lintRun({
     root,
