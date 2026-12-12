@@ -1,0 +1,69 @@
+---
+Area: defined
+Keywords: defined/pure-module, purity, pure module, ambient effect, clock, filesystem, process, randomness, built-in import, adapter, dependency boundary
+Summary: Run `defined explain defined/pure-module` for the rule and its owner; this doc is the preferred way to keep a selected module dependency-pure so the finding cannot arise.
+---
+
+# defined/pure-module: keep the calculation free of ambient effects
+
+> **Rule and owner:** run `defined explain defined/pure-module`. This doc is the
+> remedy, not the rule text.
+
+## Facts
+
+- The rule rejects a runtime edge to any Node built-in, a loader, and an
+  ambient effect in a selected file. The contract is
+- [`standards/node-purity.md`](../../standards/node-purity.md) § Pure modules.
+- A relative wrapper that imports a built-in is the documented blind spot: the
+  rule cannot see through it, so passing the purity check through a wrapper is
+  not purity.
+
+## The preferred move
+
+Pass the effect in. The selected module takes the value, or a function that
+returns it, as a parameter; an adapter outside the module performs the read.
+The module becomes a calculation over its inputs: `stamp(rows, at)` rather than
+`stamp(rows)` reaching for the clock.
+
+Ask whether the caller can feed the input. If it can, the module stays pure. If
+it cannot, the effect belongs in an adapter and the module's signature changes —
+that signature change is the design work, not an inconvenience.
+
+## Worked example
+
+Illustrative:
+
+```ts
+// before: the calculation reaches for the clock
+export function stamp(rows: Row[]): Row[] {
+    return rows.map((row) => ({ ...row, at: new Date() }));
+}
+
+// after: the caller owns the instant; the calculation is total
+export function stamp(rows: Row[], at: Date): Row[] {
+    return rows.map((row) => ({ ...row, at }));
+}
+```
+
+A deterministic built-in is no exception. `node:path` is rejected too, because
+the contract is dependency purity, not effect purity. Put the `join` outside
+the selected module.
+
+## Not the fix
+
+- **Suppression.** An `eslint-disable`, a config override or a path change hides
+  the finding; it does not remove the edge.
+- **The wrapper blind spot.** Moving the import one relative helper deeper
+  passes the detector and leaves the dependency. That is detector-shaped, not a
+  design.
+- **A frontier allow entry.** `purity.effects.allow` declares an ambient effect
+  for the effect frontier; it does not make a module dependency-pure. The two
+  contracts answer different questions.
+
+## Tested
+
+- The rule is adopted whole; a pre-existing finding is staged only by a dated
+  `legacyCodebase` migration (`standards/node-purity.md` § Staging a pre-existing
+  violation). New code meets it from day one.
+- This doc's nudge and its term resolution are pinned by
+  [`runtime/lib/explain-docs.test.mts`](../../runtime/lib/explain-docs.test.mts).

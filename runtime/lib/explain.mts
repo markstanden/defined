@@ -421,14 +421,48 @@ const HOUSE_ESLINT_RULES: ReadonlySet<string> = new Set([
     "house/regex-density",
 ]);
 
+/** The purity rule ids, in the order standards/node-purity.md lists them. */
+export const PURITY_RULE_IDS: readonly string[] = [
+    "defined/pure-module",
+    "defined/cqs-command",
+    "defined/cqs-query",
+    "defined/cqs-targets",
+    "defined/effect-adapter",
+    "defined/adapter-surface",
+    "defined/import-boundary",
+];
+
 const SHELLCHECK_RE = /^SC\d{3,4}$/u;
 const REGEXP_RE = /^regexp\/.+$/u;
 const JSDOC_RE = /^jsdoc\/.+$/u;
+// Kept as a literal: the census treats a constructed pattern's interpolation as
+// grammar source. `explain-docs.test.mts` pins this regex against
+// PURITY_RULE_IDS, so a new id cannot be added to one without the other.
 const PURITY_RULE_RE =
     /^defined\/(?:pure-module|cqs-command|cqs-query|cqs-targets|effect-adapter|adapter-surface|import-boundary)$/u;
 
 /** A coverage diagnostic or migration rule id (`coverage/line`, `coverage.fileMinimums.line`). */
 const COVERAGE_RULE_RE = /^coverage(?:[/.]|$)/u;
+
+/** The coverage rule ids the gate emits; the remedy-doc test pins coverage. */
+export const COVERAGE_RULE_IDS: readonly string[] = [
+    "coverage/line",
+    "coverage/branch",
+    "coverage/function",
+    "coverage/source",
+    "coverage/fileMinimums.line",
+    "coverage/fileMinimums.branch",
+    "coverage/fileMinimums.function",
+];
+
+/** The fixed rule ids the gate can emit outside the test-review engine. */
+export const OWNED_RULE_IDS: readonly string[] = [
+    ...HOUSE_ESLINT_RULES,
+    "complexity",
+    "house/cognitive-complexity",
+    ...PURITY_RULE_IDS,
+    ...COVERAGE_RULE_IDS,
+];
 
 const RULE_ENTRIES: Record<string, TopicEntry> = {
     shellcheck: {
