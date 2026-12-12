@@ -47,7 +47,7 @@ One test, one behaviour, one assertion that can fail. The design moves:
 Illustrative:
 
 ```ts
-// before: the assertion never runs, and the catch hides the failure
+// before: the assertion never runs
 it("rejects bad input", async () => {
     expect(parse("bad")).rejects.toThrow();
 });
@@ -69,7 +69,6 @@ it("rejects bad input", async () => {
 ## Tested
 
 - Each defect is pinned by a red-first engine test in
-  `runtime/lib/test-review/`; the 2026-12-10 temp-cleanup pair is an example of
-  a rule added with its sweep.
+  `runtime/lib/test-review/`; the rule set's fixtures live beside the rules.
 - This doc's nudges resolve through
   [`runtime/lib/explain-docs.test.mts`](../../runtime/lib/explain-docs.test.mts).

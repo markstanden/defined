@@ -60,9 +60,8 @@ strategies, rather than threading `this.recursive` through every method.
 - A tri-state `boolean | undefined`: the third branch is another hidden
   decision, not an escape.
 - A `// eslint-disable-next-line house/no-boolean-flag` without a design change.
-  A legitimate seam carries the rule's own note contract only where the code
-  genuinely cannot take the shape; a boolean flag is the shape the rule exists
-  to remove.
+  The only sanctioned exception for a pre-existing finding is a dated
+  `legacyCodebase` migration; new code meets the rule from day one.
 
 ## Tested
 

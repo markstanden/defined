@@ -13,7 +13,7 @@ Summary: Run `defined explain defined/pure-module` for the rule and its owner; t
 
 - The rule rejects a runtime edge to any Node built-in, a loader, and an
   ambient effect in a selected file. The contract is
-- [`standards/node-purity.md`](../../standards/node-purity.md) § Pure modules.
+  [`standards/node-purity.md`](../../standards/node-purity.md) § Pure modules.
 - A relative wrapper that imports a built-in is the documented blind spot: the
   rule cannot see through it, so passing the purity check through a wrapper is
   not purity.
@@ -62,8 +62,8 @@ the selected module.
 
 ## Tested
 
-- The rule is adopted whole; a pre-existing finding is staged only by a dated
-  `legacyCodebase` migration (`standards/node-purity.md` § Staging a pre-existing
-  violation). New code meets it from day one.
+- The rule is opt-in: `purity.pureModules` selects files that already meet the
+  contract, so adoption is selecting one genuine pure module at a time, not
+  staging a finding (`standards/node-purity.md` § Adoption).
 - This doc's nudge and its term resolution are pinned by
   [`runtime/lib/explain-docs.test.mts`](../../runtime/lib/explain-docs.test.mts).

@@ -32,8 +32,9 @@ Fix the YAML to the format, then let prettier own the layout:
 - **`truthy`** — quote a value that yamllint would read as a boolean, except the
   Actions `on:` key the config already allows.
 - **`comments`** — one space between content and `#`.
-- **`indentation`** and **`key-duplicates`** — run prettier; a duplicate key is a
-  real defect, not a style choice.
+- **`indentation`** — run prettier; it owns the layout.
+- **`key-duplicates`** — remove the duplicate: two keys in one mapping is a real
+  defect, not a style choice, and prettier will not choose for you.
 
 If a rule genuinely does not fit this repo, the exemption belongs in the house
 config with an oracle note, not a local `.yamllint` fork.

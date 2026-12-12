@@ -22,9 +22,10 @@ Summary: Run `defined explain house/optional-spread-duplication` for the rule an
 
 The first occurrence is an idiom; the second is a missing helper. Write one
 small function that expresses the decision — for example `withDefined(target,
-key, value)` returning a new object — and call it from every site. Test it once,
-including the absent, `null`, `undefined` and falsy-value boundaries, so the
-callers no longer each carry a branch.
+key, value)` returning a new object — and call it from every site. Test it once
+at the boundary that matters: `undefined` is absent, while `null`, `0`, `""` and
+`false` are present values (the idiom tests `!== undefined`), so the callers no
+longer each carry a branch.
 
 If the sites differ in a way the helper cannot express, they are not the same
 decision; keep them apart and say why. Do not force two genuinely different
@@ -56,8 +57,8 @@ const query = withDefined(base, "limit", limit);
 - Inlining a second ternary variant, or `Object.assign(result, value === undefined ? {} : { limit: value })`:
   the duplicated decision is still in the caller.
 - A comment beside the second occurrence.
-- Suppressing the rule, or staging it for new code. A pre-existing finding is
-  grandfathered only by a dated `legacyCodebase` migration; new code meets it.
+- Suppressing the rule. A pre-existing finding is grandfathered only by a dated
+  `legacyCodebase` migration; new code meets it.
 
 ## Tested
 

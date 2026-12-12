@@ -24,10 +24,11 @@ Summary: Run `defined explain house/duplicate-conditionals` for the rule and its
 
 ## The preferred move
 
-The second occurrence is evidence the condition **already has a name**; write
-it down. Extract `isReady()`, `hasExpired()` or `canRetry()` into a function
-whose body is the composite condition, and call it from each site. The name is
-the contract and the test asserts the name, not the expression.
+The third occurrence is evidence the condition **already has a name**; the rule
+reports from the second. Write the name down. Extract `isReady()`,
+`hasExpired()` or `canRetry()` into a function whose body is the composite
+condition, and call it from each site. The name is the contract and the test
+asserts the name, not the expression.
 
 When the repeated condition is a table of cases rather than a predicate, make
 the table the single grammar and let the loop read it. The point is one home for

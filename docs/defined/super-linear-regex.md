@@ -36,12 +36,21 @@ Two moves, in order:
    `\b$name\b` never matches — use the helper.
 
 Keep the grammar in one named home. A second parser is a second set of
-survivors, and the super-linear floor cannot see a grammar that moved into a
+survivors, and the super-linear floor may not see a grammar that moved into a
 dynamic constructor.
 
 ## Worked example
 
-Illustrative:
+Illustrative — the super-linear shape first, then the data fragment:
+
+```ts
+// before: the inner group can match the same text two ways, so a near-miss
+// backtracks exponentially
+const REPEATED = /^(a+)+$/u;
+
+// after: one quantifier owns the repetition; the match is linear
+const REPEATED = /^a+$/u;
+```
 
 ```ts
 // before: the captured name is spliced in as grammar

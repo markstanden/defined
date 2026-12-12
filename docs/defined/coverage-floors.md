@@ -74,8 +74,8 @@ Illustrative:
 
 ## Tested
 
-- The source-population ratchet landed in PR #179; the coverage-command
-  ownership decision is
+- The source population and its base-owned `exclude`/`root` ratchet are part of
+  the coverage standards; the coverage-command ownership decision is
   [`docs/decisions/coverage-command-ownership.md`](../decisions/coverage-command-ownership.md).
 - This doc's nudges resolve through
   [`runtime/lib/explain-docs.test.mts`](../../runtime/lib/explain-docs.test.mts).

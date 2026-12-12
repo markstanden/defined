@@ -46,9 +46,9 @@ Illustrative:
 
 ```ts
 /**
- * Parses one recorded rule id, accepting the exhausted form. Throws
- * `SyntaxError` when the id is empty; returns `undefined` for an unknown id
- * so the caller can treat forward compatibility as data.
+ * Parses one recorded rule id, accepting both the bare and the namespaced
+ * form. Throws `SyntaxError` when the id is empty; returns `undefined` for an
+ * unknown id so the caller can treat forward compatibility as data.
  * @param raw The rule id as written in a diagnostic.
  * @returns The parsed id, or undefined when the id is unknown.
  */

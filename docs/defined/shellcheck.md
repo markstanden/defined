@@ -26,8 +26,9 @@ Make the intent explicit so the expansion cannot split or glob:
 - **`SC2086`** — quote it: `"$path"`, not `$path`.
 - **`SC2046`** — quote the substitution: `"$(command)"`; if it is a list, use an
   array, not word splitting.
-- **`SC2164`** — `cd "$dir" || exit 1`; a bare `cd` continues in the wrong
-  directory after a failure.
+- **`SC2164`** — fail the `cd` explicitly: `cd "$dir" || return 1` inside a
+  function (the house rule ends every function with `return`), or `|| exit 1`
+  only at script top level. A bare `cd` continues in the wrong directory.
 - Prefer `[[ ]]`; it needs no quoting against word splitting and supports
   `&&`/`||`.
 - End every function with `return` (`return 0` on success), so the exit status is
@@ -47,11 +48,15 @@ for f in $files; do
     cp $f $dest
 done
 
-# after: arrays and explicit failure
-for f in "${files[@]}"; do
-    cd "$dir" || return 1
-    cp "$f" "$dest"
-done
+# after: arrays and explicit failure inside a function
+copy_files() {
+    local f
+    for f in "${files[@]}"; do
+        cd "$dir" || return 1
+        cp "$f" "$dest"
+    done
+    return 0
+}
 ```
 
 ## Not the fix
