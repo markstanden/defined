@@ -6,7 +6,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { explainTopic, STEP_IDS } from "./explain.mts";
+import { explainTopic } from "./explain.mts";
+import { isKnownTopic, STEP_IDS } from "./explain-topics.mts";
 import { renderExplanation } from "./explain-render.mts";
 import {
     DEFECT_RULES,
@@ -332,6 +333,77 @@ test("explainTopic_bootstrap_reportsTheSeedOptIn", async () => {
 
     // Assert
     assert.equal(idle.owner.side, "n/a");
+});
+
+test("explainTopic_eslintDisabled_reportsConsumerOwnership", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "eslint",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: { version: "", eslint: { disable: true } },
+        }),
+    });
+
+    // Assert
+    assert.deepEqual(e.owner, {
+        side: "consumer",
+        detail: ".defined.json eslint.disable",
+    });
+});
+
+test("explainTopic_coverageRule_reportsConsumerOwnershipWhenDeclared", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "coverage/line",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: {
+                version: "",
+                coverage: { node: { command: "node --test --coverage" } },
+            },
+        }),
+    });
+
+    // Assert
+    assert.deepEqual(e.owner, {
+        side: "consumer",
+        detail: ".defined.json coverage",
+    });
+});
+
+test("explainTopic_dotnetCoverageStep_reportsConsumerOwnershipWhenDeclared", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "dotnet-coverage",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: {
+                version: "",
+                coverage: { dotnet: { command: "dotnet test" } },
+            },
+        }),
+    });
+
+    // Assert
+    assert.deepEqual(e.owner, {
+        side: "consumer",
+        detail: ".defined.json coverage.dotnet",
+    });
+});
+
+test("isKnownTopic_knownRuleAndStep_areKnownAndAForeignRuleIsNot", () => {
+    // Act — pure recognition, no filesystem or image reach.
+    const verdicts = [
+        "house/no-boolean-flag",
+        "complexity",
+        "shell",
+        "consumer/custom-rule",
+        "",
+    ].map(isKnownTopic);
+
+    // Assert
+    assert.deepEqual(verdicts, [true, true, true, false, false]);
 });
 
 test("explainTopic_unknownTopic_throwsAConciseError", async () => {

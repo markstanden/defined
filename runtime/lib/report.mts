@@ -60,6 +60,12 @@ export interface ReportInput {
      * drift, which keeps comply/verify output unchanged.
      */
     notices?: DriftNotice[];
+    /**
+     * Recognises a rule id `explain` can serve. Injected by the composition
+     * root so this module stays free of the image/filesystem reach; absent
+     * means no hint is attached.
+     */
+    isKnownRule?: (rule: string) => boolean;
 }
 
 /** A diagnostic carrying the check that produced it. */
@@ -80,6 +86,8 @@ export interface Diagnostic {
     rule?: string;
     /** The finding's source line, when the tool reads one (ESLint). */
     source?: string;
+    /** The `defined explain` pointer when the rule is a known term. */
+    hint?: string;
 }
 
 export interface GateResult {
@@ -148,7 +156,10 @@ function bootstrapErrors(setup: SetupCheck): Diagnostic[] {
 }
 
 /** A failing step's diagnostics: its own, else one synthesised from its notice. */
-function stepErrors({ id, result }: ReportedStep): Diagnostic[] {
+function stepErrors(
+    { id, result }: ReportedStep,
+    isKnownRule?: (rule: string) => boolean,
+): Diagnostic[] {
     if (!UNSUCCESSFUL.has(result.status)) {
         return [];
     }
@@ -158,7 +169,13 @@ function stepErrors({ id, result }: ReportedStep): Diagnostic[] {
         result.errors && result.errors.length > 0
             ? result.errors
             : [{ kind: fallbackKind, message: result.notice ?? "" }];
-    return own.map((error) => ({ check: id, ...error }));
+    return own.map((error) => {
+        const diagnostic: Diagnostic = { check: id, ...error };
+        if (error.rule !== undefined && isKnownRule?.(error.rule) === true) {
+            diagnostic.hint = `defined explain ${error.rule}`;
+        }
+        return diagnostic;
+    });
 }
 
 /**
@@ -207,6 +224,7 @@ export function buildResult({
     setup,
     steps,
     notices: extra,
+    isKnownRule,
 }: ReportInput): GateResult {
     const results: Record<string, StepStatus> = {};
     const errors: Diagnostic[] = [];
@@ -217,7 +235,7 @@ export function buildResult({
     }
     for (const step of steps) {
         results[step.id] = step.result.status;
-        errors.push(...stepErrors(step));
+        errors.push(...stepErrors(step, isKnownRule));
     }
     const notices = [
         ...(setup?.drift ?? []),
