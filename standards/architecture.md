@@ -1,0 +1,71 @@
+# House import cycles
+
+The default-on architecture check. No `.defined.json` key opts in: a repo with
+JS/TS files is judged, and the check is read-only, so it runs in the no-fix pass
+only. One finding per cycle, at the import that closes it, with the cycle path in
+the message:
+
+```text
+lib/order.mts:12 import cycle: lib/order.mts → lib/cart.mts → lib/order.mts —
+move the shared piece down, or record "Why use import-cycle here:" above the
+import
+```
+
+## Where it runs
+
+- The judged files are non-test JS/TS files in the content scope:
+  `scope.include` when declared, or exactly the named files on
+  `defined scan --files`. `scope.include` is base-owned by the ratchet, so a
+  branch cannot narrow the judged set.
+- The whole tracked inventory resolves targets, so an import to a file outside
+  the selection is not an edge — the graph is over judged files only.
+- Test files (`*.test.*`, `*.spec.*`) are exempt as nodes: a test may import
+  the module it proves without closing a cycle.
+
+## What is an edge
+
+A runtime import whose specifier is relative (`./`, `../`):
+
+- a static `import`, a re-export from a module, a literal `import()`, a literal
+  `require()`, and a runtime `import x = require()`;
+- the compiled spelling names the source module: `./store.mjs` is
+  `store.mts`, `./a.js` is `a.ts`;
+- a directory import (`./infra`) resolves its index module (`index.mts`,
+  `index.ts`, …); a directory with no index is not an edge;
+- type-only imports and re-exports are erased at runtime, so they are not
+  edges — counting them manufactures cycles that cannot occur;
+- a bare specifier is a package or a built-in and has no direction to hold;
+- an extension-less file import (`./store`) does not resolve to `store.mts`:
+  house law requires the extension, and the check states that limit rather than
+  guessing.
+
+A cycle is a strongly connected component with two or more files, or a file
+that imports itself. Namespaces, conditionals and re-export chains are not
+followed beyond the direct import: the check proves the direct-edge graph, not
+reachability.
+
+## The only escape
+
+A note in the contiguous comment block above the closing import:
+
+```ts
+// Why use import-cycle here: the pair is one state machine; splitting it
+// would duplicate the transition table.
+import { next } from "./state.mts";
+```
+
+The finding is silent, but the step notice counts it (`1 noted cycle`). The
+note sits on the import that would be reported; a note elsewhere in the file
+does not apply.
+
+## Limits
+
+- One finding per component, not per cycle: a component holds every cycle
+  between its files, and one repair usually breaks all of them.
+- A locally declared `require` is indistinguishable from the ambient loader in
+  the parsed source, so a shadowed `require("./x")` is read as an edge.
+- The graph is file-level: a cycle that only exists through a re-export chain
+  is reported at the imports that form it, not at the consumer two modules
+  away.
+- No cache in v1. The step parses every judged file on every run; the
+  `--timings` sink names its cost.

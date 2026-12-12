@@ -1,0 +1,392 @@
+// Tests for lib/import-graph.mts: relative-import cycles over source text.
+// Run: node --test runtime/lib/import-graph.test.mts
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { findImportCycles } from "./import-graph.mts";
+
+/** Build the module list from path → source. */
+function modules(
+    sources: Record<string, string>,
+): Array<{ file: string; text: string }> {
+    return Object.entries(sources).map(([file, text]) => ({ file, text }));
+}
+
+test("reports a two-file cycle at the import that closes it", () => {
+    // Arrange
+    const files = modules({
+        "lib/a.mts": 'import { b } from "./b.mts";\nexport const a = b;\n',
+        "lib/b.mts": 'import { a } from "./a.mts";\nexport const b = a;\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.deepEqual(cycles, [
+        {
+            file: "lib/a.mts",
+            line: 1,
+            path: ["lib/a.mts", "lib/b.mts", "lib/a.mts"],
+            noted: false,
+        },
+    ]);
+});
+
+test("reports a three-file cycle once", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import "./b.mts";\n',
+        "b.mts": 'import "./c.mts";\n',
+        "c.mts": 'import "./a.mts";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles.length, 1);
+    assert.equal(cycles[0]?.path.length, 4);
+});
+
+test("reports a self-import as a cycle", () => {
+    // Arrange
+    const files = modules({ "a.mts": 'import "./a.mts";\n' });
+
+    // Act
+    const cycles = findImportCycles({ files, inventory: ["a.mts"] });
+
+    // Assert
+    assert.deepEqual(cycles[0]?.path, ["a.mts", "a.mts"]);
+});
+
+test("reports nothing for a DAG", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import "./b.mts";\n',
+        "b.mts": 'import "./c.mts";\n',
+        "c.mts": "export const c = 1;\n",
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.deepEqual(cycles, []);
+});
+
+test("ignores a type-only import as an edge", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import type { B } from "./b.mts";\nexport type A = B;\n',
+        "b.mts": 'import { a } from "./a.mts";\nexport const b = a;\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.deepEqual(cycles, []);
+});
+
+test("ignores a bare or built-in specifier", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import fs from "node:fs";\nimport x from "pkg";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({ files, inventory: ["a.mts"] });
+
+    // Assert
+    assert.deepEqual(cycles, []);
+});
+
+test("resolves a directory import through its index", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import "./dir";\n',
+        "dir/index.mts": 'import "../a.mts";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles.length, 1);
+    assert.match(cycles[0]?.path.join(" ") ?? "", /dir\/index\.mts/u);
+});
+
+test("does not resolve a directory with no index", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import "./dir";\n',
+        "dir/other.mts": 'import "../a.mts";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.deepEqual(cycles, []);
+});
+
+test("does not resolve an extension-less file import", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import "./b";\n',
+        "b.mts": 'import "./a.mts";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.deepEqual(cycles, []);
+});
+
+test("keeps a cycle closed only through judged files", () => {
+    // Arrange — b.test.mts is inventory, never a judged node.
+    const files = modules({
+        "a.mts": 'import "./b.test.mts";\n',
+    });
+    const inventory = ["a.mts", "b.test.mts"];
+
+    // Act
+    const cycles = findImportCycles({ files, inventory });
+
+    // Assert
+    assert.deepEqual(cycles, []);
+});
+
+test("resolves the compiled spelling to its source module", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import "./b.mjs";\n',
+        "b.mts": 'import "./a.mjs";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles.length, 1);
+});
+
+test("treats a literal dynamic import and require as edges", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'const b = import("./b.mts");\nexport const a = b;\n',
+        "b.mts": 'const a = require("./a.mts");\nexport const b = a;\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles.length, 1);
+});
+
+test("marks a cycle whose closing import carries the why-note", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": [
+            "// Why use import-cycle here: the pair is one state machine.",
+            'import "./b.mts";',
+            "",
+        ].join("\n"),
+        "b.mts": 'import "./a.mts";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles[0]?.noted, true);
+});
+
+test("parses JS, JSX and TSX source modules", () => {
+    // Arrange
+    const files = modules({
+        "a.mjs": 'import "./b.mjs";\n',
+        "b.mjs": 'import "./a.mjs";\n',
+        "c.jsx": 'import "./d.jsx";\n',
+        "d.jsx": 'import "./c.jsx";\n',
+        "e.tsx": 'import "./f.tsx";\n',
+        "f.tsx": 'import "./e.tsx";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles.length, 3);
+});
+
+test("counts default, namespace and mixed type/value bindings", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import b from "./b.mts";\nexport const a = b;\n',
+        "b.mts": 'import * as a from "./a.mts";\nexport const b = a;\n',
+        "c.mts":
+            'import { type T, d } from "./d.mts";\nexport type C = T;\nexport const c = d;\n',
+        "d.mts": 'import { c } from "./c.mts";\nexport const d = c;\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles.length, 2);
+});
+
+test("counts runtime re-exports and ignores erased ones", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'export { b } from "./b.mts";\n',
+        "b.mts": 'export * from "./a.mts";\n',
+        "c.mts": 'export type { D } from "./d.mts";\n',
+        "d.mts": 'import { c } from "./c.mts";\nexport const value = c;\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles.length, 1);
+    assert.match(cycles[0]?.path.join(" ") ?? "", /a\.mts/u);
+});
+
+test("counts a namespace re-export as a runtime edge", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'export * as b from "./b.mts";\n',
+        "b.mts": 'import { a } from "./a.mts";\nexport const b = a;\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles.length, 1);
+});
+
+test("ignores a computed or non-loader call", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": [
+            'const p = "./b.mts";',
+            "const one = import(p);",
+            "const two = require(p);",
+            'load("./b.mts");',
+            'const three = import("./b.mts", {});',
+            "",
+        ].join("\n"),
+        "b.mts": 'import "./a.mts";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.deepEqual(cycles, []);
+});
+
+test("ignores a namespace alias and a type-only import-equals", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": [
+            "import x = Foo.Bar;",
+            'import type y = require("./b.mts");',
+            "export const value = x;",
+            "",
+        ].join("\n"),
+        "b.mts": 'import "./a.mts";\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.deepEqual(cycles, []);
+});
+
+test("ignores an export declaration without a module", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": "const value = 1;\nexport { value };\n",
+    });
+
+    // Act
+    const cycles = findImportCycles({ files, inventory: ["a.mts"] });
+
+    // Assert
+    assert.deepEqual(cycles, []);
+});
+
+test("reports the cycle when other judged files stay outside it", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import "./b.mts";\n',
+        "b.mts": 'import "./a.mts";\n',
+        "c.mts": "export const c = 1;\n",
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+    });
+
+    // Assert
+    assert.equal(cycles.length, 1);
+});
