@@ -17,7 +17,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 
@@ -27,6 +26,7 @@ import {
     hasContainerEngine,
     makeGitRepo,
     parseGate,
+    removeFixtureRepo,
     type GateError,
 } from "./test-helpers.mts";
 
@@ -513,7 +513,7 @@ test(
                 "an unrelated repair must not erase the purity finding",
             );
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -560,7 +560,7 @@ test(
                 "a clean opt-in consumer must produce no purity diagnostics",
             );
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -633,7 +633,7 @@ test(
                 ],
             );
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -821,7 +821,7 @@ test(
             assert.deepEqual(byFile("scripts/shell.mts"), []);
             assert.deepEqual(byFile("lib/clock.test.mts"), []);
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -956,7 +956,7 @@ test(
             assert.deepEqual(byFile("lib/core/clean.mts"), []);
             assert.deepEqual(byFile("lib/infra/store.mts"), []);
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -1124,7 +1124,7 @@ test(
             assert.equal(undeclared[0]?.rule, "defined/effect-adapter");
             assert.match(undeclared[0]?.message ?? "", /"fs"/u);
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );

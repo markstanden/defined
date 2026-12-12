@@ -26,7 +26,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
@@ -42,6 +42,7 @@ import {
     gateShim,
     hasContainerEngine,
     parseGate,
+    removeFixtureRepo,
     type GateResult,
 } from "./test-helpers.mts";
 
@@ -245,7 +246,7 @@ test(
                 brokenFixtureFiles()["dotfiles/nvim/lazy-lock.json"],
             );
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -322,7 +323,7 @@ test(
             }
             assertTreeUntouched(root, before);
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -361,7 +362,7 @@ test(
             );
             assertTreeUntouched(root, before);
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -400,7 +401,7 @@ test(
             assert.equal(gate.results.typecheck, "pass");
             assertTreeUntouched(root, before);
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -473,7 +474,7 @@ test(
             assert.equal(gate.results.bootstrap, "skip");
             assertTreeUntouched(root, before);
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -630,7 +631,7 @@ test(
                 );
             }
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -674,7 +675,7 @@ test(
                 `every generated finding must survive, got ${parsed.errors?.length ?? 0}`,
             );
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );

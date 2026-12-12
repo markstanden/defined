@@ -6,7 +6,9 @@
 // Not a lib/ module — it is test-only and must never be imported by gate code.
 
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -351,6 +353,81 @@ export async function makeGitFixture({
         ]);
     }
     return { dir: root, commit, git };
+}
+
+/** The gate image pin key: the first twelve hex of tool-versions.env's hash. */
+function toolPin(): string {
+    const env = readFileSync(resolve(import.meta.dirname, "tool-versions.env"));
+    return createHash("sha256").update(env).digest("hex").slice(0, 12);
+}
+
+/**
+ * The two named volumes `runtime/comply.sh` mounts for a checkout: the
+ * dependency tree and the gate cache, keyed by the image pin and the repo
+ * path's hash. A fixture's temp path is the repo the shim sees, so the same
+ * derivation removes exactly what that run created.
+ *
+ * @param dir The checkout's absolute path.
+ * @returns The `defined-node` then `defined-cache` volume names.
+ */
+export function gateVolumeNames(dir: string): [string, string] {
+    const repoHash = createHash("sha256")
+        .update(realpathSync(dir))
+        .digest("hex")
+        .slice(0, 12);
+    const pin = toolPin();
+    return [
+        `defined-node-${pin}-${repoHash}`,
+        `defined-cache-${pin}-${repoHash}`,
+    ];
+}
+
+/** The engine the shim would pick (podman, then docker), or undefined. */
+function engineCommand(): string | undefined {
+    for (const engine of ["podman", "docker"]) {
+        for (const dir of (process.env.PATH ?? "").split(":")) {
+            if (dir !== "" && existsSync(join(dir, engine))) {
+                return join(dir, engine);
+            }
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Remove the gate's per-repo volumes for a fixture checkout. Best effort: a
+ * cleanup must never fail the suite, and a missing engine leaves nothing to
+ * remove.
+ *
+ * @param dir The checkout's absolute path.
+ * @param engine The engine command; defaults to the shim's own selection.
+ */
+export function removeGateVolumes(
+    dir: string,
+    engine: string | undefined = engineCommand(),
+): void {
+    if (engine === undefined) {
+        return;
+    }
+    spawnSync(engine, ["volume", "rm", "-f", ...gateVolumeNames(dir)], {
+        stdio: "ignore",
+        // A wedged engine must not hang the fixture's cleanup: the volume is a
+        // cache and `defined prune` can still claim it by label.
+        timeout: 30_000,
+    });
+}
+
+/**
+ * Remove a fixture checkout and the gate volumes its shim run left behind.
+ *
+ * @param root The fixture repository path.
+ */
+export async function removeFixtureRepo(root: string): Promise<void> {
+    try {
+        removeGateVolumes(root);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
 }
 
 /**

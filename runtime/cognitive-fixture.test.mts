@@ -12,7 +12,6 @@
 // Run: node --test runtime/cognitive-fixture.test.mts
 
 import assert from "node:assert/strict";
-import { rm } from "node:fs/promises";
 import { test } from "node:test";
 
 import { run } from "../lib/proc.mts";
@@ -22,6 +21,7 @@ import {
     hasContainerEngine,
     makeGitRepo,
     parseGate,
+    removeFixtureRepo,
     type GateError,
 } from "./test-helpers.mts";
 
@@ -128,7 +128,7 @@ test(
             // Assert
             assert.deepEqual(failures, []);
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -223,7 +223,7 @@ test(
                 "ten stays clean; eleven and sixteen fail by name and score",
             );
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );
@@ -296,7 +296,7 @@ test(
                 "a door set to false reports nothing",
             );
         } finally {
-            await rm(root, { recursive: true, force: true });
+            await removeFixtureRepo(root);
         }
     },
 );

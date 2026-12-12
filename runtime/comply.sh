@@ -125,6 +125,15 @@ DEPS_ARGS=()
 MADE_DEPS_DIR=""
 if [[ "${VERB}" != "explain" ]]; then
     DEPS_ARGS=(-v "defined-node-${PINHASH}-${REPO_HASH}:/repo/node_modules")
+    # Label the per-repo volumes with their path, exactly as cli/defined does,
+    # so `defined prune` can attribute a leftover after a fixture's temp repo
+    # is gone. An existing volume makes `volume create` fail and the run's `-v`
+    # mount auto-creates it anyway, so this is best effort.
+    for kind in node cache; do
+        "${ENGINE}" volume create \
+            --label "defined.repo.path=${REPO_ROOT}" \
+            "defined-${kind}-${PINHASH}-${REPO_HASH}" >/dev/null 2>&1 || true
+    done
     if [[ ! -e "${DEPS_DIR}" ]]; then
         if mkdir -p "${DEPS_DIR}"; then
             MADE_DEPS_DIR=1
