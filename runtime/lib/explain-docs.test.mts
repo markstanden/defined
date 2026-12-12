@@ -204,7 +204,9 @@ test("remedyDocs_openingBlockquoteCarriesTheNudge", () => {
         const blockquote =
             /(?:^|\n)((?:> ?[^\n]*\n)+)/u.exec(text.slice(titleAt))?.[1] ?? "";
         if (!NUDGE_ONE.test(blockquote)) {
-            problems.push(`${name}: opening blockquote does not name defined explain`);
+            problems.push(
+                `${name}: opening blockquote does not name defined explain`,
+            );
         }
     }
 
