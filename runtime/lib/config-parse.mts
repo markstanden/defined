@@ -146,19 +146,27 @@ function validateSatisfies(
     return { package: pkg, check };
 }
 
+const COVERAGE_KEYS = new Set([
+    "command",
+    "minimums",
+    "fileMinimums",
+    "source",
+    "exclude",
+    "root",
+]);
+
+/**
+ * `satisfies` names a `node.checks` entry the coverage command also runs. .NET
+ * has no equivalent list, so the key is rejected under `coverage.dotnet`
+ * rather than accepted and ignored.
+ */
+const NODE_COVERAGE_KEYS = new Set([...COVERAGE_KEYS, "satisfies"]);
+
 function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
     const entry = expectObject(`coverage.${key}`, raw);
     rejectUnknownKeys(
         entry,
-        new Set([
-            "command",
-            "minimums",
-            "fileMinimums",
-            "satisfies",
-            "source",
-            "exclude",
-            "root",
-        ]),
+        key === "node" ? NODE_COVERAGE_KEYS : COVERAGE_KEYS,
         `coverage.${key}`,
     );
     return {

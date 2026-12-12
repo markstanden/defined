@@ -25,7 +25,7 @@
 
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { join } from "node:path";
 
 import {
     errored,
@@ -35,7 +35,11 @@ import {
     type StepNotice,
     type StepResult,
 } from "../lib/step-result.mts";
-import { formatPercent, runScopedCommand } from "../lib/coverage.mts";
+import {
+    formatPercent,
+    normaliseCoveragePath,
+    runScopedCommand,
+} from "../lib/coverage.mts";
 import {
     missingSourceFiles,
     sourcePopulation,
@@ -507,43 +511,6 @@ export function parseLcovReport({ content }: { content: string }): LcovReport {
  */
 export function parseLcov({ content }: { content: string }): LcovSummary {
     return parseLcovReport({ content }).totals;
-}
-
-/**
- * A report path as a repo-relative path. A reporter may write `file://`, an
- * absolute path, or a `./`-prefixed one; the purity adapter declarations are
- * repo-relative, so every shape is normalised before matching.
- */
-export function normaliseCoveragePath({
-    path: rawPath,
-    root,
-    coverageRoot = "",
-}: {
-    path: string;
-    root: string;
-    /** Repo-relative package root the report's relative paths are against. */
-    coverageRoot?: string;
-}): string {
-    const withoutScheme = rawPath.startsWith("file://")
-        ? rawPath.slice("file://".length)
-        : rawPath;
-    if (isAbsolute(withoutScheme)) {
-        const relativePath = relative(root, withoutScheme);
-        return relativePath.startsWith("./")
-            ? relativePath.slice(2)
-            : relativePath;
-    }
-    const relativePath = withoutScheme.startsWith("./")
-        ? withoutScheme.slice(2)
-        : withoutScheme;
-    if (
-        coverageRoot === "" ||
-        relativePath === coverageRoot ||
-        relativePath.startsWith(`${coverageRoot}/`)
-    ) {
-        return relativePath;
-    }
-    return `${coverageRoot}/${relativePath}`;
 }
 
 /** The summary counter pairs, with the label used in failures. */

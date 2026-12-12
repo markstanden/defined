@@ -1385,3 +1385,170 @@ test("no-fix runs the consumer command once", async () => {
     assert.equal(calls[0]![1], "-c");
     assert.equal(calls[0]![2], "dotnet run coverage");
 });
+
+// --- coverage.dotnet source population, exclude and root ---
+
+/** A dotnet repo with the given coverage entry and one report class per file. */
+async function populationRepo({
+    dotnet,
+    classes,
+    trackedFiles,
+}: {
+    dotnet: Record<string, unknown>;
+    classes: { file: string; hits: number[] }[];
+    trackedFiles: string[];
+}): Promise<{
+    dir: string;
+    run: () => Promise<Awaited<ReturnType<typeof runDotNetCoverageStep>>>;
+}> {
+    const dir = await makeTempDir("quality-dc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: { dotnet: { command: "dotnet test", ...dotnet } },
+        },
+        reportPath: "coverage.cobertura.xml",
+        reportContent: classReport({ lineRate: "1", classes }),
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    return {
+        dir,
+        run: async () => {
+            const { result } = await runCoverageScenario({
+                step: runDotNetCoverageStep,
+                repoRoot: dir,
+                scratchDir: dir,
+                trackedFiles,
+                runnerOutcomes: { sh: { status: 0 } },
+            });
+            return result;
+        },
+    };
+}
+
+test("a declared source file absent from the report fails as coverage/source", async () => {
+    // Arrange
+    const repo = await populationRepo({
+        dotnet: { minimums: { line: 50 }, source: ["src/**"] },
+        classes: [{ file: "src/Reached.cs", hits: [1] }],
+        trackedFiles: ["App.csproj", "src/Reached.cs", "src/Missing.cs"],
+    });
+
+    // Act
+    const result = await repo.run();
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /1 source file is absent/u);
+    assert.deepEqual(
+        result.errors?.map((error) => [error.rule, error.file]),
+        [["coverage/source", "src/Missing.cs"]],
+    );
+});
+
+test("a source selector that matches no tracked file fails at the config", async () => {
+    // Arrange
+    const repo = await populationRepo({
+        dotnet: { minimums: { line: 50 }, source: ["nowhere/**"] },
+        classes: [{ file: "src/Reached.cs", hits: [1] }],
+        trackedFiles: ["App.csproj", "src/Reached.cs"],
+    });
+
+    // Act
+    const result = await repo.run();
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /matches no tracked file/u);
+    assert.deepEqual(
+        result.errors?.map((error) => [error.rule, error.file]),
+        [["coverage/source", ".defined.json"]],
+    );
+});
+
+test("an excluded file is absent from the declared source population", async () => {
+    // Arrange — Missing is unreported and judged; Excluded is unreported and exempt.
+    const repo = await populationRepo({
+        dotnet: {
+            minimums: { line: 50 },
+            source: ["src/**"],
+            exclude: ["src/Excluded.cs"],
+        },
+        classes: [{ file: "src/Reached.cs", hits: [1] }],
+        trackedFiles: [
+            "App.csproj",
+            "src/Reached.cs",
+            "src/Missing.cs",
+            "src/Excluded.cs",
+        ],
+    });
+
+    // Act
+    const result = await repo.run();
+
+    // Assert
+    assert.deepEqual(
+        result.errors?.map((error) => [error.rule, error.file]),
+        [["coverage/source", "src/Missing.cs"]],
+    );
+});
+
+test("an excluded file is skipped by the per-file floor", async () => {
+    // Arrange — the class is in the report at 0%, below the 80% file floor.
+    const repo = await populationRepo({
+        dotnet: {
+            minimums: { line: 50 },
+            fileMinimums: { line: 80 },
+            exclude: ["src/Excluded.cs"],
+        },
+        classes: [
+            { file: "src/Reached.cs", hits: [1] },
+            { file: "src/Excluded.cs", hits: [0] },
+        ],
+        trackedFiles: ["App.csproj", "src/Reached.cs", "src/Excluded.cs"],
+    });
+
+    // Act
+    const result = await repo.run();
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("root maps a report-relative path onto the repo for the per-file floor", async () => {
+    // Arrange — the report writes a package-relative path, judged at 0%.
+    const repo = await populationRepo({
+        dotnet: {
+            minimums: { line: 50 },
+            fileMinimums: { line: 80 },
+            root: "src",
+        },
+        classes: [{ file: "Thing.cs", hits: [0] }],
+        trackedFiles: ["App.csproj", "src/Thing.cs"],
+    });
+
+    // Act
+    const result = await repo.run();
+
+    // Assert
+    assert.deepEqual(
+        result.errors?.map((error) => [error.rule, error.file]),
+        [["coverage/line", "src/Thing.cs"]],
+    );
+});
+
+test("no declared source keeps the population check off", async () => {
+    // Arrange — a tracked file absent from the report is not judged.
+    const repo = await populationRepo({
+        dotnet: { minimums: { line: 50 } },
+        classes: [{ file: "src/Reached.cs", hits: [1] }],
+        trackedFiles: ["App.csproj", "src/Reached.cs", "src/Missing.cs"],
+    });
+
+    // Act
+    const result = await repo.run();
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
