@@ -335,6 +335,23 @@ test("explainTopic_bootstrap_reportsTheSeedOptIn", async () => {
     assert.equal(idle.owner.side, "n/a");
 });
 
+test("explainTopic_eslintDisabled_reportsConsumerOwnership", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "eslint",
+        repoRoot: "/repo",
+        deps: fakeDeps({
+            config: { version: "", eslint: { disable: true } },
+        }),
+    });
+
+    // Assert
+    assert.deepEqual(e.owner, {
+        side: "consumer",
+        detail: ".defined.json eslint.disable",
+    });
+});
+
 test("isKnownTopic_knownRuleAndStep_areKnownAndAForeignRuleIsNot", () => {
     // Act — pure recognition, no filesystem or image reach.
     const verdicts = [

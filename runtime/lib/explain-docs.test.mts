@@ -100,13 +100,30 @@ test("remedyDocs_directoryHoldsTheCatalogue", () => {
     assert.ok(files.length > 0, "the catalogue holds at least one doc");
 });
 
-test("remedyDocs_coverEveryFixedRuleAndEachFamily", () => {
-    // Arrange — the fixed ids plus every emitted test-review rule, and one
-    // representative per unbounded family (SC/yamllint are served by one doc).
+test("remedyDocs_coverEveryFixedRule", () => {
+    // Arrange — every emitted test-review rule plus the fixed gate-owned ids.
     const required = [
         ...DEFECT_RULES,
         ...SUPPRESSIBLE_RULES,
         ...OWNED_RULE_IDS,
+    ];
+
+    // Act
+    const documented = documentedTerms();
+
+    // Assert
+    const missing = required.filter((term) => !documented.has(term));
+    assert.deepEqual(
+        missing,
+        [],
+        `undocumented fixed rule ids: ${missing.join(", ")}`,
+    );
+});
+
+test("remedyDocs_representEachUnboundedFamily", () => {
+    // Arrange — an unbounded family is served by one doc, so a representative
+    // per family stands in for the family.
+    const representatives = [
         "@typescript-eslint/naming-convention",
         "jsdoc/require-jsdoc",
         "jsdoc/check-param-names",
@@ -124,11 +141,11 @@ test("remedyDocs_coverEveryFixedRuleAndEachFamily", () => {
     const documented = documentedTerms();
 
     // Assert
-    const missing = required.filter((term) => !documented.has(term));
+    const missing = representatives.filter((term) => !documented.has(term));
     assert.deepEqual(
         missing,
         [],
-        `undocumented rule ids: ${missing.join(", ")}`,
+        `undocumented family representatives: ${missing.join(", ")}`,
     );
 });
 
