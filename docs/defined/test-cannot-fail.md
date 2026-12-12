@@ -24,7 +24,7 @@ Summary: Run `defined explain no-assertions` for the rule and its owner; this do
 
 ## The preferred move
 
-One test, one behaviour, one assertion that can fail. The design moves:
+One test, one behaviour, and an assertion that can fail. The design moves:
 
 - **Delete `.only`** and run the suite. A focused test is a debugging residue;
   committing it silently un-runs every sibling.

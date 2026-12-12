@@ -62,7 +62,9 @@ the seed channel, a sampling proof and a canary matrix.
 
 ```ts
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fc from "fast-check";
+import { reverse } from "./reverse.mts";
 import { PROPERTY_SEED } from "../property-seed.mts";
 
 /** Any string: empty, astral and combining marks included. */
@@ -76,6 +78,7 @@ function isReversalIdentity(
     return reverse(reverse(value)) === value;
 }
 
+/** The identity law: reversing twice restores the input. */
 test("reverse_ForAnyString_IsItsOwnInverse", () => {
     // Act & Assert
     fc.assert(
@@ -118,6 +121,7 @@ const MUTATIONS: MutationCase[] = [
     },
 ];
 
+/** The canary: every mutant is falsified and the control row passes. */
 test("reverse_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
     const failed = MUTATIONS.filter(
