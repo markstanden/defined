@@ -250,7 +250,7 @@ export interface PurityBoundaryRule {
     deny?: string[];
     /**
      * Repo-relative paths or globs naming the only files they may import:
-     * every other gated file is denied to them. Exactly one of `deny` and
+     * every gated file outside the set is denied to them. Exactly one of `deny` and
      * `allow` is declared.
      */
     allow?: string[];

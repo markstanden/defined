@@ -161,16 +161,17 @@ second carries no name to report.
 `purity.boundaries` states which direction the dependency graph may not cross.
 Each rule names the importing files (`from`) and exactly one of two target
 lists: `deny` names the modules they may not reach, while `allow` names the only
-modules they may reach, so every other gated file is denied to them. A rule
-declares one of the two, never both and never neither; every direction no rule
-names stays legal.
+modules they may reach, so every gated file outside the set is denied to them.
+A rule declares one of the two, never both and never neither; every direction no
+rule names stays legal.
 
 - **Selectors resolve before the rule runs.** The step expands the lists
   against the git inventory, so the baked rule compares one resolved relative
   specifier against an exact path set and never carries the glob dialect.
 - **`allow` compiles to a deny set.** The step resolves the allowed files and
-  denies each `from` file every other supported file, so one flattened policy
-  shape reaches the rule and `allow` and `deny` cannot disagree about a target.
+  denies each `from` file every supported file outside the set, so one flattened
+  policy shape reaches the rule and `allow` and `deny` cannot disagree about a
+  target.
 - **Only relative specifiers are edges.** A bare name is a package or a
   built-in and has no direction to hold, so boundaries say nothing about it.
   That is also why this contract composes with the effect frontier rather than
@@ -189,8 +190,10 @@ names stays legal.
   configuration error, not a clean run.
 - **A boundary-only policy judges its `from` files.** The step widens the run to
   every file the policy constrains, so the rule needs no separate selection.
-- **Test files are exempt**, as from the frontier: a test may legitimately reach
-  across the boundary it proves.
+- **Test files are exempt as importers**, as from the frontier: a test may
+  legitimately reach across the boundary it proves. A test file is still an
+  ordinary target for an `allow` complement, so name it in the allowed set if a
+  source file legitimately imports it.
 
 Limits: this is a direct-edge check, not a graph analysis. It does not detect
 cycles, a dependency reached two modules away, or a target imported through a
