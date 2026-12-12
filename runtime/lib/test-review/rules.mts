@@ -3697,7 +3697,7 @@ function loopAssertionFindings({
                     rule: "assertion-in-loop",
                     match,
                     message: (evidence) =>
-                        `assertion inside a loop in test "${declaration.name}": "${collapse(evidence)}" — several cases reported as one test, only the first failure visible`,
+                        `assertion inside a loop in test "${declaration.name}": "${collapse(evidence)}" — several cases reported as one test, only the first failure visible; split independent cases into separate tests, or keep one behaviour in the loop with a "Why use assertion-in-loop here:" note`,
                 }),
             );
         },

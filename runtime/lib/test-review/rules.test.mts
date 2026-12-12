@@ -2048,6 +2048,10 @@ test("reports an assertion inside a loop block", () => {
     // Assert
     assert.match(finding?.message ?? "", /foreach \(var item in items\)/u);
     assert.match(finding?.message ?? "", /only the first failure/u);
+    assert.match(
+        finding?.message ?? "",
+        /split independent cases into separate tests/u,
+    );
 });
 
 test("reports an assertion inside a forEach callback", () => {
