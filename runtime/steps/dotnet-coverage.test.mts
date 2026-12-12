@@ -1538,6 +1538,21 @@ test("root maps a report-relative path onto the repo for the per-file floor", as
     );
 });
 
+test("root maps a report-relative path for the population check", async () => {
+    // Arrange — a passing report whose path only matches once root is applied.
+    const repo = await populationRepo({
+        dotnet: { minimums: { line: 50 }, source: ["src/**"], root: "src" },
+        classes: [{ file: "Thing.cs", hits: [1] }],
+        trackedFiles: ["App.csproj", "src/Thing.cs"],
+    });
+
+    // Act
+    const result = await repo.run();
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
 test("no declared source keeps the population check off", async () => {
     // Arrange — a tracked file absent from the report is not judged.
     const repo = await populationRepo({
