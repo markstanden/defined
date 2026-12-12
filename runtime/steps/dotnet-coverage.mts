@@ -1,12 +1,15 @@
 // steps/dotnet-coverage.mts — .NET coverage gate: parse Cobertura, enforce minimums.
 //
 // Tools:    none (runs the consumer's coverage command; parses Cobertura)
-// Config:   .defined.json "coverage.dotnet" — command, aggregate minimums and
-//           optional per-file minimums. An absent `fileMinimums` defaults to
+// Config:   .defined.json "coverage.dotnet" — command, aggregate minimums,
+//           optional per-file minimums, and the source population (`source`,
+//           `exclude`, `root`). An absent `fileMinimums` defaults to
 //           `{ line: min(80, aggregate line) }`, so omitting it no longer
 //           disables the per-file check. Cobertura class records supply the
 //           per-file line and branch counts; a summary-only report carries no
-//           per-file data and is judged on the aggregate alone.
+//           per-file data and is judged on the aggregate alone. `satisfies` is
+//           node-only: .NET has no equivalent of a `node.checks` entry, so the
+//           config parse rejects it under this ecosystem.
 // Fix:      none — coverage generation is verification, so repair skips and it
 //           runs once in the no-fix pass (#65)
 // No-fix:   runs the consumer's coverage command and validates the report. A
@@ -24,7 +27,7 @@
 
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import {
     failed,
@@ -34,7 +37,13 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { escapeRegex } from "../lib/regex-escape.mts";
-import { formatPercent, runScopedCommand } from "../lib/coverage.mts";
+import {
+    formatPercent,
+    normaliseCoveragePath,
+    runScopedCommand,
+} from "../lib/coverage.mts";
+import { populationFailure } from "../lib/coverage-population.mts";
+import { globMatcher } from "../lib/glob.mts";
 import { defaultFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
@@ -510,10 +519,21 @@ interface PerFileFailure {
     readonly message: string;
 }
 
-/** Make a report path repo-relative so a diagnostic names the checkout file. */
-function reportPath({ path, root }: { path: string; root: string }): string {
-    const normalised = normaliseCoberturaPath(path);
-    return isAbsolute(normalised) ? relative(root, normalised) : normalised;
+/** A report path as a repo-relative path, mapped through the declared root. */
+function reportPath({
+    path,
+    root,
+    coverageRoot,
+}: {
+    path: string;
+    root: string;
+    coverageRoot?: string;
+}): string {
+    return normaliseCoveragePath({
+        path: normaliseCoberturaPath(path),
+        root,
+        coverageRoot,
+    });
 }
 
 /** One metric comparison: the failure, or null when the file passes it. */
@@ -613,18 +633,17 @@ function reportMetricCounts(
  * The floor is the declared `fileMinimums`, else the low
  * `min(80, aggregate line)` default. Cobertura has no per-file function metric,
  * so a declared per-file function floor fails loudly rather than passing
- * unproven.
+ * unproven. `files` carry repo-relative paths and already exclude any declared
+ * exclusion.
  */
 function perFileFailure({
     files,
     coverage,
-    workingRoot,
     migrations,
     today,
 }: {
     files: readonly CoberturaFileSummary[];
     coverage: CoverageConfig;
-    workingRoot: string;
     migrations: readonly LegacyMigration[] | undefined;
     today: string;
 }): StepResult | null {
@@ -641,12 +660,8 @@ function perFileFailure({
             notice: `dotnet-coverage: per-file function: report format has no per-file function coverage (minimum ${floor}%)`,
         });
     }
-    const normalised = files.map((file) => ({
-        ...file,
-        path: reportPath({ path: file.path, root: workingRoot }),
-    }));
     const { pass, failedFiles, failures } = checkPerFile({
-        files: normalised,
+        files,
         minimums,
         minimumsForFile: (file) =>
             fileFloorsForFile({
@@ -812,6 +827,7 @@ export async function runDotNetCoverageStep({
     });
     return evaluateCobertura({
         workingRoot,
+        trackedFiles,
         coverageConfig,
         migrations,
         retirement,
@@ -822,15 +838,55 @@ export async function runDotNetCoverageStep({
 }
 
 /**
+ * The source-population verdict: every declared source file must appear in the
+ * report, or carry a declared exclusion. A Cobertura report can omit a project
+ * entirely when the command does not instrument it, so the floor never sees it;
+ * this check closes that gap. Absent `coverage.dotnet.source` skips it.
+ */
+function sourcePopulationFailure({
+    trackedFiles,
+    coverage,
+    reportFiles,
+    notices,
+}: {
+    trackedFiles: readonly string[];
+    coverage: CoverageConfig;
+    /** Report paths, already repo-relative. */
+    reportFiles: readonly string[];
+    /** Advisory notices a failure keeps in the report. */
+    notices: readonly StepNotice[];
+}): StepResult | null {
+    if (coverage.source !== undefined && reportFiles.length === 0) {
+        return failed({
+            notice: "dotnet-coverage: coverage.dotnet.source cannot be proven from a summary-only report — enable per-file Cobertura class records or remove source",
+            notices,
+        });
+    }
+    const failure = populationFailure({
+        ecosystem: "dotnet",
+        trackedFiles,
+        source: coverage.source,
+        exclude: coverage.exclude,
+        reportFiles,
+        absentMessage:
+            "not in the coverage report; add the project to the coverage command, or declare it in coverage.dotnet.exclude",
+    });
+    return failure === null
+        ? null
+        : failed({ ...failure, errors: [...failure.errors] });
+}
+
+/**
  * Validate the generated Cobertura report against the configured minimums:
  * a missing/empty report or a below-minimum metric is a failure, otherwise a
  * pass naming the achieved line coverage. After the aggregate passes, the
- * per-file floor (declared, or the low default) is checked over the class
- * records; a summary-only report has no per-file data and is judged on the
- * aggregate alone.
+ * declared source population and the per-file floor (declared, or the low
+ * default) are checked over the class records; a summary-only report has no
+ * per-file data and is judged on the aggregate alone.
  */
 async function evaluateCobertura({
     workingRoot,
+    trackedFiles,
     coverageConfig,
     migrations,
     retirement,
@@ -839,6 +895,7 @@ async function evaluateCobertura({
     readFileFn,
 }: {
     workingRoot: string;
+    trackedFiles: readonly string[];
     coverageConfig: CoverageConfig;
     migrations: readonly LegacyMigration[] | undefined;
     /** The notice for migrations the branch retired, or an empty string. */
@@ -866,13 +923,31 @@ async function evaluateCobertura({
 
     const normalised = files.map((file) => ({
         ...file,
-        path: reportPath({ path: file.path, root: workingRoot }),
+        path: reportPath({
+            path: file.path,
+            root: workingRoot,
+            coverageRoot: coverageConfig.root,
+        }),
     }));
+    const population = sourcePopulationFailure({
+        trackedFiles,
+        coverage: coverageConfig,
+        reportFiles: normalised.map((file) => file.path),
+        notices,
+    });
+    if (population !== null) {
+        return population;
+    }
+
+    const excluded = (coverageConfig.exclude ?? []).map(globMatcher);
+    const judged = normalised.filter(
+        (file) => !excluded.some((matches) => matches(file.path)),
+    );
     const floors: CoverageMinimums =
         coverageConfig.fileMinimums ??
         defaultFileMinimums({ minimums: coverageConfig.minimums });
     const gaps = migrationGaps({
-        files: normalised.map((file) => ({
+        files: judged.map((file) => ({
             file: file.path,
             isLegacyFile: isBaseFile(file.path),
             hit: (metric: CoverageMetric) =>
@@ -884,9 +959,8 @@ async function evaluateCobertura({
         migrations,
     });
     const perFile = perFileFailure({
-        files,
+        files: judged,
         coverage: coverageConfig,
-        workingRoot,
         migrations,
         today,
     });

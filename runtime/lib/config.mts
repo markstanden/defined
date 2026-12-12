@@ -53,7 +53,8 @@ export interface CoverageConfig {
     minimums?: CoverageMinimums;
     /**
      * Per-file minimums: every instrumented file must meet them, except a file
-     * declared an effect adapter in `purity.effects.allow`. Omitted defaults to
+     * declared an effect adapter in `purity.effects.allow` (node), or a file
+     * matching `exclude` (both ecosystems). Omitted defaults to
      * `{ line: min(80, aggregate line) }`, so it never disables the per-file
      * check; a `legacyCodebase` migration raises the target toward the repo
      * aggregate. The aggregate still counts exempt files.
@@ -63,26 +64,31 @@ export interface CoverageConfig {
      * Explicit relationship to a declared node check this coverage command
      * also executes (issue #66): the named check is skipped in `node-checks`
      * and the coverage command runs once. Never inferred from command text.
+     * Node only: the config parse rejects it under `coverage.dotnet`, which has
+     * no equivalent list.
      */
     satisfies?: CoverageSatisfies;
     /**
      * The source population the report must contain: repo-relative selectors
      * over the git inventory. A tracked file matching `source`, not matching
      * `exclude` and absent from the report fails the step, so a module no test
-     * loads cannot leave the denominator. Omitted = no population check.
+     * loads cannot leave the denominator. Omitted = no population check. Both
+     * ecosystems honour it.
      */
     source?: string[];
     /**
      * Declared exceptions to `source` (generated, vendored, fixtures). Each
      * entry needs a reason in the change that adds it; the ratchet keeps the
-     * base's entries and ignores a branch's new ones.
+     * base's entries and ignores a branch's new ones. An excluded file is also
+     * skipped by the per-file floor; the aggregate still counts it. Both
+     * ecosystems honour it.
      */
     exclude?: string[];
     /**
      * Repo-relative package root the report's relative `SF:` paths are written
      * against (for example `frontend` when Vitest runs there). Absent means
      * the report's relative paths are repo-relative. The base's value governs
-     * while the base declares one.
+     * while the base declares one. Both ecosystems honour it.
      */
     root?: string;
 }

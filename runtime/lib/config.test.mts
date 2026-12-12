@@ -1476,10 +1476,7 @@ test("loadConfig parses dotnet.workspaces in declared order", async () => {
         dir,
         JSON.stringify({
             dotnet: {
-                workspaces: [
-                    "tests/FunctionApp.Tests/FunctionApp.Tests.csproj",
-                    "./Integration.sln",
-                ],
+                workspaces: ["tests/App.Tests/App.Tests.csproj", "./App.sln"],
             },
         }),
     );
@@ -1489,8 +1486,8 @@ test("loadConfig parses dotnet.workspaces in declared order", async () => {
 
     // Assert
     assert.deepEqual(config.dotnet?.workspaces, [
-        "tests/FunctionApp.Tests/FunctionApp.Tests.csproj",
-        "Integration.sln",
+        "tests/App.Tests/App.Tests.csproj",
+        "App.sln",
     ]);
 });
 
@@ -1555,7 +1552,7 @@ test("loadConfig parses scope.include and normalises a trailing slash", async ()
         dir,
         JSON.stringify({
             scope: {
-                include: ["./src/FunctionApp/**", "tests/FunctionApp.Tests/"],
+                include: ["./src/App/**", "tests/App.Tests/"],
             },
         }),
     );
@@ -1565,8 +1562,8 @@ test("loadConfig parses scope.include and normalises a trailing slash", async ()
 
     // Assert
     assert.deepEqual(config.scope?.include, [
-        "src/FunctionApp/**",
-        "tests/FunctionApp.Tests/**",
+        "src/App/**",
+        "tests/App.Tests/**",
     ]);
 });
 
@@ -1980,4 +1977,24 @@ test("loadConfig rejects a coverage root that escapes the repo", async () => {
         loadConfig({ repoRoot: dir }),
         /must be a repo-relative directory/u,
     );
+});
+
+test("loadConfig rejects satisfies under coverage.dotnet", async () => {
+    // Arrange — satisfies names a node.checks entry; .NET has no equivalent.
+    const dir = await makeTempDir("quality-config-");
+
+    // Act & Assert
+    await assertLoadRejects({
+        dir,
+        config: {
+            version: SHA,
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    satisfies: { check: "tests" },
+                },
+            },
+        },
+        re: /unknown coverage\.dotnet key "satisfies"/u,
+    });
 });

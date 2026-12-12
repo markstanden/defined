@@ -5,7 +5,11 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { formatPercent, runScopedCommand } from "./coverage.mts";
+import {
+    formatPercent,
+    normaliseCoveragePath,
+    runScopedCommand,
+} from "./coverage.mts";
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
@@ -100,4 +104,30 @@ test("runScopedCommand names an empty failure as possibly consumed output", asyn
 
     // Assert
     assert.match(outcome.failure ?? "", /no diagnostics captured/u);
+});
+
+// Why use assertion-in-loop here: the rows are one behaviour — normalising a
+// report path to repo-relative — and the row rides the assertion message.
+test("normaliseCoveragePath maps every report path shape to repo-relative", () => {
+    // Arrange
+    const CASES = [
+        { path: "src/a.mts", root: "src", expected: "src/a.mts" },
+        { path: "./src/a.mts", root: "src", expected: "src/a.mts" },
+        { path: "a.mts", root: "src", expected: "src/a.mts" },
+        { path: "file:///repo/src/a.mts", root: "src", expected: "src/a.mts" },
+        { path: "/repo/src/a.mts", root: "src", expected: "src/a.mts" },
+        { path: "a.mts", root: "", expected: "a.mts" },
+    ];
+
+    for (const { path, root, expected } of CASES) {
+        // Act
+        const normalised = normaliseCoveragePath({
+            path,
+            root: "/repo",
+            coverageRoot: root,
+        });
+
+        // Assert
+        assert.equal(normalised, expected, `${path} @ root ${root}`);
+    }
 });

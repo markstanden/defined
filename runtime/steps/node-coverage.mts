@@ -25,7 +25,7 @@
 
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { join } from "node:path";
 
 import {
     errored,
@@ -35,12 +35,12 @@ import {
     type StepNotice,
     type StepResult,
 } from "../lib/step-result.mts";
-import { formatPercent, runScopedCommand } from "../lib/coverage.mts";
 import {
-    missingSourceFiles,
-    sourcePopulation,
-    sourceSelectorsMatchNothing,
-} from "../lib/coverage-population.mts";
+    formatPercent,
+    normaliseCoveragePath,
+    runScopedCommand,
+} from "../lib/coverage.mts";
+import { populationFailure } from "../lib/coverage-population.mts";
 import { defaultFileMinimums } from "../lib/ratchet.mts";
 import { globMatcher } from "../lib/glob.mts";
 import type { Scratch } from "../lib/scratch.mts";
@@ -509,43 +509,6 @@ export function parseLcov({ content }: { content: string }): LcovSummary {
     return parseLcovReport({ content }).totals;
 }
 
-/**
- * A report path as a repo-relative path. A reporter may write `file://`, an
- * absolute path, or a `./`-prefixed one; the purity adapter declarations are
- * repo-relative, so every shape is normalised before matching.
- */
-export function normaliseCoveragePath({
-    path: rawPath,
-    root,
-    coverageRoot = "",
-}: {
-    path: string;
-    root: string;
-    /** Repo-relative package root the report's relative paths are against. */
-    coverageRoot?: string;
-}): string {
-    const withoutScheme = rawPath.startsWith("file://")
-        ? rawPath.slice("file://".length)
-        : rawPath;
-    if (isAbsolute(withoutScheme)) {
-        const relativePath = relative(root, withoutScheme);
-        return relativePath.startsWith("./")
-            ? relativePath.slice(2)
-            : relativePath;
-    }
-    const relativePath = withoutScheme.startsWith("./")
-        ? withoutScheme.slice(2)
-        : withoutScheme;
-    if (
-        coverageRoot === "" ||
-        relativePath === coverageRoot ||
-        relativePath.startsWith(`${coverageRoot}/`)
-    ) {
-        return relativePath;
-    }
-    return `${coverageRoot}/${relativePath}`;
-}
-
 /** The summary counter pairs, with the label used in failures. */
 const SUMMARY_PAIRS = [
     ["line", "linesFound", "linesHit", "line"],
@@ -988,58 +951,24 @@ function sourcePopulationFailure({
     report: LcovReport;
     workingRoot: string;
 }): StepResult | null {
-    if (coverage.source === undefined) {
-        return null;
-    }
-    if (
-        sourceSelectorsMatchNothing({
-            trackedFiles,
-            source: coverage.source,
-        })
-    ) {
-        return failed({
-            notice: "node-coverage: coverage.node.source matches no tracked file",
-            errors: [
-                {
-                    kind: "finding",
-                    file: ".defined.json",
-                    line: 0,
-                    column: 0,
-                    rule: "coverage/source",
-                    message:
-                        "the declared source selectors match no tracked file; correct the glob or remove the key",
-                },
-            ],
-        });
-    }
-    const population = sourcePopulation({
+    const failure = populationFailure({
+        ecosystem: "node",
         trackedFiles,
         source: coverage.source,
         exclude: coverage.exclude,
+        reportFiles: report.files.map((file) =>
+            normaliseCoveragePath({
+                path: file.path,
+                root: workingRoot,
+                coverageRoot: coverage.root,
+            }),
+        ),
+        absentMessage:
+            "not in the coverage report; load it from a test, include-all in the coverage command, or declare it in coverage.node.exclude",
     });
-    const reportFiles = report.files.map((file) =>
-        normaliseCoveragePath({
-            path: file.path,
-            root: workingRoot,
-            coverageRoot: coverage.root,
-        }),
-    );
-    const missing = missingSourceFiles({ population, reportFiles });
-    if (missing.length === 0) {
-        return null;
-    }
-    return failed({
-        notice: `node-coverage: ${missing.length} source ${missing.length === 1 ? "file is" : "files are"} absent from the report`,
-        errors: missing.map((file) => ({
-            kind: "finding",
-            file,
-            line: 0,
-            column: 0,
-            rule: "coverage/source",
-            message:
-                "not in the coverage report; load it from a test, include-all in the coverage command, or declare it in coverage.node.exclude",
-        })),
-    });
+    return failure === null
+        ? null
+        : failed({ ...failure, errors: [...failure.errors] });
 }
 
 /** One run's parsed report and the working root it came from, or a failure. */

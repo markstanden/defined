@@ -79,3 +79,95 @@ export function missingSourceFiles({
     const present = new Set(reportFiles);
     return population.filter((file) => !present.has(file));
 }
+
+/** One `coverage/source` diagnostic, before a step wraps it in `failed`. */
+export interface SourceDiagnostic {
+    /** The diagnostic kind every coverage finding carries. */
+    readonly kind: "finding";
+    /** The file the finding names. */
+    readonly file: string;
+    /** Always 0: the finding is file-level. */
+    readonly line: 0;
+    /** Always 0: the finding is file-level. */
+    readonly column: 0;
+    /** The coverage rule id. */
+    readonly rule: "coverage/source";
+    /** The remedy sentence. */
+    readonly message: string;
+}
+
+/** The source-population verdict: a notice and diagnostics, or null when clean. */
+export interface PopulationFailure {
+    /** The step notice naming the count. */
+    readonly notice: string;
+    /** One diagnostic per absent source file, or one for the config. */
+    readonly errors: readonly SourceDiagnostic[];
+}
+
+/**
+ * The source-population failure for either coverage ecosystem: an absent
+ * declared file, or a selector set that matches nothing. Absent `source` is a
+ * clean null.
+ *
+ * @param input The tracked inventory, the ecosystem, the declared source and
+ *   exclusions, the report's normalised paths, and the ecosystem's remedy text.
+ * @param input.ecosystem The coverage key (`node` or `dotnet`).
+ * @param input.trackedFiles The git inventory.
+ * @param input.source The declared source selectors, or undefined when absent.
+ * @param input.exclude The declared exceptions to `source`.
+ * @param input.reportFiles The report's normalised paths.
+ * @param input.absentMessage The remedy sentence naming that ecosystem's keys.
+ * @returns The failure to wrap in `failed`, or null when the population is met.
+ */
+export function populationFailure({
+    ecosystem,
+    trackedFiles,
+    source,
+    exclude,
+    reportFiles,
+    absentMessage,
+}: {
+    ecosystem: "node" | "dotnet";
+    trackedFiles: readonly string[];
+    source: readonly string[] | undefined;
+    exclude?: readonly string[];
+    reportFiles: readonly string[];
+    absentMessage: string;
+}): PopulationFailure | null {
+    if (source === undefined) {
+        return null;
+    }
+    const label = `${ecosystem}-coverage`;
+    if (sourceSelectorsMatchNothing({ trackedFiles, source })) {
+        return {
+            notice: `${label}: coverage.${ecosystem}.source matches no tracked file`,
+            errors: [
+                {
+                    kind: "finding",
+                    file: ".defined.json",
+                    line: 0,
+                    column: 0,
+                    rule: "coverage/source",
+                    message:
+                        "the declared source selectors match no tracked file; correct the glob or remove the key",
+                },
+            ],
+        };
+    }
+    const population = sourcePopulation({ trackedFiles, source, exclude });
+    const missing = missingSourceFiles({ population, reportFiles });
+    if (missing.length === 0) {
+        return null;
+    }
+    return {
+        notice: `${label}: ${missing.length} source ${missing.length === 1 ? "file is" : "files are"} absent from the report`,
+        errors: missing.map((file) => ({
+            kind: "finding",
+            file,
+            line: 0,
+            column: 0,
+            rule: "coverage/source",
+            message: absentMessage,
+        })),
+    };
+}

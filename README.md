@@ -417,7 +417,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     a config error, because the gate compares exactly in integer arithmetic.
 
     `fileMinimums` applies the same shape per file: every instrumented file must
-    meet it, except a file declared an effect adapter in `purity.effects.allow`.
+    meet it, except a file declared an effect adapter in `purity.effects.allow`
+    (node) or named in `exclude` (both ecosystems).
     Omitting `fileMinimums` does **not** disable the per-file check: it defaults
     to `{ line: min(80, aggregate line) }`, so a repo at 18% aggregate gets an
     18% file floor and a repo at 97% gets the house 80. An adapter's uncovered
@@ -429,7 +430,9 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     as several records — is merged by union: a line, branch or function any
     record covered counts as covered, and the file is judged once. A .NET
     summary-only Cobertura report carries no per-file data; its per-file floor
-    is unproven and only the aggregate is judged.
+    is unproven and only the aggregate is judged. With `source` declared it
+    cannot prove the population, so the step names that ceiling instead of
+    reporting every source file absent.
 
     `source` closes the other half of the denominator: every tracked file
     matching a source selector must appear in the report, or be named in
@@ -442,7 +445,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     skipped by the per-file floor; the aggregate still counts it. A report
     written from a package subdirectory (`frontend/src/...` reported as
     `src/...`) declares `root`; it is a base-level path mapping, not a branch
-    setting.
+    setting. Both ecosystems honour `source`, `exclude` and `root`, so the same
+    keys shape a Cobertura report.
 
     ```jsonc
     "coverage": {
@@ -704,7 +708,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     ```jsonc
     "dotnet": {
         "workspaces": [
-            "tests/FunctionApp.Tests/FunctionApp.Tests.csproj",
+            "tests/App.Tests/App.Tests.csproj",
         ],
     }
     ```
@@ -732,7 +736,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     ```jsonc
     "scope": {
-        "include": ["src/FunctionApp/**", "tests/FunctionApp.Tests/**"],
+        "include": ["src/App/**", "tests/App.Tests/**"],
     }
     ```
 

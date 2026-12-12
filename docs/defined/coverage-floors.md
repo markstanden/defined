@@ -16,10 +16,25 @@ Summary: Run `defined explain coverage/line` for the rule and its owner; this do
   (C#) at fixed paths and checks the configured minimums.
 - `coverage/source` makes the source population explicit: every tracked file
   matching a selector must appear in the report or be named in `exclude`, so a
-  new module cannot escape the denominator by being absent.
-- An effect adapter declared in `purity.effects.allow` is exempt from the
-  per-file floor; the aggregate still counts it. The exemption is for the
-  uncovered wiring, not for a large orchestrator.
+  new module cannot escape the denominator by being absent. Both ecosystems
+  honour it, including Cobertura.
+- `exclude` is a declared exception to `source`; an excluded file is also
+  skipped by the per-file floor, and the aggregate still counts it. Both
+  ecosystems honour it.
+- `root` maps a report's package-relative paths onto the repo (for example a
+  Vitest report written under `frontend/`). Both ecosystems honour it.
+- On Node, an effect adapter declared in `purity.effects.allow` is also exempt
+  from the per-file floor; the aggregate still counts it. The exemption is for
+  the uncovered wiring, not for a large orchestrator. There is no .NET
+  equivalent: a C# file that a suite cannot reach needs a test, or an explicit
+  `exclude` with its reason.
+- Measured on a .NET integration corpus, 2026-12-12: a Cobertura report can list a
+  referenced assembly the declared suite cannot reach, and the per-file floor
+  judges that class record at 0%. Scoping instrumentation to the project under
+  test fixed it there; `source` plus `exclude` is the declared alternative.
+- A summary-only Cobertura report has no class records, so it cannot prove a
+  declared `source`; the step names that ceiling rather than reporting every
+  source file absent.
 - The contract is [`standards/coverage.md`](../../standards/coverage.md).
 - Rules in this family: `defined explain coverage/branch`,
   `defined explain coverage/function`, `defined explain coverage/source`,
@@ -32,13 +47,13 @@ Ask **why the line is not covered**, in this order:
 
 1. **A real test gap.** The module has a decision no test drives. Add the test;
    a total result (one return per outcome) makes one test per branch obvious.
-2. **An effect adapter.** The file is thin wiring; declare the effect in
+2. **(Node) An effect adapter.** The file is thin wiring; declare the effect in
    `purity.effects.allow` and cover it with one integration test. Keep the
    adapter small, or it is both an over-broad effect owner and an escape from
    the per-file floor.
-3. **Generated or vendored code.** Declare it in `exclude` with a reason. An
-   exclusion is a reviewed base-level change; the ratchet ignores a branch's new
-   ones.
+3. **Generated or vendored code.** Declare it in `exclude` with a reason; an
+   excluded file leaves the population and the per-file floor. An exclusion is a
+   reviewed base-level change; the ratchet ignores a branch's new ones.
 4. **Dead code.** Delete it.
 
 Raise a floor with a dated `legacyCodebase` migration: new files meet the target

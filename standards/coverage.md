@@ -30,25 +30,29 @@ Everything else is consumer-owned in `.defined.json` under
   disables the per-file check**: it defaults to `{ line: min(80, aggregate
 line) }`, so a repo at 18% aggregate gets an 18% file floor and a repo at 97%
   gets the house 80. A metric with nothing to cover is skipped. In node, a file
-  declared an effect adapter in `purity.effects.allow` is exempt; the aggregate
-  still counts it. A `.NET` summary-only Cobertura report carries no per-file
-  data and is judged on the aggregate alone.
+  declared an effect adapter in `purity.effects.allow` is exempt; a file matching
+  `exclude` is exempt in both ecosystems. The aggregate still counts an exempt
+  file. A `.NET` summary-only Cobertura report carries no per-file data and is
+  judged on the aggregate alone; with `source` declared it cannot prove the
+  population, so the step fails with a named notice rather than reporting every
+  source file absent.
 - `satisfies` (node only) — names a `node.checks` entry the coverage command
   also runs, so `node-checks` skips it instead of running the suite twice.
 - `source` — repo-relative selectors for the source population the report must
   contain. Every tracked file matching a selector must appear in the report, or
   be named in `exclude`; a selector matching no tracked file is a finding.
-  Absent skips the check.
+  Absent skips the check. Both ecosystems honour it.
 - `exclude` — declared exceptions to `source` (generated, vendored, fixtures).
   Each entry needs a reason in the change that adds it. The ratchet keeps the
   base's entries and ignores a branch's new ones, so hiding a file needs a
   reviewed base change; a branch may remove an exclusion, which is stricter. An
   excluded file is also skipped by the per-file floor; the aggregate still
-  counts it.
+  counts it. Both ecosystems honour it.
 - `root` — the repo-relative package root the report's relative `SF:` paths are
   written against (for example `frontend` when Vitest runs there). Absent means
   the report's relative paths are repo-relative. The base's value governs while
-  the base declares one, because a changed root could hide files.
+  the base declares one, because a changed root could hide files. Both
+  ecosystems honour it.
 
 ## Source population
 
