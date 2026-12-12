@@ -140,6 +140,9 @@ test("remedyDocs_everyDocCarriesfrontMatterAnH1AndAClaimSection", () => {
         if (!fields.Summary) {
             problems.push(`${name}: Summary is missing`);
         }
+        if (fields.Date !== undefined) {
+            problems.push(`${name}: Date is derived from git, never written`);
+        }
         if (!titleOf(text)) {
             problems.push(`${name}: H1 is missing`);
         }
@@ -188,6 +191,25 @@ test("remedyDocs_everyDocumentedTermResolves", async () => {
         [],
         `terms explain does not know: ${unresolved.join(", ")}`,
     );
+});
+
+test("remedyDocs_openingBlockquoteCarriesTheNudge", () => {
+    // Arrange
+    const problems: string[] = [];
+
+    // Act — the first blockquote after the H1 is the front-and-centre nudge.
+    for (const name of docFiles()) {
+        const text = readDoc(name);
+        const titleAt = text.indexOf("\n# ");
+        const blockquote =
+            /(?:^|\n)((?:> ?[^\n]*\n)+)/u.exec(text.slice(titleAt))?.[1] ?? "";
+        if (!NUDGE_ONE.test(blockquote)) {
+            problems.push(`${name}: opening blockquote does not name defined explain`);
+        }
+    }
+
+    // Assert
+    assert.deepEqual(problems, []);
 });
 
 test("remedyDocs_eachTermHasExactlyOneHome", () => {
