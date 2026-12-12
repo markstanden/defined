@@ -152,8 +152,10 @@ the plan and noise on every run after that:
 - **`status`** — `compliant` or `not_compliant`; always present, and always
   agrees with the exit code.
 - **`errors`** — actionable diagnostics for failing checks and bootstrap drift
-  (`check`, `kind`, `message`, and `file`/`line`/`column`/`rule`/`source` where
-  known; `source` is the finding's code line, clamped for display).
+  (`check`, `kind`, `message`, and `file`/`line`/`column`/`rule`/`source`/`hint`
+  where known; `rule` is the tool's id and `hint` is the matching
+  `defined explain <rule>` pointer when that id is a known term; `source` is the
+  finding's code line, clamped for display).
   Present whenever there is at least one; omitted on success, in both modes.
 - **`notices`** — advisory, present only when found; it never affects `status`
   or the exit code. Each entry is
@@ -824,6 +826,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
                 "line": 0,
                 "column": 0,
                 "rule": "coverage/branch",
+                "hint": "defined explain coverage/branch",
                 "message": "branch 88.4% (708/801) < 90% minimum — 13 more branch hits needed"
             }
         ]

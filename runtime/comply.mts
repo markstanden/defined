@@ -82,6 +82,7 @@ import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";
 import { acquireLock, type LockHandle } from "./lib/lock.mts";
 import { createTimings, measure, now, type Timings } from "./lib/timings.mts";
 import { explainTopic } from "./lib/explain.mts";
+import { isKnownTopic } from "./lib/explain-topics.mts";
 import { renderExplanation } from "./lib/explain-render.mts";
 
 /** Child-process runner a pass injects into its steps (lib/proc.mts). */
@@ -1186,6 +1187,7 @@ async function runComply({
         setup,
         steps: mergeRepairErrors({ repair, verify }),
         notices: ratchetNotices,
+        isKnownRule: isKnownTopic,
     });
 }
 
@@ -1269,7 +1271,7 @@ async function runVerify({
             : []),
         ...[...results].map(([id, result]) => ({ id, result })),
     ];
-    return buildResult({ setup, steps, notices });
+    return buildResult({ setup, steps, notices, isKnownRule: isKnownTopic });
 }
 
 /** The injectable deps with their production defaults applied. */

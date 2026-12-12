@@ -126,6 +126,7 @@ test("buildResult_stepOwnErrors_arePreservedAndStampedWithCheck", () => {
                 }),
             },
         ],
+        isKnownRule: (rule) => rule === "complexity",
     });
 
     // Assert
@@ -137,9 +138,38 @@ test("buildResult_stepOwnErrors_arePreservedAndStampedWithCheck", () => {
             line: 42,
             column: 7,
             rule: "complexity",
+            hint: "defined explain complexity",
             message: "Complexity 12 exceeds maximum 10.",
         },
     ]);
+});
+
+test("buildResult_foreignRule_carriesNoExplainHint", () => {
+    // Act — a consumer-owned ESLint rule is not a term `explain` knows.
+    const result = buildResult({
+        setup: cleanSetup(),
+        steps: [
+            {
+                id: "eslint",
+                result: failed({
+                    notice: "eslint: 1 finding",
+                    errors: [
+                        {
+                            kind: "finding",
+                            file: "src/parser.ts",
+                            line: 1,
+                            rule: "consumer/custom-rule",
+                            message: "A foreign rule.",
+                        },
+                    ],
+                }),
+            },
+        ],
+        isKnownRule: (rule) => rule === "complexity",
+    });
+
+    // Assert
+    assert.equal(result.errors[0]?.hint, undefined);
 });
 
 test("buildResult_failingStepWithoutNotice_stillEmitsADiagnostic", () => {
