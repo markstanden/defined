@@ -6,9 +6,16 @@
 // skip before invocation, one batch, policy in env, and no silent pass.
 
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
+import {
+    applyBaseFiles,
+    applyBaseTreeDir,
+    resetBaseFiles,
+    resetBaseTreeDir,
+} from "../lib/base-session.mts";
 import type { CommandResult } from "../../lib/proc.mts";
 import { runPurityStep } from "./purity.mts";
 import {
@@ -18,6 +25,8 @@ import {
 } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+afterEach(resetBaseFiles);
+afterEach(resetBaseTreeDir);
 
 async function makeRepo(config: unknown): Promise<string> {
     const dir = await makeTempDir("quality-purity-");
@@ -971,4 +980,344 @@ test("purity names the content scope when an adapter sits outside it", async () 
         /"src\/a\.mts".*outside the content scope declared by scope\.include/u,
     );
     assert.equal(calls.length, 0);
+});
+
+const BASE_EFFECTS: Record<string, string> = {
+    "lib/io.mts": "/** The declared adapter. */\nexport const io = 1;\n",
+    "lib/a.mts":
+        'import { readFileSync } from "node:fs";\nexport const value = readFileSync;\n',
+};
+
+const STAGED_EFFECTS = {
+    scope: { include: ["lib/**"] },
+    purity: {
+        effects: { scope: ["lib/**"], allow: { "lib/io.mts": ["fs"] } },
+    },
+    legacyCodebase: {
+        migrations: [
+            {
+                rule: "defined/effect-adapter",
+                from: "off",
+                to: "on",
+                owner: "Mark",
+                ticket: "#1",
+                due: "2027-01-01",
+            },
+        ],
+    },
+};
+
+/** An adapter-effect finding on `line`, carrying the given source line. */
+function effectFinding({
+    line,
+    message = 'uses the "fs" effect (imports "node:fs") without declaring it',
+}: {
+    line: number;
+    message?: string;
+}): Record<string, unknown> {
+    return {
+        ruleId: "defined/effect-adapter",
+        severity: 2,
+        line,
+        column: 1,
+        message,
+    };
+}
+
+/** Register a materialised base tree and its inventory for this test. */
+async function registerBaseTree(
+    files: Record<string, string>,
+): Promise<string> {
+    const dir = await makeTempDir("quality-purity-base-");
+    for (const [path, text] of Object.entries(files)) {
+        await mkdir(dirname(join(dir, path)), { recursive: true });
+        await writeFile(join(dir, path), text);
+    }
+    applyBaseTreeDir(dir);
+    applyBaseFiles(Object.keys(files));
+    return dir;
+}
+
+/** A runner that answers the working and base ESLint runs separately. */
+function stagingRunner({
+    repoRoot,
+    baseRoot,
+    working,
+    base,
+}: {
+    repoRoot: string;
+    baseRoot: string;
+    working: Record<string, unknown[]>;
+    base: Record<string, unknown[]>;
+}): typeof import("../../lib/proc.mts").run {
+    return (async (input) => {
+        const atBase = input.cwd === baseRoot;
+        const root = atBase ? baseRoot : repoRoot;
+        const messages = atBase ? base : working;
+        const files = (input.args ?? []).filter((argument) =>
+            argument.endsWith(".mts"),
+        );
+        const failing = files.some((file) => (messages[file] ?? []).length > 0);
+        return {
+            status: failing ? 1 : 0,
+            stdout: JSON.stringify(
+                files.map((file) => ({
+                    filePath: `${root}/${file}`,
+                    messages: messages[file] ?? [],
+                })),
+            ),
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        } satisfies CommandResult;
+    }) as typeof import("../../lib/proc.mts").run;
+}
+
+/** Materialise the working tree the staged tests judge. */
+async function stagedWorkingTree(dir: string): Promise<void> {
+    await mkdir(join(dir, "lib"), { recursive: true });
+    await writeFile(join(dir, "lib/io.mts"), BASE_EFFECTS["lib/io.mts"]!);
+    await writeFile(
+        join(dir, "lib/a.mts"),
+        [
+            "// An insertion above the finding keeps its identity.",
+            'import { readFileSync } from "node:fs";',
+            "export const value = readFileSync;",
+            "",
+        ].join("\n"),
+    );
+}
+
+test("purity grandfathers a base finding by its source line", async () => {
+    // Arrange
+    const repoRoot = await makeRepo(STAGED_EFFECTS);
+    await stagedWorkingTree(repoRoot);
+    const baseRoot = await registerBaseTree(BASE_EFFECTS);
+    const runner = stagingRunner({
+        repoRoot,
+        baseRoot,
+        working: { "lib/a.mts": [effectFinding({ line: 2 })] },
+        base: { "lib/a.mts": [effectFinding({ line: 1 })] },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert
+    assert.equal(result.status, "pass", result.notice);
+    assert.match(result.notice ?? "", /1 base finding\(s\) grandfathered/u);
+    assert.equal(result.notices?.[0]?.kind, "migration");
+    assert.match(result.notices?.[0]?.message ?? "", /1 in lib\/a\.mts/u);
+});
+
+test("purity fails a finding the base does not carry", async () => {
+    // Arrange
+    const repoRoot = await makeRepo(STAGED_EFFECTS);
+    await stagedWorkingTree(repoRoot);
+    const baseRoot = await registerBaseTree(BASE_EFFECTS);
+    const runner = stagingRunner({
+        repoRoot,
+        baseRoot,
+        working: {
+            "lib/a.mts": [
+                effectFinding({ line: 2 }),
+                effectFinding({
+                    line: 3,
+                    message: 'uses the "env" effect without declaring it',
+                }),
+            ],
+        },
+        base: { "lib/a.mts": [effectFinding({ line: 1 })] },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.length, 1);
+    assert.equal(result.errors?.[0]?.line, 3);
+});
+
+test("purity stops grandfathering once the migration is past due", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        ...STAGED_EFFECTS,
+        legacyCodebase: {
+            migrations: [
+                {
+                    ...STAGED_EFFECTS.legacyCodebase.migrations[0]!,
+                    due: "2020-01-01",
+                },
+            ],
+        },
+    });
+    await stagedWorkingTree(repoRoot);
+    const baseRoot = await registerBaseTree(BASE_EFFECTS);
+    const runner = stagingRunner({
+        repoRoot,
+        baseRoot,
+        working: { "lib/a.mts": [effectFinding({ line: 2 })] },
+        base: { "lib/a.mts": [effectFinding({ line: 1 })] },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    // The expired entry grandfathers nothing, so the finding fails and the
+    // useless migration is stale, mirroring the ESLint step.
+    assert.deepEqual(
+        result.errors?.map((error) => error.rule),
+        ["defined/effect-adapter", "legacyCodebase"],
+    );
+    assert.match(result.notice ?? "", /past due: nothing is grandfathered/u);
+});
+
+test("purity fails a migration with no base finding left", async () => {
+    // Arrange
+    const repoRoot = await makeRepo(STAGED_EFFECTS);
+    await stagedWorkingTree(repoRoot);
+    const baseRoot = await registerBaseTree(BASE_EFFECTS);
+    const runner = stagingRunner({
+        repoRoot,
+        baseRoot,
+        working: {},
+        base: {},
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "legacyCodebase");
+    assert.match(result.errors?.[0]?.message ?? "", /stale migration/u);
+});
+
+test("purity fails a staged finding with no base tree to derive it from", async () => {
+    // Arrange
+    const repoRoot = await makeRepo(STAGED_EFFECTS);
+    await stagedWorkingTree(repoRoot);
+    const { runner } = recordingRunner({
+        eslint: {
+            status: 1,
+            stdout: JSON.stringify([
+                {
+                    filePath: `${repoRoot}/lib/a.mts`,
+                    messages: [effectFinding({ line: 2 })],
+                },
+                { filePath: `${repoRoot}/lib/io.mts`, messages: [] },
+            ]),
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    // Nothing is grandfathered: the finding fails, and the migration has no
+    // base evidence, so it is stale exactly as an unknown base would be.
+    assert.deepEqual(
+        result.errors?.map((error) => error.rule),
+        ["defined/effect-adapter", "legacyCodebase"],
+    );
+});
+
+test("purity keeps a narrowed run honest when the base finding is elsewhere", async () => {
+    // Arrange
+    const repoRoot = await makeRepo(STAGED_EFFECTS);
+    await stagedWorkingTree(repoRoot);
+    const baseRoot = await registerBaseTree(BASE_EFFECTS);
+    const runner = stagingRunner({
+        repoRoot,
+        baseRoot,
+        working: {},
+        base: { "lib/a.mts": [effectFinding({ line: 1 })] },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        reviewFiles: ["lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert
+    assert.equal(result.status, "pass", result.notice);
+    assert.match(
+        result.notice ?? "",
+        /migration defined\/effect-adapter: 0 base finding\(s\) grandfathered/u,
+    );
+});
+
+test("purity reports a runner that cannot start ESLint", async () => {
+    // Arrange
+    const repoRoot = await makeRepo(STAGED_EFFECTS);
+    const runner = (async () => {
+        throw new Error("spawn eslint ENOENT");
+    }) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(
+        result.notice ?? "",
+        /eslint could not run: spawn eslint ENOENT/u,
+    );
+});
+
+test("purity skips a selection with no JS/TS file", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        purity: { pureModules: ["lib/a.mts"] },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts"],
+        reviewFiles: ["docs/readme.md"],
+    });
+
+    // Assert
+    assert.equal(result.status, "skip");
+    assert.match(result.notice ?? "", /no JS\/TS file in the selection/u);
 });

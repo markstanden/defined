@@ -785,6 +785,10 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     declared). The low default is a staging guardrail, not the standard: the
     dated migration below raises the per-file target to the aggregate while
     existing files are grandfathered and new files meet the target immediately.
+    The same entry stages a gated rule with `"from": "off"` and `"to": "on"` — a
+    house ESLint rule, or a purity contract (`defined/effect-adapter`,
+    `defined/adapter-surface`) — keyed per finding by
+    `path:rule:<trimmed source line>`.
     An explicit lower `fileMinimums` is a reviewed base-level exception, never a
     branch decision; removing the key is not an opt-out. A branch that removes
     the migration retires it: the run drops it and says so, while the merged
