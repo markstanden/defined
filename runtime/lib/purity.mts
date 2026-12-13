@@ -419,6 +419,26 @@ function requireInScope({
 }
 
 /**
+ * True when the purity policy declares a rule the purity step judges.
+ *
+ * Ranked layers live under `purity` for a single policy home but are judged by
+ * the architecture step, so a layers-only object must not start the purity
+ * step: it selects no pure module, CQS target, frontier or boundary, and would
+ * otherwise fail as an empty policy.
+ *
+ * @param purity The consumer's purity policy, or undefined.
+ * @returns True when at least one purity-step rule is declared.
+ */
+export function hasPurityPolicy(
+    purity: PurityConfig | undefined,
+): purity is PurityConfig {
+    return (
+        purity !== undefined &&
+        Object.keys(purity).some((key) => key !== "layers")
+    );
+}
+
+/**
  * Resolve `purity.layers` to each rank's exact files, sorted by rank.
  *
  * Selectors are positive and must match a supported file; a stale one is a

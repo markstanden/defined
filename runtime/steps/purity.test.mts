@@ -134,6 +134,26 @@ test("purity skips when .defined.json declares no policy", async () => {
     assert.equal(calls.length, 0);
 });
 
+test("purity skips when .defined.json declares only ranked layers", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: { layers: [{ rank: 0, selectors: ["lib/**"] }] },
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["lib/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "skip");
+    assert.match(result.notice ?? "", /only ranked layers declared/u);
+    assert.equal(calls.length, 0);
+});
+
 test("purity reports a stale selector as an error before invoking ESLint", async () => {
     // Arrange
     const dir = await makeRepo({

@@ -606,7 +606,9 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     `layers` states the dependency direction for the architecture step: lower
     ranks are more foundational, and an import from a lower rank into a higher
     one is a `defined/layer-direction` finding. Ranks are declared once and no
-    file may sit in two; test files are exempt.
+    file may sit in two; test files are exempt. A `purity` object that declares
+    only `layers` leaves the purity step skipped — the architecture step owns
+    the check.
 
     `effects` is the thin-wrapper check: `scope` is the code the rule is about,
     and `allow` names the adapter that owns each effect — an unlisted file

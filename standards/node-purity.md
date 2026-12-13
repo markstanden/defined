@@ -224,6 +224,10 @@ declared under `purity` for one policy home, but the step that judges them is
   no supported file: a check that judges nothing must not read green.
 - **Test files are exempt**, as from the frontier and boundaries.
 - **Type-only imports cross freely**, because they erase at runtime.
+- **A layers-only `purity` object does not start the purity step.** It declares
+  nothing this step judges, so the step skips with a notice naming the
+  architecture step; otherwise an architecture-only policy would fail as an
+  empty purity selection.
 
 The escape is a `// Why use layer-direction here: <reason>` note above the
 import; the notice still counts it. Contract and worked remedy:
