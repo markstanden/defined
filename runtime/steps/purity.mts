@@ -45,6 +45,7 @@ import {
 } from "../lib/purity-migration.mts";
 import {
     compareStrings,
+    hasPurityPolicy,
     purityPolicyJson,
     selectPurityPolicy,
     type PurityPolicy,
@@ -646,6 +647,21 @@ function stagedVerdict({
     });
 }
 
+/** The purity policy to run, or the skip notice when there is none to judge. */
+function declaredPurityPolicy(
+    purity: PurityConfig | undefined,
+): { purity: PurityConfig } | { notice: string } {
+    if (purity === undefined) {
+        return { notice: "purity: not declared in .defined.json" };
+    }
+    if (!hasPurityPolicy(purity)) {
+        return {
+            notice: "purity: only ranked layers declared; judged by architecture",
+        };
+    }
+    return { purity };
+}
+
 /**
  * Run the opt-in purity/CQS policy. Skips in fix mode and when `.defined.json`
  * declares nothing; otherwise selects the gated files, runs one baked ESLint
@@ -686,11 +702,12 @@ export async function runPurityStep({
         });
     }
     const config = await loadConfig({ repoRoot: ctx.repoRoot });
-    if (config.purity === undefined) {
-        return skipped({ notice: "purity: not declared in .defined.json" });
+    const policy = declaredPurityPolicy(config.purity);
+    if ("notice" in policy) {
+        return skipped({ notice: policy.notice });
     }
     const prepared = preparedRun({
-        purity: config.purity,
+        purity: policy.purity,
         trackedFiles,
         scratchFiles,
         reviewFiles,

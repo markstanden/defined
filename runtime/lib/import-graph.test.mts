@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { findImportCycles } from "./import-graph.mts";
+import { findImportCycles, findLayerViolations } from "./import-graph.mts";
 
 /** Build the module list from path → source. */
 function modules(
@@ -389,4 +389,179 @@ test("reports the cycle when other judged files stay outside it", () => {
 
     // Assert
     assert.equal(cycles.length, 1);
+});
+
+test("reports an import from a lower rank to a higher rank", () => {
+    // Arrange
+    const files = modules({
+        "lib/core.mts":
+            'import { app } from "./app.mts";\nexport const core = app;\n',
+        "lib/app.mts": "export const app = 1;\n",
+    });
+    const layers = [
+        { rank: 0, files: ["lib/core.mts"] },
+        { rank: 1, files: ["lib/app.mts"] },
+    ];
+
+    // Act
+    const violations = findLayerViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        layers,
+    });
+
+    // Assert
+    assert.deepEqual(violations, [
+        {
+            file: "lib/core.mts",
+            line: 1,
+            to: "lib/app.mts",
+            fromRank: 0,
+            toRank: 1,
+            noted: false,
+        },
+    ]);
+});
+
+test("allows an import from a higher rank to a lower rank", () => {
+    // Arrange
+    const files = modules({
+        "lib/app.mts":
+            'import { core } from "./core.mts";\nexport const app = core;\n',
+        "lib/core.mts": "export const core = 1;\n",
+    });
+    const layers = [
+        { rank: 0, files: ["lib/core.mts"] },
+        { rank: 1, files: ["lib/app.mts"] },
+    ];
+
+    // Act
+    const violations = findLayerViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        layers,
+    });
+
+    // Assert
+    assert.deepEqual(violations, []);
+});
+
+test("allows an import within one rank", () => {
+    // Arrange
+    const files = modules({
+        "lib/a.mts": 'import { b } from "./b.mts";\nexport const a = b;\n',
+        "lib/b.mts": "export const b = 1;\n",
+    });
+    const layers = [{ rank: 0, files: ["lib/a.mts", "lib/b.mts"] }];
+
+    // Act
+    const violations = findLayerViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        layers,
+    });
+
+    // Assert
+    assert.deepEqual(violations, []);
+});
+
+test("ignores an import whose target carries no rank", () => {
+    // Arrange
+    const files = modules({
+        "lib/core.mts":
+            'import { loose } from "./loose.mts";\nexport const core = loose;\n',
+        "lib/loose.mts": "export const loose = 1;\n",
+    });
+    const layers = [{ rank: 0, files: ["lib/core.mts"] }];
+
+    // Act
+    const violations = findLayerViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        layers,
+    });
+
+    // Assert
+    assert.deepEqual(violations, []);
+});
+
+test("marks a rank inversion whose import carries the why-note", () => {
+    // Arrange
+    const files = modules({
+        "lib/core.mts": [
+            "// Why use layer-direction here: the catalogue is a static table.",
+            'import { app } from "./app.mts";',
+            "export const core = app;",
+            "",
+        ].join("\n"),
+        "lib/app.mts": "export const app = 1;\n",
+    });
+    const layers = [
+        { rank: 0, files: ["lib/core.mts"] },
+        { rank: 1, files: ["lib/app.mts"] },
+    ];
+
+    // Act
+    const violations = findLayerViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        layers,
+    });
+
+    // Assert
+    assert.equal(violations[0]?.noted, true);
+});
+
+test("ignores a type-only import across ranks", () => {
+    // Arrange
+    const files = modules({
+        "lib/core.mts":
+            'import type { App } from "./app.mts";\nexport type Core = App;\n',
+        "lib/app.mts": "export type App = { id: string };\n",
+    });
+    const layers = [
+        { rank: 0, files: ["lib/core.mts"] },
+        { rank: 1, files: ["lib/app.mts"] },
+    ];
+
+    // Act
+    const violations = findLayerViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        layers,
+    });
+
+    // Assert
+    assert.deepEqual(violations, []);
+});
+
+test("reports every inversion in source order", () => {
+    // Arrange
+    const files = modules({
+        "lib/core.mts": [
+            'import { one } from "./one.mts";',
+            'import { two } from "./two.mts";',
+            "export const core = one + two;",
+            "",
+        ].join("\n"),
+        "lib/one.mts": "export const one = 1;\n",
+        "lib/two.mts": "export const two = 2;\n",
+    });
+    const layers = [
+        { rank: 0, files: ["lib/core.mts"] },
+        { rank: 1, files: ["lib/one.mts", "lib/two.mts"] },
+    ];
+
+    // Act
+    const violations = findLayerViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        layers,
+    });
+
+    // Assert
+    assert.deepEqual(
+        violations.map((violation) => violation.line),
+        [1, 2],
+    );
 });

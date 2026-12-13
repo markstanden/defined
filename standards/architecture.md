@@ -1,9 +1,10 @@
-# House import cycles
+# House import architecture
 
-The default-on architecture check. No `.defined.json` key opts in: a repo with
-JS/TS files is judged, and the check is read-only, so it runs in the no-fix pass
-only. One finding per cycle, at the import that closes it, with the cycle path in
-the message:
+The default-on architecture check: import cycles are always judged, and a repo
+may additionally declare ranked layers. There is no `.defined.json` key for the
+cycle half: a repo with JS/TS files is judged. The check is read-only, so it
+runs in the no-fix pass only. One finding per cycle, at the import that closes
+it, with the cycle path in the message:
 
 ```text
 lib/order.mts:12 import cycle: lib/order.mts → lib/cart.mts → lib/order.mts —
@@ -57,6 +58,44 @@ import { next } from "./state.mts";
 The finding is silent, but the step notice counts it (`1 noted cycle`). The
 note sits on the import that would be reported; a note elsewhere in the file
 does not apply.
+
+## Ranked layers
+
+Layers are the opt-in half, declared under `purity.layers` so a repo keeps one
+architecture policy in one place:
+
+```jsonc
+"purity": {
+  "layers": [
+    { "rank": 0, "selectors": ["src/core/**"] },
+    { "rank": 1, "selectors": ["src/app/**"] }
+  ]
+}
+```
+
+- **Lower is more foundational.** An import from a lower rank into a strictly
+  higher rank is a finding at the import line:
+  `layer direction: "src/core/store.mts" (rank 0) imports "src/app/run.mts" (rank 1) — move the dependency down, or record "Why use layer-direction here:" above the import`.
+- **Same-rank and downward imports are free.** A rank is a direction, not a
+  clique, and an unranked file has no direction to hold — the rule never
+  guesses one.
+- **Every rank is declared once**, and no file may sit in two ranks. A selector
+  that matches no supported file, or a file claimed twice, is a policy error:
+  a check that judges nothing must not read green. Test files are exempt, as
+  they are from cycles, the frontier and boundaries.
+- **The escape is the same shape** as the cycle note:
+  `// Why use layer-direction here: <reason>` above the import, counted in the
+  notice (`1 noted layer violation`).
+- **Ranks travel through the ratchet** like the other purity policy lists, so a
+  branch cannot drop one to dodge a finding.
+
+The rule id is `defined/layer-direction`. Remedy and worked example:
+[`docs/defined/layer-direction.md`](../docs/defined/layer-direction.md).
+
+Ranks resolve against the whole tracked inventory, as the cycle step's targets
+do: `scope.include` and `scan --files` narrow what is judged, not what a rank
+may name, so a rank file outside the selection is simply not judged on that
+run.
 
 ## Limits
 

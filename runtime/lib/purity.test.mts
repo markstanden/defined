@@ -8,6 +8,7 @@ import type { DefinedConfig, PurityConfig } from "./config.mts";
 import {
     compareStrings,
     purityPolicyJson,
+    selectLayers,
     selectPurityPolicy,
     selectorMatches,
 } from "./purity.mts";
@@ -310,6 +311,86 @@ test("selectPurityPolicy rejects an adapter that is not in the git scope", () =>
         () => selectPurityPolicy({ config, files: ["lib/a.mts"] }),
         /purity: effects\.allow\["lib\/gone\.mts"\] names a file that is not in the git scope/u,
     );
+});
+
+test("selectLayers resolves each rank to its files in git order", () => {
+    // Arrange
+    const config: PurityConfig = {
+        layers: [
+            { rank: 1, selectors: ["app/**"] },
+            { rank: 0, selectors: ["lib/**"] },
+        ],
+    };
+    const files = ["lib/a.mts", "lib/b.ts", "app/run.mts", "README.md"];
+
+    // Act
+    const layers = selectLayers({ config, files });
+
+    // Assert
+    assert.deepEqual(layers, [
+        { rank: 0, files: ["lib/a.mts", "lib/b.ts"] },
+        { rank: 1, files: ["app/run.mts"] },
+    ]);
+});
+
+test("selectLayers keeps test files out of every rank", () => {
+    // Arrange
+    const config: PurityConfig = {
+        layers: [
+            { rank: 0, selectors: ["lib/**"] },
+            { rank: 1, selectors: ["app/**"] },
+        ],
+    };
+    const files = ["lib/a.mts", "lib/a.test.mts", "app/run.mts"];
+
+    // Act
+    const layers = selectLayers({ config, files });
+
+    // Assert
+    assert.deepEqual(layers, [
+        { rank: 0, files: ["lib/a.mts"] },
+        { rank: 1, files: ["app/run.mts"] },
+    ]);
+});
+
+test("selectLayers rejects a file declared in two ranks", () => {
+    // Arrange
+    const config: PurityConfig = {
+        layers: [
+            { rank: 0, selectors: ["lib/**"] },
+            { rank: 1, selectors: ["lib/a.mts"] },
+        ],
+    };
+
+    // Act & Assert
+    assert.throws(
+        () => selectLayers({ config, files: ["lib/a.mts"] }),
+        /purity: layers: "lib\/a\.mts" is declared in rank 0 and rank 1/u,
+    );
+});
+
+test("selectLayers rejects a selector matching no supported file", () => {
+    // Arrange
+    const config: PurityConfig = {
+        layers: [{ rank: 0, selectors: ["gone/**"] }],
+    };
+
+    // Act & Assert
+    assert.throws(
+        () => selectLayers({ config, files: ["lib/a.mts"] }),
+        /purity: layers\[0\]\.selectors selector "gone\/\*\*" matches no supported file in the git scope/u,
+    );
+});
+
+test("selectLayers returns undefined when no layers are declared", () => {
+    // Arrange
+    const config: PurityConfig = {};
+
+    // Act
+    const layers = selectLayers({ config, files: ["lib/a.mts"] });
+
+    // Assert
+    assert.equal(layers, undefined);
 });
 
 test("selectPurityPolicy resolves each boundary to its exact denied files", () => {

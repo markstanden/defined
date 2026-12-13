@@ -439,6 +439,7 @@ export const OWNED_RULE_IDS: readonly string[] = [
     "house/cognitive-complexity",
     ...PURITY_RULE_IDS,
     "defined/import-cycle",
+    "defined/layer-direction",
     ...COVERAGE_RULE_IDS,
 ];
 
@@ -496,6 +497,11 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
         docRel: "architecture.md",
         owner: house("standards/architecture.md"),
     },
+    "layer-direction": {
+        kind: "rule",
+        docRel: "architecture.md",
+        owner: house("standards/architecture.md"),
+    },
     coverage: {
         kind: "rule",
         docRel: "coverage.md",
@@ -506,6 +512,14 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
         docRel: "testing/test-review.md",
         owner: house("runtime/lib/test-review/"),
     },
+};
+
+/** The import-architecture topics and the rule entry each names. */
+const IMPORT_RULE_TOPICS: Record<string, string> = {
+    "defined/import-cycle": "import-cycle",
+    "import-cycle": "import-cycle",
+    "defined/layer-direction": "layer-direction",
+    "layer-direction": "layer-direction",
 };
 
 /** The step or guide entry named directly by a topic, if any. */
@@ -556,8 +570,9 @@ function matchedRuleEntry(topic: string): TopicEntry | undefined {
     if (HOUSE_ESLINT_RULES.has(topic)) {
         return RULE_ENTRIES[topic];
     }
-    if (topic === "defined/import-cycle" || topic === "import-cycle") {
-        return RULE_ENTRIES["import-cycle"];
+    const importRule = IMPORT_RULE_TOPICS[topic];
+    if (importRule !== undefined) {
+        return RULE_ENTRIES[importRule];
     }
     const family = familyRuleEntry(topic);
     if (family !== undefined) {
