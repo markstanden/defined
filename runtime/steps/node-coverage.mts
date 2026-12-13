@@ -56,6 +56,7 @@ import {
 import { isBaseFile } from "../lib/base-session.mts";
 import {
     fileFloorsForFile,
+    isCoverageMigration,
     migrationGaps,
     migrationSuffix,
     migrationsForRun,
@@ -1056,6 +1057,7 @@ async function verifyCoverageReport({
     const { migrations, retirement, notices } = migrationsForRun({
         effective: config.legacyCodebase?.migrations,
         workingConfig,
+        owned: isCoverageMigration,
     });
 
     // An effect adapter is exempt by declaration; the purity rule already

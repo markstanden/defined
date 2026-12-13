@@ -30,3 +30,8 @@ export function purityMigrations(
         PURITY_MIGRATION_RULES.has(migration.rule),
     );
 }
+
+/** Whether a migration rule belongs to the purity step. */
+export function isPurityMigration(rule: string): boolean {
+    return PURITY_MIGRATION_RULES.has(rule);
+}

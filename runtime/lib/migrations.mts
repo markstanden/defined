@@ -107,31 +107,45 @@ export function retirementNotices({
  * @param input The effective migrations and the loaded working config.
  * @param input.effective The merged base + working migrations.
  * @param input.workingConfig The working config, or undefined when absent.
+ * @param input.owned The rules this step owns; other rules are ignored.
  * @returns The migrations still declared by the working config, the step-notice
  *   suffix for retirements, and the advisory notices the report lifts.
  */
 export function migrationsForRun({
     effective,
     workingConfig,
+    owned = () => true,
 }: {
     effective: readonly LegacyMigration[] | undefined;
     workingConfig: DefinedConfig | undefined;
+    /** The rules this step owns; other rules are neither retained nor retired. */
+    owned?: (rule: string) => boolean;
 }): {
     migrations: readonly LegacyMigration[] | undefined;
     retirement: string;
     notices: readonly StepNotice[];
 } {
+    const mine = (list: readonly LegacyMigration[] | undefined) =>
+        list?.filter((entry) => owned(entry.rule));
     const migrations = retainedMigrations({
-        effective,
-        working: workingConfig?.legacyCodebase?.migrations,
+        effective: mine(effective),
+        working: mine(workingConfig?.legacyCodebase?.migrations),
         workingPresent: workingConfig !== undefined,
     });
-    const notices = retirementNotices({ effective, retained: migrations });
+    const notices = retirementNotices({
+        effective: mine(effective),
+        retained: migrations,
+    });
     return {
         migrations,
         retirement: notices.map((notice) => `; ${notice.message}`).join(""),
         notices,
     };
+}
+
+/** Whether a migration rule belongs to the coverage steps. */
+export function isCoverageMigration(rule: string): boolean {
+    return rule.startsWith("coverage.");
 }
 
 /**

@@ -9,8 +9,10 @@ import {
     coverageGap,
     coverageMigration,
     fileFloorsForFile,
+    isCoverageMigration,
     isMigrationDue,
     migrationNotice,
+    migrationsForRun,
     retainedMigrations,
 } from "./migrations.mts";
 
@@ -26,6 +28,32 @@ function migration(overrides: Partial<LegacyMigration> = {}): LegacyMigration {
         ...overrides,
     };
 }
+
+test("migrationsForRun scopes retention and notices to the owned rules", () => {
+    // Arrange — a mixed base list; the working config drops both.
+    const effective = [
+        migration(),
+        migration({
+            rule: "defined/adapter-surface",
+            from: "off",
+            to: "on",
+        }),
+    ];
+
+    // Act
+    const result = migrationsForRun({
+        effective,
+        workingConfig: { version: "test" },
+        owned: isCoverageMigration,
+    });
+
+    // Assert — only the coverage rule is retired; the purity rule is untouched.
+    assert.equal(result.migrations, undefined);
+    assert.deepEqual(
+        result.notices.map((notice) => notice.message),
+        ["retired migration coverage.fileMinimums.line at the working config"],
+    );
+});
 
 // Why use multi-statement-act here: one behaviour (the metric lookup), with the
 // failing assertion naming the metric it asked for.
