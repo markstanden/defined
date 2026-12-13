@@ -19,6 +19,7 @@ import type {
     PurityTarget,
 } from "./config.mts";
 import { matchesGlob } from "./glob.mts";
+import type { LayerRanking } from "./import-graph.mts";
 import { hasJsTsExtension, isTestFile } from "./js-files.mts";
 
 /** One file's command/query declarations, as the baked rule sees them. */
@@ -415,6 +416,63 @@ function requireInScope({
     throw new Error(
         `purity: ${role} "${target.name}" is declared in "${target.file}", which is outside the content scope declared by scope.include — widen the scope or move the declaration`,
     );
+}
+
+/**
+ * Resolve `purity.layers` to each rank's exact files, sorted by rank.
+ *
+ * Selectors are positive and must match a supported file; a stale one is a
+ * policy error. Test files are exempt, as they are from the effect frontier and
+ * boundary rules: a test may legitimately reach across the layers it proves. A
+ * file claimed by two ranks has no single direction, so it is a policy error
+ * rather than a silent first-wins.
+ *
+ * @param input The policy, the judged files and the whole inventory.
+ * @param input.config The consumer's purity policy.
+ * @param input.files The gated content scope, or the whole inventory on a scan.
+ * @param input.allFiles The whole inventory, for the stale-vs-out-of-scope
+ *   diagnostic. Defaults to `files`.
+ * @returns The resolved ranks, or undefined when no layers are declared.
+ */
+export function selectLayers({
+    config,
+    files,
+    allFiles = files,
+}: {
+    config: PurityConfig;
+    files: string[];
+    allFiles?: string[];
+}): LayerRanking[] | undefined {
+    if (config.layers === undefined) {
+        return undefined;
+    }
+    const supported = files.filter((file) => hasJsTsExtension({ file }));
+    const supportedAll = allFiles.filter((file) => hasJsTsExtension({ file }));
+    const claimed = new Map<string, number>();
+    const layers = config.layers.map((layer, index) => {
+        const matched = selectFiles({
+            selectors: layer.selectors,
+            supported,
+            supportedAll,
+            label: `layers[${index}].selectors`,
+        });
+        const ranked: string[] = [];
+        for (const file of matched) {
+            if (isTestFile({ file })) {
+                continue;
+            }
+            const previous = claimed.get(file);
+            if (previous !== undefined) {
+                throw new Error(
+                    `purity: layers: "${file}" is declared in rank ${previous} and rank ${layer.rank}`,
+                );
+            }
+            claimed.set(file, layer.rank);
+            ranked.push(file);
+        }
+        return { rank: layer.rank, files: ranked };
+    });
+    return layers.sort((left, right) => left.rank - right.rank);
 }
 
 /** Serialise the policy for the baked ESLint config's staged policy file. */

@@ -206,6 +206,30 @@ a temporary JSON file staged by the step, not one environment string, so an
 `allow` complement is carried intact however large it grows. The file is
 removed when the run returns.
 
+## Ranked layers
+
+`purity.layers` states the repository's ranks so the architecture step can
+enforce dependency direction: each entry names a non-negative `rank` and the
+`selectors` for the files that belong to it. Lower is more foundational, and a
+runtime import from a lower rank into a higher rank is a finding. Ranks are
+declared under `purity` for one policy home, but the step that judges them is
+`architecture`, which owns the import graph; the rule id is
+`defined/layer-direction`.
+
+- **Only ranked files are judged.** An unranked file has no direction to hold,
+  and the rule does not guess a rank for it.
+- **Same-rank and downward imports are free.** A rank states a direction, not a
+  clique: files in one rank may import each other.
+- **A file claimed by two ranks is a policy error**, as is a selector matching
+  no supported file: a check that judges nothing must not read green.
+- **Test files are exempt**, as from the frontier and boundaries.
+- **Type-only imports cross freely**, because they erase at runtime.
+
+The escape is a `// Why use layer-direction here: <reason>` note above the
+import; the notice still counts it. Contract and worked remedy:
+[`architecture.md`](architecture.md) and the `defined explain
+layer-direction` remedy doc.
+
 ## Staging a pre-existing violation
 
 `defined/effect-adapter` and `defined/adapter-surface` are adopted whole, so an

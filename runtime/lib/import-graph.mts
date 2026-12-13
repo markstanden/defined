@@ -1,4 +1,5 @@
-// lib/import-graph.mts — relative-import cycles over source text.
+// lib/import-graph.mts — relative-import cycles and ranked-layer direction over
+// source text.
 //
 // Pure: the step hands in each judged file's text and the tracked inventory,
 // and this module parses, resolves and reports. An edge is a runtime import to
@@ -29,11 +30,12 @@ export interface SourceModule {
     text: string;
 }
 
-/** One import edge, with the line it sits on and its escape note. */
+/** One import edge, with the line it sits on and its escape notes. */
 interface ImportEdge {
     to: string;
     line: number;
     noted: boolean;
+    notedLayer: boolean;
 }
 
 /** One import cycle, reported at the import that closes it. */
@@ -48,8 +50,35 @@ export interface ImportCycle {
     noted: boolean;
 }
 
-/** The regex the escape note must match in the comment above the import. */
-const WHY_NOTE = /Why use import-cycle here:/u;
+/** One rank's resolved files, for the dependency-direction check. */
+export interface LayerRanking {
+    /** The rank; lower is more foundational. */
+    rank: number;
+    /** The files that belong to the rank, in git order. */
+    files: string[];
+}
+
+/** One import that points from a lower rank into a higher rank. */
+export interface LayerViolation {
+    /** The importing file. */
+    file: string;
+    /** 1-based line of the import. */
+    line: number;
+    /** The imported file. */
+    to: string;
+    /** The importing file's rank. */
+    fromRank: number;
+    /** The imported file's rank. */
+    toRank: number;
+    /** True when the import carries a `Why use layer-direction here:` note. */
+    noted: boolean;
+}
+
+/** The regex the cycle escape note must match in the comment above the import. */
+const CYCLE_NOTE = /Why use import-cycle here:/u;
+
+/** The regex the layer escape note must match in the comment above the import. */
+const LAYER_NOTE = /Why use layer-direction here:/u;
 
 /** The ScriptKind a source path needs (JSX/TSX change the grammar). */
 function scriptKind(file: string): ts.ScriptKind {
@@ -216,12 +245,18 @@ function candidatesOf({
     return found;
 }
 
-/** True when a `Why use import-cycle here:` note sits above `node`. */
-function notedAbove({ text, node }: { text: string; node: ts.Node }): boolean {
+/** True when the `note` escape sits above `node`. */
+function notedAbove({
+    text,
+    node,
+    note,
+}: {
+    text: string;
+    node: ts.Node;
+    note: RegExp;
+}): boolean {
     const ranges = ts.getLeadingCommentRanges(text, node.getFullStart()) ?? [];
-    return ranges.some((range) =>
-        WHY_NOTE.test(text.slice(range.pos, range.end)),
-    );
+    return ranges.some((range) => note.test(text.slice(range.pos, range.end)));
 }
 
 /** The judged target a relative specifier names, or null. */
@@ -479,7 +514,16 @@ function edgesOf({
         edges.push({
             to: target,
             line: candidate.line,
-            noted: notedAbove({ text: module.text, node: candidate.node }),
+            noted: notedAbove({
+                text: module.text,
+                node: candidate.node,
+                note: CYCLE_NOTE,
+            }),
+            notedLayer: notedAbove({
+                text: module.text,
+                node: candidate.node,
+                note: LAYER_NOTE,
+            }),
         });
     }
     return edges;
@@ -537,4 +581,60 @@ export function findImportCycles({
             (order.get(left.file) ?? 0) - (order.get(right.file) ?? 0) ||
             left.line - right.line,
     );
+}
+
+/**
+ * Report every runtime import that points from a lower layer into a higher one.
+ *
+ * Only ranked files are judged: an unranked file has no rank to compare, and an
+ * import to a file outside the judged set is not an edge. A
+ * `Why use layer-direction here:` note above the import silences the finding;
+ * the step still counts it.
+ *
+ * @param input The judged modules, the tracked inventory and the resolved ranks.
+ * @param input.files The judged modules, in git order.
+ * @param input.inventory Every tracked supported path, for resolution.
+ * @param input.layers Each rank's resolved files.
+ * @returns One violation per offending import, in judged-file then source order.
+ */
+export function findLayerViolations({
+    files,
+    inventory,
+    layers,
+}: {
+    files: readonly SourceModule[];
+    inventory: readonly string[];
+    layers: readonly LayerRanking[];
+}): LayerViolation[] {
+    const ranks = new Map<string, number>();
+    for (const layer of layers) {
+        for (const file of layer.files) {
+            ranks.set(file, layer.rank);
+        }
+    }
+    const judged = new Set(files.map((module) => module.file));
+    const tracked = new Set(inventory);
+    const violations: LayerViolation[] = [];
+    for (const module of files) {
+        for (const edge of edgesOf({ module, judged, tracked })) {
+            const fromRank = ranks.get(module.file);
+            const toRank = ranks.get(edge.to);
+            if (
+                fromRank === undefined ||
+                toRank === undefined ||
+                fromRank >= toRank
+            ) {
+                continue;
+            }
+            violations.push({
+                file: module.file,
+                line: edge.line,
+                to: edge.to,
+                fromRank,
+                toRank,
+                noted: edge.notedLayer,
+            });
+        }
+    }
+    return violations;
 }

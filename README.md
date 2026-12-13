@@ -595,9 +595,18 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
         "boundaries": [
             { "from": ["src/core/**"], "deny": ["src/infra/**"] },
             { "from": ["src/ui/**"], "allow": ["src/ui/**", "src/core/**"] }
+        ],
+        "layers": [
+            { "rank": 0, "selectors": ["src/core/**"] },
+            { "rank": 1, "selectors": ["src/app/**"] }
         ]
     }
     ```
+
+    `layers` states the dependency direction for the architecture step: lower
+    ranks are more foundational, and an import from a lower rank into a higher
+    one is a `defined/layer-direction` finding. Ranks are declared once and no
+    file may sit in two; test files are exempt.
 
     `effects` is the thin-wrapper check: `scope` is the code the rule is about,
     and `allow` names the adapter that owns each effect — an unlisted file
@@ -664,10 +673,17 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     component is reported once at the import that closes it. Type-only imports,
     bare specifiers, and an extension-less import that names no directory index
     are not edges; test files are exempt; `scope.include` or `scan --files`
-    narrows the judged files. The only escape is a
+    narrows the judged files. The escape is a
     `// Why use import-cycle here: <reason>` note above the closing import,
-    which silences the finding but stays counted in the step notice. Contract
-    and limits: [`standards/architecture.md`](standards/architecture.md).
+    which silences the finding but stays counted in the step notice.
+
+    A repo may also declare ranked layers under `purity.layers`, and the same
+    step enforces the direction: an import from a lower rank into a higher rank
+    is a `defined/layer-direction` finding at the import line. Ranks are
+    declared once, no file may sit in two, and a selector matching nothing is a
+    policy error; the escape is a `// Why use layer-direction here: <reason>`
+    note. Contract and limits:
+    [`standards/architecture.md`](standards/architecture.md).
 
     `.editorconfig`, `.gitattributes`, `eslint.config.mjs`,
     `Directory.Build.props`, `tsconfig.json`, the gate workflow and the AGENTS
@@ -1029,7 +1045,7 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/testing/mutation-friendly.md`](standards/testing/mutation-friendly.md) — mutation-friendly code and test rules, the five predictors, non-vacuity, and staged migrations
 - [`standards/node-eslint.md`](standards/node-eslint.md) — the house ESLint step: what it owns, how to override, the v1→v2 growth plan
 - [`standards/node-purity.md`](standards/node-purity.md) — the opt-in purity, effect-frontier and CQS step: rule and exception table, supported grammar and limits
-- [`standards/architecture.md`](standards/architecture.md) — the default-on import-cycle step: the cycle contract, edge rules, why-note and limits
+- [`standards/architecture.md`](standards/architecture.md) — the default-on import-cycle step and opt-in ranked layers: the contracts, edge rules, why-notes and limits
 - [`standards/typecheck.md`](standards/typecheck.md) — the house typecheck step: compiler, seeded floor, door, no-cache rationale and ceilings
 - [`standards/documentation.md`](standards/documentation.md) — the API-documentation doctrine and the durable knowledge-doc convention
 - [`practices/architecture.md`](practices/architecture.md) — delivery, structure, code and working-style preferences

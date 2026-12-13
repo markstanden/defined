@@ -166,3 +166,120 @@ test("architecture reports a tracked file it cannot read", async () => {
     assert.equal(result.status, "error");
     assert.match(result.notice ?? "", /cannot read "missing\.mts"/u);
 });
+
+test("architecture fails a lower-rank import into a higher rank", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: {
+                layers: [
+                    { rank: 0, selectors: ["lib/core/**"] },
+                    { rank: 1, selectors: ["lib/app/**"] },
+                ],
+            },
+        }),
+        "lib/core/store.mts":
+            'import { run } from "../app/run.mts";\nexport const store = run;\n',
+        "lib/app/run.mts": "export const run = 1;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/core/store.mts", "lib/app/run.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "defined/layer-direction");
+    assert.match(
+        result.errors?.[0]?.message ?? "",
+        /layer direction: "lib\/core\/store\.mts" \(rank 0\) imports "lib\/app\/run\.mts" \(rank 1\)/u,
+    );
+});
+
+test("architecture passes ranks that only import downward", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: {
+                layers: [
+                    { rank: 0, selectors: ["lib/core/**"] },
+                    { rank: 1, selectors: ["lib/app/**"] },
+                ],
+            },
+        }),
+        "lib/app/run.mts":
+            'import { store } from "../core/store.mts";\nexport const run = store;\n',
+        "lib/core/store.mts": "export const store = 1;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/app/run.mts", "lib/core/store.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /2 ranked layer\(s\) clean/u);
+});
+
+test("architecture passes a noted rank inversion and counts it", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: {
+                layers: [
+                    { rank: 0, selectors: ["lib/core/**"] },
+                    { rank: 1, selectors: ["lib/app/**"] },
+                ],
+            },
+        }),
+        "lib/core/store.mts": [
+            "// Why use layer-direction here: the catalogue is a static table.",
+            'import { run } from "../app/run.mts";',
+            "export const store = run;",
+            "",
+        ].join("\n"),
+        "lib/app/run.mts": "export const run = 1;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/core/store.mts", "lib/app/run.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 noted layer violation/u);
+});
+
+test("architecture errors when two ranks claim one file", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: {
+                layers: [
+                    { rank: 0, selectors: ["lib/**"] },
+                    { rank: 1, selectors: ["lib/app/**"] },
+                ],
+            },
+        }),
+        "lib/app/run.mts": "export const run = 1;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/app/run.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(
+        result.notice ?? "",
+        /purity: layers: "lib\/app\/run\.mts" is declared in rank 0 and rank 1/u,
+    );
+});

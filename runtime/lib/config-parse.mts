@@ -21,6 +21,7 @@ import type {
     PurityBoundaryRule,
     PurityConfig,
     PurityEffect,
+    PurityLayerRule,
     PurityTarget,
     PurityEffectsConfig,
     ScopeConfig,
@@ -695,6 +696,7 @@ const PURITY_KEYS = new Set([
     "queries",
     "effects",
     "boundaries",
+    "layers",
 ]);
 const PURITY_TARGET_KEYS = new Set(["file", "name"]);
 
@@ -906,6 +908,40 @@ function validateBoundaries(raw: unknown): PurityBoundaryRule[] {
     );
 }
 
+const LAYER_KEYS = new Set(["rank", "selectors"]);
+
+/** A declared rank: a non-negative integer, unique across the list. */
+function validateNonNegativeInteger(where: string, raw: unknown): number {
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0) {
+        throw new Error(
+            `.defined.json: "${where}" must be a non-negative integer`,
+        );
+    }
+    return raw;
+}
+
+/** One ranked layer: its rank and the selectors naming its files. */
+function validateLayerRule(where: string, raw: unknown): PurityLayerRule {
+    const entry = expectObject(where, raw);
+    rejectUnknownKeys(entry, LAYER_KEYS, where);
+    return {
+        rank: validateNonNegativeInteger(`${where}.rank`, entry.rank),
+        selectors: validateSelectorList(`${where}.selectors`, entry.selectors),
+    };
+}
+
+function validateLayers(raw: unknown): PurityLayerRule[] {
+    const layers = expectNonEmptyArray("purity.layers", raw).map(
+        (entry, index) => validateLayerRule(`purity.layers[${index}]`, entry),
+    );
+    if (new Set(layers.map((layer) => layer.rank)).size !== layers.length) {
+        throw new Error(
+            `.defined.json: "purity.layers" must declare each rank once`,
+        );
+    }
+    return layers;
+}
+
 /** Reject the same symbol declared in both roles. */
 function rejectPurityConflict(result: PurityConfig): void {
     const commands = new Set((result.commands ?? []).map(targetKey));
@@ -942,6 +978,9 @@ function validatePurity(raw: unknown): PurityConfig | undefined {
     }
     if (entry.boundaries !== undefined) {
         result.boundaries = validateBoundaries(entry.boundaries);
+    }
+    if (entry.layers !== undefined) {
+        result.layers = validateLayers(entry.layers);
     }
     // `purity` present but nothing declared opts out, like every other key.
     if (Object.keys(result).length === 0) {

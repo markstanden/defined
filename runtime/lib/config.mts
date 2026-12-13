@@ -262,6 +262,18 @@ export interface PurityBoundaryRule {
     allow?: string[];
 }
 
+/** One declared rank: files matching `selectors` belong to it. */
+export interface PurityLayerRule {
+    /**
+     * The rank, a non-negative integer. Lower is more foundational: a runtime
+     * import from a lower rank into a higher rank is a finding. Each rank is
+     * declared once across the list.
+     */
+    rank: number;
+    /** Repo-relative paths or globs naming the files in this rank. */
+    selectors: string[];
+}
+
 /** Consumer purity/CQS policy (`.defined.json` `purity` key). */
 export interface PurityConfig {
     /**
@@ -284,6 +296,12 @@ export interface PurityConfig {
      * matching `deny`. Absent = no boundary rules.
      */
     boundaries?: PurityBoundaryRule[];
+    /**
+     * Ranked layers: the declared ranks, each naming the files that belong to
+     * it. Read by the architecture step; an import from a lower rank into a
+     * higher rank is a finding. Absent = no layer rule.
+     */
+    layers?: PurityLayerRule[];
 }
 
 /**

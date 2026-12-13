@@ -34,6 +34,7 @@
 //   purity.pureModules          union
 //   purity.effects.scope        union
 //   purity.boundaries           union, deduped
+//   purity.layers               union by rank, selectors deduped
 //   purity.commands/queries     union, deduped
 //   purity.effects.allow        base entries only; a narrowed capability and a
 //                               removed adapter apply, a new exemption does not
@@ -65,6 +66,7 @@ import type {
     NodePackageConfig,
     PurityBoundaryRule,
     PurityConfig,
+    PurityLayerRule,
     PurityEffect,
     PurityTarget,
     ScopeConfig,
@@ -513,6 +515,21 @@ function unionTargets(
     return result;
 }
 
+/** Union ranked layers by rank, unioning each rank's selectors. */
+function unionLayers(
+    left: PurityLayerRule[] | undefined,
+    right: PurityLayerRule[] | undefined,
+): PurityLayerRule[] {
+    const byRank = new Map<number, string[]>();
+    for (const layer of [...(left ?? []), ...(right ?? [])]) {
+        byRank.set(
+            layer.rank,
+            unionLists(byRank.get(layer.rank) ?? [], layer.selectors),
+        );
+    }
+    return [...byRank].map(([rank, selectors]) => ({ rank, selectors }));
+}
+
 /** Dedupe boundary rules by their selectors, first-seen order. */
 function unionBoundaries(
     left: PurityBoundaryRule[] | undefined,
@@ -586,6 +603,7 @@ function mergePurityLists(
         ["commands", unionTargets(left.commands, right.commands)],
         ["queries", unionTargets(left.queries, right.queries)],
         ["boundaries", unionBoundaries(left.boundaries, right.boundaries)],
+        ["layers", unionLayers(left.layers, right.layers)],
     ] as const;
     for (const [key, value] of fields) {
         if (value.length > 0) {

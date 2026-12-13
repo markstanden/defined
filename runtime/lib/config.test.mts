@@ -1469,6 +1469,91 @@ test("loadConfig rejects malformed import boundaries", async () => {
     }
 });
 
+test("loadConfig parses ranked layers in declared order", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            purity: {
+                layers: [
+                    { rank: 1, selectors: ["./app/**"] },
+                    { rank: 0, selectors: ["lib/**", "shared/**"] },
+                ],
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.purity?.layers, [
+        { rank: 1, selectors: ["app/**"] },
+        { rank: 0, selectors: ["lib/**", "shared/**"] },
+    ]);
+});
+
+test("loadConfig rejects malformed ranked layers", async () => {
+    // Arrange
+    const cases: Array<[unknown, RegExp]> = [
+        [{}, /"purity\.layers" must be a non-empty array/u],
+        [[], /"purity\.layers" must be a non-empty array/u],
+        [["lib/**"], /"purity\.layers\[0\]" must be an object/u],
+        [
+            [{ selectors: ["lib/**"] }],
+            /"purity\.layers\[0\]\.rank" must be a non-negative integer/u,
+        ],
+        [
+            [{ rank: -1, selectors: ["lib/**"] }],
+            /"purity\.layers\[0\]\.rank" must be a non-negative integer/u,
+        ],
+        [
+            [{ rank: 1.5, selectors: ["lib/**"] }],
+            /"purity\.layers\[0\]\.rank" must be a non-negative integer/u,
+        ],
+        [
+            [{ rank: "0", selectors: ["lib/**"] }],
+            /"purity\.layers\[0\]\.rank" must be a non-negative integer/u,
+        ],
+        [
+            [{ rank: 0 }],
+            /"purity\.layers\[0\]\.selectors" must be a non-empty array/u,
+        ],
+        [
+            [{ rank: 0, selectors: [] }],
+            /"purity\.layers\[0\]\.selectors" must be a non-empty array/u,
+        ],
+        [
+            [{ rank: 0, selectors: [""] }],
+            /"purity\.layers\[0\]\.selectors\[0\]" must be a non-empty string/u,
+        ],
+        [
+            [{ rank: 0, selectors: ["/lib/**"] }],
+            /"purity\.layers\[0\]\.selectors\[0\]" must be a repo-relative path or glob/u,
+        ],
+        [
+            [{ rank: 0, selectors: ["lib/**"], name: "core" }],
+            /unknown purity\.layers\[0\] key "name"/u,
+        ],
+        [
+            [
+                { rank: 0, selectors: ["lib/**"] },
+                { rank: 0, selectors: ["app/**"] },
+            ],
+            /"purity\.layers" must declare each rank once/u,
+        ],
+    ];
+    for (const [layers, re] of cases) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: { purity: { layers } },
+            re,
+        });
+    }
+});
+
 test("loadConfig parses dotnet.workspaces in declared order", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");

@@ -1356,3 +1356,46 @@ test("a branch adopting a source population keeps its root", () => {
     // Assert
     assert.equal(effective.coverage?.node?.root, "frontend");
 });
+
+test("ratchetConfig unions ranked layer selectors by rank", () => {
+    // Arrange
+    const base = config({
+        purity: { layers: [{ rank: 0, selectors: ["lib/**"] }] },
+    });
+    const working = config({
+        purity: {
+            layers: [
+                { rank: 0, selectors: ["lib/**", "shared/**"] },
+                { rank: 1, selectors: ["app/**"] },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.layers, [
+        { rank: 0, selectors: ["lib/**", "shared/**"] },
+        { rank: 1, selectors: ["app/**"] },
+    ]);
+});
+
+test("ratchetConfig keeps a base rank the working config drops", () => {
+    // Arrange
+    const base = config({
+        purity: { layers: [{ rank: 0, selectors: ["lib/**"] }] },
+    });
+    const working = config({
+        purity: { layers: [{ rank: 1, selectors: ["app/**"] }] },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.layers, [
+        { rank: 0, selectors: ["lib/**"] },
+        { rank: 1, selectors: ["app/**"] },
+    ]);
+});
