@@ -92,6 +92,11 @@ architecture policy in one place:
 The rule id is `defined/layer-direction`. Remedy and worked example:
 [`docs/defined/layer-direction.md`](../docs/defined/layer-direction.md).
 
+Ranks resolve against the whole tracked inventory, as the cycle step's targets
+do: `scope.include` and `scan --files` narrow what is judged, not what a rank
+may name, so a rank file outside the selection is simply not judged on that
+run.
+
 ## Limits
 
 - One finding per component, not per cycle: a component holds every cycle
