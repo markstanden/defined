@@ -59,6 +59,7 @@ import { isBaseFile } from "../lib/base-session.mts";
 import {
     coverageMigration,
     fileFloorsForFile,
+    isCoverageMigration,
     migrationGaps,
     migrationSuffix,
     migrationsForRun,
@@ -824,6 +825,7 @@ export async function runDotNetCoverageStep({
     const { migrations, retirement, notices } = migrationsForRun({
         effective: config.legacyCodebase?.migrations,
         workingConfig,
+        owned: isCoverageMigration,
     });
     return evaluateCobertura({
         workingRoot,

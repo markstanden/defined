@@ -13,8 +13,10 @@ import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import {
+    applyBaseConfig,
     applyBaseFiles,
     applyBaseTreeDir,
+    resetBaseConfig,
     resetBaseFiles,
     resetBaseTreeDir,
 } from "../lib/base-session.mts";
@@ -27,6 +29,7 @@ import {
 } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+afterEach(resetBaseConfig);
 afterEach(resetBaseFiles);
 afterEach(resetBaseTreeDir);
 
@@ -1282,6 +1285,108 @@ test("purity fails a migration with no base finding left", async () => {
     assert.equal(result.status, "fail");
     assert.equal(result.errors?.[0]?.rule, "legacyCodebase");
     assert.match(result.errors?.[0]?.message ?? "", /stale migration/u);
+});
+
+test("a branch retires a base purity migration the working config omits", async () => {
+    // Arrange — the base staged the rule; the branch drops the entry.
+    applyBaseConfig(STAGED_EFFECTS as never);
+    applyBaseFiles(["lib/a.mts", "lib/io.mts"]);
+    const repoRoot = await makeRepo({
+        scope: STAGED_EFFECTS.scope,
+        purity: STAGED_EFFECTS.purity,
+    });
+    await stagedWorkingTree(repoRoot);
+    const baseRoot = await registerBaseTree(BASE_EFFECTS);
+    const runner = stagingRunner({
+        repoRoot,
+        baseRoot,
+        working: {},
+        base: {},
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert — the retirement is announced, not failed as a stale migration.
+    assert.equal(result.status, "pass", result.notice);
+    assert.equal(result.errors, undefined);
+    assert.deepEqual(result.notices, [
+        {
+            kind: "migration",
+            file: ".defined.json",
+            message:
+                "retired migration defined/effect-adapter at the working config",
+        },
+    ]);
+});
+
+test("a retired purity migration leaves a remaining finding unstaged", async () => {
+    // Arrange — the branch drops the entry while the finding still exists.
+    applyBaseConfig(STAGED_EFFECTS as never);
+    applyBaseFiles(["lib/a.mts", "lib/io.mts"]);
+    const repoRoot = await makeRepo({
+        scope: STAGED_EFFECTS.scope,
+        purity: STAGED_EFFECTS.purity,
+    });
+    await stagedWorkingTree(repoRoot);
+    const baseRoot = await registerBaseTree(BASE_EFFECTS);
+    const runner = stagingRunner({
+        repoRoot,
+        baseRoot,
+        working: { "lib/a.mts": [effectFinding({ line: 2 })] },
+        base: { "lib/a.mts": [effectFinding({ line: 1 })] },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert — nothing is grandfathered, and the retirement is still named.
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => error.rule),
+        ["defined/effect-adapter"],
+    );
+    assert.match(result.notice ?? "", /1 finding\(s\)/u);
+    assert.equal(result.notices?.[0]?.kind, "migration");
+    assert.match(result.notices?.[0]?.message ?? "", /retired migration/u);
+});
+
+test("an absent working config keeps the purity migration", async () => {
+    // Arrange — no working .defined.json; the base supplies the migration.
+    applyBaseConfig(STAGED_EFFECTS as never);
+    applyBaseFiles(["lib/a.mts", "lib/io.mts"]);
+    const repoRoot = await makeTempDir("quality-purity-absent-");
+    await stagedWorkingTree(repoRoot);
+    const baseRoot = await registerBaseTree(BASE_EFFECTS);
+    const runner = stagingRunner({
+        repoRoot,
+        baseRoot,
+        working: {},
+        base: {},
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert — a missing file is a broken checkout, not a retirement.
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "legacyCodebase");
+    assert.doesNotMatch(result.notice ?? "", /retired migration/u);
 });
 
 test("purity fails a staged finding with no base tree to derive it from", async () => {

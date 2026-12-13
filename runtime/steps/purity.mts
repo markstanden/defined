@@ -27,6 +27,7 @@ import { baseFileInventory, baseTreeDir } from "../lib/base-session.mts";
 import { gateConfigPath } from "../lib/config-path.mts";
 import {
     loadConfig,
+    loadWorkingConfig,
     type DefinedConfig,
     type PurityConfig,
 } from "../lib/config.mts";
@@ -37,7 +38,11 @@ import {
     type LocatedFinding,
 } from "../lib/finding-migrations.mts";
 import { hasJsTsExtension } from "../lib/js-files.mts";
-import { purityMigrations } from "../lib/purity-migration.mts";
+import { migrationsForRun } from "../lib/migrations.mts";
+import {
+    purityMigrations,
+    isPurityMigration,
+} from "../lib/purity-migration.mts";
 import {
     compareStrings,
     purityPolicyJson,
@@ -50,6 +55,7 @@ import {
     passed,
     skipped,
     type StepDiagnostic,
+    type StepNotice,
     type StepResult,
 } from "../lib/step-result.mts";
 import { resolveScope } from "../lib/scope.mts";
@@ -387,18 +393,25 @@ function verdict({
     findings,
     selected,
     result,
+    notices = [],
 }: {
     findings: PurityFinding[];
     selected: string[];
     result: CommandResult;
+    /** Retired-migration notices to lift beside the verdict. */
+    notices?: readonly StepNotice[];
 }): StepResult {
+    const withNotices = notices.length > 0 ? { notices } : {};
     if (findings.length === 0) {
         if (result.status !== 0) {
             return errored({
                 message: `purity: eslint failed without findings: ${firstLine({ result })}`,
             });
         }
-        return passed({ notice: `purity: ${selected.length} file(s) clean` });
+        return passed({
+            notice: `purity: ${selected.length} file(s) clean`,
+            ...withNotices,
+        });
     }
     const errors: StepDiagnostic[] = findings.map((finding) => ({
         kind: "finding",
@@ -411,6 +424,7 @@ function verdict({
     }));
     return failed({
         notice: `purity: ${findings.length} finding(s)`,
+        ...withNotices,
         errors,
     });
 }
@@ -578,6 +592,7 @@ function stagedVerdict({
     working,
     base,
     migrations,
+    retirement,
     today,
     scope,
     selected,
@@ -585,6 +600,8 @@ function stagedVerdict({
     working: readonly PurityFinding[];
     base: readonly PurityFinding[];
     migrations: ReturnType<typeof purityMigrations>;
+    /** Retired-migration notices to lift beside the verdict. */
+    retirement: readonly StepNotice[];
     today: string;
     scope: "whole" | "narrowed";
     selected: string[];
@@ -614,7 +631,7 @@ function stagedVerdict({
     ];
     const suffix = migrationStatusSuffix(outcome.statuses);
     const joined = suffix === "" ? "" : `; ${suffix}`;
-    const notices = migrationNotices(outcome.statuses);
+    const notices = [...retirement, ...migrationNotices(outcome.statuses)];
     const withNotices = notices.length > 0 ? { notices } : {};
     if (errors.length > 0) {
         return failed({
@@ -690,12 +707,21 @@ export async function runPurityStep({
     if ("failure" in working) {
         return working.failure;
     }
-    const migrations = purityMigrations(config.legacyCodebase?.migrations);
+    // A migration the working config no longer declares is a retirement, not a
+    // stale migration. An absent working file is not a retirement signal.
+    const workingConfig = await loadWorkingConfig({ repoRoot: ctx.repoRoot });
+    const { migrations: declared, notices: retirement } = migrationsForRun({
+        effective: config.legacyCodebase?.migrations,
+        workingConfig,
+        owned: isPurityMigration,
+    });
+    const migrations = purityMigrations(declared);
     if (migrations.length === 0) {
         return verdict({
             findings: working.findings,
             selected: prepared.selected,
             result: working.result,
+            notices: retirement,
         });
     }
     return stagedResult({
@@ -706,6 +732,7 @@ export async function runPurityStep({
         selected: prepared.selected,
         working: working.findings,
         migrations,
+        retirement,
         today,
         runner,
     });
@@ -754,6 +781,7 @@ async function stagedResult({
     selected,
     working,
     migrations,
+    retirement,
     today,
     runner,
 }: {
@@ -764,6 +792,7 @@ async function stagedResult({
     selected: string[];
     working: readonly PurityFinding[];
     migrations: ReturnType<typeof purityMigrations>;
+    retirement: readonly StepNotice[];
     today: string;
     runner: Runner;
 }): Promise<StepResult> {
@@ -775,6 +804,7 @@ async function stagedResult({
         working,
         base: base.findings,
         migrations,
+        retirement,
         today,
         scope: reviewFiles === undefined ? "whole" : "narrowed",
         selected,
