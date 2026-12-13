@@ -20,6 +20,7 @@ import {
     resetBaseFiles,
     resetBaseTreeDir,
 } from "../lib/base-session.mts";
+import type { DefinedConfig, LegacyMigration } from "../lib/config.mts";
 import type { CommandResult } from "../../lib/proc.mts";
 import { runPurityStep } from "./purity.mts";
 import {
@@ -1057,23 +1058,22 @@ const BASE_EFFECTS: Record<string, string> = {
         'import { readFileSync } from "node:fs";\nexport const value = readFileSync;\n',
 };
 
-const STAGED_EFFECTS = {
+const STAGED_MIGRATION: LegacyMigration = {
+    rule: "defined/effect-adapter",
+    from: "off",
+    to: "on",
+    owner: "Mark",
+    ticket: "#1",
+    due: "2027-01-01",
+};
+
+const STAGED_EFFECTS: DefinedConfig = {
+    version: "da183d0cd7b9",
     scope: { include: ["lib/**"] },
     purity: {
         effects: { scope: ["lib/**"], allow: { "lib/io.mts": ["fs"] } },
     },
-    legacyCodebase: {
-        migrations: [
-            {
-                rule: "defined/effect-adapter",
-                from: "off",
-                to: "on",
-                owner: "Mark",
-                ticket: "#1",
-                due: "2027-01-01",
-            },
-        ],
-    },
+    legacyCodebase: { migrations: [STAGED_MIGRATION] },
 };
 
 /** An adapter-effect finding on `line`, carrying the given source line. */
@@ -1225,12 +1225,7 @@ test("purity stops grandfathering once the migration is past due", async () => {
     const repoRoot = await makeRepo({
         ...STAGED_EFFECTS,
         legacyCodebase: {
-            migrations: [
-                {
-                    ...STAGED_EFFECTS.legacyCodebase.migrations[0]!,
-                    due: "2020-01-01",
-                },
-            ],
+            migrations: [{ ...STAGED_MIGRATION, due: "2020-01-01" }],
         },
     });
     await stagedWorkingTree(repoRoot);
@@ -1289,7 +1284,7 @@ test("purity fails a migration with no base finding left", async () => {
 
 test("a branch retires a base purity migration the working config omits", async () => {
     // Arrange — the base staged the rule; the branch drops the entry.
-    applyBaseConfig(STAGED_EFFECTS as never);
+    applyBaseConfig(STAGED_EFFECTS);
     applyBaseFiles(["lib/a.mts", "lib/io.mts"]);
     const repoRoot = await makeRepo({
         scope: STAGED_EFFECTS.scope,
@@ -1327,7 +1322,7 @@ test("a branch retires a base purity migration the working config omits", async 
 
 test("a retired purity migration leaves a remaining finding unstaged", async () => {
     // Arrange — the branch drops the entry while the finding still exists.
-    applyBaseConfig(STAGED_EFFECTS as never);
+    applyBaseConfig(STAGED_EFFECTS);
     applyBaseFiles(["lib/a.mts", "lib/io.mts"]);
     const repoRoot = await makeRepo({
         scope: STAGED_EFFECTS.scope,
@@ -1363,7 +1358,7 @@ test("a retired purity migration leaves a remaining finding unstaged", async () 
 
 test("an absent working config keeps the purity migration", async () => {
     // Arrange — no working .defined.json; the base supplies the migration.
-    applyBaseConfig(STAGED_EFFECTS as never);
+    applyBaseConfig(STAGED_EFFECTS);
     applyBaseFiles(["lib/a.mts", "lib/io.mts"]);
     const repoRoot = await makeTempDir("quality-purity-absent-");
     await stagedWorkingTree(repoRoot);
