@@ -283,3 +283,69 @@ test("architecture errors when two ranks claim one file", async () => {
         /purity: layers: "lib\/app\/run\.mts" is declared in rank 0 and rank 1/u,
     );
 });
+
+test("architecture counts a noted cycle beside a reported one", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        "a.mts": 'import "./b.mts";\n',
+        "b.mts": 'import "./a.mts";\n',
+        "c.mts": [
+            "// Why use import-cycle here: the pair is one state machine.",
+            'import "./d.mts";',
+            "",
+        ].join("\n"),
+        "d.mts": 'import "./c.mts";\n',
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["a.mts", "b.mts", "c.mts", "d.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /1 import cycle\(s\), 1 noted cycle/u);
+});
+
+test("architecture counts a noted layer violation beside a reported one", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: {
+                layers: [
+                    { rank: 0, selectors: ["lib/core/**"] },
+                    { rank: 1, selectors: ["lib/app/**"] },
+                ],
+            },
+        }),
+        "lib/core/one.mts":
+            'import { a } from "../app/a.mts";\nexport const one = a;\n',
+        "lib/core/two.mts": [
+            "// Why use layer-direction here: the catalogue names its adapters.",
+            'import { b } from "../app/b.mts";',
+            "export const two = b;",
+            "",
+        ].join("\n"),
+        "lib/app/a.mts": "export const a = 1;\n",
+        "lib/app/b.mts": "export const b = 2;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: [
+            "lib/core/one.mts",
+            "lib/core/two.mts",
+            "lib/app/a.mts",
+            "lib/app/b.mts",
+        ],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /1 layer violation\(s\), 1 noted layer violation/u,
+    );
+});
