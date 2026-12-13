@@ -69,3 +69,4 @@ coverage/
 
 # Mutation trial artefacts (audit only).
 .mutation-testing/
+stryker-output-*.json
