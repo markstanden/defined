@@ -8132,6 +8132,194 @@ test("a why-note suppresses temp-cleanup-missing", () => {
     assert.deepEqual(findings, []);
 });
 
+test("a helper function creating a temp dir cleaned only in after() reports", () => {
+    // Arrange
+    const content = [
+        'import { it, after } from "node:test";',
+        'import { mkdtemp, rm } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        "const roots: string[] = [];",
+        "async function makeRepo(): Promise<string> {",
+        '    const dir = await mkdtemp(join(tmpdir(), "case-"));',
+        "    roots.push(dir);",
+        "    return dir;",
+        "}",
+        "",
+        'it("creates", async () => {',
+        "    await makeRepo();",
+        "});",
+        "",
+        "after(async () => {",
+        "    await rm(roots[0], { recursive: true, force: true });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 13);
+});
+
+test("an arrow helper creating a temp dir cleaned only in after() reports", () => {
+    // Arrange
+    const content = [
+        'import { it, after } from "node:test";',
+        'import { mkdtempSync, rmSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        "const roots: string[] = [];",
+        "const makeRepo = () => {",
+        '    const dir = mkdtempSync(join(tmpdir(), "case-"));',
+        "    roots.push(dir);",
+        "    return dir;",
+        "};",
+        "",
+        'it("creates", () => {',
+        "    makeRepo();",
+        "});",
+        "",
+        "after(() => {",
+        "    rmSync(roots[0], { recursive: true, force: true });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 13);
+});
+
+test("a helper creating a temp dir with no cleanup reports temp-cleanup-missing", () => {
+    // Arrange
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtempSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        "const roots: string[] = [];",
+        "function makeRepo(): string {",
+        '    const dir = mkdtempSync(join(tmpdir(), "case-"));',
+        "    roots.push(dir);",
+        "    return dir;",
+        "}",
+        "",
+        'it("creates", () => {',
+        "    makeRepo();",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 13);
+});
+
+test("a helper that handles cleanup itself stays silent", () => {
+    // Arrange — one registers t.after, the other removes on an error path.
+    const helpers = [
+        [
+            "function makeRepo(t: { after(fn: () => void): void }): string {",
+            '    const dir = mkdtempSync(join(tmpdir(), "case-"));',
+            "    t.after(() => rmSync(dir, { recursive: true, force: true }));",
+            "    return dir;",
+            "}",
+        ].join("\n"),
+        [
+            "function makeRepo(): string {",
+            '    const dir = mkdtempSync(join(tmpdir(), "case-"));',
+            "    try {",
+            "        return dir;",
+            "    } catch (error) {",
+            "        rmSync(dir, { recursive: true, force: true });",
+            "        throw error;",
+            "    }",
+            "}",
+        ].join("\n"),
+    ];
+    const contents = helpers.map((helper) =>
+        [
+            'import { it, after } from "node:test";',
+            'import { mkdtempSync, rmSync } from "node:fs";',
+            'import { tmpdir } from "node:os";',
+            'import { join } from "node:path";',
+            "",
+            helper,
+            "",
+            'it("creates", (t) => {',
+            "    makeRepo(t);",
+            "});",
+            "",
+            "after(() => {",
+            '    rmSync(join(tmpdir(), "case-"), { recursive: true, force: true });',
+            "});",
+        ].join("\n"),
+    );
+
+    // Act
+    const found = contents.map((content) =>
+        reviewTestSources([{ path: "a.test.ts", content }]).filter((finding) =>
+            finding.rule.startsWith("temp-cleanup"),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        found,
+        contents.map(() => []),
+    );
+});
+
+test("a why-note suppresses a temp helper finding", () => {
+    // Arrange
+    const content = [
+        'import { it, after } from "node:test";',
+        'import { mkdtemp, rm } from "node:fs/promises";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        "const roots: string[] = [];",
+        "async function makeRepo(): Promise<string> {",
+        '    const dir = await mkdtemp(join(tmpdir(), "case-"));',
+        "    roots.push(dir);",
+        "    return dir;",
+        "}",
+        "",
+        "// Why use temp-cleanup-after here: the suite shares one fixture root",
+        "// and removes it once the whole file has finished.",
+        'it("creates", async () => {',
+        "    await makeRepo();",
+        "});",
+        "",
+        "after(async () => {",
+        "    await rm(roots[0], { recursive: true, force: true });",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("a temp root created through a helper stays unread", () => {
     // Arrange — `createRoot` is opaque to the lexical read.
     const content = [

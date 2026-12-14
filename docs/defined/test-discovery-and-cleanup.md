@@ -18,9 +18,11 @@ Summary: Run `defined explain test-discovery-parity` for the rule and its owner;
   `coverage.dotnet.command`. Measured on a .NET integration corpus, 2026-12-12: a config declaring
   one suite against 27 test projects needed 26 project-file notes to pass, and
   `scan --files` does not avoid them (private lake calibration record).
-- `temp-cleanup-after` reports a direct `mkdtemp`/`mkdtempSync` cleaned only in
-  a file-level `after()`/`afterAll()`; `temp-cleanup-missing` reports no prompt
-  cleanup at all.
+- `temp-cleanup-after` reports a direct `mkdtemp`/`mkdtempSync`, or a direct
+  call to a same-file top-level helper that creates a temp directory without
+  cleaning it, cleaned only in a file-level `after()`/`afterAll()`;
+  `temp-cleanup-missing` reports no prompt cleanup at all. The helper trace is
+  one hop; imported and nested helpers are unread.
 - The contract is
   [`standards/testing/test-review.md`](../../standards/testing/test-review.md) §
   Rules with a why-note.
