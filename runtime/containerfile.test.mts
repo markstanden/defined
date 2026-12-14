@@ -171,6 +171,17 @@ test("the publish workflow collects the last 20 commits", async () => {
     assert.match(workflow, /git log -n 20 --oneline/u);
 });
 
+test("the publish workflow fetches enough history for the 20-commit changelog", async () => {
+    // Arrange
+    const workflow = await readFile(
+        join(RUNTIME_DIR, "..", ".github", "workflows", "defined--publish.yml"),
+        "utf8",
+    );
+
+    // Act & Assert — 0 is full history; 20+ keeps the last-20 window complete.
+    assert.match(workflow, /fetch-depth:\s*(?:0|[2-9]\d|\d{3,})\b/u);
+});
+
 test("the publish workflow passes RECENT_CHANGES_B64 to the image build", async () => {
     // Arrange
     const workflow = await readFile(

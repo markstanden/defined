@@ -30,6 +30,9 @@ jobs:
               with:
                   # zizmor (artipacked): leave no credentials in .git/config.
                   persist-credentials: false
+                  # The changelog reads the last 20 commits; the default depth 1
+                  # would bake only the merge commit.
+                  fetch-depth: 20
 
             - name: Compute tag hashes
               id: hashes
