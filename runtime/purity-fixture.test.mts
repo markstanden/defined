@@ -1065,6 +1065,7 @@ const ADAPTER_FILES: Record<string, string> = {
                         "lib/forward-local.mts": ["fs"],
                         "lib/delegate.mts": ["fs"],
                         "lib/mounts.mts": ["fs"],
+                        "lib/private.mts": ["fs"],
                         "lib/undeclared.mts": ["env"],
                     },
                 },
@@ -1185,6 +1186,66 @@ const ADAPTER_FILES: Record<string, string> = {
         "}",
         "",
     ].join("\n"),
+    "lib/private.mts": [
+        'import { existsSync } from "node:fs";',
+        "",
+        "/** A private pure helper: behaviour hiding behind an adapter. */",
+        "function dangle(): number {",
+        "    return 1;",
+        "}",
+        "",
+        "/** Reaches fs directly, so it is wiring. */",
+        "function probe(): boolean {",
+        '    return existsSync("/");',
+        "}",
+        "",
+        "/** Reaches fs through the local it calls. */",
+        "function viaProbe(): boolean {",
+        "    return probe();",
+        "}",
+        "",
+        "/** Reaches fs through a local handed to a call by reference. */",
+        "function entryProblems(mount: string): string[] {",
+        '    return existsSync(mount) ? [] : ["missing"];',
+        "}",
+        "",
+        "function allEntryProblems(mounts: string[]): string[][] {",
+        "    return mounts.map(entryProblems);",
+        "}",
+        "",
+        "/** A nested closure is not a top-level declaration. */",
+        "export function mounted(mount: string): boolean {",
+        "    const check = (): number => 1;",
+        "    return check() === 1 && existsSync(mount);",
+        "}",
+        "",
+        "/** A noted private pure helper is a declared seam. */",
+        "// Why use adapter-surface here: the fixture pins the honest escape",
+        "function seam(): number {",
+        "    return 2;",
+        "}",
+        "",
+        "/** Exported by name: judged as an export, not a private helper. */",
+        "function forwarded(): number {",
+        "    return 4;",
+        "}",
+        "",
+        "export { forwarded };",
+        "",
+        "/** A default export stays unread, as documented. */",
+        "function named(): number {",
+        "    return 5;",
+        "}",
+        "",
+        "export default named;",
+        "",
+        "export const VERSION = 3;",
+        "",
+        "export interface Options {",
+        "    readonly path: string;",
+        "}",
+        "",
+    ].join("\n"),
     "lib/undeclared.mts": [
         'import { readFile } from "node:fs/promises";',
         "",
@@ -1202,7 +1263,7 @@ const ADAPTER_FILES: Record<string, string> = {
 };
 
 test(
-    "the adapter surface reports pure exports and lets declared, forwarded and noted wiring through",
+    "the adapter surface reports pure exports and private helpers and lets declared, forwarded and noted wiring through",
     { skip: !hasContainerEngine() },
     async () => {
         // Arrange
@@ -1248,6 +1309,23 @@ test(
                     'lib/mounts.mts:export "handler" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/mounts.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/mounts.mts:export "summarise" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/private.mts:export "forwarded" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/private.mts:private function "dangle" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                ],
+            );
+
+            // A private top-level helper is judged like an export, and a binding
+            // an export names keeps its export label. Everything else in the
+            // file is silent: a nested closure inside an effectful export, an
+            // effect reached through a direct call or through a local handed to
+            // a call, a noted seam, a default export, a constant and a type.
+            assert.deepEqual(
+                byFile("lib/private.mts")
+                    .map((error) => [error.rule, error.line])
+                    .sort(),
+                [
+                    ["defined/adapter-surface", 4],
+                    ["defined/adapter-surface", 40],
                 ],
             );
 

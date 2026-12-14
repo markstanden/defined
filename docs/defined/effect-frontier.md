@@ -1,6 +1,6 @@
 ---
 Area: defined
-Keywords: defined/effect-adapter, defined/adapter-surface, effect frontier, adapter, ambient effect, pure export, thin wiring, injection, capability, adapter floor
+Keywords: defined/effect-adapter, defined/adapter-surface, effect frontier, adapter, ambient effect, pure export, private helper, thin wiring, injection, capability, adapter floor
 Summary: Run `defined explain defined/effect-adapter` for the rule and its owner; this doc is the preferred way to keep effects at a thin, declared frontier so neither adapter finding arises.
 ---
 
@@ -14,17 +14,19 @@ Summary: Run `defined explain defined/effect-adapter` for the rule and its owner
 
 - `defined/effect-adapter` rejects an effect the file's `allow` entry does not
   name, a dynamic load, and a declared effect the file never uses.
-- `defined/adapter-surface` rejects an exported function that reaches none of
-  its file's declared capabilities.
+- `defined/adapter-surface` rejects an exported function or private top-level
+  helper that reaches none of its file's declared capabilities. A nested
+  closure is part of the function holding it, not a separate declaration.
 - The contract is [`standards/node-purity.md`](../../standards/node-purity.md) §
   The effect frontier and The adapter surface.
 
 ## The preferred move
 
 Move the **read** to the adapter and the **decision** to the core. An adapter
-should be small, injectable wiring whose every export reaches a declared
-capability; a formatter, label or resolver sitting beside the effect is
-behaviour hiding behind an adapter floor. Move it into its own module.
+should be small, injectable wiring whose every top-level function reaches a
+declared capability; a formatter, label or resolver sitting beside the effect is
+behaviour hiding behind an adapter floor. Move it into its own module — the
+move applies whether the helper is exported or private.
 
 The test is the thin-wrapper question: can you name the one capability this
 file owns? If the file is a large orchestrator, it is both an over-broad effect
