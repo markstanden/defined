@@ -7,7 +7,7 @@ import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { explainTopic } from "./explain.mts";
-import { isKnownTopic, STEP_IDS } from "./explain-topics.mts";
+import { isKnownTopic, STEP_IDS, unknownTopic } from "./explain-topics.mts";
 import { renderExplanation } from "./explain-render.mts";
 import {
     DEFECT_RULES,
@@ -234,6 +234,26 @@ test("explainTopic_seededEslintConfig_reportsHouseOwnership", async () => {
         side: "house",
         detail: "standards/eslint.config.mjs",
     });
+});
+
+test("explainTopic_architecture_noticeNamesRankedLayers", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "architecture",
+        repoRoot: "/repo",
+        deps: fakeDeps(),
+    });
+
+    // Assert
+    assert.match(e.notice ?? "", /ranked layers|purity\.layers/u);
+});
+
+test("unknownTopic_namesLayerDirection", () => {
+    // Act
+    const message = unknownTopic("no-such-topic").message;
+
+    // Assert
+    assert.match(message, /defined\/layer-direction/u);
 });
 
 test("explainTopic_stepWithoutAStandardsDoc_carriesANotice", async () => {
