@@ -9,6 +9,12 @@
 // import-cycle here:` or `Why use layer-direction here:` note silences the
 // finding but the notice still counts it.
 //
+// A `purity.pureModules` file must stay dependency-pure, so a runtime chain of
+// relative imports that reaches a `purity.effects.allow` adapter is the same
+// finding one helper deeper: it reports the whole chain under
+// `defined/pure-module`. Only pure modules are judged; an orchestrator inside
+// the frontier may call an adapter.
+//
 // Fix mode skips the step: there is nothing to repair, so comply's verification
 // pass is the only judge.
 
@@ -19,13 +25,15 @@ import { loadConfig } from "../lib/config.mts";
 import {
     findImportCycles,
     findLayerViolations,
+    findPureModuleViolations,
     type ImportCycle,
     type LayerRanking,
     type LayerViolation,
+    type PureModuleViolation,
     type SourceModule,
 } from "../lib/import-graph.mts";
 import { hasJsTsExtension, isTestFile } from "../lib/js-files.mts";
-import { selectLayers } from "../lib/purity.mts";
+import { selectLayers, selectPureModules } from "../lib/purity.mts";
 import {
     errored,
     failed,
@@ -39,6 +47,19 @@ export const IMPORT_CYCLE_RULE = "defined/import-cycle";
 
 /** The rule id an up-rank import is reported under. */
 export const LAYER_DIRECTION_RULE = "defined/layer-direction";
+
+/** The rule id a pure module's chain to an effect adapter is reported under. */
+export const PURE_MODULE_RULE = "defined/pure-module";
+
+/** The resolved `.defined.json` policy the step's three checks share. */
+interface ArchitecturePolicy {
+    /** Each rank's resolved files, or undefined when no layers are declared. */
+    layers: LayerRanking[] | undefined;
+    /** The files `purity.pureModules` selects, over the whole inventory. */
+    pureModules: string[];
+    /** The files `purity.effects.allow` declares as adapters. */
+    adapters: string[];
+}
 
 /** One step run's context. */
 export interface ArchitectureRunContext {
@@ -117,22 +138,39 @@ function layerDiagnostic(violation: LayerViolation): {
     };
 }
 
-/** Resolve the declared ranks, or the execution error that stops the step. */
-async function resolveLayers({
+/**
+ * Resolve the declared architecture policy, or the execution error that stops
+ * the step. Selectors resolve over the whole inventory, as the cycle step's
+ * targets do: a narrowed selection decides what is judged, never what a policy
+ * may name. The purity step still validates the content scope.
+ */
+async function resolvePolicy({
     repoRoot,
     inventoryFiles,
 }: {
     repoRoot: string;
     inventoryFiles: string[];
-}): Promise<{ layers: LayerRanking[] | undefined } | { failure: StepResult }> {
+}): Promise<{ policy: ArchitecturePolicy } | { failure: StepResult }> {
     try {
         const config = await loadConfig({ repoRoot });
         const purity = config.purity;
+        if (purity === undefined) {
+            return {
+                policy: { layers: undefined, pureModules: [], adapters: [] },
+            };
+        }
         return {
-            layers:
-                purity === undefined
-                    ? undefined
-                    : selectLayers({ config: purity, files: inventoryFiles }),
+            policy: {
+                layers: selectLayers({
+                    config: purity,
+                    files: inventoryFiles,
+                }),
+                pureModules: selectPureModules({
+                    config: purity,
+                    files: inventoryFiles,
+                }),
+                adapters: Object.keys(purity.effects?.allow ?? {}),
+            },
         };
     } catch (err) {
         return {
@@ -178,7 +216,7 @@ export async function runArchitectureStep({
     if ("failure" in read) {
         return read.failure;
     }
-    const resolved = await resolveLayers({
+    const resolved = await resolvePolicy({
         repoRoot: ctx.repoRoot,
         inventoryFiles,
     });
@@ -188,19 +226,21 @@ export async function runArchitectureStep({
     return architectureResult({
         files: read.modules,
         inventoryFiles,
-        layers: resolved.layers,
+        policy: resolved.policy,
     });
 }
 
-/** The pass notice: clean files, noted cycles and the declared ranks. */
+/** The pass notice: clean files, noted cycles and the declared policy. */
 function passNotice({
     fileCount,
     layers,
+    pureModuleCount,
     notedCycles,
     notedViolations,
 }: {
     fileCount: number;
     layers: LayerRanking[] | undefined;
+    pureModuleCount: number;
     notedCycles: number;
     notedViolations: number;
 }): string {
@@ -216,6 +256,9 @@ function passNotice({
                 : `${ranked} (${notedViolations} noted layer violation(s))`,
         );
     }
+    if (pureModuleCount > 0) {
+        parts.push(`${pureModuleCount} pure module(s) clean`);
+    }
     return `architecture: ${parts.join(", ")}`;
 }
 
@@ -225,11 +268,13 @@ function failureNotice({
     notedCycles,
     reportedViolations,
     notedViolations,
+    chains,
 }: {
     reportedCycles: number;
     notedCycles: number;
     reportedViolations: number;
     notedViolations: number;
+    chains: number;
 }): string {
     const parts: string[] = [];
     if (reportedCycles > 0) {
@@ -244,38 +289,78 @@ function failureNotice({
     if (notedViolations > 0) {
         parts.push(`${notedViolations} noted layer violation(s)`);
     }
+    if (chains > 0) {
+        parts.push(`${chains} pure-module chain(s)`);
+    }
     return `architecture: ${parts.join(", ")}`;
 }
 
-/** The verdict for one run over already-read modules and resolved ranks. */
+/** One finding: a pure module's runtime chain to a declared effect adapter. */
+function pureModuleDiagnostic(violation: PureModuleViolation): {
+    kind: "finding";
+    file: string;
+    line: number;
+    column: number;
+    rule: string;
+    message: string;
+} {
+    return {
+        kind: "finding",
+        file: violation.file,
+        line: violation.line,
+        column: 0,
+        rule: PURE_MODULE_RULE,
+        message: `pure module: "${violation.file}" reaches the effect adapter "${violation.adapter}": ${violation.path.join(" → ")} — pass the effect in, or move the calculation out of purity.pureModules`,
+    };
+}
+
+/** The verdict for one run over already-read modules and the resolved policy. */
 function architectureResult({
     files,
     inventoryFiles,
-    layers,
+    policy,
 }: {
     files: SourceModule[];
     inventoryFiles: string[];
-    layers: LayerRanking[] | undefined;
+    policy: ArchitecturePolicy;
 }): StepResult {
     const inventory = inventoryFiles.filter((file) =>
         hasJsTsExtension({ file }),
     );
     const cycles = findImportCycles({ files, inventory });
     const violations =
-        layers === undefined
+        policy.layers === undefined
             ? []
-            : findLayerViolations({ files, inventory, layers });
+            : findLayerViolations({ files, inventory, layers: policy.layers });
+    const chains =
+        policy.pureModules.length === 0 || policy.adapters.length === 0
+            ? []
+            : findPureModuleViolations({
+                  files,
+                  inventory,
+                  pureModules: policy.pureModules,
+                  adapters: policy.adapters,
+              });
+    const pure = new Set(policy.pureModules);
+    const pureModuleCount = files.filter((module) =>
+        pure.has(module.file),
+    ).length;
     const reportedCycles = cycles.filter((cycle) => !cycle.noted);
     const reportedViolations = violations.filter(
         (violation) => !violation.noted,
     );
     const notedCycles = cycles.length - reportedCycles.length;
     const notedViolations = violations.length - reportedViolations.length;
-    if (reportedCycles.length === 0 && reportedViolations.length === 0) {
+    if (
+        reportedCycles.length === 0 &&
+        reportedViolations.length === 0 &&
+        chains.length === 0
+    ) {
         return passed({
             notice: passNotice({
                 fileCount: files.length,
-                layers,
+                layers: policy.layers,
+                pureModuleCount,
                 notedCycles,
                 notedViolations,
             }),
@@ -287,10 +372,12 @@ function architectureResult({
             notedCycles,
             reportedViolations: reportedViolations.length,
             notedViolations,
+            chains: chains.length,
         }),
         errors: [
             ...reportedCycles.map(cycleDiagnostic),
             ...reportedViolations.map(layerDiagnostic),
+            ...chains.map(pureModuleDiagnostic),
         ],
     });
 }
