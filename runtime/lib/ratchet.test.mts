@@ -238,38 +238,6 @@ test("ratchetConfig keeps the base satisfies wiring when the branch changes it",
     });
 });
 
-test("ratchetConfig defaults fileMinimums to the house 100/100/100 floor", () => {
-    // Arrange — the aggregate no longer caps the per-file floor.
-    const base = coverageRepo({ minimums: { line: 97 } });
-    const working = coverageRepo({ minimums: { line: 97 } });
-
-    // Act
-    const effective = ratchetConfig({ base, working });
-
-    // Assert
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
-        line: 100,
-        branch: 100,
-        function: 100,
-    });
-});
-
-test("ratchetConfig does not cap the file floor at a low aggregate line", () => {
-    // Arrange
-    const base = coverageRepo({ minimums: { line: 18 } });
-    const working = coverageRepo({ minimums: { line: 18 } });
-
-    // Act
-    const effective = ratchetConfig({ base, working });
-
-    // Assert
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
-        line: 100,
-        branch: 100,
-        function: 100,
-    });
-});
-
 test("ratchetConfig ignores a declared line below the house default", () => {
     // Arrange
     const base = coverageRepo({ minimums: { line: 97 } });

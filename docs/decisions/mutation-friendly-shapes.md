@@ -42,7 +42,8 @@ audit rather than a threshold.
   The remaining shape rules ship in waves, each with its own migration.
 - **The per-file coverage floor is the house 100/100/100.** An absent
   `fileMinimums` is `{ line: 100, branch: 100, function: 100 }` for node
-  coverage, so every non-excluded file is fully covered. .NET keeps the
+  coverage, so every file the per-file check judges is fully covered. .NET
+  keeps the
   line-only low default `min(80, aggregate line)` because a Cobertura report
   has no per-file function metric. Omitting the key no longer disables the
   per-file check. A dated migration stages the raise: its `from` grandfathers a

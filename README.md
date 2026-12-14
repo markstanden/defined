@@ -421,7 +421,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     (node) or named in `exclude` (both ecosystems).
     Omitting `fileMinimums` does **not** disable the per-file check: node
     coverage defaults to `{ line: 100, branch: 100, function: 100 }`, so every
-    non-excluded file must be fully covered unless a floor is declared. A dated
+    file the per-file check judges must be fully covered unless a floor is
+    declared. A dated
     `legacyCodebase` migration stages the raise for existing files; new files
     meet the default immediately. .NET coverage, whose Cobertura report has no
     per-file function metric, keeps the line-only low default
@@ -824,8 +825,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     ```
 
     Omitting `fileMinimums` sets the node per-file floor to `{ line: 100,
- branch: 100, function: 100 }` — the house standard, every non-excluded file
-    fully covered. A dated `legacyCodebase` migration stages the raise for
+ branch: 100, function: 100 }` — the house standard, every file the per-file
+    check judges fully covered. A dated `legacyCodebase` migration stages the raise for
     existing files while new files meet it immediately; a migration's `from` may
     sit below the house default, so a grandfathered file keeps the lower floor
     until the due date. .NET coverage keeps the line-only low default

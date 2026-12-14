@@ -158,9 +158,9 @@ type FileFloor = CoverageMinimums & { line: number };
 
 /**
  * The house per-file floor when `.defined.json` declares no `fileMinimums`:
- * 100/100/100 for every non-excluded file, adapters included. A repo that
- * cannot meet it declares a lower floor, staged by a dated `legacyCodebase`
- * migration toward 100. The aggregate minimums never cap it.
+ * 100/100/100 for every file the per-file check judges. A repo that cannot
+ * meet it stages the raise with a dated `legacyCodebase` migration. The
+ * aggregate minimums never cap it.
  *
  * @returns The strict per-file floor for node coverage.
  */

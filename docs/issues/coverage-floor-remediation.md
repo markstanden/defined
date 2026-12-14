@@ -1,7 +1,7 @@
 ---
 Area: issues
 Keywords: coverage, fileMinimums, per-file floor, migration, dotfiles consumer, TypeScript server, remediation
-Summary: The low per-file coverage default is a guardrail, not the standard; this is the per-repo work list that raises each repo's file floor to its aggregate and removes the dated migration when the gap reaches zero.
+Summary: The per-file coverage floor is the house 100/100/100; this is the per-repo work list that stages each repo's legacy gap with a dated migration and removes it when the gap reaches zero.
 ---
 
 # Coverage floor remediation
@@ -9,7 +9,8 @@ Summary: The low per-file coverage default is a guardrail, not the standard; thi
 The per-file floor now defaults to the house `100 / 100 / 100` for node
 coverage when a repo declares no `fileMinimums` (see
 [`../decisions/mutation-friendly-shapes.md`](../decisions/mutation-friendly-shapes.md)):
-every non-excluded file is fully covered unless a floor is declared. .NET
+every file the per-file check judges is fully covered unless a floor is
+declared. .NET
 coverage keeps the line-only low default `min(80, aggregate line)` because a
 Cobertura report has no per-file function metric. That stops a repo opting out
 of per-file coverage altogether, and a dated `legacyCodebase` migration stages

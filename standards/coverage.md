@@ -28,8 +28,8 @@ Everything else is consumer-owned in `.defined.json` under
   exact integer arithmetic.
 - `fileMinimums` — the same shape per file. Omitting the key **no longer
   disables the per-file check**: node coverage defaults to `{ line: 100,
-branch: 100, function: 100 }`, so every non-excluded file must be fully
-  covered unless a floor is declared. .NET coverage, whose Cobertura report has
+branch: 100, function: 100 }`, so every file the per-file check judges must be
+  fully covered unless a floor is declared. .NET coverage, whose Cobertura report has
   no per-file function metric, keeps the line-only low default `{ line: min(80,
 aggregate line) }`. A metric with nothing to cover is skipped. In node, a file
   declared an effect adapter in `purity.effects.allow` is exempt; a file matching
@@ -79,7 +79,7 @@ naming the path; the remedy is a test that loads it, `include-all` in the
 coverage command, or a declared exclusion.
 
 The per-file floor is the house standard, **not a repo opt-out**: node coverage
-holds every non-excluded file to 100/100/100, and .NET keeps the line-only low
+holds every file it judges to 100/100/100, and .NET keeps the line-only low
 default because its report has no per-file function metric. The repo aggregate
 is a separate floor over the whole report. A `legacyCodebase` migration stages
 a raise — new files meet the target immediately, existing files below it are

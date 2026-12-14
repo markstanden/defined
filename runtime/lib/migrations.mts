@@ -167,7 +167,7 @@ export function isMigrationDue({
     return today > due;
 }
 
-/** The stricter of a migration target and a declared floor. */
+/** The stricter of a staged value and a floor. */
 function stricter(target: number, declared: number | undefined): number {
     return Math.max(target, declared ?? 0);
 }
