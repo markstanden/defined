@@ -1929,6 +1929,62 @@ test("coverage.dotnet.reports fails when the matched reports have no per-file da
     assert.match(result.notice ?? "", /no per-file Cobertura records/u);
 });
 
+test("coverage.dotnet.reports globs skip .git and node_modules directories", async () => {
+    // Arrange — decoy reports outside the repo inventory would fail the floor.
+    const decoy = classReport({
+        lineRate: "0",
+        classes: [{ file: "src/decoy.cs", hits: [0] }],
+    });
+    const dir = await reportsRepo({
+        reports: ["**/*.cobertura.xml"],
+        reportFiles: {
+            "TestResults/coverage.cobertura.xml": classReport({
+                lineRate: "1",
+                classes: [{ file: "src/a.cs", hits: [1, 1] }],
+            }),
+            ".git/coverage.cobertura.xml": decoy,
+            "node_modules/pkg/coverage.cobertura.xml": decoy,
+        },
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /100\.0% line/u);
+});
+
+test("coverage.dotnet.reports fails with a named notice when a glob base is not a directory", async () => {
+    // Arrange — `reports` is a file, so the selector matches nothing.
+    const dir = await reportsRepo({
+        reports: ["reports/*.cobertura.xml"],
+        reportFiles: { reports: "not a directory" },
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /matched no report files.*reports\/\*\.cobertura\.xml/u,
+    );
+});
+
 test("coverage.dotnet command failure names a missing .NET runtime", async () => {
     // Arrange
     const dir = await makeTempDir("quality-dc-");
