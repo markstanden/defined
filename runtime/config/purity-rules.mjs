@@ -1462,9 +1462,10 @@ function effectNamesOf(program, file, adapterFiles) {
     return names;
 }
 
-/** The local functions a body calls by name, or hands to a call by reference
- * (`mounts.flatMap(mountEntryProblems)`): a local passed into a callback slot is
- * reached through that call, so its effects count. */
+/** The local functions a body calls by name, or passes as a call argument
+ * (`mounts.flatMap(mountEntryProblems)`): a local handed to a call is reached
+ * through it, so its effects count. A bare reference (`return local`) is not a
+ * call and does not forward. */
 function calledLocals(fn, functions) {
     const called = new Set();
     const follow = (node) => {

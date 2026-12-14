@@ -1125,6 +1125,16 @@ const ADAPTER_FILES: Record<string, string> = {
         "    return mounts.flatMap(mountEntryProblems);",
         "}",
         "",
+        "/** References the effectful local without calling or passing it. */",
+        "export function handler() {",
+        "    return mountEntryProblems;",
+        "}",
+        "",
+        "/** A pure export, proving this file is analysed at all. */",
+        "export function label(): string {",
+        '    return "mounts";',
+        "}",
+        "",
     ].join("\n"),
     "lib/delegate.mts": [
         'import { readFile } from "node:fs/promises";',
@@ -1209,6 +1219,8 @@ test(
                     'lib/delegate.mts:export "describe" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/delegate.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/io.mts:export "baseName" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/mounts.mts:export "handler" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/mounts.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                 ],
             );
 
@@ -1219,9 +1231,15 @@ test(
                 ["defined/adapter-surface"],
             );
             assert.deepEqual(byFile("lib/forward-local.mts"), []);
-            // A local function passed by reference as a callback argument is
-            // followed, so the export reaches the declared effect.
-            assert.deepEqual(byFile("lib/mounts.mts"), []);
+            // A local passed as a call argument is followed, so the export
+            // reaches the declared effect; the file itself is analysed, since
+            // its other two exports are reported above.
+            assert.deepEqual(
+                byFile("lib/mounts.mts").filter((error) =>
+                    error.message.includes('"mountProblems"'),
+                ),
+                [],
+            );
             assert.deepEqual(
                 byFile("lib/delegate.mts").map((error) => error.rule),
                 ["defined/adapter-surface", "defined/adapter-surface"],
