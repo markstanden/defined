@@ -18,6 +18,10 @@ Summary: Run `defined explain test-discovery-parity` for the rule and its owner;
   `coverage.dotnet.command`. Measured on a .NET integration corpus, 2026-12-12: a config declaring
   one suite against 27 test projects needed 26 project-file notes to pass, and
   `scan --files` does not avoid them (private lake calibration record).
+  `dotnet.testProjects` is the declared-suite allowlist (`*.csproj` paths):
+  listed test projects are still judged, while tracked test projects omitted
+  from the list are reported as one selection notice instead of findings. The
+  ratchet unions the list with the base, so a branch cannot remove a base entry.
 - `temp-cleanup-after` reports a direct `mkdtemp`/`mkdtempSync`, or a direct
   call to a same-file top-level helper that creates a temp directory without
   cleaning it, cleaned only in a file-level `after()`/`afterAll()`;

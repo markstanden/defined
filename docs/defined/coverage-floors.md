@@ -13,7 +13,9 @@ Summary: Run `defined explain coverage/line` for the rule and its owner; this do
 ## Facts
 
 - The gate reads `coverage/lcov.info` (Node) and `coverage.cobertura.xml`
-  (C#) at fixed paths and checks the configured minimums.
+  (C#) at fixed paths and checks the configured minimums. On .NET, a
+  `reports` list of globs instead merges several Cobertura files by filename as
+  a line-level union before the aggregate and per-file floor checks.
 - `coverage/source` makes the source population explicit: every tracked file
   matching a selector must appear in the report or be named in `exclude`, so a
   new module cannot escape the denominator by being absent. Both ecosystems

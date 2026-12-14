@@ -44,6 +44,7 @@ import {
     passed,
     skipped,
     type StepDiagnostic,
+    type StepNotice,
     type StepResult,
 } from "../lib/step-result.mts";
 
@@ -312,8 +313,24 @@ function failureNotice({
         : `test-hygiene: ${count} finding(s); discovery unproven: ${unproven}`;
 }
 
-/** The suite and .NET discovery findings, plus any unproven reason. */
-function discoveryPass({
+/** The selection notice for test projects omitted by `dotnet.testProjects`. */
+function dotnetSelectionNotices(
+    omitted: readonly string[] | undefined,
+): StepNotice[] {
+    if (omitted === undefined || omitted.length === 0) {
+        return [];
+    }
+    return [
+        {
+            kind: "selection",
+            file: ".defined.json",
+            message: `dotnet.testProjects: ${omitted.length} tracked test project(s) omitted from discovery parity`,
+        },
+    ];
+}
+
+/** The Node suite discovery finding set, skipping it when only .NET declares a suite. */
+function suiteDiscovery({
     suite,
     dotnetCommand,
     inventoryFiles,
@@ -324,28 +341,104 @@ function discoveryPass({
     inventoryFiles: readonly string[];
     inputs: HygieneInputs;
 }): { findings: TestHygieneFinding[]; unproven: string | null } {
-    const discovery =
-        suite.commands.length === 0 && dotnetCommand !== undefined
-            ? { findings: [], unproven: null }
-            : reviewDiscovery({
-                  trackedFiles: inventoryFiles,
-                  commands: suite.commands,
-                  scripts: inputs.scripts,
-                  fileContents: inputs.fileContents,
-              });
-    const dotnet =
-        dotnetCommand === undefined
-            ? undefined
-            : reviewDotnetDiscovery({
-                  trackedFiles: inventoryFiles,
-                  command: dotnetCommand,
-                  fileContents: inputs.dotnetFiles,
-              });
+    return suite.commands.length === 0 && dotnetCommand !== undefined
+        ? { findings: [], unproven: null }
+        : reviewDiscovery({
+              trackedFiles: inventoryFiles,
+              commands: suite.commands,
+              scripts: inputs.scripts,
+              fileContents: inputs.fileContents,
+          });
+}
+
+/** The .NET discovery result, or undefined when there is no declared command. */
+function dotnetDiscovery({
+    dotnetCommand,
+    dotnetTestProjects,
+    inventoryFiles,
+    inputs,
+}: {
+    dotnetCommand: string | undefined;
+    dotnetTestProjects: readonly string[] | undefined;
+    inventoryFiles: readonly string[];
+    inputs: HygieneInputs;
+}) {
+    if (dotnetCommand === undefined) {
+        return undefined;
+    }
+    return reviewDotnetDiscovery({
+        trackedFiles: inventoryFiles,
+        command: dotnetCommand,
+        fileContents: inputs.dotnetFiles,
+        ...(dotnetTestProjects === undefined
+            ? {}
+            : { testProjects: dotnetTestProjects }),
+    });
+}
+
+/** The suite and .NET discovery findings, plus any unproven reason. */
+function discoveryPass({
+    suite,
+    dotnetCommand,
+    dotnetTestProjects,
+    inventoryFiles,
+    inputs,
+}: {
+    suite: { commands: SuiteCommand[]; unproven: string | null };
+    dotnetCommand: string | undefined;
+    dotnetTestProjects: readonly string[] | undefined;
+    inventoryFiles: readonly string[];
+    inputs: HygieneInputs;
+}): {
+    findings: TestHygieneFinding[];
+    unproven: string | null;
+    notices: StepNotice[];
+} {
+    const discovery = suiteDiscovery({
+        suite,
+        dotnetCommand,
+        inventoryFiles,
+        inputs,
+    });
+    const dotnet = dotnetDiscovery({
+        dotnetCommand,
+        dotnetTestProjects,
+        inventoryFiles,
+        inputs,
+    });
     return {
         findings: [...discovery.findings, ...(dotnet?.findings ?? [])],
         unproven:
             suite.unproven ?? discovery.unproven ?? dotnet?.unproven ?? null,
+        notices: dotnetSelectionNotices(dotnet?.omitted),
     };
+}
+
+/** Pass or fail the step from the combined findings and notices. */
+function hygieneResult({
+    files,
+    findings,
+    unproven,
+    notices,
+}: {
+    files: readonly string[];
+    findings: readonly TestHygieneFinding[];
+    unproven: string | null;
+    notices: readonly StepNotice[];
+}): StepResult {
+    const noticeField = notices.length === 0 ? {} : { notices };
+    if (findings.length === 0) {
+        return passed({
+            notice: cleanNotice({ files, unproven }),
+            ...noticeField,
+        });
+    }
+    const errors = diagnostics(findings);
+    return failed({
+        notice: failureNotice({ count: errors.length, unproven }),
+        errors,
+        ...noticeField,
+    });
 }
 
 /** The skipped result when the repo declares nothing this step could read. */
@@ -403,6 +496,7 @@ export async function runTestHygieneStep({
         config ?? (await loadConfig({ repoRoot: ctx.repoRoot }));
     const suite = suiteCommands(loadedConfig);
     const dotnetCommand = loadedConfig.coverage?.dotnet?.command;
+    const dotnetTestProjects = loadedConfig.dotnet?.testProjects;
     const files = filterTestHygieneFiles({ files: trackedFiles });
     const empty = emptyPass({ files, suite, dotnetCommand });
     if (empty !== null) {
@@ -422,6 +516,7 @@ export async function runTestHygieneStep({
     const discovered = discoveryPass({
         suite,
         dotnetCommand,
+        dotnetTestProjects,
         inventoryFiles,
         inputs,
     });
@@ -429,13 +524,10 @@ export async function runTestHygieneStep({
         ...reviewTestSources(inputs.sources),
         ...discovered.findings,
     ].sort(compareFindings);
-    const unproven = discovered.unproven;
-    if (findings.length === 0) {
-        return passed({ notice: cleanNotice({ files, unproven }) });
-    }
-    const errors = diagnostics(findings);
-    return failed({
-        notice: failureNotice({ count: errors.length, unproven }),
-        errors,
+    return hygieneResult({
+        files,
+        findings,
+        unproven: discovered.unproven,
+        notices: discovered.notices,
     });
 }

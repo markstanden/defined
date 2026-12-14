@@ -197,11 +197,14 @@ const NODE_COVERAGE_KEYS = new Set([
     "adapterMinimums",
 ]);
 
+/** `reports` merges Cobertura files and has no node analogue. */
+const DOTNET_COVERAGE_KEYS = new Set([...COVERAGE_KEYS, "reports"]);
+
 function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
     const entry = expectObject(`coverage.${key}`, raw);
     rejectUnknownKeys(
         entry,
-        key === "node" ? NODE_COVERAGE_KEYS : COVERAGE_KEYS,
+        key === "node" ? NODE_COVERAGE_KEYS : DOTNET_COVERAGE_KEYS,
         `coverage.${key}`,
     );
     return {
@@ -246,6 +249,14 @@ function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
                       entry.root,
                   ),
               }),
+        ...(key === "dotnet" && entry.reports !== undefined
+            ? {
+                  reports: validateSelectorList(
+                      "coverage.dotnet.reports",
+                      entry.reports,
+                  ),
+              }
+            : {}),
     };
 }
 
@@ -632,30 +643,68 @@ function validateSeed(raw: unknown): SeedToken[] | undefined {
     );
 }
 
-const DOTNET_KEYS = new Set(["disable", "workspaces"]);
+const DOTNET_KEYS = new Set(["disable", "workspaces", "testProjects"]);
 
 const DOTNET_WORKSPACE_SUFFIXES = [".sln", ".slnx", ".csproj"] as const;
+const DOTNET_TEST_PROJECT_SUFFIXES = [".csproj"] as const;
 
 /** A repo-relative solution or project path: no glob, no escape, no absolute. */
-function validateDotnetWorkspace(where: string, raw: unknown): string {
+function validateDotnetPath({
+    where,
+    raw,
+    suffixes,
+    label,
+}: {
+    where: string;
+    raw: unknown;
+    suffixes: readonly string[];
+    label: string;
+}): string {
     const path = withoutDotSlash(expectNonEmptyString(where, raw));
     if (
         !isRepoRelativePath(path) ||
         path.includes("*") ||
         path.includes("?") ||
-        !DOTNET_WORKSPACE_SUFFIXES.some((suffix) => path.endsWith(suffix))
+        !suffixes.some((suffix) => path.endsWith(suffix))
     ) {
         throw new Error(
-            `.defined.json: "${where}" must be a repo-relative *.sln, *.slnx or *.csproj path`,
+            `.defined.json: "${where}" must be a repo-relative ${label} path`,
         );
     }
     return path;
+}
+
+function validateDotnetWorkspace(where: string, raw: unknown): string {
+    return validateDotnetPath({
+        where,
+        raw,
+        suffixes: DOTNET_WORKSPACE_SUFFIXES,
+        label: "*.sln, *.slnx or *.csproj",
+    });
 }
 
 function validateDotnetWorkspaces(raw: unknown): string[] {
     return dedupeBy(
         expectNonEmptyArray("dotnet.workspaces", raw).map((path, index) =>
             validateDotnetWorkspace(`dotnet.workspaces[${index}]`, path),
+        ),
+        (path) => path,
+    );
+}
+
+function validateDotnetTestProject(where: string, raw: unknown): string {
+    return validateDotnetPath({
+        where,
+        raw,
+        suffixes: DOTNET_TEST_PROJECT_SUFFIXES,
+        label: "*.csproj",
+    });
+}
+
+function validateDotnetTestProjects(raw: unknown): string[] {
+    return dedupeBy(
+        expectNonEmptyArray("dotnet.testProjects", raw).map((path, index) =>
+            validateDotnetTestProject(`dotnet.testProjects[${index}]`, path),
         ),
         (path) => path,
     );
@@ -683,6 +732,9 @@ function validateDotnet(raw: unknown): DotnetConfig | undefined {
         ...(entry.workspaces === undefined
             ? {}
             : { workspaces: validateDotnetWorkspaces(entry.workspaces) }),
+        ...(entry.testProjects === undefined
+            ? {}
+            : { testProjects: validateDotnetTestProjects(entry.testProjects) }),
     };
     if (Object.keys(result).length === 0) {
         // `dotnet` present but nothing declared: detection applies.
@@ -691,6 +743,11 @@ function validateDotnet(raw: unknown): DotnetConfig | undefined {
     if (result.disable === true && result.workspaces !== undefined) {
         throw new Error(
             `.defined.json: "dotnet.disable" cannot be combined with "dotnet.workspaces"`,
+        );
+    }
+    if (result.disable === true && result.testProjects !== undefined) {
+        throw new Error(
+            `.defined.json: "dotnet.disable" cannot be combined with "dotnet.testProjects"`,
         );
     }
     return result;

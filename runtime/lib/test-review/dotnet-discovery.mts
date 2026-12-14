@@ -65,6 +65,8 @@ export interface DotnetDiscoveryInput {
     readonly command: string;
     /** Project and solution contents, keyed by repo-relative path. */
     readonly fileContents: ReadonlyMap<string, string>;
+    /** Declared suite allowlist; omitted means every tracked test project. */
+    readonly testProjects?: readonly string[];
 }
 
 /** What discovery proved, and why it could not when it could not. */
@@ -73,6 +75,8 @@ export interface DotnetDiscoveryReport {
     readonly findings: DotnetDiscoveryFinding[];
     /** Null when the inventory was compared; otherwise the reason it was not. */
     readonly unproven: string | null;
+    /** Tracked test projects omitted by `dotnet.testProjects`, when any. */
+    readonly omitted?: string[];
 }
 
 /** True when `file` is a tracked .NET project file by name. */
@@ -402,27 +406,56 @@ function expandSolutions({
     return { reached, unproven: null, stale: null };
 }
 
+/** Every tracked .NET test project, in inventory order. */
+function trackedTestProjects({
+    trackedFiles,
+    fileContents,
+}: {
+    trackedFiles: readonly string[];
+    fileContents: ReadonlyMap<string, string>;
+}): string[] {
+    return trackedFiles
+        .filter(isProjectFile)
+        .filter((file) => isTestProject(fileContents.get(file)!));
+}
+
+/** Allowlist entries that name no tracked test project. */
+function allowlistFindings({
+    testProjects,
+    trackedTests,
+}: {
+    testProjects: readonly string[];
+    trackedTests: readonly string[];
+}): DotnetDiscoveryFinding[] {
+    const tracked = new Set(trackedTests);
+    return [...new Set(testProjects)]
+        .filter((file) => !tracked.has(file))
+        .map((file) => ({
+            rule: DOTNET_DISCOVERY_RULE,
+            file: ".defined.json",
+            line: 1,
+            message: `dotnet.testProjects entry "${file}" names no tracked test project`,
+        }));
+}
+
 /** Unreached test projects that carry no why-note. */
 function orphanFindings({
-    command,
-    trackedFiles,
+    projects,
     fileContents,
     reached,
 }: {
-    command: string;
-    trackedFiles: readonly string[];
+    projects: readonly string[];
     fileContents: ReadonlyMap<string, string>;
     reached: ReadonlySet<string>;
 }): DotnetDiscoveryFinding[] {
-    return trackedFiles
-        .filter((file) => isProjectFile(file) && !reached.has(file))
-        .filter((file) => isTestProject(fileContents.get(file)!))
+    return projects
+        .filter((file) => !reached.has(file))
         .filter((file) => projectNote(fileContents.get(file)!) === null)
         .map((file) => ({
             rule: DOTNET_DISCOVERY_RULE,
             file,
             line: 1,
-            message: `dotnet test project "${file}" is not reached by coverage.dotnet.command "${command}" — run it in the declared suite, or record "Why use dotnet-test-discovery-parity here:" in the project file`,
+            message: `dotnet test project "${file}" is not reached by coverage.dotnet.command — run it in the declared suite, or record "Why use dotnet-test-discovery-parity here:" in the project file`,
         }));
 }
 
@@ -462,13 +495,35 @@ export function reviewDotnetDiscovery(
             unproven: null,
         };
     }
+    const trackedTests = trackedTestProjects({
+        trackedFiles: input.trackedFiles,
+        fileContents: input.fileContents,
+    });
+    const allowlist = input.testProjects;
+    const allowed = allowlist === undefined ? undefined : new Set(allowlist);
+    const judged =
+        allowed === undefined
+            ? trackedTests
+            : trackedTests.filter((file) => allowed.has(file));
+    const omitted =
+        allowed === undefined
+            ? []
+            : trackedTests.filter((file) => !allowed.has(file));
     return {
-        findings: orphanFindings({
-            command: input.command,
-            trackedFiles: input.trackedFiles,
-            fileContents: input.fileContents,
-            reached: resolved.reached,
-        }),
+        findings: [
+            ...(allowlist === undefined
+                ? []
+                : allowlistFindings({
+                      testProjects: allowlist,
+                      trackedTests,
+                  })),
+            ...orphanFindings({
+                projects: judged,
+                fileContents: input.fileContents,
+                reached: resolved.reached,
+            }),
+        ],
         unproven: null,
+        ...(omitted.length === 0 ? {} : { omitted }),
     };
 }

@@ -13,6 +13,7 @@ import {
     checkMinimums,
     parseCobertura,
     parseCoberturaFiles,
+    parseCoberturaReports,
     parseRate,
     runDotNetCoverageStep,
     type CoberturaRate,
@@ -1665,4 +1666,378 @@ test("a summary-only report cannot prove a declared source population", async ()
         /cannot be proven from a summary-only report/u,
     );
     assert.equal(result.errors, undefined);
+});
+
+// --- coverage.dotnet.reports merging ---
+
+test("parseCoberturaReports merges files by filename and unions their lines", () => {
+    // Arrange — src/a is split across both reports; each report hits one line.
+    const first = classReport({
+        lineRate: "0.5",
+        classes: [
+            { file: "src/a.cs", hits: [1, 0] },
+            { file: "src/b.cs", hits: [1] },
+        ],
+    });
+    const second = classReport({
+        lineRate: "0.5",
+        classes: [
+            { file: "src/a.cs", hits: [0, 1] },
+            { file: "src/c.cs", hits: [0] },
+        ],
+    });
+
+    // Act
+    const merged = parseCoberturaReports({ contents: [first, second] });
+
+    // Assert — 3 hit lines out of 4 unique lines; a hit line is counted once.
+    assert.deepEqual(merged.files, [
+        {
+            path: "src/a.cs",
+            linesFound: 2,
+            linesHit: 2,
+            branchesFound: 0,
+            branchesHit: 0,
+        },
+        {
+            path: "src/b.cs",
+            linesFound: 1,
+            linesHit: 1,
+            branchesFound: 0,
+            branchesHit: 0,
+        },
+        {
+            path: "src/c.cs",
+            linesFound: 1,
+            linesHit: 0,
+            branchesFound: 0,
+            branchesHit: 0,
+        },
+    ]);
+    assert.deepEqual(merged.summary, {
+        lineRate: { value: 75n, scale: 2 },
+        branchRate: undefined,
+    });
+});
+
+test("parseCoberturaReports sums branch hits across the merged files", () => {
+    // Arrange — one file has 1/2 conditions, the other 2/2.
+    const first = `<?xml version="1.0"?><coverage line-rate="1" branch-rate="0.5"><packages><package name="P"><classes><class name="A" filename="src/a.cs"><lines><line number="1" hits="1" branch="True" condition-coverage="50% (1/2)"/></lines></class></classes></package></packages></coverage>`;
+    const second = `<?xml version="1.0"?><coverage line-rate="1" branch-rate="1"><packages><package name="P"><classes><class name="B" filename="src/b.cs"><lines><line number="1" hits="1" branch="True" condition-coverage="100% (2/2)"/></lines></class></classes></package></packages></coverage>`;
+
+    // Act
+    const merged = parseCoberturaReports({ contents: [first, second] });
+
+    // Assert
+    assert.deepEqual(merged.files, [
+        {
+            path: "src/a.cs",
+            linesFound: 1,
+            linesHit: 1,
+            branchesFound: 2,
+            branchesHit: 1,
+        },
+        {
+            path: "src/b.cs",
+            linesFound: 1,
+            linesHit: 1,
+            branchesFound: 2,
+            branchesHit: 2,
+        },
+    ]);
+    assert.deepEqual(merged.summary, {
+        lineRate: { value: 1n, scale: 0 },
+        branchRate: { value: 75n, scale: 2 },
+    });
+});
+
+test("parseCoberturaReports keeps one line's highest branch outcome across reports", () => {
+    // Arrange — the same line reports 1/2 and then 2/2 conditions.
+    const first = `<?xml version="1.0"?><coverage line-rate="1" branch-rate="0.5"><packages><package name="P"><classes><class name="A" filename="src/a.cs"><lines><line number="1" hits="1" branch="True" condition-coverage="50% (1/2)"/></lines></class></classes></package></packages></coverage>`;
+    const second = `<?xml version="1.0"?><coverage line-rate="1" branch-rate="1"><packages><package name="P"><classes><class name="A" filename="src/a.cs"><lines><line number="1" hits="1" branch="True" condition-coverage="100% (2/2)"/></lines></class></classes></package></packages></coverage>`;
+
+    // Act
+    const merged = parseCoberturaReports({ contents: [first, second] });
+
+    // Assert
+    assert.deepEqual(merged.files, [
+        {
+            path: "src/a.cs",
+            linesFound: 1,
+            linesHit: 1,
+            branchesFound: 2,
+            branchesHit: 2,
+        },
+    ]);
+});
+
+/**
+ * Write each given repo-relative report file into `dir` and return a runner
+ * that leaves the pre-created reports in place.
+ */
+async function reportsRepo({
+    minimums,
+    fileMinimums,
+    reports,
+    reportFiles,
+}: {
+    minimums?: Record<string, number>;
+    fileMinimums?: Record<string, number>;
+    reports: string[];
+    reportFiles: Record<string, string>;
+}): Promise<string> {
+    const dir = await makeTempDir("quality-dc-");
+    const dotnet: Record<string, unknown> = {
+        command: "dotnet test",
+        reports,
+        minimums: minimums ?? { line: 80 },
+    };
+    if (fileMinimums !== undefined) {
+        dotnet.fileMinimums = fileMinimums;
+    }
+    await setupCoverageRepo({
+        root: dir,
+        config: { version: TEST_SHA, coverage: { dotnet } },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    for (const [path, content] of Object.entries(reportFiles)) {
+        const full = join(dir, path);
+        mkdirSync(dirname(full), { recursive: true });
+        writeFileSync(full, content);
+    }
+    return dir;
+}
+
+test("coverage.dotnet.reports merges globbed reports before the aggregate and floor", async () => {
+    // Arrange — two nested reports; only their merged totals reach 15/16.
+    const first = classReport({
+        lineRate: "1",
+        classes: [
+            { file: "src/a.cs", hits: [1, 1, 1, 1] },
+            { file: "src/b.cs", hits: [1, 0] },
+        ],
+    });
+    const second = classReport({
+        lineRate: "1",
+        classes: [
+            { file: "src/b.cs", hits: [0, 1] },
+            {
+                file: "src/c.cs",
+                hits: [1, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+            },
+        ],
+    });
+    const dir = await reportsRepo({
+        reports: ["reports/**/*.cobertura.xml"],
+        reportFiles: {
+            "reports/unit/coverage.cobertura.xml": first,
+            "reports/api/coverage.cobertura.xml": second,
+        },
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj", "src/a.cs", "src/b.cs", "src/c.cs"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /93\.75% line/u);
+});
+
+test("coverage.dotnet.reports unions per-file coverage across reports for the floor", async () => {
+    // Arrange — each report hits one of src/b's two lines; the floor is 100%.
+    const sqliteFree = { file: "src/b.cs", hits: [1, 0] };
+    const dir = await reportsRepo({
+        minimums: { line: 80 },
+        fileMinimums: { line: 100 },
+        reports: ["reports/unit.xml", "reports/api.xml"],
+        reportFiles: {
+            "reports/unit.xml": classReport({
+                lineRate: "1",
+                classes: [sqliteFree],
+            }),
+            "reports/api.xml": classReport({
+                lineRate: "1",
+                classes: [{ file: "src/b.cs", hits: [0, 1] }],
+            }),
+        },
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj", "src/b.cs"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("coverage.dotnet.reports fails when no report matches the selectors", async () => {
+    // Arrange — the configured glob matches nothing in the working root.
+    const dir = await reportsRepo({
+        reports: ["reports/**/*.cobertura.xml"],
+        reportFiles: {},
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /matched no report files.*reports\/\*\*\/\*\.cobertura\.xml/u,
+    );
+});
+
+test("coverage.dotnet.reports fails when the matched reports have no per-file data", async () => {
+    // Arrange — summary-only Cobertura carries no filename to merge by.
+    const dir = await reportsRepo({
+        reports: ["reports/summary.xml"],
+        reportFiles: {
+            "reports/summary.xml":
+                '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
+        },
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /no per-file Cobertura records/u);
+});
+
+test("coverage.dotnet.reports globs skip .git and node_modules directories", async () => {
+    // Arrange — decoy reports outside the repo inventory would fail the floor.
+    const decoy = classReport({
+        lineRate: "0",
+        classes: [{ file: "src/decoy.cs", hits: [0] }],
+    });
+    const dir = await reportsRepo({
+        reports: ["**/*.cobertura.xml"],
+        reportFiles: {
+            "TestResults/coverage.cobertura.xml": classReport({
+                lineRate: "1",
+                classes: [{ file: "src/a.cs", hits: [1, 1] }],
+            }),
+            ".git/coverage.cobertura.xml": decoy,
+            "node_modules/pkg/coverage.cobertura.xml": decoy,
+        },
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /100\.0% line/u);
+});
+
+test("coverage.dotnet.reports fails when an exact selector matches no file", async () => {
+    // Arrange — the exact path does not exist in the working root.
+    const dir = await reportsRepo({
+        reports: ["reports/missing.cobertura.xml"],
+        reportFiles: {},
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /matched no report files.*reports\/missing\.cobertura\.xml/u,
+    );
+});
+
+test("coverage.dotnet.reports fails with a named notice when a glob base is not a directory", async () => {
+    // Arrange — `reports` is a file, so the selector matches nothing.
+    const dir = await reportsRepo({
+        reports: ["reports/*.cobertura.xml"],
+        reportFiles: { reports: "not a directory" },
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /matched no report files.*reports\/\*\.cobertura\.xml/u,
+    );
+});
+
+test("coverage.dotnet command failure names a missing .NET runtime", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: { dotnet: { command: "dotnet test" } },
+        },
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj"],
+        runnerOutcomes: {
+            sh: {
+                status: 1,
+                stderr: "Testhost process exited with error: You must install or update .NET to run this application.\nFramework: 'Microsoft.NETCore.App', version '8.0.0' (x64)\n.NET location: /usr/share/dotnet/\n",
+            },
+        },
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /coverage command failed: missing runtime Microsoft\.NETCore\.App 8\.0\.0/u,
+    );
 });

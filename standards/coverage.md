@@ -2,19 +2,21 @@
 
 The gate enforces coverage through two steps: `node-coverage` (lcov) and
 `dotnet-coverage` (Cobertura). Each runs the consumer's command, then parses
-the report at a **fixed path** and checks it against configured minimums.
+the report at its configured or default location and checks it against
+configured minimums.
 
-## Fixed report paths
+## Default report paths
 
-The gate reads only these locations, so the command must land its report there:
+Unless `.NET` declares `coverage.dotnet.reports`, the gate reads only these
+locations, so the command must land its report there:
 
 | Step              | Report                                                              |
 | ----------------- | ------------------------------------------------------------------- |
 | `node-coverage`   | `coverage/lcov.info`                                                |
 | `dotnet-coverage` | `coverage.cobertura.xml`, else `TestResults/coverage.cobertura.xml` |
 
-The paths travel with the image (`runtime/steps/`), so they are not
-configurable; a report written anywhere else is treated as missing.
+The default paths travel with the image (`runtime/steps/`); a report written
+anywhere else is treated as missing unless `coverage.dotnet.reports` names it.
 
 ## Configuration
 
@@ -57,6 +59,13 @@ Everything else is consumer-owned in `.defined.json` under
   the report's relative paths are repo-relative. The base's value governs while
   the base declares one, because a changed root could hide files. Both
   ecosystems honour it.
+- `reports` (.NET only) — repo-relative globs of Cobertura reports to merge by
+  filename before the aggregate and per-file floor checks. A line covered or a
+  branch outcome taken by any report counts once; the merged counters drive both
+  checks. A list that matches no report files, or reports with no per-file class
+  records, fails with a named notice. Omitted uses the default single-report
+  path. The ratchet unions the list with the base, so a branch may add a report
+  but cannot remove one.
 
 ## Source population
 

@@ -8,6 +8,13 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
 
 ## Facts
 
+- `dotnet.testProjects` (2026-12-14) is the discovery-parity allowlist of
+  repo-relative `*.csproj` paths, separate from `dotnet.workspaces` (the build
+  target) because a repo may build fewer or more workspaces than the declared
+  suite owns. Listed test projects are still judged against
+  `coverage.dotnet.command`; tracked test projects omitted from the list become
+  a selection notice, not findings. The ratchet unions the list with the base so
+  a branch can add a project but cannot remove a base entry.
 - The gate's scope is git's: `git ls-files -co --exclude-standard`
   (`lib/git.mts`). Tracked files cannot be ignored out of it, so a consumer repo
   with trees that will never be house-clean had no way to gate part of itself.

@@ -21,6 +21,7 @@
 //                               `source` unions, `exclude` keeps base entries
 //                               the branch also lists, a branch `root` is
 //                               ignored
+//   coverage reports           union; base reports kept, a branch may add
 //   coverage command            the working command governs once the base
 //                               declares `source`; otherwise the base command
 //                               governs while it exists
@@ -33,6 +34,8 @@
 //   tofu.dirs                   union; an absent side keeps auto-discovery
 //   node checks                 union by name; the base definition governs
 //   dotnet.workspaces           union; a present list adds to discovery
+//   dotnet.testProjects         union; base entries kept, a list adds to the
+//                               judged test projects
 //   purity.pureModules          union
 //   purity.effects.scope        union
 //   purity.boundaries           union, deduped
@@ -320,14 +323,15 @@ function normaliseCoverageEntry(
         ...(entry.source === undefined ? {} : { source: entry.source }),
         ...(entry.exclude === undefined ? {} : { exclude: entry.exclude }),
         ...(entry.root === undefined ? {} : { root: entry.root }),
+        ...(entry.reports === undefined ? {} : { reports: entry.reports }),
     };
 }
 
 /**
- * Source selectors merge upward: a branch may add a file to the population,
- * never remove one, so the denominator cannot be narrowed in the same PR.
+ * Selector lists merge upward: a branch may add an item, never remove a base
+ * one, so a population or report set cannot be narrowed in the same PR.
  */
-function mergeSource(
+function mergeSelectorUnion(
     base: string[] | undefined,
     working: string[] | undefined,
 ): string[] | undefined {
@@ -384,7 +388,7 @@ function mergePopulation({
     } else if (working.root !== undefined) {
         merged.root = working.root;
     }
-    const source = mergeSource(base.source, working.source);
+    const source = mergeSelectorUnion(base.source, working.source);
     if (source !== undefined) {
         merged.source = source;
     }
@@ -426,6 +430,7 @@ function mergeCoverageEntry(
     }
     const minimums = mergeMinimums({ base, working });
     const adapterMinimums = mergeAdapterMinimums({ base, working });
+    const reports = mergeSelectorUnion(base.reports, working.reports);
     const merged: CoverageConfig = {
         // A command cannot be ordered by strictness. Once the base pins the
         // population with `source`, a branch may widen what its command runs
@@ -440,6 +445,7 @@ function mergeCoverageEntry(
             defaultFloor: defaultFloorFor(minimums),
         }),
         ...(adapterMinimums === undefined ? {} : { adapterMinimums }),
+        ...(reports === undefined ? {} : { reports }),
         ...mergePopulation({ base, working }),
     };
     if (base.satisfies !== undefined) {
@@ -560,11 +566,13 @@ function mergeDotnet(
     const left = base ?? {};
     const right = working ?? {};
     const workspaces = unionLists(left.workspaces, right.workspaces);
+    const testProjects = unionLists(left.testProjects, right.testProjects);
     const merged: DotnetConfig = {
         ...(left.disable === true && right.disable === true
             ? { disable: true }
             : {}),
         ...(workspaces.length > 0 ? { workspaces } : {}),
+        ...(testProjects.length > 0 ? { testProjects } : {}),
     };
     return Object.keys(merged).length === 0 ? undefined : merged;
 }

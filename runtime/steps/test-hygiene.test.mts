@@ -458,6 +458,87 @@ test("reports a .NET test project the declared target does not reach", async () 
     );
 });
 
+test("passes .NET discovery with omitted projects disclosed as a selection notice", async () => {
+    // Arrange
+    const config = {
+        version: "",
+        dotnet: { testProjects: ["tests/Unit/Unit.csproj"] },
+        coverage: {
+            dotnet: { command: "dotnet test tests/Unit/Unit.csproj" },
+        },
+    } as DefinedConfig;
+    const sources = {
+        "tests/Unit/Unit.csproj": DOTNET_TEST_PROJECT,
+        "tests/Api/Api.csproj": DOTNET_TEST_PROJECT,
+    };
+
+    // Act
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: [],
+        inventoryFiles: ["tests/Unit/Unit.csproj", "tests/Api/Api.csproj"],
+        reader: readerFor(sources),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(result.notices, [
+        {
+            kind: "selection",
+            file: ".defined.json",
+            message:
+                "dotnet.testProjects: 1 tracked test project(s) omitted from discovery parity",
+        },
+    ]);
+});
+
+test("a failing .NET discovery still carries the selection notice", async () => {
+    // Arrange
+    const config = {
+        version: "",
+        dotnet: {
+            testProjects: ["tests/Unit/Unit.csproj", "tests/Api/Api.csproj"],
+        },
+        coverage: {
+            dotnet: { command: "dotnet test tests/Unit/Unit.csproj" },
+        },
+    } as DefinedConfig;
+    const sources = {
+        "tests/Unit/Unit.csproj": DOTNET_TEST_PROJECT,
+        "tests/Api/Api.csproj": DOTNET_TEST_PROJECT,
+        "tests/Extra/Extra.csproj": DOTNET_TEST_PROJECT,
+    };
+
+    // Act
+    const result = await runHygiene({
+        ctx: { mode: "no-fix", repoRoot: "/repo" },
+        trackedFiles: [],
+        inventoryFiles: [
+            "tests/Unit/Unit.csproj",
+            "tests/Api/Api.csproj",
+            "tests/Extra/Extra.csproj",
+        ],
+        reader: readerFor(sources),
+        config,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        result.errors?.map((error) => error.file),
+        ["tests/Api/Api.csproj"],
+    );
+    assert.deepEqual(result.notices, [
+        {
+            kind: "selection",
+            file: ".defined.json",
+            message:
+                "dotnet.testProjects: 1 tracked test project(s) omitted from discovery parity",
+        },
+    ]);
+});
+
 test("an opaque .NET command passes with an unproven notice", async () => {
     // Arrange
     const config = {
