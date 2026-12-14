@@ -266,7 +266,7 @@ function fanOutOf(values: readonly number[]): FanOut | null {
         count: sorted.length,
         median,
         p90: sorted[p90Index] ?? 0,
-        max: sorted[sorted.length - 1] ?? 0,
+        max: sorted.at(-1) ?? 0,
     };
 }
 
@@ -345,8 +345,11 @@ function summaryMarkdown(
         );
     }
     if (notCoveringTests.length > 0) {
+        const files = notCoveringTests
+            .map((file) => `\`${file}\``)
+            .join(", ");
         lines.push(
-            `Tests covering no mutants (NotCovering): **${notCoveringTests.length}** — ${notCoveringTests.map((file) => `\`${file}\``).join(", ")}.`,
+            `Tests covering no mutants (NotCovering): **${notCoveringTests.length}** — ${files}.`,
         );
     }
     return lines.join("\n") + "\n";
@@ -864,10 +867,10 @@ export function compareReport(
                 (left.added + left.removed + left.converted) ||
             codepointOrder(left.file, right.file),
     );
-    const conversionLines = conversions.map(
-        (entry) =>
-            `- \`${entry.file}:${entry.line}\` ${entry.from} → ${entry.to} \`${entry.mutator}\` → \`${entry.replacement.replaceAll("\n", String.raw`\n`)}\``,
-    );
+    const conversionLines = conversions.map((entry) => {
+        const replacement = entry.replacement.replaceAll("\n", "\\n");
+        return `- \`${entry.file}:${entry.line}\` ${entry.from} → ${entry.to} \`${entry.mutator}\` → \`${replacement}\``;
+    });
     const markdown =
         [
             "| Module | Added | Removed | Converted |",
