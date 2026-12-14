@@ -44,6 +44,7 @@ import {
 } from "../lib/coverage.mts";
 import { populationFailure } from "../lib/coverage-population.mts";
 import { globMatcher, isGlob } from "../lib/glob.mts";
+import { compareStrings } from "../lib/purity.mts";
 import { cappedLineFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
@@ -891,7 +892,7 @@ async function reportPaths({
             found.add(path);
         }
     }
-    return [...found].sort();
+    return [...found].sort(compareStrings);
 }
 
 /**
