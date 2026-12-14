@@ -10,9 +10,9 @@ The per-file floor now defaults to the house `100 / 100 / 100` for node
 coverage when a repo declares no `fileMinimums` (see
 [`../decisions/mutation-friendly-shapes.md`](../decisions/mutation-friendly-shapes.md)):
 every file the per-file check judges is fully covered unless a floor is
-declared. .NET
-coverage keeps the line-only low default `min(80, aggregate line)` because a
-Cobertura report has no per-file function metric. That stops a repo opting out
+declared. .NET coverage keeps the line-only low default
+`min(80, aggregate line)` because a Cobertura report has no per-file function
+metric. That stops a repo opting out
 of per-file coverage altogether, and a dated `legacyCodebase` migration stages
 the raise while the existing gap is worked off.
 

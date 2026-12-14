@@ -422,13 +422,12 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     Omitting `fileMinimums` does **not** disable the per-file check: node
     coverage defaults to `{ line: 100, branch: 100, function: 100 }`, so every
     file the per-file check judges must be fully covered unless a floor is
-    declared. A dated
-    `legacyCodebase` migration stages the raise for existing files; new files
-    meet the default immediately. .NET coverage, whose Cobertura report has no
-    per-file function metric, keeps the line-only low default
-    `{ line: min(80, aggregate line) }`. An adapter's uncovered branches are the
-    effect boundary a unit test cannot reach, and the aggregate
-    still counts the file, so the whole-report floor is the backstop. A file
+    declared. A dated `legacyCodebase` migration stages the raise for existing
+    files; new files meet the default immediately. .NET coverage, whose
+    Cobertura report has no per-file function metric, keeps the line-only low
+    default `{ line: min(80, aggregate line) }`. An adapter's uncovered branches
+    are the effect boundary a unit test cannot reach, and the aggregate still
+    counts the file, so the whole-report floor is the backstop. A file
     whose report carries no branches is not held to a branch floor. A path
     reported more than once — a test runner writes one `SF:` record per test
     process, so a module imported by several tests or by a spawned child lands
@@ -824,15 +823,15 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     }
     ```
 
-    Omitting `fileMinimums` sets the node per-file floor to `{ line: 100,
- branch: 100, function: 100 }` — the house standard, every file the per-file
-    check judges fully covered. A dated `legacyCodebase` migration stages the raise for
-    existing files while new files meet it immediately; a migration's `from` may
-    sit below the house default, so a grandfathered file keeps the lower floor
-    until the due date. .NET coverage keeps the line-only low default
+    Omitting `fileMinimums` sets the node per-file floor to the house standard
+    `{ line: 100, branch: 100, function: 100 }`, so every file the per-file check
+    judges is fully covered. A dated `legacyCodebase` migration stages the raise
+    for existing files while new files meet it immediately; a migration's `from`
+    may sit below the house default, so a grandfathered file keeps the lower
+    floor until the due date. .NET coverage keeps the line-only low default
     `min(80, aggregate line)` (80 for a 97% repo, 18 for an 18% repo, the house
-    80 when no aggregate is declared) because Cobertura has no per-file function
-    metric. The same entry stages a gated rule with `"from": "off"` and
+    80 when no aggregate is declared) because a Cobertura report has no per-file
+    function metric. The same entry stages a gated rule with `"from": "off"` and
     `"to": "on"` — a house ESLint rule, or a purity contract
     (`defined/effect-adapter`, `defined/adapter-surface`) — keyed per finding by
     `path:rule:<trimmed source line>`.

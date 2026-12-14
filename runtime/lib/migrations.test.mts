@@ -358,6 +358,20 @@ test("fileFloorsForFile keeps a declared floor above the migration's from", () =
     assert.deepEqual(floors, { line: 90 });
 });
 
+test("fileFloorsForFile keeps a new file on the house default above a lower target", () => {
+    // Act — a migration to 97 under the house 100 default.
+    const floors = fileFloorsForFile({
+        minimums: { line: 100 },
+        declared: undefined,
+        migrations: [migration()],
+        isLegacyFile: false,
+        today: "2026-12-10",
+    });
+
+    // Assert — the staged value never undercuts the floor.
+    assert.deepEqual(floors, { line: 100 });
+});
+
 test("coverageGap reports zero when the migration is stale", () => {
     // Arrange — every base file already meets the target.
     const rows = [{ file: "old.ts", hit: 99, found: 100, isLegacyFile: true }];

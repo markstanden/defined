@@ -27,13 +27,13 @@ Everything else is consumer-owned in `.defined.json` under
   is not checked. A fractional value is a config error: the comparison is
   exact integer arithmetic.
 - `fileMinimums` — the same shape per file. Omitting the key **no longer
-  disables the per-file check**: node coverage defaults to `{ line: 100,
-branch: 100, function: 100 }`, so every file the per-file check judges must be
-  fully covered unless a floor is declared. .NET coverage, whose Cobertura report has
-  no per-file function metric, keeps the line-only low default `{ line: min(80,
-aggregate line) }`. A metric with nothing to cover is skipped. In node, a file
-  declared an effect adapter in `purity.effects.allow` is exempt; a file matching
-  `exclude` is exempt in both ecosystems. The aggregate still counts an exempt
+  disables the per-file check**: node coverage defaults to the house
+  `{ line: 100, branch: 100, function: 100 }`, so every file the per-file check
+  judges must be fully covered unless a floor is declared. .NET coverage, whose
+  Cobertura report has no per-file function metric, keeps the line-only low
+  default `{ line: min(80, aggregate line) }`. A metric with nothing to cover is
+  skipped. In node, a file declared an effect adapter in `purity.effects.allow`
+  is exempt; a file matching `exclude` is exempt in both ecosystems. The aggregate still counts an exempt
   file. A `.NET` summary-only Cobertura report carries no per-file data and is
   judged on the aggregate alone; with `source` declared it cannot prove the
   population, so the step fails with a named notice rather than reporting every

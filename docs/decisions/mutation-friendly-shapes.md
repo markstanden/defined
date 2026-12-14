@@ -43,11 +43,10 @@ audit rather than a threshold.
 - **The per-file coverage floor is the house 100/100/100.** An absent
   `fileMinimums` is `{ line: 100, branch: 100, function: 100 }` for node
   coverage, so every file the per-file check judges is fully covered. .NET
-  keeps the
-  line-only low default `min(80, aggregate line)` because a Cobertura report
-  has no per-file function metric. Omitting the key no longer disables the
-  per-file check. A dated migration stages the raise: its `from` grandfathers a
-  file present at the base — even below the house default — and new files meet
+  keeps the line-only low default `min(80, aggregate line)` because a Cobertura
+  report has no per-file function metric. Omitting the key no longer disables
+  the per-file check. A dated migration stages the raise: its `from` grandfathers
+  a file present at the base — even below the house default — and new files meet
   the target from day one.
 - **The base ref is part of the contract.** CI passes the PR base SHA (or the
   previous main tip on a push) as `DEFINED_BASE_REF` and fetches it; local
