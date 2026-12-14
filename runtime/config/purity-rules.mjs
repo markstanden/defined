@@ -1495,27 +1495,27 @@ function calledLocals(fn, functions) {
 function parameterNames(fn) {
     const names = new Set();
     for (const parameter of fn.params ?? []) {
-        collectBindingNames(parameter, names);
+        recordBindingNames(parameter, names);
     }
     return names;
 }
 
 /** Every identifier a parameter binding names, including a default's left side. */
-function collectBindingNames(node, names) {
+function recordBindingNames(node, names) {
     if (node?.type === "Identifier") {
         names.add(node.name);
         return;
     }
     if (node?.type === "AssignmentPattern") {
-        collectBindingNames(node.left, names);
+        recordBindingNames(node.left, names);
         return;
     }
     if (node?.type === "RestElement") {
-        collectBindingNames(node.argument, names);
+        recordBindingNames(node.argument, names);
         return;
     }
     for (const child of patternChildren(node)) {
-        collectBindingNames(child, names);
+        recordBindingNames(child, names);
     }
 }
 
