@@ -53,7 +53,13 @@
     "purity": {
         "pureModules": ["runtime/lib/severities.mts"],
         "effects": {
-            "scope": ["lib/**", "runtime/lib/**"],
+            "scope": [
+                "lib/**",
+                "runtime/lib/**",
+                "runtime/steps/**",
+                "runtime/comply.mts",
+                "standards/*.mjs"
+            ],
             "allow": {
                 "lib/git.mts": ["fs"],
                 "lib/paths.mts": ["fs"],
@@ -80,6 +86,24 @@
             {
                 "from": ["runtime/steps/**", "runtime/lib/**"],
                 "deny": ["runtime/comply.mts"]
+            }
+        ],
+        "layers": [
+            { "rank": 0, "selectors": ["lib/**"] },
+            { "rank": 1, "selectors": ["runtime/lib/**"] },
+            { "rank": 2, "selectors": ["runtime/steps/**"] },
+            { "rank": 3, "selectors": ["runtime/comply.mts"] }
+        ]
+    },
+    "legacyCodebase": {
+        "migrations": [
+            {
+                "rule": "defined/effect-adapter",
+                "from": "off",
+                "to": "on",
+                "owner": "mark",
+                "ticket": "phase-4-frontier-rollout",
+                "due": "2027-02-01"
             }
         ]
     }

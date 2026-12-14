@@ -30,9 +30,9 @@ npm --prefix tools/mutation run mutation:dry    # prove the sandbox and test set
 npm --prefix tools/mutation run mutation 2>&1 | tee .mutation-testing/run.log
 npm --prefix tools/mutation run mutation:summary
 
-# After a later audit, diff the two survivor ledgers:
+# After a later audit, diff two reports (or two survivor ledgers):
 npm --prefix tools/mutation run mutation:compare -- \
-  .mutation-testing/previous/survivors.csv .mutation-testing/summary/survivors.csv
+  .mutation-testing/previous/report.json .mutation-testing/report.json
 ```
 
 The scripts use `cd ../..` because Stryker resolves relative globs from
@@ -98,11 +98,14 @@ A new test is in scope by default; add an exclusion only with a measured reason.
 - Report `killed` and `timeout` separately. Stryker counts timeouts as killed; a
   rising score can hide falling raw kills when loop mutants time out. The
   summary prints **strict kills** (`killed / total`, timeouts excluded) beside
-  the headline score, and records the dry-run **net time** when the run log is
-  passed. Compare strict kills and net time, not the two-decimal percentage.
+  the headline score, records the dry-run **net time** when the run log is
+  passed, prints timeout `coveredBy` median/p90 fan-out, and lists test files
+  Stryker marks `NotCovering` (tests that passed but cover no mutant) plainly.
+  Compare strict kills and net time, not the two-decimal percentage.
 - `timeoutMS` and `timeoutFactor` are pinned in `stryker.config.mts`: every
   mutant timeout is `timeoutFactor * netTime + timeoutMS + overhead`, so a
-  change to either makes two runs incomparable. Pin them per campaign.
+  change to either makes two runs incomparable. Pin them per campaign; the
+  estate default is `timeoutMS: 10000`.
 - The audit is read-only: mutants live in `.mutation-testing/sandbox/`, never in
   the checkout.
 
@@ -143,8 +146,11 @@ ledger. Do not exclude the module, and do not add a global threshold.
 `mutation-compare.mts` diffs two survivor ledgers by **file + mutator +
 replacement** — never by line, because a refactor that moves a surviving mutant
 has fixed nothing. A survivor that moved is unchanged; a changed replacement is
-one removal plus one addition. Compare runs only when the config pins, the test
-set and the coverage input are the same.
+one removal plus one addition. It accepts two survivor CSV ledgers or two
+Stryker `report.json` files; with reports, a status change between `Survived`
+and `Timeout` is reported as a conversion rather than a removal or addition.
+Compare runs only when the config pins, the test set and the coverage input are
+the same.
 
 Artefacts (all gitignored) under `.mutation-testing/`:
 
