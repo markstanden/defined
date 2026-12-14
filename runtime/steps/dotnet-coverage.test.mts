@@ -1961,6 +1961,30 @@ test("coverage.dotnet.reports globs skip .git and node_modules directories", asy
     assert.match(result.notice ?? "", /100\.0% line/u);
 });
 
+test("coverage.dotnet.reports fails when an exact selector matches no file", async () => {
+    // Arrange — the exact path does not exist in the working root.
+    const dir = await reportsRepo({
+        reports: ["reports/missing.cobertura.xml"],
+        reportFiles: {},
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /matched no report files.*reports\/missing\.cobertura\.xml/u,
+    );
+});
+
 test("coverage.dotnet.reports fails with a named notice when a glob base is not a directory", async () => {
     // Arrange — `reports` is a file, so the selector matches nothing.
     const dir = await reportsRepo({
