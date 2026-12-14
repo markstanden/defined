@@ -650,7 +650,7 @@ function determinismFindings({
                                       bodyLine: declaration.bodyLine,
                                       index,
                                   }),
-                                  message: `${rule.subject} in test "${declaration.name}": "${collapse(raw.slice(index, index + match[0].length))}" — ${rule.consequence}`,
+                                  message: `${rule.subject} in test "${declaration.name}": "${collapse(raw.slice(index, index + match[0].length))}" — ${rule.consequence} (or record "Why use ${rule.rule} here: <reason>" above the test)`,
                               };
                           }),
             );
@@ -3473,11 +3473,15 @@ function missingStructureFinding(
     const present = PHASE_LABELS.filter((label) => found.has(label));
     const evidence =
         present.length === 0 ? "found: none" : `found: ${present.join(", ")}`;
+    const assertOnly =
+        present.length === 1 && present[0] === "assert"
+            ? ` — an assert-only body may label it "// Act & Assert"`
+            : "";
     return {
         rule: "missing-structure",
         file: declaration.path,
         line: declaration.line,
-        message: `test "${declaration.name}" has incomplete phase structure (${evidence}): Act and Assert must be labelled, and Arrange only when statements precede the first label`,
+        message: `test "${declaration.name}" has incomplete phase structure (${evidence}): Act and Assert must be labelled, and Arrange only when statements precede the first label${assertOnly}`,
     };
 }
 

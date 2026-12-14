@@ -1698,6 +1698,27 @@ test("a line with no statement before the first label needs no Arrange", () => {
     );
 });
 
+test("an assert-only body is offered the combined Act & Assert label", () => {
+    // Arrange
+    const source = {
+        path: "a.test.ts",
+        content: declaredBody(
+            ["    // Assert", "    assert.equal(add(1, 2), 3);"].join("\n"),
+        ),
+    };
+
+    // Act
+    const [finding] = reviewAll([source]).filter(
+        (candidate) => candidate.rule === "missing-structure",
+    );
+
+    // Assert
+    assert.match(
+        finding?.message ?? "",
+        /an assert-only body may label it "\/\/ Act & Assert"/u,
+    );
+});
+
 test("does not accept Given / When / Then as a substitute", () => {
     // Arrange
     const source = {
@@ -7254,6 +7275,39 @@ test("each determinism family names its consequence", () => {
         found.map((findings, index) =>
             cases[index]![1].test(findings[0]?.message ?? ""),
         ),
+        cases.map(() => true),
+    );
+});
+
+test("each determinism finding names its rule's why-note", () => {
+    // Arrange
+    const cases: Array<[string, string]> = [
+        ["const a = Date.now();", "ambient-clock"],
+        ["await sleep(1);", "sleep"],
+        ["const a = Math.random();", "randomness"],
+        ["const a = process.env.SHELL;", "ambient-environment"],
+        ["const a = CultureInfo.CurrentCulture;", "ambient-locale"],
+        ["await fetch(u);", "real-network"],
+        ["const a = fs.readFileSync(p);", "real-filesystem"],
+        ["spawn(p);", "process-spawn"],
+        ["console.log(value);", "debug-output"],
+    ];
+
+    // Act
+    const messages = cases.map(([statement]) =>
+        reviewTestSources([
+            { path: "a.test.ts", content: nodeTestBody(statement) },
+        ])
+            .filter((finding) => DETERMINISM_IDS.has(finding.rule))
+            .map((finding) => finding.message),
+    );
+
+    // Assert
+    assert.deepEqual(
+        messages.map((found, index) => {
+            const hint = `(or record "Why use ${cases[index]![1]} here: <reason>" above the test)`;
+            return found.length === 1 && found[0]!.endsWith(hint);
+        }),
         cases.map(() => true),
     );
 });
