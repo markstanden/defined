@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+    compareMutationReports,
     compareReport,
     compareSurvivors,
     lineHitsFromLcov,
@@ -38,17 +39,20 @@ function mutant(
         mutatorName: string;
         replacement: string;
         column: number;
+        coveredBy: string[];
     }> = {},
 ): {
     mutatorName: string;
     replacement: string;
     status: string;
+    coveredBy: string[];
     location: { start: { line: number; column: number } };
 } {
     return {
         mutatorName: overrides.mutatorName ?? "ConditionalExpression",
         replacement: overrides.replacement ?? "false",
         status,
+        coveredBy: overrides.coveredBy ?? [],
         location: { start: { line, column: overrides.column ?? 1 } },
     };
 }
@@ -363,6 +367,7 @@ test("compareReport groups churn by module and keeps moved rows neutral", () => 
         added: 1,
         removed: 1,
         unchanged: 1,
+        converted: 0,
     });
     assert.deepEqual(
         report.rows.map((row) => row.file),
@@ -403,4 +408,178 @@ test("compareReport counts two added survivors in one module", () => {
     // Assert
     assert.equal(report.rows[0]?.added, 2);
     assert.equal(report.totals.added, 2);
+});
+
+test("summariseMutation reports timeout coveredBy median and p90 fan-out", () => {
+    // Arrange
+    const report: MutationReport = {
+        files: {
+            "lib/a.mts": {
+                mutants: [
+                    mutant("Timeout", 1, { coveredBy: ["1"] }),
+                    mutant("Timeout", 2, { coveredBy: ["1", "2"] }),
+                    mutant("Timeout", 3, { coveredBy: ["1", "2", "3"] }),
+                    mutant("Timeout", 4, {
+                        coveredBy: [
+                            "1",
+                            "2",
+                            "3",
+                            "4",
+                            "5",
+                            "6",
+                            "7",
+                            "8",
+                            "9",
+                            "10",
+                        ],
+                    }),
+                ],
+            },
+        },
+    };
+
+    // Act
+    const summary = summariseMutation({ report, lcov: "" });
+
+    // Assert
+    assert.deepEqual(summary.timeoutFanOut, {
+        count: 4,
+        median: 2.5,
+        p90: 10,
+        max: 10,
+    });
+    assert.match(
+        summary.markdown,
+        /Timeout coveredBy fan-out: median \*\*2\.5\*\*, p90 \*\*10\*\*, max 10 \(n=4\)/u,
+    );
+    assert.ok(
+        summary.console.some((line) =>
+            line.includes("timeoutFanOut=median=2.5 p90=10 max=10 n=4"),
+        ),
+    );
+});
+
+test("summariseMutation labels NotCovering test files plainly", () => {
+    // Arrange
+    const report: MutationReport = {
+        files: {
+            "lib/a.mts": {
+                mutants: [
+                    mutant("Killed", 1, { coveredBy: ["1"] }),
+                    mutant("Survived", 2, { coveredBy: ["2"] }),
+                ],
+            },
+        },
+        testFiles: {
+            "tests/a.test.mts": {
+                tests: [
+                    { id: "1", name: "a" },
+                    { id: "4", name: "a second test" },
+                ],
+            },
+            "tests/b.test.mts": { tests: [{ id: "2", name: "b" }] },
+            "tests/c.test.mts": { tests: [{ id: "3", name: "c" }] },
+        },
+    };
+
+    // Act
+    const summary = summariseMutation({ report, lcov: "" });
+
+    // Assert
+    assert.deepEqual(summary.notCoveringTests, ["tests/c.test.mts"]);
+    assert.match(
+        summary.markdown,
+        /Tests covering no mutants \(NotCovering\): \*\*1\*\* — `tests\/c\.test\.mts`\./u,
+    );
+    assert.ok(
+        summary.console.some(
+            (line) => line === "notCoveringTests=tests/c.test.mts",
+        ),
+    );
+});
+
+test("compareMutationReports renders Survived to Timeout as a conversion", () => {
+    // Arrange
+    const before: MutationReport = {
+        files: {
+            "lib/a.mts": { mutants: [mutant("Survived", 10)] },
+        },
+    };
+    const after: MutationReport = {
+        files: {
+            "lib/a.mts": { mutants: [mutant("Timeout", 10)] },
+        },
+    };
+
+    // Act
+    const diff = compareMutationReports(before, after);
+
+    // Assert
+    assert.deepEqual(diff.added, []);
+    assert.deepEqual(diff.removed, []);
+    assert.equal(diff.unchanged, 0);
+    assert.deepEqual(diff.conversions, [
+        {
+            file: "lib/a.mts",
+            line: 10,
+            column: 1,
+            mutator: "ConditionalExpression",
+            replacement: "false",
+            from: "Survived",
+            to: "Timeout",
+        },
+    ]);
+});
+
+test("compareReport renders a timeout conversion instead of a removal", () => {
+    // Arrange
+    const diff = {
+        added: [],
+        removed: [],
+        unchanged: 0,
+        conversions: [
+            {
+                file: "lib/a.mts",
+                line: 10,
+                column: 1,
+                mutator: "ConditionalExpression",
+                replacement: "false",
+                from: "Survived",
+                to: "Timeout",
+            },
+        ],
+    };
+
+    // Act
+    const report = compareReport(diff);
+
+    // Assert
+    assert.deepEqual(report.totals, {
+        added: 0,
+        removed: 0,
+        unchanged: 0,
+        converted: 1,
+    });
+    assert.match(report.markdown, /Survived → Timeout/u);
+});
+
+test("compareMutationReports keeps a genuine kill as a removal", () => {
+    // Arrange
+    const before: MutationReport = {
+        files: {
+            "lib/a.mts": { mutants: [mutant("Survived", 10)] },
+        },
+    };
+    const after: MutationReport = {
+        files: {
+            "lib/a.mts": { mutants: [mutant("Killed", 10)] },
+        },
+    };
+
+    // Act
+    const diff = compareMutationReports(before, after);
+
+    // Assert
+    assert.equal(diff.removed.length, 1);
+    assert.deepEqual(diff.conversions, []);
 });
