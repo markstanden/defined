@@ -3870,9 +3870,12 @@ function closeOf(text: string, open: number): number {
 const TOP_LEVEL_FUNCTION =
     /(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/uy;
 
-/** A top-level arrow-function declaration head. */
+/** A top-level arrow-function declaration head, through the `=`. */
 const TOP_LEVEL_ARROW =
-    /(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>\s*/uy;
+    /(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?/uy;
+
+/** An arrow parameter list, optional return type and `=>`. */
+const ARROW_TAIL = /(?:\([^)]*\)|[\w$]+)\s*(?::[^=]+)?=>\s*/uy;
 
 /** The end of an expression-bodied arrow declaration, at depth zero. */
 function expressionArrowEnd({
@@ -3925,7 +3928,12 @@ function declarationBodyAt({
     if (arrow === null) {
         return null;
     }
-    const bodyStart = index + arrow[0].length;
+    ARROW_TAIL.lastIndex = index + arrow[0].length;
+    const tail = ARROW_TAIL.exec(masked);
+    if (tail === null) {
+        return null;
+    }
+    const bodyStart = index + arrow[0].length + tail[0].length;
     if (masked[bodyStart] === "{") {
         return {
             name: arrow[1]!,
