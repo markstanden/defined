@@ -206,9 +206,56 @@ test("runCompare prints the usage when an argument is missing", () => {
     assert.match(logs.join("\n"), /^error usage: node mutation-compare\.mts/);
 });
 
+test("runCompare reads report JSON files and counts timeout conversions", () => {
+    // Arrange
+    const before = JSON.stringify({
+        files: {
+            "lib/a.mts": {
+                mutants: [
+                    {
+                        mutatorName: "ConditionalExpression",
+                        replacement: "false",
+                        status: "Survived",
+                        location: { start: { line: 10, column: 5 } },
+                    },
+                ],
+            },
+        },
+    });
+    const after = JSON.stringify({
+        files: {
+            "lib/a.mts": {
+                mutants: [
+                    {
+                        mutatorName: "ConditionalExpression",
+                        replacement: "false",
+                        status: "Timeout",
+                        location: { start: { line: 10, column: 5 } },
+                    },
+                ],
+            },
+        },
+    });
+    const { io, logs } = compareHarness({
+        argv: ["before.json", "after.json"],
+        files: { "before.json": before, "after.json": after },
+    });
+
+    // Act
+    const status = runCompare(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.match(logs.join("\n"), /converted=1/u);
+});
+
 /** Two ledgers whose survivor sets differ; an io that records writes. */
 function compareHarness({
     argv = ["before.csv", "after.csv"] as string[],
+    files,
+}: {
+    argv?: string[];
+    files?: Readonly<Record<string, string>>;
 } = {}): { io: ReportIo; writes: Map<string, string>; logs: string[] } {
     const writes = new Map<string, string>();
     const logs: string[] = [];
@@ -218,9 +265,10 @@ function compareHarness({
         io: {
             argv,
             readFile: (path) =>
-                path === "before.csv"
+                files?.[path] ??
+                (path === "before.csv"
                     ? `${HEADER}\nlib/a.mts,10,5,Survived,ConditionalExpression,"false"\n`
-                    : `${HEADER}\nlib/b.mts,20,1,Survived,BlockStatement,"{}"\n`,
+                    : `${HEADER}\nlib/b.mts,20,1,Survived,BlockStatement,"{}"\n`),
             exists: () => false,
             mkdir: () => undefined,
             writeFile: (path, content) => writes.set(path, content),
@@ -499,7 +547,7 @@ test("auditConfig carries the audit's comparability pins", () => {
     assert.deepEqual(options["tap"], { testFiles: ["a.test.mts"] });
     assert.deepEqual(options["mutate"], ["lib/**/*.mts"]);
     assert.equal(options["concurrency"], 3);
-    assert.equal(options["timeoutMS"], 5000);
+    assert.equal(options["timeoutMS"], 10000);
     assert.equal(options["timeoutFactor"], 0.1);
     assert.deepEqual(options["thresholds"], {
         high: 100,
@@ -520,7 +568,7 @@ test("changedRunConfig differs only in the run-specific artefacts", () => {
     // Assert — the comparability pins match the whole-repo audit.
     assert.deepEqual(options["mutate"], ["lib/a.mts"]);
     assert.deepEqual(options["reporters"], ["json"]);
-    assert.equal(options["timeoutMS"], 5000);
+    assert.equal(options["timeoutMS"], 10000);
     assert.equal(options["timeoutFactor"], 0.1);
     assert.equal(options["tempDirName"], ".mutation-testing/changed-sandbox");
 });

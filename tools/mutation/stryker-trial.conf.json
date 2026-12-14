@@ -8,7 +8,7 @@
     "reporters": ["clear-text", "json"],
     "jsonReporter": { "fileName": ".mutation-testing/trial.json" },
     "concurrency": 12,
-    "timeoutMS": 5000,
+    "timeoutMS": 10000,
     "timeoutFactor": 0.1,
     "dryRunTimeoutMinutes": 10,
     "thresholds": { "high": 100, "low": 0, "break": null },
