@@ -76,12 +76,11 @@ re-deriving, and the traps hit along the way. Claim sections follow
 ### Facts
 
 - Per-stream cap defaults to `DEFAULT_MAX_OUTPUT_BYTES = 1_048_576`
-  (1 MiB, `lib/proc.mts:22`), overridable per run via `maxOutputBytes`
-  (`lib/proc.mts:64`).
+  (1 MiB, `lib/proc.mts`), overridable per run via `maxOutputBytes`.
 - Past the cap the capture keeps the head (60%) and the most recent tail,
-  joined by an explicit `TRUNCATION_MARKER` (`\n…[output truncated]…\n`,
-  `lib/proc.mts:25`), and sets `truncated: true` (`createCapture`,
-  `lib/proc.mts:82`; `HEAD_FRACTION = 0.6`, `:28`).
+  joined by an explicit `TRUNCATION_MARKER` (`\n…[output truncated]…\n`), and
+  sets `truncated: true` (`lib/capture.mts`: `createCapture` and
+  `HEAD_FRACTION = 0.6`).
 
 ### Inferred
 
@@ -112,7 +111,7 @@ re-deriving, and the traps hit along the way. Claim sections follow
     | truncated               | any of the above + ` (output truncated)` |
 
 - Missing binaries still **throw** (reject), naming the binary and the
-  Containerfile remedy (`startError`, `lib/proc.mts:137`; asserted
+  Containerfile remedy (`startError`, `lib/proc-errors.mts`; asserted
   `lib/proc.test.mts:80`). This preserves the no-optional-tier policy: a tool the
   image should contain must exist, and its absence is a Containerfile problem, not
   a soft failure.
