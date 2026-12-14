@@ -93,7 +93,7 @@ function coverageFailure({
     const detail = failureDetail({ result });
     const where = `working root ${workingRoot}`;
     return empty
-        ? `${detail} (${where}) — no diagnostics captured; a coverage reporter may have consumed them — re-run with a visible test reporter (e.g. --test-reporter=spec)`
+        ? `${detail} (${where}) — no diagnostics captured; a coverage reporter may have consumed them — re-run with a visible reporter (Node: add --test-reporter=spec)`
         : `${detail} (${where})`;
 }
 

@@ -130,7 +130,62 @@ test("runScopedCommand points an empty failure at a visible reporter", async () 
     });
 
     // Assert
-    assert.match(outcome.failure ?? "", /--test-reporter=spec/u);
+    assert.match(outcome.failure ?? "", /Node: add --test-reporter=spec/u);
+});
+
+test("runScopedCommand leaves a failure with output unblamed", async () => {
+    // Arrange — real diagnostics, not a swallowed stream.
+    const root = await makeTempDir("coverage-output-");
+    const runner = (async () => ({
+        status: 1,
+        stdout: "boom",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "coverage",
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.match(outcome.failure ?? "", /boom/u);
+    assert.doesNotMatch(outcome.failure ?? "", /may have consumed them/u);
+});
+
+test("runScopedCommand treats whitespace-only output as empty", async () => {
+    // Arrange — a reporter that emitted only spacing.
+    const root = await makeTempDir("coverage-space-");
+    const runner = (async () => ({
+        status: 1,
+        stdout: "\n",
+        stderr: " \t",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "coverage",
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.match(outcome.failure ?? "", /Node: add --test-reporter=spec/u);
 });
 
 // Why use assertion-in-loop here: the rows are one behaviour — normalising a

@@ -791,36 +791,6 @@ function exemptFiles({
     ]);
 }
 
-/**
- * Declared adapters the per-file floor exempts that still sit below it. The
- * exemption is honest only while its wiring stays testable, so the pass notice
- * counts the adapters it hides rather than leaving them invisible.
- */
-function exemptAdaptersBelowFloor({
-    files,
-    coverage,
-    purity,
-}: {
-    files: readonly LcovFileSummary[];
-    coverage: CoverageConfig;
-    purity: DefinedConfig["purity"];
-}): number {
-    const adapters = new Set(Object.keys(purity?.effects?.allow ?? {}));
-    if (adapters.size === 0) {
-        return 0;
-    }
-    const excluded = (coverage.exclude ?? []).map(globMatcher);
-    const minimums: CoverageMinimums =
-        coverage.fileMinimums ??
-        defaultFileMinimums({ minimums: coverage.minimums });
-    return files.filter(
-        (file) =>
-            adapters.has(file.path) &&
-            !excluded.some((matches) => matches(file.path)) &&
-            fileFailures({ file, minimums }).length > 0,
-    ).length;
-}
-
 /** The per-file floor's failure result, or null when every checked file passes. */
 function fileMinimumsFailure({
     files,
@@ -886,6 +856,12 @@ interface FileFloorOutcome {
     failure: StepResult | null;
     /** The migration notices, appended to a pass. */
     suffix: string;
+    /**
+     * Declared adapters the floor exempts that still sit below it, counted
+     * against the declared minimums rather than a migration target. The
+     * notice names `fileMinimums`, so the count follows the same floor.
+     */
+    hiddenAdapters: number;
 }
 
 /** Check the per-file floors, including every staged migration. */
@@ -922,6 +898,14 @@ function evaluateFileFloors({
         coverage.fileMinimums ??
         defaultFileMinimums({ minimums: coverage.minimums });
     const exempt = exemptFiles({ files, coverage, purity });
+    const adapters = new Set(Object.keys(purity?.effects?.allow ?? {}));
+    const excluded = (coverage.exclude ?? []).map(globMatcher);
+    const hiddenAdapters = files.filter(
+        (file) =>
+            adapters.has(file.path) &&
+            !excluded.some((matches) => matches(file.path)) &&
+            fileFailures({ file, minimums }).length > 0,
+    ).length;
     const rows = files
         .filter((file) => !exempt.has(file.path))
         .map((file) => ({
@@ -949,6 +933,7 @@ function evaluateFileFloors({
                 notices,
             },
             suffix,
+            hiddenAdapters,
         };
     }
     const stale = staleMigrationFailure({ prefix: "node-coverage", gaps });
@@ -962,6 +947,7 @@ function evaluateFileFloors({
                       notices,
                   },
         suffix,
+        hiddenAdapters,
     };
 }
 
@@ -1120,18 +1106,7 @@ async function verifyCoverageReport({
             `${formatPercent({ numerator: totals.functionsHit, denominator: totals.functionsFound })}% function (${totals.functionsHit}/${totals.functionsFound})`,
         );
     }
-    const hiddenAdapters = exemptAdaptersBelowFloor({
-        files: report.files.map((file) => ({
-            ...file,
-            path: normaliseCoveragePath({
-                path: file.path,
-                root: workingRoot,
-                coverageRoot: coverage.root,
-            }),
-        })),
-        coverage,
-        purity: config.purity,
-    });
+    const hiddenAdapters = floors.hiddenAdapters;
     const adapterNote =
         hiddenAdapters > 0
             ? `; ${hiddenAdapters} adapter-exempt file(s) below fileMinimums`

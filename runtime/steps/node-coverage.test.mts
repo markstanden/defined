@@ -1095,10 +1095,7 @@ test("the pass notice shows the exact line percentage, floored", async () => {
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.match(
-        result.notice ?? "",
-        /^node-coverage: 28\.96% line \(724\/2500\)$/u,
-    );
+    assert.equal(result.notice, "node-coverage: 28.96% line (724/2500)");
 });
 
 test("the pass notice names branch, function and below-floor adapters", async () => {
@@ -1156,6 +1153,109 @@ test("the pass notice names branch, function and below-floor adapters", async ()
     assert.equal(
         result.notice,
         "node-coverage: 80.0% line (16/20), 75.0% branch (3/4), 50.0% function (2/4); 1 adapter-exempt file(s) below fileMinimums",
+    );
+});
+
+/** One adapter-count row's step result, shaped for the table assertion. */
+async function coverageNoticeRow(
+    row: { readonly label: string },
+    dir: string,
+): Promise<{ label: string; status: string; notice: string | undefined }> {
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+    return { label: row.label, status: result.status, notice: result.notice };
+}
+
+test("the adapter count skips an adapter at the floor and an excluded one", async () => {
+    // Arrange — only an adapter below its declared floor and not excluded counts.
+    const CASES = [
+        {
+            label: "below the floor",
+            adapterHit: 0,
+            exclude: false,
+            counted: true,
+        },
+        {
+            label: "at the floor",
+            adapterHit: 9,
+            exclude: false,
+            counted: false,
+        },
+        {
+            label: "excluded from coverage",
+            adapterHit: 0,
+            exclude: true,
+            counted: false,
+        },
+    ];
+    const runs: Array<{
+        label: string;
+        status: string;
+        notice: string | undefined;
+    }> = [];
+    for (const row of CASES) {
+        const dir = await makeTempDir("quality-nc-");
+        await setupCoverageRepo({
+            root: dir,
+            config: {
+                version: TEST_SHA,
+                coverage: {
+                    node: {
+                        command: "npm t",
+                        minimums: { line: 10 },
+                        fileMinimums: { line: 90 },
+                        ...(row.exclude ? { exclude: ["src/io.mts"] } : {}),
+                    },
+                },
+                purity: {
+                    effects: {
+                        scope: ["src/**"],
+                        allow: { "src/io.mts": ["fs"] },
+                    },
+                },
+            },
+            reportPath: "coverage/lcov.info",
+            reportContent: [
+                "SF:src/pure.mts",
+                "LF:10",
+                "LH:10",
+                "end_of_record",
+                "SF:src/io.mts",
+                "LF:10",
+                `LH:${row.adapterHit}`,
+                "end_of_record",
+            ].join("\n"),
+        });
+
+        // Act
+        runs.push(await coverageNoticeRow(row, dir));
+    }
+
+    // Assert — the clause appears only for the below-floor adapter, and only
+    // ever with the single-file count.
+    assert.deepEqual(
+        runs.map((run) => ({
+            label: run.label,
+            status: run.status,
+            hasClause:
+                run.notice?.includes(
+                    "adapter-exempt file(s) below fileMinimums",
+                ) ?? false,
+            exactOne:
+                run.notice?.includes(
+                    "; 1 adapter-exempt file(s) below fileMinimums",
+                ) ?? false,
+        })),
+        CASES.map((row) => ({
+            label: row.label,
+            status: "pass",
+            hasClause: row.counted,
+            exactOne: row.counted,
+        })),
     );
 });
 
