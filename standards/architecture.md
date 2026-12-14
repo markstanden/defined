@@ -97,6 +97,32 @@ do: `scope.include` and `scan --files` narrow what is judged, not what a rank
 may name, so a rank file outside the selection is simply not judged on that
 run.
 
+## Transitive purity for pure modules
+
+A file declared in `purity.pureModules` promises dependency purity, and a
+relative helper one import deeper is the same dependency. The step follows
+runtime relative imports from each selected pure module and reports a chain
+that reaches a file declared in `purity.effects.allow`:
+
+```text
+lib/pure.mts:1 pure module: "lib/pure.mts" reaches the effect adapter
+"lib/adapter.mts": lib/pure.mts → lib/mid.mts → lib/adapter.mts — pass the
+effect in, or move the calculation out of purity.pureModules
+```
+
+- One finding per pure module and reachable adapter, at the pure module's first
+  import, naming a shortest chain. The rule id is `defined/pure-module`; remedy
+  and worked example: [`docs/defined/pure-module.md`](../docs/defined/pure-module.md).
+- Type-only imports are erased, so they never extend a chain — an erased type
+  from a helper does not make the helper a dependency.
+- Only pure modules are heads. A file in `purity.effects.scope` but not in
+  `pureModules` is an orchestrator: it may call an adapter, so the search never
+  starts there.
+- **Both selector lists resolve over the whole tracked inventory**, like ranks
+  above: `scope.include` or `scan --files` narrows what is judged, never what a
+  selector may name. The search is over judged modules, as the cycle graph is,
+  so a narrowed run only reports chains whose helpers it judged.
+
 ## Limits
 
 - One finding per component, not per cycle: a component holds every cycle

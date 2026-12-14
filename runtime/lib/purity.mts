@@ -118,7 +118,7 @@ export function selectPurityPolicy({
 }): PurityPolicy {
     const supported = files.filter((file) => hasJsTsExtension({ file }));
     const supportedAll = allFiles.filter((file) => hasJsTsExtension({ file }));
-    const pure = selectPureModules({ config, supported, supportedAll });
+    const pure = resolvePureModules({ config, supported, supportedAll });
     requireTargetsInScope({ config, files, allFiles });
     const cqs = collectCqs(config);
     const effects = selectEffects({
@@ -131,8 +131,40 @@ export function selectPurityPolicy({
     return { pure, cqs, effects, boundaries };
 }
 
+/**
+ * Resolve `pureModules` to its exact files, in git order.
+ *
+ * The architecture step consumes this as well as the purity step: a declared
+ * pure module's dependency purity is an import-graph property, so both steps
+ * must agree on which files it names. Selectors are positive, must match a
+ * supported file, and resolve over `files` — the gate's content scope, or the
+ * whole inventory on a scan — never over the consumer's own selection.
+ *
+ * @param input The policy, the judged files and the whole inventory.
+ * @param input.config The consumer's purity policy.
+ * @param input.files The gated content scope, or the whole inventory on a scan.
+ * @param input.allFiles The whole inventory, for the stale-vs-out-of-scope
+ *   diagnostic. Defaults to `files`.
+ * @returns The selected files, in inventory order.
+ */
+export function selectPureModules({
+    config,
+    files,
+    allFiles = files,
+}: {
+    config: PurityConfig;
+    files: string[];
+    allFiles?: string[];
+}): string[] {
+    return resolvePureModules({
+        config,
+        supported: files.filter((file) => hasJsTsExtension({ file })),
+        supportedAll: allFiles.filter((file) => hasJsTsExtension({ file })),
+    });
+}
+
 /** Resolve `pureModules` against the gated files, throwing on a stale selector. */
-function selectPureModules({
+function resolvePureModules({
     config,
     supported,
     supportedAll,

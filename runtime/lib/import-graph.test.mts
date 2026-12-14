@@ -4,7 +4,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { findImportCycles, findLayerViolations } from "./import-graph.mts";
+import {
+    findImportCycles,
+    findLayerViolations,
+    findPureModuleViolations,
+} from "./import-graph.mts";
 
 /** Build the module list from path → source. */
 function modules(
@@ -563,5 +567,165 @@ test("reports every inversion in source order", () => {
     assert.deepEqual(
         violations.map((violation) => violation.line),
         [1, 2],
+    );
+});
+
+test("reports a pure module that reaches an adapter through a pure helper", () => {
+    // Arrange
+    const files = modules({
+        "lib/pure.mts":
+            'import { mid } from "./mid.mts";\nexport const pure = mid;\n',
+        "lib/mid.mts":
+            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/adapter.mts": "export const read = 1;\n",
+    });
+
+    // Act
+    const violations = findPureModuleViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        pureModules: ["lib/pure.mts"],
+        adapters: ["lib/adapter.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(violations, [
+        {
+            file: "lib/pure.mts",
+            line: 1,
+            adapter: "lib/adapter.mts",
+            path: ["lib/pure.mts", "lib/mid.mts", "lib/adapter.mts"],
+        },
+    ]);
+});
+
+test("reports a direct pure module to adapter import", () => {
+    // Arrange
+    const files = modules({
+        "lib/pure.mts":
+            'import { read } from "./adapter.mts";\nexport const pure = read;\n',
+        "lib/adapter.mts": "export const read = 1;\n",
+    });
+
+    // Act
+    const violations = findPureModuleViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        pureModules: ["lib/pure.mts"],
+        adapters: ["lib/adapter.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(violations, [
+        {
+            file: "lib/pure.mts",
+            line: 1,
+            adapter: "lib/adapter.mts",
+            path: ["lib/pure.mts", "lib/adapter.mts"],
+        },
+    ]);
+});
+
+test("keeps a type-only import out of the chain", () => {
+    // Arrange
+    const files = modules({
+        "lib/pure.mts":
+            'import type { Mid } from "./mid.mts";\nexport type Pure = Mid;\n',
+        "lib/mid.mts":
+            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/adapter.mts": "export const read = 1;\n",
+    });
+
+    // Act
+    const violations = findPureModuleViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        pureModules: ["lib/pure.mts"],
+        adapters: ["lib/adapter.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(violations, []);
+});
+
+test("ignores an adapter reached only by a file outside pureModules", () => {
+    // Arrange — the orchestrator imports the adapter; the pure module is clean.
+    const files = modules({
+        "lib/pure.mts": "export const pure = 1;\n",
+        "lib/orchestrator.mts":
+            'import { read } from "./adapter.mts";\nexport const run = read;\n',
+        "lib/adapter.mts": "export const read = 1;\n",
+    });
+
+    // Act
+    const violations = findPureModuleViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        pureModules: ["lib/pure.mts"],
+        adapters: ["lib/adapter.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(violations, []);
+});
+
+test("reports the shortest chain and its import line", () => {
+    // Arrange — the direct import is the second statement.
+    const files = modules({
+        "lib/pure.mts": [
+            'import { mid } from "./mid.mts";',
+            'import { read } from "./adapter.mts";',
+            "export const pure = mid + read;",
+            "",
+        ].join("\n"),
+        "lib/mid.mts":
+            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/adapter.mts": "export const read = 1;\n",
+    });
+
+    // Act
+    const violations = findPureModuleViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        pureModules: ["lib/pure.mts"],
+        adapters: ["lib/adapter.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(violations, [
+        {
+            file: "lib/pure.mts",
+            line: 2,
+            adapter: "lib/adapter.mts",
+            path: ["lib/pure.mts", "lib/adapter.mts"],
+        },
+    ]);
+});
+
+test("reports every reachable adapter in import order", () => {
+    // Arrange
+    const files = modules({
+        "lib/pure.mts": [
+            'import { clock } from "./clock.mts";',
+            'import { disk } from "./disk.mts";',
+            "export const pure = clock + disk;",
+            "",
+        ].join("\n"),
+        "lib/clock.mts": "export const clock = 1;\n",
+        "lib/disk.mts": "export const disk = 2;\n",
+    });
+
+    // Act
+    const violations = findPureModuleViolations({
+        files,
+        inventory: files.map((file) => file.file),
+        pureModules: ["lib/pure.mts"],
+        adapters: ["lib/disk.mts", "lib/clock.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(
+        violations.map((violation) => violation.adapter),
+        ["lib/clock.mts", "lib/disk.mts"],
     );
 });

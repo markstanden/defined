@@ -669,6 +669,15 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     [`standards/node-purity.md`](standards/node-purity.md). `purity` is uncached
     in v1, so a policy or source change cannot replay a stale green.
 
+    A pure module is also judged through its helpers: the architecture step
+    follows runtime relative imports from every `pureModules` file and reports
+    a chain that reaches a `purity.effects.allow` adapter, naming the whole path
+    (`lib/pure.mts → lib/mid.mts → lib/adapter.mts`). Type-only imports are
+    erased and never extend a chain, and a file inside `effects.scope` but not
+    `pureModules` is an orchestrator that may call an adapter. Both lists
+    resolve over the git inventory, so a narrowed selection judges only the
+    chains it can see.
+
     Declarations that would silently judge nothing are policy errors rather
     than findings, because a check that passes by selecting no file reads
     green: a `pureModules` selector matching no supported file, an

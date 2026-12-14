@@ -349,3 +349,124 @@ test("architecture counts a noted layer violation beside a reported one", async 
         /1 layer violation\(s\), 1 noted layer violation/u,
     );
 });
+
+test("architecture fails a pure module that reaches a declared adapter", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: {
+                pureModules: ["lib/pure.mts"],
+                effects: {
+                    scope: ["lib/**"],
+                    allow: { "lib/adapter.mts": ["fs"] },
+                },
+            },
+        }),
+        "lib/pure.mts":
+            'import { mid } from "./mid.mts";\nexport const pure = mid;\n',
+        "lib/mid.mts":
+            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/adapter.mts": "export const read = 1;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/pure.mts", "lib/mid.mts", "lib/adapter.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "defined/pure-module");
+    assert.equal(result.errors?.[0]?.file, "lib/pure.mts");
+    assert.equal(result.errors?.[0]?.line, 1);
+    assert.match(
+        result.errors?.[0]?.message ?? "",
+        /lib\/pure\.mts → lib\/mid\.mts → lib\/adapter\.mts/u,
+    );
+    assert.match(result.notice ?? "", /1 pure-module chain\(s\)/u);
+});
+
+test("architecture passes a chain reached only through a type-only import", async () => {
+    // Arrange
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: {
+                pureModules: ["lib/pure.mts"],
+                effects: {
+                    scope: ["lib/**"],
+                    allow: { "lib/adapter.mts": ["fs"] },
+                },
+            },
+        }),
+        "lib/pure.mts":
+            'import type { Mid } from "./mid.mts";\nexport type Pure = Mid;\n',
+        "lib/mid.mts":
+            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/adapter.mts": "export const read = 1;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/pure.mts", "lib/mid.mts", "lib/adapter.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 pure module\(s\) clean/u);
+});
+
+test("architecture ignores an adapter only a scope orchestrator reaches", async () => {
+    // Arrange — the orchestrator is in the frontier but not declared pure.
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: {
+                pureModules: ["lib/pure.mts"],
+                effects: {
+                    scope: ["lib/**"],
+                    allow: { "lib/adapter.mts": ["fs"] },
+                },
+            },
+        }),
+        "lib/pure.mts": "export const pure = 1;\n",
+        "lib/orchestrator.mts":
+            'import { read } from "./adapter.mts";\nexport const run = read;\n',
+        "lib/adapter.mts": "export const read = 1;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: [
+            "lib/pure.mts",
+            "lib/orchestrator.mts",
+            "lib/adapter.mts",
+        ],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("architecture resolves pureModules over the whole inventory", async () => {
+    // Arrange — the declared pure module is outside this narrowed selection.
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: { pureModules: ["lib/pure.mts"] },
+        }),
+        "lib/pure.mts": "export const pure = 1;\n",
+        "lib/other.mts": "export const other = 2;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/other.mts"],
+        inventoryFiles: ["lib/other.mts", "lib/pure.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 file\(s\) clean/u);
+});

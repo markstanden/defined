@@ -58,6 +58,18 @@ export interface LayerRanking {
     files: string[];
 }
 
+/** One import chain from a declared pure module to a declared effect adapter. */
+export interface PureModuleViolation {
+    /** The declared pure module at the head of the chain. */
+    file: string;
+    /** 1-based line of the chain's first import. */
+    line: number;
+    /** The declared effect adapter the chain reaches. */
+    adapter: string;
+    /** The chain, head first and adapter last. */
+    path: string[];
+}
+
 /** One import that points from a lower rank into a higher rank. */
 export interface LayerViolation {
     /** The importing file. */
@@ -443,6 +455,104 @@ function components({
     return state.found;
 }
 
+/** One adapter a search from a pure module reaches, with the path taken. */
+interface AdapterChain {
+    adapter: string;
+    line: number;
+    path: string[];
+}
+
+/** A node awaiting its edges, with the line of the chain's first import. */
+interface SearchNode {
+    file: string;
+    line: number;
+}
+
+/** The mutable breadth-first search from one pure module. */
+interface ChainSearch {
+    /** The head of every chain. */
+    readonly start: string;
+    /** File → the file that first reached it, for path rebuilding. */
+    readonly previous: Map<string, string>;
+    /** Files already reached, so a cycle is walked once. */
+    readonly seen: Set<string>;
+    /** Files whose edges are still to be read. */
+    readonly queue: SearchNode[];
+    /** The chains found so far, nearest first. */
+    readonly chains: AdapterChain[];
+}
+
+/**
+ * Record one discovered edge: end a chain at an adapter, or queue it.
+ *
+ * Reaching an adapter stops there, so every path names the first declared
+ * adapter it meets. The first import's line is carried down the search; a
+ * direct edge takes its own.
+ */
+function followEdge({
+    search,
+    at,
+    edge,
+    adapters,
+}: {
+    search: ChainSearch;
+    at: SearchNode;
+    edge: ImportEdge;
+    adapters: ReadonlySet<string>;
+}): void {
+    if (search.seen.has(edge.to)) {
+        return;
+    }
+    search.seen.add(edge.to);
+    search.previous.set(edge.to, at.file);
+    const line = at.file === search.start ? edge.line : at.line;
+    if (!adapters.has(edge.to)) {
+        search.queue.push({ file: edge.to, line });
+        return;
+    }
+    search.chains.push({
+        adapter: edge.to,
+        line,
+        path: tracePath({
+            start: search.start,
+            goal: edge.to,
+            previous: search.previous,
+        }),
+    });
+}
+
+/**
+ * The nearest chains from `start` to any of `adapters`, nearest first.
+ *
+ * A breadth-first search over the judged edges, so each chain is a shortest
+ * one. `previous` rebuilds the path and `seen` keeps a cycle from being walked
+ * twice.
+ */
+function adapterChains({
+    start,
+    adapters,
+    edges,
+}: {
+    start: string;
+    adapters: ReadonlySet<string>;
+    edges: ReadonlyMap<string, readonly ImportEdge[]>;
+}): AdapterChain[] {
+    const search: ChainSearch = {
+        start,
+        previous: new Map(),
+        seen: new Set([start]),
+        queue: [{ file: start, line: 0 }],
+        chains: [],
+    };
+    while (search.queue.length > 0) {
+        const at = search.queue.shift()!;
+        for (const edge of edges.get(at.file) ?? []) {
+            followEdge({ search, at, edge, adapters });
+        }
+    }
+    return search.chains;
+}
+
 /** The first import inside `component`, in judged-file then source order. */
 function closingEdge({
     component,
@@ -633,6 +743,66 @@ export function findLayerViolations({
                 fromRank,
                 toRank,
                 noted: edge.notedLayer,
+            });
+        }
+    }
+    return violations;
+}
+
+/**
+ * Report every runtime chain from a declared pure module to a declared adapter.
+ *
+ * A pure module's contract is dependency purity, so a relative helper that
+ * reaches a `purity.effects.allow` adapter is the same dependency one edge
+ * further out. The chain is followed over judged modules only, like the cycle
+ * graph: a helper outside the selection cannot be resolved. Type-only imports
+ * are not edges, so they never extend a chain. A declared adapter ends its own
+ * chain, so every path names the first one it meets.
+ *
+ * @param input The judged modules, the inventory, the pure and adapter files.
+ * @param input.files The judged modules, in git order.
+ * @param input.inventory Every tracked supported path, for resolution.
+ * @param input.pureModules The resolved `purity.pureModules` files.
+ * @param input.adapters The resolved `purity.effects.allow` files.
+ * @returns One violation per pure module and reachable adapter, in judged-file
+ *   then nearest-adapter order.
+ */
+export function findPureModuleViolations({
+    files,
+    inventory,
+    pureModules,
+    adapters,
+}: {
+    files: readonly SourceModule[];
+    inventory: readonly string[];
+    pureModules: readonly string[];
+    adapters: readonly string[];
+}): PureModuleViolation[] {
+    const judged = new Set(files.map((module) => module.file));
+    const tracked = new Set(inventory);
+    const edges = new Map(
+        files.map((module) => [
+            module.file,
+            edgesOf({ module, judged, tracked }),
+        ]),
+    );
+    const pure = new Set(pureModules);
+    const adapterSet = new Set(adapters);
+    const violations: PureModuleViolation[] = [];
+    for (const module of files) {
+        if (!pure.has(module.file)) {
+            continue;
+        }
+        for (const chain of adapterChains({
+            start: module.file,
+            adapters: adapterSet,
+            edges,
+        })) {
+            violations.push({
+                file: module.file,
+                line: chain.line,
+                adapter: chain.adapter,
+                path: chain.path,
             });
         }
     }
