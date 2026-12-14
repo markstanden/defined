@@ -1462,21 +1462,74 @@ function effectNamesOf(program, file, adapterFiles) {
     return names;
 }
 
-/** The local functions a body calls by name. */
+/** The local functions a body calls by name, or passes as a call argument
+ * (`mounts.flatMap(mountEntryProblems)`): a local handed to a call is reached
+ * through it, so its effects count. A bare reference (`return local`) is not a
+ * call and does not forward, and a parameter that shadows a local name is a
+ * different binding, so it is not followed. */
 function calledLocals(fn, functions) {
     const called = new Set();
+    const shadowed = parameterNames(fn);
+    const follow = (node) => {
+        if (node?.type !== "Identifier" || shadowed.has(node.name)) {
+            return;
+        }
+        const next = functions.get(node.name);
+        if (next !== undefined) {
+            called.add(next);
+        }
+    };
     walkAst(fn, (node) => {
-        if (
-            node.type === "CallExpression" &&
-            node.callee?.type === "Identifier"
-        ) {
-            const next = functions.get(node.callee.name);
-            if (next !== undefined) {
-                called.add(next);
-            }
+        if (node.type !== "CallExpression") {
+            return;
+        }
+        follow(node.callee);
+        for (const argument of node.arguments ?? []) {
+            follow(argument);
         }
     });
     return [...called];
+}
+
+/** The names a function's own parameters bind, which shadow module locals. */
+function parameterNames(fn) {
+    const names = new Set();
+    for (const parameter of fn.params ?? []) {
+        recordBindingNames(parameter, names);
+    }
+    return names;
+}
+
+/** Every identifier a parameter binding names, including a default's left side. */
+function recordBindingNames(node, names) {
+    if (node?.type === "Identifier") {
+        names.add(node.name);
+        return;
+    }
+    if (node?.type === "AssignmentPattern") {
+        recordBindingNames(node.left, names);
+        return;
+    }
+    if (node?.type === "RestElement") {
+        recordBindingNames(node.argument, names);
+        return;
+    }
+    for (const child of patternChildren(node)) {
+        recordBindingNames(child, names);
+    }
+}
+
+/** The bindings an object or array pattern holds; anything else binds none. */
+function patternChildren(node) {
+    if (node?.type === "ObjectPattern") {
+        return (node.properties ?? []).map((property) =>
+            property.type === "Property" ? property.value : property,
+        );
+    }
+    if (node?.type === "ArrayPattern") {
+        return node.elements ?? [];
+    }
+    return [];
 }
 
 /**

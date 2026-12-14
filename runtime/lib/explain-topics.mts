@@ -186,7 +186,7 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
     architecture: {
         kind: "step",
         docRel: "architecture.md",
-        notice: "default-on import cycles: one finding per cycle at the closing import, with a why-note escape",
+        notice: "default-on import cycles and ranked layers (purity.layers): one finding per cycle at the closing import, one per upward import, each with a why-note escape",
         owner: house("standards/architecture.md"),
     },
     "test-hygiene": {
@@ -621,7 +621,8 @@ export function unknownTopic(raw: string): Error {
             "@typescript-eslint/naming-convention, defined/pure-module, " +
             "defined/cqs-command, defined/cqs-query, defined/cqs-targets, " +
             "defined/effect-adapter, defined/adapter-surface, " +
-            "defined/import-boundary, defined/import-cycle, coverage/<rule>, " +
+            "defined/import-boundary, defined/import-cycle, " +
+            "defined/layer-direction, coverage/<rule>, " +
             "and the test-review rule ids (standards/testing/test-review.md)",
     );
 }

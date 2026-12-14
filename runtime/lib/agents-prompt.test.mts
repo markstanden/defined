@@ -117,6 +117,20 @@ test("the block points at mutation-friendly design and the ratchet rule", async 
     assert.match(text, /never a lowering/u);
 });
 
+test("the block carries the first-time oracle checks", async () => {
+    // Act
+    const text = await block();
+
+    // Assert — the five estate-measured survivor classes, named for an agent
+    // that never opens the test guides.
+    assert.match(text, /limit ± 1/u);
+    assert.match(text, /both ends of\s+`\.trim\(\)`/u);
+    assert.match(text, /≥2-element/u);
+    assert.match(text, /whole-shape `deepEqual`/u);
+    assert.match(text, /positive and negative per named/u);
+    assert.match(text, /untested `\?\.`\/`\?\?`/u);
+});
+
 test("the block preserves project content above and below on re-install", async () => {
     // Arrange
     const template = await block();

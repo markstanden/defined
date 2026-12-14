@@ -1064,6 +1064,7 @@ const ADAPTER_FILES: Record<string, string> = {
                         "lib/io.mts": ["fs"],
                         "lib/forward-local.mts": ["fs"],
                         "lib/delegate.mts": ["fs"],
+                        "lib/mounts.mts": ["fs"],
                         "lib/undeclared.mts": ["env"],
                     },
                 },
@@ -1109,6 +1110,46 @@ const ADAPTER_FILES: Record<string, string> = {
         "/** Forwards to the effectful local. */",
         "export function forward() {",
         "    return load();",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/mounts.mts": [
+        'import { existsSync } from "node:fs";',
+        "",
+        "function mountEntryProblems(mount: string): string[] {",
+        '    return existsSync(mount) ? [] : ["missing"];',
+        "}",
+        "",
+        "/** Reports each mount that does not exist. */",
+        "export function mountProblems(mounts: string[]): string[] {",
+        "    return mounts.flatMap(mountEntryProblems);",
+        "}",
+        "",
+        "/** References the effectful local without calling or passing it. */",
+        "export function handler() {",
+        "    return mountEntryProblems;",
+        "}",
+        "",
+        "/** A pure export, proving this file is analysed at all. */",
+        "export function label(): string {",
+        '    return "mounts";',
+        "}",
+        "",
+        "/** A parameter hides the local name; nothing here reaches fs. */",
+        "export function describe(mountEntryProblems: string): string {",
+        "    return String(mountEntryProblems);",
+        "}",
+        "",
+        "/** An array-and-rest pattern binds the shadowing name too. */",
+        "export function summarise([...mountEntryProblems]: string[]): string {",
+        "    return String(mountEntryProblems);",
+        "}",
+        "",
+        "/** An object pattern with a default binds the shadowing name too. */",
+        "export function describeEntry({",
+        '    mountEntryProblems = "none",',
+        "}: { mountEntryProblems?: string } = {}): string {",
+        "    return String(mountEntryProblems);",
         "}",
         "",
     ].join("\n"),
@@ -1195,6 +1236,11 @@ test(
                     'lib/delegate.mts:export "describe" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/delegate.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/io.mts:export "baseName" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/mounts.mts:export "describe" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/mounts.mts:export "describeEntry" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/mounts.mts:export "handler" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/mounts.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/mounts.mts:export "summarise" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                 ],
             );
 
@@ -1205,6 +1251,15 @@ test(
                 ["defined/adapter-surface"],
             );
             assert.deepEqual(byFile("lib/forward-local.mts"), []);
+            // A local passed as a call argument is followed, so the export
+            // reaches the declared effect; the file itself is analysed, since
+            // its other two exports are reported above.
+            assert.deepEqual(
+                byFile("lib/mounts.mts").filter((error) =>
+                    error.message.includes('"mountProblems"'),
+                ),
+                [],
+            );
             assert.deepEqual(
                 byFile("lib/delegate.mts").map((error) => error.rule),
                 ["defined/adapter-surface", "defined/adapter-surface"],

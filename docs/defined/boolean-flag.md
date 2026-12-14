@@ -59,6 +59,12 @@ strategies, rather than threading `this.recursive` through every method.
 - Renaming `strict` to `isStrict`: still one name for two decisions.
 - A tri-state `boolean | undefined`: the third branch is another hidden
   decision, not an escape.
+- A boolean field stored on a pre-existing public options or schema record: the
+  rule reads a parameter, not a property, and changing a persisted schema or a
+  CLI contract is a product decision, not a lint error. That is a documented
+  ceiling, not a workaround — a property is out of scope, not exempt — so do not
+  rename, nest or spread the field to dodge the syntax the rule happens to
+  check.
 - A `// eslint-disable-next-line house/no-boolean-flag` without a design change.
   The only sanctioned exception for a pre-existing finding is a dated
   `legacyCodebase` migration; new code meets the rule from day one.

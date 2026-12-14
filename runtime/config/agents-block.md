@@ -48,6 +48,10 @@ checklist: `standards/documentation.md`.
 **Design mutation-friendly code and tests.** Design by decision, not line
 count: total results, one grammar home, exact assertions and in-process
 fakes. `defined explain mutation-friendly` serves the code and test rules.
+Oracle checks before the first edit: the limit and limit ± 1; both ends of
+`.trim()` (a prefix case is not a suffix case); ≥2-element collections with one
+whole-shape `deepEqual`; a positive and negative per named regex alternative;
+no untested `?.`/`??` fallback.
 
 **Never weaken a ratchet.** `legacyCodebase` stages a raise to a stricter
 standard, never a lowering; new code meets the target from day one. A

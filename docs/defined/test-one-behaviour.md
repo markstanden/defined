@@ -59,6 +59,26 @@ it("formats a value with surrounding whitespace", () => {
 });
 ```
 
+## A table of cases is not one behaviour
+
+A table of inputs is one behaviour per row, so register each row as its own
+test. Asserting the whole table inside one test reports the first failing row
+and hides the rest:
+
+```ts
+// before: one test walks every case, so a failure names no row
+it("formats every case", () => {
+    for (const row of CASES) expect(format(row.input)).toBe(row.expected);
+});
+
+// after: each case is its own test, named by its row
+for (const row of CASES) {
+    it(`formats ${row.label}`, () => {
+        expect(format(row.input)).toBe(row.expected);
+    });
+}
+```
+
 ## Not the fix
 
 - A why-note over a genuinely combined test. The note records a legitimate shape

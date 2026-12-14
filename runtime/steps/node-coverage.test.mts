@@ -1095,9 +1095,162 @@ test("the pass notice shows the exact line percentage, floored", async () => {
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.match(
-        result.notice ?? "",
-        /^node-coverage: 28\.96% line coverage \(724\/2500\)$/u,
+    assert.equal(result.notice, "node-coverage: 28.96% line (724/2500)");
+});
+
+test("the pass notice names branch, function and below-floor adapters", async () => {
+    // Arrange — one pure file above the floor, one declared adapter below it.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    minimums: { line: 80 },
+                    fileMinimums: { line: 90 },
+                },
+            },
+            purity: {
+                effects: {
+                    scope: ["src/**"],
+                    allow: { "src/io.mts": ["fs"] },
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/pure.mts",
+            "LF:16",
+            "LH:16",
+            "BRF:2",
+            "BRH:2",
+            "FNF:2",
+            "FNH:2",
+            "end_of_record",
+            "SF:src/io.mts",
+            "LF:4",
+            "LH:0",
+            "BRF:2",
+            "BRH:1",
+            "FNF:2",
+            "FNH:0",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(
+        result.notice,
+        "node-coverage: 80.0% line (16/20), 75.0% branch (3/4), 50.0% function (2/4); 1 adapter-exempt file(s) below fileMinimums",
+    );
+});
+
+/** One adapter-count row's step result, shaped for the table assertion. */
+async function coverageNoticeRow(
+    row: { readonly label: string },
+    dir: string,
+): Promise<{ label: string; status: string; notice: string | undefined }> {
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+    return { label: row.label, status: result.status, notice: result.notice };
+}
+
+test("the adapter count skips an adapter at the floor and an excluded one", async () => {
+    // Arrange — only an adapter below its declared floor and not excluded counts.
+    const CASES = [
+        {
+            label: "below the floor",
+            adapterHit: 0,
+            exclude: false,
+            counted: true,
+        },
+        {
+            label: "at the floor",
+            adapterHit: 9,
+            exclude: false,
+            counted: false,
+        },
+        {
+            label: "excluded from coverage",
+            adapterHit: 0,
+            exclude: true,
+            counted: false,
+        },
+    ];
+    const runs: Array<{
+        label: string;
+        status: string;
+        notice: string | undefined;
+    }> = [];
+    for (const row of CASES) {
+        const dir = await makeTempDir("quality-nc-");
+        await setupCoverageRepo({
+            root: dir,
+            config: {
+                version: TEST_SHA,
+                coverage: {
+                    node: {
+                        command: "npm t",
+                        minimums: { line: 10 },
+                        fileMinimums: { line: 90 },
+                        ...(row.exclude ? { exclude: ["src/io.mts"] } : {}),
+                    },
+                },
+                purity: {
+                    effects: {
+                        scope: ["src/**"],
+                        allow: { "src/io.mts": ["fs"] },
+                    },
+                },
+            },
+            reportPath: "coverage/lcov.info",
+            reportContent: [
+                "SF:src/pure.mts",
+                "LF:10",
+                "LH:10",
+                "end_of_record",
+                "SF:src/io.mts",
+                "LF:10",
+                `LH:${row.adapterHit}`,
+                "end_of_record",
+            ].join("\n"),
+        });
+
+        // Act
+        runs.push(await coverageNoticeRow(row, dir));
+    }
+
+    // Assert — the clause appears only for the below-floor adapter, and only
+    // ever with the single-file count.
+    assert.deepEqual(
+        runs.map((run) => ({
+            label: run.label,
+            status: run.status,
+            counted:
+                run.notice?.includes(
+                    "; 1 adapter-exempt file(s) below fileMinimums",
+                ) ?? false,
+        })),
+        CASES.map((row) => ({
+            label: row.label,
+            status: "pass",
+            counted: row.counted,
+        })),
     );
 });
 
@@ -2195,6 +2348,43 @@ test("a source file absent from the report fails by name", async () => {
         })),
         [{ rule: "coverage/source", file: "src/b.mts" }],
     );
+});
+
+test("a missing source names a runner-agnostic reporting remedy", async () => {
+    // Arrange — the report omits a declared source file.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    source: ["src/**/*.mts"],
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
+            "\n",
+        ),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json", "src/a.mts", "src/b.mts"],
+    });
+
+    // Assert — the remedy fits any runner, not just Node's flag.
+    const message = result.errors?.[0]?.message ?? "";
+    assert.match(
+        message,
+        /report every source file in coverage\.node\.command/u,
+    );
+    assert.doesNotMatch(message, /include-all in the coverage command/u);
 });
 
 test("a branch coverage command cannot hide a file in the base source population", async () => {
