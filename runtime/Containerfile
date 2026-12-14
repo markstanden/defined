@@ -171,7 +171,6 @@ COPY standards /opt/defined/standards
 # offline from the pulled image. The build context carries no .git, so the
 # publish workflow passes the base64 of `git log -n 20 --oneline` as an arg.
 ARG RECENT_CHANGES_B64=""
-RUN printf '%s' "${RECENT_CHANGES_B64}" | base64 -d > /opt/defined/RECENT_CHANGES.txt
 
 # Run as the base image's unprivileged `node` user (uid 1000), never root
 # (SonarQube docker:S6471). The gate only ever writes to the mounted repo and
@@ -188,7 +187,8 @@ RUN install -d -m 0777 \
         /home/node/.nuget/packages \
         /home/node/.cache \
         /home/node/.cache/defined \
-        /repo/node_modules
+        /repo/node_modules \
+    && printf '%s' "${RECENT_CHANGES_B64}" | base64 -d > /opt/defined/RECENT_CHANGES.txt
 ENV HOME=/home/node \
     NUGET_PACKAGES=/home/node/.nuget/packages \
     DEFINED_CACHE_DIR=/home/node/.cache/defined
