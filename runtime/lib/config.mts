@@ -101,6 +101,12 @@ export interface CoverageConfig {
      * while the base declares one. Both ecosystems honour it.
      */
     root?: string;
+    /**
+     * .NET only: repo-relative globs of Cobertura reports to merge by filename
+     * before the aggregate and per-file floor checks. Omitted uses the fixed
+     * `coverage.cobertura.xml` / `TestResults/coverage.cobertura.xml` path.
+     */
+    reports?: string[];
 }
 
 /** One consumer-declared Node check (lint/typecheck/test/...). */
@@ -217,6 +223,15 @@ export interface DotnetConfig {
      * Absent = discovery. Never combined with `disable`.
      */
     workspaces?: string[];
+    /**
+     * The test projects the declared suite owns (repo-relative `*.csproj`
+     * paths). Dotnet discovery parity judges only these projects; tracked test
+     * projects omitted from the list are reported as a selection notice, not a
+     * finding, and each listed project must still be reached by
+     * `coverage.dotnet.command` or carry a why-note. Omitted = the whole
+     * inventory is judged.
+     */
+    testProjects?: string[];
 }
 
 /** One declared command or query implementation. */

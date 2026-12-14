@@ -1482,6 +1482,114 @@ test("a branch adopting a source population keeps its root", () => {
     assert.equal(effective.coverage?.node?.root, "frontend");
 });
 
+test("ratchetConfig unions dotnet.testProjects across the base and branch", () => {
+    // Arrange
+    const base = config({
+        dotnet: { testProjects: ["tests/Unit/Unit.csproj"] },
+    });
+    const working = config({
+        dotnet: { testProjects: ["tests/Api/Api.csproj"] },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.dotnet?.testProjects, [
+        "tests/Unit/Unit.csproj",
+        "tests/Api/Api.csproj",
+    ]);
+});
+
+test("ratchetConfig keeps a base dotnet.testProjects entry the branch omits", () => {
+    // Arrange
+    const base = config({
+        dotnet: { testProjects: ["tests/Unit/Unit.csproj"] },
+    });
+    const working = config({});
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.dotnet?.testProjects, [
+        "tests/Unit/Unit.csproj",
+    ]);
+});
+
+test("ratchetConfig unions coverage.dotnet.reports across the base and branch", () => {
+    // Arrange
+    const base = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                reports: ["reports/unit.cobertura.xml"],
+            },
+        },
+    });
+    const working = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                reports: ["reports/api.cobertura.xml"],
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.reports, [
+        "reports/unit.cobertura.xml",
+        "reports/api.cobertura.xml",
+    ]);
+});
+
+test("ratchetConfig keeps coverage.dotnet.reports when the branch omits them", () => {
+    // Arrange — a branch cannot remove a base report from the merged set.
+    const base = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                reports: ["reports/unit.cobertura.xml"],
+            },
+        },
+    });
+    const working = config({
+        coverage: { dotnet: { command: "dotnet test" } },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.reports, [
+        "reports/unit.cobertura.xml",
+    ]);
+});
+
+test("ratchetConfig keeps coverage.dotnet.reports on a lone dotnet entry", () => {
+    // Arrange
+    const base = config({});
+    const working = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                reports: ["reports/*.cobertura.xml"],
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.reports, [
+        "reports/*.cobertura.xml",
+    ]);
+});
+
 test("ratchetConfig unions ranked layer selectors by rank", () => {
     // Arrange
     const base = config({

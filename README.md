@@ -741,8 +741,17 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     `dotnet.disable` turns the `dotnet` and `dotnet-coverage` steps off. It
     does not affect file ownership — `Directory.Build.props` installs only when
-    `seed` names `dotnetProps` — and cannot be combined with `coverage.dotnet`
-    or `dotnet.workspaces`; the config parse rejects both combinations.
+    `seed` names `dotnetProps` — and cannot be combined with `coverage.dotnet`,
+    `dotnet.workspaces` or `dotnet.testProjects`; the config parse rejects every
+    combination.
+
+    `dotnet.testProjects` is the separate discovery-parity allowlist: the test
+    projects the declared suite owns, as repo-relative `*.csproj` paths. Listed
+    projects must still be reached by `coverage.dotnet.command` (or carry a
+    why-note), while tracked test projects omitted from the list are disclosed
+    as a selection notice rather than findings. Absent judges the whole
+    inventory, and the ratchet unions the list so a branch cannot drop a base
+    entry.
 
     A repo gating part of a multi-project solution names its workspaces
     explicitly. This replaces discovery, which needs exactly one solution or one
@@ -801,7 +810,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     **Coverage command examples** — the command must land the report at a fixed
     path: `coverage/lcov.info` (node) or `coverage.cobertura.xml` /
-    `TestResults/coverage.cobertura.xml` (dotnet).
+    `TestResults/coverage.cobertura.xml` (dotnet), unless `.NET` names its
+    reports with `coverage.dotnet.reports`.
 
     ```jsonc
     "coverage": {
@@ -822,7 +832,12 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
       (`CoverletOutput=TestResults/` in the csproj); the `find` stages the
       per-project report to the gate's fixed path. The SDK's
       `--collect:"XPlat Code Coverage"` works too but writes under a GUID
-      subfolder, so staging is still required.
+      subfolder, so staging is still required. For several suites, declare
+      `"reports": ["TestResults/**/*.cobertura.xml"]` on `coverage.dotnet`: the
+      step merges the matched files by filename as a line-level union (each line
+      and branch outcome counted once) before the aggregate and per-file floors.
+      The ratchet unions the list with the base, so a branch can add a report
+      but never remove one.
     - **Minimums are declared only here** (`.defined.json`) — CLI-declared.
       Don't duplicate them in XML (e.g. a coverlet `Threshold`): the gate is
       the single authority.
