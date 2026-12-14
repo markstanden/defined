@@ -122,6 +122,8 @@ test("the tofu fixture declares no provider and fetches nothing over the network
 // Why use assertion-in-loop here: the ecosystem rows are one behaviour — the
 // broken fixture must be picked up in full — and each row's message names the
 // failing ecosystem.
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "check-only fails read-only on broken code; comply repairs safe findings and stays red for check-only ones",
     { skip: !hasContainerEngine() },
@@ -254,6 +256,8 @@ test(
 // Why use assertion-in-loop here: the ecosystem rows are one behaviour — scan
 // must pick up the whole broken fixture — and each row's message names the
 // failing ecosystem.
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "scan reports broken code, skips the bootstrap check, and neither writes nor adopts",
     { skip: !hasContainerEngine() },
@@ -328,6 +332,8 @@ test(
     },
 );
 
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "scan is green on a clean, unadopted repository without touching it",
     { skip: !hasContainerEngine() },
@@ -367,6 +373,8 @@ test(
     },
 );
 
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "scan passes a clean repo whose root tsconfig type-checks",
     { skip: !hasContainerEngine() },
@@ -406,6 +414,8 @@ test(
     },
 );
 
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "scan honours a locally ignored .defined.json (consumer-repo use)",
     { skip: !hasContainerEngine() },
@@ -482,6 +492,8 @@ test(
 // Why use assertion-in-loop here: both argument variants are one behaviour —
 // the repaired fixture is green either way — and the failure message names the
 // failing variant.
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "check-only and comply are both green after semantic repair",
     { skip: !hasContainerEngine() },
@@ -636,6 +648,8 @@ test(
     },
 );
 
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "a piped report larger than the 64 KiB pipe buffer parses whole",
     { skip: !hasContainerEngine() },
