@@ -167,6 +167,12 @@ COPY runtime /opt/defined/runtime
 COPY lib /opt/defined/lib
 COPY standards /opt/defined/standards
 
+# Bake the last 20 one-line commit summaries for `defined update` to print
+# offline from the pulled image. The build context carries no .git, so the
+# publish workflow passes the base64 of `git log -n 20 --oneline` as an arg.
+ARG RECENT_CHANGES_B64=""
+RUN printf '%s' "${RECENT_CHANGES_B64}" | base64 -d > /opt/defined/RECENT_CHANGES.txt
+
 # Run as the base image's unprivileged `node` user (uid 1000), never root
 # (SonarQube docker:S6471). The gate only ever writes to the mounted repo and
 # its dependency caches, so the run sites map the invoking host user onto this

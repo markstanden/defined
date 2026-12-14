@@ -715,6 +715,15 @@ run_update() {
 
     echo "update: ${CONFIG_FILE} -> ${pin} (working-tree change — commit it)"
     echo "update: launcher and image ${image} up to date"
+
+    # The image bakes the last 20 one-line commit summaries at build time, so
+    # the changelog prints offline from the image already pulled.
+    local changes
+    changes="$("${engine}" run --rm --entrypoint cat "${image}" /opt/defined/RECENT_CHANGES.txt 2>/dev/null || true)"
+    if [[ -n "${changes}" ]]; then
+        echo "update: recent changes in ${pin}:"
+        printf '%s\n' "${changes}" | sed 's/^/  /'
+    fi
     return 0
 }
 

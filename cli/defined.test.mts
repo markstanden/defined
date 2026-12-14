@@ -204,6 +204,9 @@ if [[ "$1" == "volume" ]]; then
     esac
 fi
 if [[ "$1" == "run" ]]; then
+    if [[ "$*" == *RECENT_CHANGES.txt* && -n "\${FAKE_RECENT_CHANGES:-}" ]]; then
+        printf '%s\\n' "\${FAKE_RECENT_CHANGES}"
+    fi
     if [[ -n "\${FAKE_RUN_OBSERVE:-}" ]]; then
         if [[ -d "\${FAKE_RUN_OBSERVE}" ]]; then
             printf 'present:%s:%s\\n' "$(stat -c %u "\${FAKE_RUN_OBSERVE}")" "$(ls -A "\${FAKE_RUN_OBSERVE}" | wc -l)" >> "${observePath}"
@@ -1438,6 +1441,55 @@ test("update resolves latest and moves pin, launcher and image together", async 
             "the installer fetches the launcher at the same revision",
         );
         assert.ok(hasLine(r.stdout, "update:", "working-tree change"));
+    });
+});
+
+test("update prints the new image's recent changes offline", async () => {
+    // Arrange
+    await withFixture("olddeadbeef0", async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                FAKE_RECENT_CHANGES: "abc1234 adds one\nbeef567 adds two",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.match(r.stdout, /update: recent changes in /u);
+        assert.ok(r.stdout.includes("abc1234 adds one"));
+        assert.ok(r.stdout.includes("beef567 adds two"));
+        assert.ok(
+            r.log.some((line) =>
+                /run --rm --entrypoint cat .*RECENT_CHANGES\.txt/u.test(line),
+            ),
+            "the changelog comes from the pulled image, not the network",
+        );
+    });
+});
+
+test("update stays quiet when the new image carries no recent changes", async () => {
+    // Arrange
+    await withFixture("olddeadbeef0", async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.doesNotMatch(r.stdout, /recent changes/u);
     });
 });
 
