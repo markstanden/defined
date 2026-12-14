@@ -192,15 +192,12 @@ export function cappedLineFileMinimums({
     };
 }
 
-/** One side's effective file line floor: declared, else the ecosystem default. */
-function fileFloorLine(entry: CoverageConfig, defaultFloor: FileFloor): number {
-    return entry.fileMinimums?.line ?? defaultFloor.line;
-}
-
 /**
- * Merge the two sides' declared file floors. A declared floor governs as
- * written — its absent metrics stay unchecked — and only an entry that
- * declares none anywhere takes the whole ecosystem default.
+ * Merge the two sides' declared file floors. A declaration is the repo's
+ * floor, not a weakening of a previous one: an undeclared side has no opinion,
+ * so a declared lower floor applies as written and is reviewed in the config
+ * diff. The house default applies only when neither side declares
+ * `fileMinimums` at all.
  */
 function mergeFileMinimums({
     base,
@@ -211,14 +208,19 @@ function mergeFileMinimums({
     working: CoverageConfig;
     defaultFloor: FileFloor;
 }): CoverageMinimums {
-    if (base.fileMinimums === undefined && working.fileMinimums === undefined) {
+    const declaredLine = maxDefined(
+        base.fileMinimums?.line,
+        working.fileMinimums?.line,
+    );
+    if (
+        declaredLine === undefined &&
+        base.fileMinimums === undefined &&
+        working.fileMinimums === undefined
+    ) {
         return defaultFloor;
     }
     const merged: CoverageMinimums = {
-        line: Math.max(
-            fileFloorLine(base, defaultFloor),
-            fileFloorLine(working, defaultFloor),
-        ),
+        line: declaredLine ?? defaultFloor.line,
     };
     for (const metric of ["branch", "function"] as const) {
         const value = maxDefined(

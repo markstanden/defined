@@ -238,7 +238,7 @@ test("ratchetConfig keeps the base satisfies wiring when the branch changes it",
     });
 });
 
-test("ratchetConfig ignores a declared line below the house default", () => {
+test("ratchetConfig applies a declared line below the house default", () => {
     // Arrange
     const base = coverageRepo({ minimums: { line: 97 } });
     const working = coverageRepo({
@@ -249,9 +249,9 @@ test("ratchetConfig ignores a declared line below the house default", () => {
     // Act
     const effective = ratchetConfig({ base, working });
 
-    // Assert — the declared metrics govern as written, so the ignored line
-    // declaration leaves branch and function unchecked.
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 100 });
+    // Assert — a declaration is the repo's floor, not a weakening of a
+    // previous one, so the reviewed lower floor applies.
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 85 });
 });
 
 test("ratchetConfig keeps a reviewed file floor declared on both sides", () => {
@@ -275,7 +275,7 @@ test("ratchetConfig keeps a reviewed file floor declared on both sides", () => {
     });
 });
 
-test("ratchetConfig raises a removed line floor to the house default", () => {
+test("ratchetConfig keeps a declared file floor the branch removes", () => {
     // Arrange — the branch removes the base's fileMinimums entirely.
     const base = coverageRepo({
         minimums: { line: 90 },
@@ -286,10 +286,9 @@ test("ratchetConfig raises a removed line floor to the house default", () => {
     // Act
     const effective = ratchetConfig({ base, working });
 
-    // Assert — removing the exception cannot lower the line floor; the branch
-    // metric the base still declares survives.
+    // Assert — removing the declaration cannot lower or raise the base floor.
     assert.deepEqual(effective.coverage?.node?.fileMinimums, {
-        line: 100,
+        line: 90,
         branch: 85,
     });
 });
