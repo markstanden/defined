@@ -791,6 +791,36 @@ function exemptFiles({
     ]);
 }
 
+/**
+ * Declared adapters the per-file floor exempts that still sit below it. The
+ * exemption is honest only while its wiring stays testable, so the pass notice
+ * counts the adapters it hides rather than leaving them invisible.
+ */
+function exemptAdaptersBelowFloor({
+    files,
+    coverage,
+    purity,
+}: {
+    files: readonly LcovFileSummary[];
+    coverage: CoverageConfig;
+    purity: DefinedConfig["purity"];
+}): number {
+    const adapters = new Set(Object.keys(purity?.effects?.allow ?? {}));
+    if (adapters.size === 0) {
+        return 0;
+    }
+    const excluded = (coverage.exclude ?? []).map(globMatcher);
+    const minimums: CoverageMinimums =
+        coverage.fileMinimums ??
+        defaultFileMinimums({ minimums: coverage.minimums });
+    return files.filter(
+        (file) =>
+            adapters.has(file.path) &&
+            !excluded.some((matches) => matches(file.path)) &&
+            fileFailures({ file, minimums }).length > 0,
+    ).length;
+}
+
 /** The per-file floor's failure result, or null when every checked file passes. */
 function fileMinimumsFailure({
     files,
@@ -965,7 +995,7 @@ function sourcePopulationFailure({
             }),
         ),
         absentMessage:
-            "not in the coverage report; load it from a test, include-all in the coverage command, or declare it in coverage.node.exclude",
+            "not in the coverage report; report every source file in coverage.node.command (e.g. --test-coverage-include-all, or Vitest coverage.all), or declare it in coverage.node.exclude",
     });
     return failure === null
         ? null
@@ -1076,12 +1106,38 @@ async function verifyCoverageReport({
         return floors.failure;
     }
 
-    const pct = formatPercent({
-        numerator: report.totals.linesHit,
-        denominator: report.totals.linesFound,
+    const totals = report.totals;
+    const metrics = [
+        `${formatPercent({ numerator: totals.linesHit, denominator: totals.linesFound })}% line (${totals.linesHit}/${totals.linesFound})`,
+    ];
+    if (totals.branchesFound > 0) {
+        metrics.push(
+            `${formatPercent({ numerator: totals.branchesHit, denominator: totals.branchesFound })}% branch (${totals.branchesHit}/${totals.branchesFound})`,
+        );
+    }
+    if (totals.functionsFound > 0) {
+        metrics.push(
+            `${formatPercent({ numerator: totals.functionsHit, denominator: totals.functionsFound })}% function (${totals.functionsHit}/${totals.functionsFound})`,
+        );
+    }
+    const hiddenAdapters = exemptAdaptersBelowFloor({
+        files: report.files.map((file) => ({
+            ...file,
+            path: normaliseCoveragePath({
+                path: file.path,
+                root: workingRoot,
+                coverageRoot: coverage.root,
+            }),
+        })),
+        coverage,
+        purity: config.purity,
     });
+    const adapterNote =
+        hiddenAdapters > 0
+            ? `; ${hiddenAdapters} adapter-exempt file(s) below fileMinimums`
+            : "";
     return passed({
-        notice: `node-coverage: ${pct}% line coverage (${report.totals.linesHit}/${report.totals.linesFound})${floors.suffix}`,
+        notice: `node-coverage: ${metrics.join(", ")}${adapterNote}${floors.suffix}`,
         notices,
     });
 }

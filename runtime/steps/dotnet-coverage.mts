@@ -146,6 +146,13 @@ function formatRate(rate: CoberturaRate): string {
     });
 }
 
+/** The branch clause for the pass notice, or empty when Cobertura reports none. */
+function branchRateSuffix(summary: CoberturaSummary): string {
+    return summary.branchRate === undefined
+        ? ""
+        : `, ${formatRate(summary.branchRate)}% branch`;
+}
+
 /**
  * Parse a Cobertura XML document. Extracts `line-rate` and `branch-rate` from
  * the root `<coverage>` element as exact decimals. Returns a zero line rate
@@ -986,7 +993,7 @@ async function evaluateCobertura({
     }
 
     return passed({
-        notice: `dotnet-coverage: ${formatRate(summary.lineRate)}% line coverage${migrationSuffix(
+        notice: `dotnet-coverage: ${formatRate(summary.lineRate)}% line${branchRateSuffix(summary)}${migrationSuffix(
             { gaps, today },
         )}${retirement}`,
         notices,

@@ -106,6 +106,33 @@ test("runScopedCommand names an empty failure as possibly consumed output", asyn
     assert.match(outcome.failure ?? "", /no diagnostics captured/u);
 });
 
+test("runScopedCommand points an empty failure at a visible reporter", async () => {
+    // Arrange — the reporter swallowed the test output.
+    const root = await makeTempDir("coverage-empty-hint-");
+    const runner = (async () => ({
+        status: 1,
+        stdout: "",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "coverage",
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.match(outcome.failure ?? "", /--test-reporter=spec/u);
+});
+
 // Why use assertion-in-loop here: the rows are one behaviour — normalising a
 // report path to repo-relative — and the row rides the assertion message.
 test("normaliseCoveragePath maps every report path shape to repo-relative", () => {
