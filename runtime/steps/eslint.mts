@@ -95,8 +95,8 @@ export interface EslintRunContext {
     cacheDir?: string;
     /** Opt-in metric sink (`--timings`); metrics are silent without it. */
     notify?: (line: string) => void;
-    /** Read-only verify only: the seeded eslintConfig differs from the gate copy. */
-    eslintSeedDrifted?: boolean;
+    /** Read-only verify only: the seeded eslintConfig files that differ from the gate copy. */
+    eslintSeedDriftFiles?: readonly string[];
 }
 
 type Runner = typeof run;
@@ -668,13 +668,6 @@ export async function runEslintStep({
     });
 }
 
-const SEED_PREVIEW_NOTICE = {
-    kind: "preview" as const,
-    file: "eslint.config.mjs",
-    message:
-        "eslint: seed eslintConfig differs from the gate copy — previewed with the baked house config (run comply to restore)",
-};
-
 /**
  * Run the authoritative no-fix lint. A drifted or absent seeded config is
  * previewed with the baked house config: the working-tree seed no longer
@@ -685,7 +678,8 @@ async function verifyPreparedEslint({
     kind,
     ...pass
 }: VerifyPass): Promise<StepResult> {
-    const preview = kind === "seeded" && ctx.eslintSeedDrifted === true;
+    const driftFiles = ctx.eslintSeedDriftFiles ?? [];
+    const preview = kind === "seeded" && driftFiles.length > 0;
     const result = await verifyEslint({
         ...pass,
         ctx,
@@ -696,7 +690,13 @@ async function verifyPreparedEslint({
     }
     return {
         ...result,
-        notices: [...(result.notices ?? []), SEED_PREVIEW_NOTICE],
+        notices: [
+            ...(result.notices ?? []),
+            {
+                kind: "preview",
+                message: `eslint: seed eslintConfig (${driftFiles.join(", ")}) differs from the gate copy — previewed with the baked house config (run comply to restore)`,
+            },
+        ],
     };
 }
 

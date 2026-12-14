@@ -590,7 +590,7 @@ test("no-fix seeded config with a drifted config previews with the baked house c
             ...baseCtx,
             repoRoot: root,
             scratch: { dir: root },
-            eslintSeedDrifted: true,
+            eslintSeedDriftFiles: ["eslint.config.mjs", "no-boolean-flag.mjs"],
         },
         trackedFiles: [".defined.json", "eslint.config.mjs", "src/a.ts"],
         runner,
@@ -606,9 +606,8 @@ test("no-fix seeded config with a drifted config previews with the baked house c
     assert.match(result.notice ?? "", /house config/u);
     assert.deepEqual(result.notices?.[0], {
         kind: "preview",
-        file: "eslint.config.mjs",
         message:
-            "eslint: seed eslintConfig differs from the gate copy — previewed with the baked house config (run comply to restore)",
+            "eslint: seed eslintConfig (eslint.config.mjs, no-boolean-flag.mjs) differs from the gate copy — previewed with the baked house config (run comply to restore)",
     });
 });
 
@@ -629,7 +628,7 @@ test("no-fix seeded config with an absent config previews with the baked house c
             ...baseCtx,
             repoRoot: root,
             scratch: { dir: root },
-            eslintSeedDrifted: true,
+            eslintSeedDriftFiles: ["eslint.config.mjs"],
         },
         trackedFiles: [".defined.json", "src/a.ts"],
         runner,
@@ -660,7 +659,7 @@ test("no-fix seeded config without drift runs the repo's ESLint and emits no pre
             ...baseCtx,
             repoRoot: root,
             scratch: { dir: root },
-            eslintSeedDrifted: false,
+            eslintSeedDriftFiles: [],
         },
         trackedFiles: [".defined.json", "eslint.config.mjs", "src/a.ts"],
         runner,
@@ -689,7 +688,7 @@ test("fix mode keeps the repo's ESLint for a drifted seeded config", async () =>
             ...baseCtx,
             repoRoot: root,
             mode: "fix",
-            eslintSeedDrifted: true,
+            eslintSeedDriftFiles: ["eslint.config.mjs"],
         },
         trackedFiles: [".defined.json", "eslint.config.mjs", "src/a.ts"],
         runner,

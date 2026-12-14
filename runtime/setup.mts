@@ -97,19 +97,19 @@ function optedIn(config: DefinedConfig, token: SeedToken): boolean {
 }
 
 /**
- * True when any gate-owned file the `eslintConfig` seed token installs is
- * absent or differs from the gate copy — the working tree no longer carries
- * the seeded config and rule modules the consumer's ESLint would run.
+ * The gate-owned files the `eslintConfig` seed token installs that are absent
+ * or differ from the gate copy — the working tree no longer carries the seeded
+ * config and rule modules the consumer's ESLint would run.
  */
-export function hasDriftedEslintSeed({
+export function driftedEslintSeedFiles({
     files,
 }: {
     files: readonly CheckedFile[];
-}): boolean {
+}): string[] {
     const owned = new Set(SEED_FILES.eslintConfig.map((file) => file.target));
-    return files.some(
-        (file) => owned.has(file.name) && file.status !== "present",
-    );
+    return files
+        .filter((file) => owned.has(file.name) && file.status !== "present")
+        .map((file) => file.name);
 }
 
 const CONFIG_FILE = ".defined.json";

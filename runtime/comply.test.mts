@@ -518,35 +518,35 @@ test("runGate_verifyFailingStep_exitsOne", async () => {
     assert.deepEqual(exits, [1]);
 });
 
-test("runGate_verify derives eslintSeedDrifted from the seeded eslint files", async () => {
-    // Arrange — present and unrelated files never trigger; any drifted or
-    // absent eslint-owned seed file does.
+test("runGate_verify derives the drifted eslint seed files", async () => {
+    // Arrange — present and unrelated files never trigger; drifted or absent
+    // eslint-owned seed files are named.
     const cases = [
         {
             files: [{ name: "eslint.config.mjs", status: "present" as const }],
-            expected: false,
+            expected: [],
         },
         {
             files: [{ name: "eslint.config.mjs", status: "drift" as const }],
-            expected: true,
+            expected: ["eslint.config.mjs"],
         },
         {
             files: [{ name: "eslint.config.mjs", status: "absent" as const }],
-            expected: true,
+            expected: ["eslint.config.mjs"],
         },
         {
             files: [
                 { name: "eslint.config.mjs", status: "present" as const },
                 { name: "no-boolean-flag.mjs", status: "drift" as const },
             ],
-            expected: true,
+            expected: ["no-boolean-flag.mjs"],
         },
         {
             files: [{ name: ".editorconfig", status: "drift" as const }],
-            expected: false,
+            expected: [],
         },
     ];
-    const observed: Array<boolean | undefined> = [];
+    const observed: Array<readonly string[] | undefined> = [];
 
     // Act
     for (const row of cases) {
@@ -560,8 +560,8 @@ test("runGate_verify derives eslintSeedDrifted from the seeded eslint files", as
                     agents: "present",
                     drift: [],
                 }),
-                runPassFn: async ({ eslintSeedDrifted }) => {
-                    observed.push(eslintSeedDrifted);
+                runPassFn: async ({ eslintSeedDriftFiles }) => {
+                    observed.push(eslintSeedDriftFiles);
                     return allGreen();
                 },
                 printFn: () => undefined,
@@ -748,9 +748,8 @@ test("runGate_verify_reportsBootstrapAndNewPinLintForDriftedOrAbsentSeededConfig
             [
                 {
                     kind: "preview",
-                    file: "eslint.config.mjs",
                     message:
-                        "eslint: seed eslintConfig differs from the gate copy — previewed with the baked house config (run comply to restore)",
+                        "eslint: seed eslintConfig (eslint.config.mjs) differs from the gate copy — previewed with the baked house config (run comply to restore)",
                 },
             ],
             row.label,
