@@ -1,7 +1,7 @@
 ---
 Area: issues
 Keywords: adapter-surface, purity.effects, effect adapter, calibration, false positive, reach model, parameter defaults, mutation survivors, coverage floor, round 4, WS3
-Summary: The measured calibration of defined/adapter-surface against this repo: five reach-model corrections took 58 findings to 31 to 16, committed moves cleared the rest, and the rule is registered with this repo at zero findings. Records the corrections (effect-import bindings, cross-adapter forwarding, parameter defaults, type-only specifiers, callback-argument references), the moves, and the known ceiling.
+Summary: The measured calibration of defined/adapter-surface against this repo: three reach-model corrections took 58 findings to 47 to 31 to 16, two later corrections cleared individual false positives, committed moves cleared the rest, and the rule is registered with this repo at zero findings. Records the corrections (effect-import bindings, cross-adapter forwarding, parameter defaults, type-only specifiers, callback-argument references), the moves, and the known ceiling.
 ---
 
 # defined/adapter-surface: the calibration, in numbers
@@ -104,7 +104,8 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   `node --test` 1888 pass and `comply --check-only` compliant (`c15b00d` plus
   the review fix). The purity fixture pins the adapter-surface cases: a pure
   export, a declared effect, one-hop local forwarding, a callback argument, a
-  cross-adapter call, a noted seam and a type-only name.
+  bare reference that stays unread, a shadowing parameter that is not the local
+  function, a cross-adapter call, a noted seam and a type-only name.
 
 ## Open questions
 
