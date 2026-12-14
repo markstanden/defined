@@ -39,12 +39,20 @@ condition.
 
 Illustrative:
 
+<!-- before: house/no-boolean-flag -->
+
 ```ts
 // before: one function, two decisions
 function parse(input: string, strict: boolean): Output {
     return strict ? parseStrict(input) : parseLenient(input);
 }
 
+parse("input", true);
+```
+
+<!-- after: house/no-boolean-flag -->
+
+```ts
 // after: the caller names the decision
 parseStrict(input);
 parseLenient(input);

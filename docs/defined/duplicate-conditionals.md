@@ -38,12 +38,18 @@ the decision, not one line of code.
 
 Illustrative:
 
+<!-- before: house/duplicate-conditionals -->
+
 ```ts
 // before: the same composite decision three times
 if (user.active && user.verified) grant(user);
 if (user.active && user.verified) notify(user);
 if (user.active && user.verified) audit(user);
+```
 
+<!-- after: house/duplicate-conditionals -->
+
+```ts
 // after: the decision has a name
 function isEligible(user: User): boolean {
     return user.active && user.verified;

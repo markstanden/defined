@@ -38,19 +38,31 @@ shape that pins them.
 
 Illustrative:
 
+<!-- before: house/cognitive-complexity -->
+
 ```ts
 // before: nested decisions in one unit
 function price(order: Order): number {
     if (order.items.length > 0) {
         if (order.coupon) {
             if (order.coupon.valid) {
-                return order.total * 0.9;
+                if (order.coupon.stackable) {
+                    if (order.coupon.discount) {
+                        return order.total * 0.9;
+                    }
+                }
             }
         }
     }
     return order.total;
 }
 
+price(order);
+```
+
+<!-- after: house/cognitive-complexity -->
+
+```ts
 // after: the decision has a name and a boundary
 function discountApplies(order: Order): boolean {
     return order.items.length > 0 && order.coupon?.valid === true;
@@ -59,6 +71,8 @@ function discountApplies(order: Order): boolean {
 function price(order: Order): number {
     return discountApplies(order) ? order.total * 0.9 : order.total;
 }
+
+price(order);
 ```
 
 ## Not the fix

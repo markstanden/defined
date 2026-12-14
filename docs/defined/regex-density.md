@@ -44,12 +44,18 @@ mutation audit finds exactly the branch the naming hid.
 
 Illustrative:
 
+<!-- before: house/regex-density -->
+
 ```ts
 // before: seven alternatives score 7, over the budget of 6, so this reports
 if (/^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)$/.test(method)) {
     handle(method);
 }
+```
 
+<!-- after: house/regex-density -->
+
+```ts
 // after: one named grammar, one test
 const HTTP_METHOD = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)$/u;
 
