@@ -62,6 +62,11 @@ Where to look:
   copy here. It is baked into the image, so a wording change reaches consumers
   on the next release.
 
+**Concurrent sessions.** Two agents in one checkout race the same files, and a
+container cannot follow a git worktree's `.git` pointer. For parallel work use
+`git clone --no-local <repo> <path>`, never a shared checkout or a worktree, and
+never edit a tree while a mutation run is copying it.
+
 <!-- defined:start -->
 
 This project is gated by Mark's portable defined gate. Run `defined comply` —

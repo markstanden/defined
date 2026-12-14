@@ -514,9 +514,13 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     The flat form targets the sole tracked `package.json` (any depth); set `dir`
     for an explicit package, or `packages: [{ dir, install, checks }]` for a
-    monorepo. Restore auto-detects `npm`/`yarn`/`pnpm` from the lockfile (override
-    with `install`, or `false` to skip); a check's `fix` command runs in `comply`
-    only, then the check re-runs. Absent `node` (or no `checks`) skips cleanly.
+    monorepo. A repo tracking more than one `package.json` must declare its
+    targets: the flat form with no `dir` fails with `multiple package.json
+ tracked (<paths>); set "dir" or "packages"` — the missing declaration is the
+    finding, not the nested manifest. Restore auto-detects `npm`/`yarn`/`pnpm`
+    from the lockfile (override with `install`, or `false` to skip); a check's
+    `fix` command runs in `comply` only, then the check re-runs. Absent `node`
+    (or no `checks`) skips cleanly.
 
     Add optional `naming` rules to enforce your project's naming doctrine — the
     gate always enforces the workflow-filename grammar

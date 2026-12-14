@@ -36,6 +36,10 @@ single-use literal into a named constant does silence the rule — a named home 
 exempt — but it is documentation, not a win: the design is a grammar with more
 than one reader.
 
+A named grammar is still a grammar under test: a pattern with several named
+alternatives needs a positive and a negative case per alternative, or the
+mutation audit finds exactly the branch the naming hid.
+
 ## Worked example
 
 Illustrative:
