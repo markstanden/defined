@@ -140,3 +140,58 @@ test("the build resolves no release through the GitHub API", async () => {
     // Assert
     assert.ok(!apiLookup, "pin versions in tool-versions.env instead");
 });
+
+test("the Containerfile declares the RECENT_CHANGES build arg", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.match(text, /^ARG RECENT_CHANGES_B64=""/mu);
+});
+
+test("the Containerfile decodes the build arg into RECENT_CHANGES.txt", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.match(
+        text,
+        /printf '%s' "\$\{RECENT_CHANGES_B64\}" \| base64 -d > \/opt\/defined\/RECENT_CHANGES\.txt/u,
+    );
+});
+
+test("the publish workflow collects the last 20 commits", async () => {
+    // Arrange
+    const workflow = await readFile(
+        join(RUNTIME_DIR, "..", ".github", "workflows", "defined--publish.yml"),
+        "utf8",
+    );
+
+    // Act & Assert
+    assert.match(workflow, /git log -n 20 --oneline/u);
+});
+
+test("the publish workflow fetches enough history for the 20-commit changelog", async () => {
+    // Arrange
+    const workflow = await readFile(
+        join(RUNTIME_DIR, "..", ".github", "workflows", "defined--publish.yml"),
+        "utf8",
+    );
+
+    // Act & Assert — 0 is full history; 20+ keeps the last-20 window complete.
+    assert.match(workflow, /fetch-depth:\s*(?:0|[2-9]\d|\d{3,})\b/u);
+});
+
+test("the publish workflow passes RECENT_CHANGES_B64 to the image build", async () => {
+    // Arrange
+    const workflow = await readFile(
+        join(RUNTIME_DIR, "..", ".github", "workflows", "defined--publish.yml"),
+        "utf8",
+    );
+
+    // Act & Assert
+    assert.match(
+        workflow,
+        /RECENT_CHANGES_B64=\$\{\{ steps\.changes\.outputs\.recent_changes_b64 \}\}/u,
+    );
+});

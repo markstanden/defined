@@ -18,7 +18,10 @@ repo.
   file the gate does —
   through your restored ESLint and plugins, so the gate's verdict is your
   toolchain's verdict. That needs the config's external imports in your
-  `package.json`; the gate installs files, never a dependency.
+  `package.json`; the gate installs files, never a dependency. In read-only
+  `verify`, a drifted or absent seeded copy is previewed with the baked house
+  config, so a pin bump's rules still judge the work before `comply` restores
+  the seed; a `preview` notice names the substitution.
 - With no root config and no token the baked house config runs (via `--config`),
   and its plugins resolve in-image.
 - A repo-owned `eslint.config.*` at the root runs instead (through the repo's

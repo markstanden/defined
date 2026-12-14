@@ -96,6 +96,22 @@ function optedIn(config: DefinedConfig, token: SeedToken): boolean {
     return config.seed?.includes(token) ?? false;
 }
 
+/**
+ * The gate-owned files the `eslintConfig` seed token installs that are absent
+ * or differ from the gate copy — the working tree no longer carries the seeded
+ * config and rule modules the consumer's ESLint would run.
+ */
+export function driftedEslintSeedFiles({
+    files,
+}: {
+    files: readonly CheckedFile[];
+}): string[] {
+    const owned = new Set(SEED_FILES.eslintConfig.map((file) => file.target));
+    return files
+        .filter((file) => owned.has(file.name) && file.status !== "present")
+        .map((file) => file.name);
+}
+
 const CONFIG_FILE = ".defined.json";
 
 // tool-versions.env lives next to setup.mts — /opt/defined/runtime baked in

@@ -39,10 +39,13 @@ reinstalls the launcher at that revision, then pulls the exact image. After the
 pull it removes the volumes keyed to the pin it replaced (the repo's dependency
 and content caches) and sweeps labelled volumes whose repo path or pin is gone;
 the image and the machine-global npm/nuget stores are shared across pins and
-are never touched. `defined prune` runs the same liveness rule on demand over
-the whole estate, including unlabelled volumes (override the scanned roots with
-`DEFINED_ESTATE_ROOTS`; the scan stops nine levels down and does not follow a
-symlinked directory, so name the real root of a checkout reached that way);
+are never touched. When the image carries one, `update` also prints the newest
+20 one-line commit summaries baked into it as `RECENT_CHANGES.txt`, offline
+from the image already pulled. `defined prune` runs the same liveness rule on
+demand over the whole estate, including unlabelled volumes (override the
+scanned roots with `DEFINED_ESTATE_ROOTS`; the scan stops nine levels down and
+does not follow a symlinked directory, so name the real root of a checkout
+reached that way);
 `--dry-run` lists without removing. `defined update` refuses to run in the
 defined source repo itself.
 

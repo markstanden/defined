@@ -551,6 +551,156 @@ test("a seeded config removes a stale house example", async () => {
     assert.match(exclude, /other/u);
 });
 
+const SEEDED_BOOLEAN_SOURCE =
+    "export function selects(flag: boolean): number {\n    if (flag) {\n        return 1;\n    }\n    return 0;\n}\n";
+
+function seededBooleanReport(root: string): string {
+    return JSON.stringify([
+        {
+            filePath: join(root, "src/a.ts"),
+            messages: [
+                {
+                    ruleId: "house/no-boolean-flag",
+                    severity: 2,
+                    line: 2,
+                    column: 11,
+                    message: "boolean parameter selects behaviour",
+                },
+            ],
+        },
+    ]);
+}
+
+test("no-fix seeded config with a drifted config previews with the baked house config", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-drift-");
+    await writeTree(root, {
+        ".defined.json":
+            '{"version":"deadbeef","seed":["eslintConfig"],"eslint":{"complexityMax":12}}\n',
+        "eslint.config.mjs": "export default [];\n",
+        "src/a.ts": SEEDED_BOOLEAN_SOURCE,
+    });
+    const { runner, calls } = recordingRunner({
+        eslint: { status: 1, stdout: seededBooleanReport(root) },
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            eslintSeedDriftFiles: ["eslint.config.mjs", "no-boolean-flag.mjs"],
+        },
+        trackedFiles: [".defined.json", "eslint.config.mjs", "src/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "house/no-boolean-flag");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.cmd, "eslint");
+    assert.match(calls[0]!.args[1] ?? "", /standards\/eslint\.config\.mjs$/u);
+    assert.equal(calls[0]!.env?.DEFINED_ESLINT_COMPLEXITY_MAX, "12");
+    assert.match(result.notice ?? "", /house config/u);
+    assert.deepEqual(result.notices?.[0], {
+        kind: "preview",
+        message:
+            "eslint: seed eslintConfig (eslint.config.mjs, no-boolean-flag.mjs) differs from the gate copy — previewed with the baked house config (run comply to restore)",
+    });
+});
+
+test("no-fix seeded config with an absent config previews with the baked house config", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-absent-");
+    await writeTree(root, {
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "src/a.ts": SEEDED_BOOLEAN_SOURCE,
+    });
+    const { runner, calls } = recordingRunner({
+        eslint: { status: 1, stdout: seededBooleanReport(root) },
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            eslintSeedDriftFiles: ["eslint.config.mjs"],
+        },
+        trackedFiles: [".defined.json", "src/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.errors?.[0]?.rule, "house/no-boolean-flag");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.cmd, "eslint");
+    assert.match(calls[0]!.args[1] ?? "", /standards\/eslint\.config\.mjs$/u);
+    assert.equal(result.notices?.[0]?.kind, "preview");
+});
+
+test("no-fix seeded config without drift runs the repo's ESLint and emits no preview notice", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-current-");
+    await writeTree(root, {
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "eslint.config.mjs": "export default [];\n",
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            eslintSeedDriftFiles: [],
+        },
+        trackedFiles: [".defined.json", "eslint.config.mjs", "src/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls[0]!.cmd, "sh");
+    assert.match(calls[0]!.args[1]!, /'eslint\.config\.mjs'/u);
+    assert.equal(result.notices, undefined);
+});
+
+test("fix mode keeps the repo's ESLint for a drifted seeded config", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-fix-");
+    await writeTree(root, {
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "eslint.config.mjs": "export default [];\n",
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: {
+            ...baseCtx,
+            repoRoot: root,
+            mode: "fix",
+            eslintSeedDriftFiles: ["eslint.config.mjs"],
+        },
+        trackedFiles: [".defined.json", "eslint.config.mjs", "src/a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls[0]!.cmd, "sh");
+    assert.match(calls[0]!.args[1]!, /--fix/u);
+    assert.equal(result.notices, undefined);
+});
+
 test("a second root config beside the seeded one is a policy error", async () => {
     // Arrange
     const root = await makeTempDir("quality-eslint-seeded-conflict-");

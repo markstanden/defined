@@ -39,7 +39,7 @@ import { homedir } from "node:os";
 import { trackedFiles, absoluteGitDir } from "../lib/git.mts";
 import { run } from "../lib/proc.mts";
 import { resolveCacheDir } from "./lib/cache.mts";
-import { checkSetup, runSetup } from "./setup.mts";
+import { checkSetup, driftedEslintSeedFiles, runSetup } from "./setup.mts";
 import {
     buildResult,
     mergeRepairErrors,
@@ -149,6 +149,11 @@ interface StepInput {
      * hit/miss counts here; undefined keeps them silent.
      */
     notify?: (line: string) => void;
+    /**
+     * Read-only verify: the seeded eslintConfig files that differ from the gate
+     * copy, so the ESLint step previews with the baked house config.
+     */
+    eslintSeedDriftFiles?: readonly string[];
 }
 
 interface Step {
@@ -254,9 +259,17 @@ const STEPS: Step[] = [
             runner,
             cacheDir,
             notify,
+            eslintSeedDriftFiles,
         }) =>
             runEslintStep({
-                ctx: { mode, repoRoot, scratch, cacheDir, notify },
+                ctx: {
+                    mode,
+                    repoRoot,
+                    scratch,
+                    cacheDir,
+                    notify,
+                    eslintSeedDriftFiles,
+                },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
                 runner,
@@ -1010,6 +1023,7 @@ export async function runPass({
     signal,
     cacheDir,
     notify,
+    eslintSeedDriftFiles = [],
     runner,
 }: {
     mode: StepMode;
@@ -1039,6 +1053,11 @@ export async function runPass({
     cacheDir?: string;
     /** Opt-in cache metric sink (`--timings`); silent without it. */
     notify?: (line: string) => void;
+    /**
+     * Read-only verify: the seeded eslintConfig files that differ from the gate
+     * copy, so the ESLint step previews with the baked house config.
+     */
+    eslintSeedDriftFiles?: readonly string[];
     /**
      * Command runner for tests: an injected runner lets a composition test run
      * the real plan without host binaries. Production passes none, so the
@@ -1076,6 +1095,7 @@ export async function runPass({
         runner: runner ?? cancellableRunner({ signal }),
         cacheDir,
         notify,
+        eslintSeedDriftFiles,
     };
     try {
         if (mode === "fix") {
@@ -1245,6 +1265,10 @@ async function runVerify({
     // Read the consumer config once for both jobs: the content scope (used by
     // every verb) and the advisory drift `scan` must still surface.
     const context = await configContext({ repoRoot });
+    const eslintSeedDriftFiles =
+        setup === undefined
+            ? []
+            : driftedEslintSeedFiles({ files: setup.files });
     const results = await measure(timings, "no-fix pass", () =>
         runPassFn({
             mode: "no-fix",
@@ -1256,6 +1280,7 @@ async function runVerify({
             signal,
             cacheDir,
             notify,
+            eslintSeedDriftFiles,
         }),
     );
     // `scan` never adopts, so the bootstrap check belongs to the run plan as a
