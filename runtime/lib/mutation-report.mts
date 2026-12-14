@@ -345,9 +345,7 @@ function summaryMarkdown(
         );
     }
     if (notCoveringTests.length > 0) {
-        const files = notCoveringTests
-            .map((file) => `\`${file}\``)
-            .join(", ");
+        const files = notCoveringTests.map((file) => `\`${file}\``).join(", ");
         lines.push(
             `Tests covering no mutants (NotCovering): **${notCoveringTests.length}** — ${files}.`,
         );
