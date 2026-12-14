@@ -1,7 +1,7 @@
 ---
 Area: issues
 Keywords: adapter-surface, purity.effects, effect adapter, calibration, false positive, reach model, parameter defaults, mutation survivors, coverage floor, round 4, WS3
-Summary: The measured calibration of defined/adapter-surface against this repo: four reach-model corrections took 58 findings to 31 to 16, committed moves cleared the rest, and the rule is registered with this repo at zero findings. Records the corrections (effect-import bindings, cross-adapter forwarding, parameter defaults, type-only specifiers), the moves, and the known ceiling.
+Summary: The measured calibration of defined/adapter-surface against this repo: five reach-model corrections took 58 findings to 31 to 16, committed moves cleared the rest, and the rule is registered with this repo at zero findings. Records the corrections (effect-import bindings, cross-adapter forwarding, parameter defaults, type-only specifiers, callback-argument references), the moves, and the known ceiling.
 ---
 
 # defined/adapter-surface: the calibration, in numbers
@@ -92,7 +92,7 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
 ## Tested
 
 - The effect classifier was extracted from `effectAdapterRule` into
-  `effectClassifier` (`123fd4a`, `18dc9d4`); the five-case purity fixture still
+  `effectClassifier` (`123fd4a`, `18dc9d4`); the purity fixture still
   passes, including the effect-frontier case that pins undeclared effects, the
   computed-key double report and the dead declaration.
 - After the five moves: `node --test` 1887 pass, `./runtime/comply.sh
@@ -102,7 +102,9 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   tree stayed green while it was unregistered.
 - With the rule registered and the last 11 moved: no findings on this repo,
   `node --test` 1888 pass and `comply --check-only` compliant (`c15b00d` plus
-  the review fix). The purity fixture now pins five adapter-surface cases.
+  the review fix). The purity fixture pins the adapter-surface cases: a pure
+  export, a declared effect, one-hop local forwarding, a callback argument, a
+  cross-adapter call, a noted seam and a type-only name.
 
 ## Open questions
 

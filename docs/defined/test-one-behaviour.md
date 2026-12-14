@@ -59,7 +59,7 @@ it("formats a value with surrounding whitespace", () => {
 });
 ```
 
-## Cases that share one behaviour
+## A table of cases is not one behaviour
 
 A table of inputs is one behaviour per row, so register each row as its own
 test. Asserting the whole table inside one test reports the first failing row
