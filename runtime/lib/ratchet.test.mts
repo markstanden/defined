@@ -311,6 +311,72 @@ test("ratchetConfig adds a file metric the branch declares", () => {
     });
 });
 
+test("ratchetConfig applies a declared adapter floor below the default", () => {
+    // Arrange — the base declares none; the branch lowers adapters to 80.
+    const base = coverageRepo({ minimums: { line: 90 } });
+    const working = coverageRepo({
+        minimums: { line: 90 },
+        adapterMinimums: { line: 80, branch: 80 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.adapterMinimums, {
+        line: 80,
+        branch: 80,
+    });
+});
+
+test("ratchetConfig raises an adapter floor the branch tightens", () => {
+    // Arrange
+    const base = coverageRepo({
+        minimums: { line: 90 },
+        adapterMinimums: { line: 80, branch: 80 },
+    });
+    const working = coverageRepo({
+        minimums: { line: 90 },
+        adapterMinimums: { line: 80, branch: 90 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.adapterMinimums, {
+        line: 80,
+        branch: 90,
+    });
+});
+
+test("ratchetConfig keeps a base adapter floor the branch removes", () => {
+    // Arrange
+    const base = coverageRepo({
+        minimums: { line: 90 },
+        adapterMinimums: { line: 85 },
+    });
+    const working = coverageRepo({ minimums: { line: 90 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.adapterMinimums, { line: 85 });
+});
+
+test("ratchetConfig leaves adapter minimums absent when neither declares them", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 90 } });
+    const working = coverageRepo({ minimums: { line: 90 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.coverage?.node?.adapterMinimums, undefined);
+});
+
 test("ratchetConfig sums maximums per declared aggregate metric", () => {
     // Arrange
     const base = coverageRepo({ minimums: { line: 90 } });

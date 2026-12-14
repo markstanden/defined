@@ -47,7 +47,7 @@ test("openRatchet enforces the base coverage floor over a lowered branch", async
                 node: {
                     command: "coverage",
                     minimums: { line: 60 },
-                    fileMinimums: { line: 60 },
+                    fileMinimums: { line: 85 },
                 },
             },
         }),

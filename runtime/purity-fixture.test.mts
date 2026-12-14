@@ -1073,6 +1073,13 @@ const ADAPTER_FILES: Record<string, string> = {
         null,
         4,
     )}\n`,
+    "lib/pure.mts": [
+        "/** A pure module inside the frontier. */",
+        "export function label(): string {",
+        '    return "pure";',
+        "}",
+        "",
+    ].join("\n"),
     "lib/io.mts": [
         'import { readFile } from "node:fs/promises";',
         "",

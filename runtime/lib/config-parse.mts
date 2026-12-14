@@ -76,12 +76,13 @@ function validateVersion(version: unknown): string {
 
 const MINIMUM_METRICS = ["line", "branch", "function"] as const;
 
-/** One metric entry: known name, integer percentage 0–100. */
+/** One metric entry: known name, integer percentage 0–100, or `minimum`–100. */
 function validateMinimumEntry(
     key: string,
     field: string,
     metric: string,
     value: unknown,
+    floor = 0,
 ): void {
     if (!(MINIMUM_METRICS as readonly string[]).includes(metric)) {
         throw new Error(
@@ -94,11 +95,13 @@ function validateMinimumEntry(
     if (
         typeof value !== "number" ||
         !Number.isInteger(value) ||
-        value < 0 ||
+        value < floor ||
         value > 100
     ) {
         throw new Error(
-            `.defined.json: "coverage.${key}.${field}.${metric}" must be an integer 0–100`,
+            floor === 0
+                ? `.defined.json: "coverage.${key}.${field}.${metric}" must be an integer 0–100`
+                : `.defined.json: "coverage.${key}.${field}.${metric}" must be an integer at least ${floor} and at most 100`,
         );
     }
 }
@@ -107,6 +110,7 @@ function validateMinimums(
     key: string,
     raw: unknown,
     field = "minimums",
+    floor = 0,
 ): CoverageMinimums | undefined {
     if (isAbsent(raw)) {
         return undefined;
@@ -114,10 +118,35 @@ function validateMinimums(
     const entry = expectObject(`coverage.${key}.${field}`, raw);
     const result: CoverageMinimums = {};
     for (const [metric, value] of Object.entries(entry)) {
-        validateMinimumEntry(key, field, metric, value);
+        validateMinimumEntry(key, field, metric, value, floor);
         result[metric as keyof CoverageMinimums] = value as number;
     }
     return result;
+}
+
+/**
+ * The adapter floor: a declared lowering for `purity.effects.allow` files. It
+ * must state the line metric so the floor is never silently narrower than the
+ * file floor, and every declared metric respects the house per-file minimum.
+ *
+ * @param key The ecosystem key, always `node`.
+ * @param raw The raw `adapterMinimums` value from `.defined.json`.
+ * @returns The validated floor, or undefined when absent.
+ */
+function validateAdapterMinimums(
+    key: string,
+    raw: unknown,
+): CoverageMinimums | undefined {
+    if (isAbsent(raw)) {
+        return undefined;
+    }
+    const minimums = validateMinimums(key, raw, "adapterMinimums", 80);
+    if (minimums?.line === undefined) {
+        throw new Error(
+            `.defined.json: "coverage.${key}.adapterMinimums" must state a line floor`,
+        );
+    }
+    return minimums;
 }
 
 function validateSatisfies(
@@ -157,11 +186,16 @@ const COVERAGE_KEYS = new Set([
 ]);
 
 /**
- * `satisfies` names a `node.checks` entry the coverage command also runs. .NET
- * has no equivalent list, so the key is rejected under `coverage.dotnet`
- * rather than accepted and ignored.
+ * `satisfies` names a `node.checks` entry the coverage command also runs, and
+ * `adapterMinimums` lowers the floor for declared effect adapters. .NET has
+ * neither concept, so both keys are rejected under `coverage.dotnet` rather
+ * than accepted and ignored.
  */
-const NODE_COVERAGE_KEYS = new Set([...COVERAGE_KEYS, "satisfies"]);
+const NODE_COVERAGE_KEYS = new Set([
+    ...COVERAGE_KEYS,
+    "satisfies",
+    "adapterMinimums",
+]);
 
 function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
     const entry = expectObject(`coverage.${key}`, raw);
@@ -173,7 +207,20 @@ function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
     return {
         command: expectNonEmptyString(`coverage.${key}.command`, entry.command),
         minimums: validateMinimums(key, entry.minimums),
-        fileMinimums: validateMinimums(key, entry.fileMinimums, "fileMinimums"),
+        fileMinimums: validateMinimums(
+            key,
+            entry.fileMinimums,
+            "fileMinimums",
+            80,
+        ),
+        ...(key === "node"
+            ? {
+                  adapterMinimums: validateAdapterMinimums(
+                      key,
+                      entry.adapterMinimums,
+                  ),
+              }
+            : {}),
         satisfies: validateSatisfies(key, entry.satisfies),
         ...(entry.source === undefined
             ? {}

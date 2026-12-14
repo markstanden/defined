@@ -258,6 +258,37 @@ function mergeMinimums({
 }
 
 /**
+ * Merge the two sides' declared adapter floors. Higher wins per metric, an
+ * undeclared side has no opinion, and a floor absent on both sides stays absent
+ * so adapters face `fileMinimums`.
+ */
+function mergeAdapterMinimums({
+    base,
+    working,
+}: {
+    base: CoverageConfig;
+    working: CoverageConfig;
+}): CoverageMinimums | undefined {
+    if (
+        base.adapterMinimums === undefined &&
+        working.adapterMinimums === undefined
+    ) {
+        return undefined;
+    }
+    const merged: CoverageMinimums = {};
+    for (const metric of ["line", "branch", "function"] as const) {
+        const value = maxDefined(
+            base.adapterMinimums?.[metric],
+            working.adapterMinimums?.[metric],
+        );
+        if (value !== undefined) {
+            merged[metric] = value;
+        }
+    }
+    return merged;
+}
+
+/**
  * One entry with its absent floors materialised: the house aggregate and the
  * ecosystem's per-file default.
  *
@@ -279,6 +310,9 @@ function normaliseCoverageEntry(
             working: entry,
             defaultFloor: defaultFloorFor(minimums),
         }),
+        ...(entry.adapterMinimums === undefined
+            ? {}
+            : { adapterMinimums: entry.adapterMinimums }),
         ...(entry.satisfies === undefined
             ? {}
             : { satisfies: entry.satisfies }),
@@ -390,6 +424,7 @@ function mergeCoverageEntry(
         return normaliseCoverageEntry(base, defaultFloorFor);
     }
     const minimums = mergeMinimums({ base, working });
+    const adapterMinimums = mergeAdapterMinimums({ base, working });
     const merged: CoverageConfig = {
         // A command cannot be ordered by strictness. Once the base pins the
         // population with `source`, a branch may widen what its command runs
@@ -403,6 +438,7 @@ function mergeCoverageEntry(
             working,
             defaultFloor: defaultFloorFor(minimums),
         }),
+        ...(adapterMinimums === undefined ? {} : { adapterMinimums }),
         ...mergePopulation({ base, working }),
     };
     if (base.satisfies !== undefined) {

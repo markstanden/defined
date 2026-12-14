@@ -1098,8 +1098,8 @@ test("the pass notice shows the exact line percentage, floored", async () => {
     assert.equal(result.notice, "node-coverage: 28.96% line (724/2500)");
 });
 
-test("the pass notice names branch, function and below-floor adapters", async () => {
-    // Arrange — one pure file above the floor, one declared adapter below it.
+test("the pass notice names branch, function and a lowered adapter floor", async () => {
+    // Arrange — one pure file above the floor, one declared adapter on 80%.
     const dir = await makeTempDir("quality-nc-");
     await setupCoverageRepo({
         root: dir,
@@ -1110,6 +1110,7 @@ test("the pass notice names branch, function and below-floor adapters", async ()
                     command: "npm t",
                     minimums: { line: 80 },
                     fileMinimums: { line: 90 },
+                    adapterMinimums: { line: 80 },
                 },
             },
             purity: {
@@ -1131,7 +1132,7 @@ test("the pass notice names branch, function and below-floor adapters", async ()
             "end_of_record",
             "SF:src/io.mts",
             "LF:4",
-            "LH:0",
+            "LH:4",
             "BRF:2",
             "BRH:1",
             "FNF:2",
@@ -1152,7 +1153,7 @@ test("the pass notice names branch, function and below-floor adapters", async ()
     assert.equal(result.status, "pass");
     assert.equal(
         result.notice,
-        "node-coverage: 80.0% line (16/20), 75.0% branch (3/4), 50.0% function (2/4); 1 adapter-exempt file(s) below fileMinimums",
+        "node-coverage: 100.0% line (20/20), 75.0% branch (3/4), 50.0% function (2/4); 1 adapter file(s) on a floor below the house 100",
     );
 });
 
@@ -1170,23 +1171,26 @@ async function coverageNoticeRow(
     return { label: row.label, status: result.status, notice: result.notice };
 }
 
-test("the adapter count skips an adapter at the floor and an excluded one", async () => {
-    // Arrange — only an adapter below its declared floor and not excluded counts.
+test("the adapter count follows a declared adapter floor and skips an exclusion", async () => {
+    // Arrange — only a declared adapter floor below 100 is counted.
     const CASES = [
         {
-            label: "below the floor",
-            adapterHit: 0,
+            label: "adapter floor declared",
+            adapterMinimums: { line: 80 },
+            adapterHit: 10,
             exclude: false,
             counted: true,
         },
         {
-            label: "at the floor",
-            adapterHit: 9,
+            label: "adapter floor at the house default",
+            adapterMinimums: { line: 100 },
+            adapterHit: 10,
             exclude: false,
             counted: false,
         },
         {
             label: "excluded from coverage",
+            adapterMinimums: { line: 80 },
             adapterHit: 0,
             exclude: true,
             counted: false,
@@ -1208,6 +1212,7 @@ test("the adapter count skips an adapter at the floor and an excluded one", asyn
                         command: "npm t",
                         minimums: { line: 10 },
                         fileMinimums: { line: 90 },
+                        adapterMinimums: row.adapterMinimums,
                         ...(row.exclude ? { exclude: ["src/io.mts"] } : {}),
                     },
                 },
@@ -1235,15 +1240,14 @@ test("the adapter count skips an adapter at the floor and an excluded one", asyn
         runs.push(await coverageNoticeRow(row, dir));
     }
 
-    // Assert — the clause appears only for the below-floor adapter, and only
-    // ever with the single-file count.
+    // Assert
     assert.deepEqual(
         runs.map((run) => ({
             label: run.label,
             status: run.status,
             counted:
                 run.notice?.includes(
-                    "; 1 adapter-exempt file(s) below fileMinimums",
+                    "; 1 adapter file(s) on a floor below the house 100",
                 ) ?? false,
         })),
         CASES.map((row) => ({
@@ -1524,11 +1528,13 @@ function hiddenGapReport({ secondHit }: { secondHit: number }): string {
 async function defaultFloorRepo({
     minimums,
     fileMinimums,
+    adapterMinimums,
     reportContent,
     extra = {},
 }: {
     minimums?: { line?: number; branch?: number; function?: number };
     fileMinimums?: { line?: number; branch?: number; function?: number };
+    adapterMinimums?: { line: number; branch?: number; function?: number };
     reportContent: string;
     extra?: Record<string, unknown>;
 }): Promise<string> {
@@ -1539,6 +1545,9 @@ async function defaultFloorRepo({
     }
     if (fileMinimums !== undefined) {
         node.fileMinimums = fileMinimums;
+    }
+    if (adapterMinimums !== undefined) {
+        node.adapterMinimums = adapterMinimums;
     }
     await setupCoverageRepo({
         root: dir,
@@ -1739,8 +1748,8 @@ test("an explicit fileMinimums overrides the default floor", async () => {
     assert.match(result.errors?.[0]?.message ?? "", /< 90% minimum/u);
 });
 
-test("the default file floor still exempts a declared effect adapter", async () => {
-    // Arrange — src/b is the declared adapter and sits below the default floor.
+test("an undeclared adapter floor falls back to the house default", async () => {
+    // Arrange — src/b is the declared adapter and sits below the 100 default.
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
         reportContent: hiddenGapReport({ secondHit: 7 }),
@@ -1763,7 +1772,8 @@ test("the default file floor still exempts a declared effect adapter", async () 
     });
 
     // Assert
-    assert.equal(result.status, "pass");
+    assert.equal(result.status, "fail");
+    assert.match(result.errors?.[0]?.message ?? "", /< 100% minimum/u);
 });
 
 test("a migration keeps a base file low while new code meets the target", async () => {
@@ -2094,7 +2104,7 @@ test("retiring a migration while lowering fileMinimums keeps the base floor", as
     applyBaseFiles(["src/legacy.mts"]);
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
-        fileMinimums: { line: 50 },
+        fileMinimums: { line: 85 },
         reportContent: [
             "SF:src/legacy.mts",
             "LF:10",
@@ -2142,11 +2152,13 @@ test("an absent working config keeps the base coverage migration", async () => {
     assert.doesNotMatch(result.notice ?? "", /retired migration/u);
 });
 
-test("a migration gap ignores an exempt adapter file", async () => {
-    // Arrange — the only base file below target is a declared adapter.
+test("a migration gap ignores an adapter on its declared floor", async () => {
+    // Arrange — the only base file below target is a declared adapter with its
+    // own floor, so the file migration has nothing to grandfather.
     applyBaseFiles(["src/adapter.mts"]);
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
+        adapterMinimums: { line: 80 },
         reportContent: [
             "SF:src/adapter.mts",
             "LF:10",
@@ -2188,8 +2200,10 @@ test("a migration gap ignores an exempt adapter file", async () => {
     assert.match(result.notice ?? "", /stale migration/u);
 });
 
-/** Config naming one effect adapter, as the per-file exemption reads it. */
-function adapterConfig(): Record<string, unknown> {
+/** Config naming one effect adapter, with optional node-floor overrides. */
+function adapterConfig(
+    overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
     return {
         version: TEST_SHA,
         coverage: {
@@ -2197,6 +2211,7 @@ function adapterConfig(): Record<string, unknown> {
                 command: "npm t",
                 minimums: { line: 80 },
                 fileMinimums: { line: 90 },
+                ...overrides,
             },
         },
         purity: {
@@ -2208,12 +2223,53 @@ function adapterConfig(): Record<string, unknown> {
     };
 }
 
-test("per-file minimums exempt a declared effect adapter", async () => {
+test("per-file minimums judge a declared effect adapter", async () => {
     // Arrange
     const dir = await makeTempDir("quality-nc-");
     await setupCoverageRepo({
         root: dir,
         config: adapterConfig(),
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/a.mts",
+            "LF:10",
+            "LH:10",
+            "end_of_record",
+            "SF:src/b.mts",
+            "LF:10",
+            "LH:8",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "src/b.mts",
+            line: 0,
+            column: 0,
+            rule: "coverage/line",
+            message: "line 80.0% (8/10) < 90% minimum — 1 more line hit needed",
+        },
+    ]);
+});
+
+test("adapterMinimums lower a declared adapter's floor", async () => {
+    // Arrange — the same 8/10 adapter passes the declared 80% adapter floor.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: adapterConfig({ adapterMinimums: { line: 80 } }),
         reportPath: "coverage/lcov.info",
         reportContent: [
             "SF:src/a.mts",
@@ -2244,7 +2300,7 @@ test("an absolute SF path still matches its adapter declaration", async () => {
     const dir = await makeTempDir("quality-nc-");
     await setupCoverageRepo({
         root: dir,
-        config: adapterConfig(),
+        config: adapterConfig({ adapterMinimums: { line: 80 } }),
         reportPath: "coverage/lcov.info",
         reportContent: [
             "SF:src/a.mts",

@@ -1245,7 +1245,7 @@ test("retiring a dotnet migration while lowering fileMinimums keeps the base flo
     applyBaseFiles(["src/legacy.cs"]);
     const dir = await nestedFloorRepo({
         minimums: { line: 80 },
-        fileMinimums: { line: 50 },
+        fileMinimums: { line: 85 },
     });
 
     // Act

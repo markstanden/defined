@@ -939,7 +939,7 @@ test("purity reports an undeclared effect as an adapter finding", async () => {
             stdout: eslintResult({
                 root: dir,
                 status: 1,
-                files: ["lib/a.mts"],
+                files: ["lib/a.mts", "lib/pure.mts"],
                 messages: {
                     "lib/a.mts": [
                         {
@@ -959,7 +959,7 @@ test("purity reports an undeclared effect as an adapter finding", async () => {
     // Act
     const result = await runPurityStep({
         ctx: { mode: "no-fix", repoRoot: dir },
-        trackedFiles: ["lib/a.mts"],
+        trackedFiles: ["lib/a.mts", "lib/pure.mts"],
         runner,
     });
 

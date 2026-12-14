@@ -64,6 +64,13 @@ export interface CoverageConfig {
      */
     fileMinimums?: CoverageMinimums;
     /**
+     * Node only: the per-file floor for files declared effect adapters in
+     * `purity.effects.allow`, replacing the `fileMinimums` they would otherwise
+     * face. Must state `line`; every declared metric is at least 80. Omitted
+     * means adapters face `fileMinimums`, so no floor is lowered implicitly.
+     */
+    adapterMinimums?: CoverageMinimums;
+    /**
      * Explicit relationship to a declared node check this coverage command
      * also executes (issue #66): the named check is skipped in `node-checks`
      * and the coverage command runs once. Never inferred from command text.
