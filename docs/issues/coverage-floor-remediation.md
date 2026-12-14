@@ -45,7 +45,7 @@ the raise while the existing gap is worked off.
   migration.
 - **Classification** — each file below the target is one of: a real test gap
   (add the boundary and error-branch tests), an effect adapter (declare it in
-  `purity.effects.allow`), generated or vendored (exclude from lcov, not the
+  `purity.effects.allow` and set `coverage.node.adapterMinimums`), generated or vendored (exclude from lcov, not the
   repository), or dead code (delete it).
 
 ## Work list

@@ -1,6 +1,6 @@
 ---
 Area: defined
-Keywords: defined/effect-adapter, defined/adapter-surface, effect frontier, adapter, ambient effect, pure export, thin wiring, injection, capability, coverage exemption
+Keywords: defined/effect-adapter, defined/adapter-surface, effect frontier, adapter, ambient effect, pure export, thin wiring, injection, capability, adapter floor
 Summary: Run `defined explain defined/effect-adapter` for the rule and its owner; this doc is the preferred way to keep effects at a thin, declared frontier so neither adapter finding arises.
 ---
 
@@ -24,11 +24,11 @@ Summary: Run `defined explain defined/effect-adapter` for the rule and its owner
 Move the **read** to the adapter and the **decision** to the core. An adapter
 should be small, injectable wiring whose every export reaches a declared
 capability; a formatter, label or resolver sitting beside the effect is
-behaviour hiding behind a coverage exemption. Move it into its own module.
+behaviour hiding behind an adapter floor. Move it into its own module.
 
 The test is the thin-wrapper question: can you name the one capability this
 file owns? If the file is a large orchestrator, it is both an over-broad effect
-owner and a file that escapes the per-file coverage floor. Split it.
+owner and a file hiding behind a lowered adapter floor. Split it.
 
 Declare only the effects used. A stale `allow` entry is dead policy; a declared
 effect the file never exercises is a finding, not a harmless surplus. The
@@ -54,8 +54,8 @@ export function isExpired(expiresAt: Date, now: Date): boolean {
 
 ## Not the fix
 
-- Adding the caller, a large orchestrator, to `allow`: the exemption widens with
-  the file and escapes the per-file floor.
+- Adding the caller, a large orchestrator, to `allow`: the effect widens with
+  the file and the whole file hides behind a lowered adapter floor.
 - A `Why use adapter-surface here:` note for ordinary behaviour: the note records
   a genuine seam (a default argument that references an effectful local), not a
   pure formatter.

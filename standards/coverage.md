@@ -32,9 +32,11 @@ Everything else is consumer-owned in `.defined.json` under
   judges must be fully covered unless a floor is declared. .NET coverage, whose
   Cobertura report has no per-file function metric, keeps the line-only low
   default `{ line: min(80, aggregate line) }`. A metric with nothing to cover is
-  skipped. In node, a file declared an effect adapter in `purity.effects.allow`
-  is exempt; a file matching `exclude` is exempt in both ecosystems. The aggregate still counts an exempt
-  file. A `.NET` summary-only Cobertura report carries no per-file data and is
+  skipped. In node, a declared effect adapter in `purity.effects.allow` faces
+  `adapterMinimums` when declared (line required, every metric at least 80) and
+  `fileMinimums` otherwise; a file matching `exclude` is exempt in both
+  ecosystems. The aggregate still counts the file. A `.NET` summary-only
+  Cobertura report carries no per-file data and is
   judged on the aggregate alone; with `source` declared it cannot prove the
   population, so the step fails with a named notice rather than reporting every
   source file absent.
@@ -67,7 +69,7 @@ omission.
 
 Effect adapters are **not** exempt from membership: an adapter is still source,
 and a genuinely unreportable one belongs in `exclude` with its reason. The
-per-file floor's adapter exemption and this membership check answer different
+adapter's lower coverage floor and this membership check answer different
 questions.
 
 The check is opt-in because the source population is repo-specific. Adoption of

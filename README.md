@@ -417,17 +417,19 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     a config error, because the gate compares exactly in integer arithmetic.
 
     `fileMinimums` applies the same shape per file: every instrumented file must
-    meet it, except a file declared an effect adapter in `purity.effects.allow`
-    (node) or named in `exclude` (both ecosystems).
+    meet it, except a file named in `exclude` (both ecosystems).
     Omitting `fileMinimums` does **not** disable the per-file check: node
     coverage defaults to `{ line: 100, branch: 100, function: 100 }`, so every
     file the per-file check judges must be fully covered unless a floor is
     declared. A dated `legacyCodebase` migration stages the raise for existing
     files; new files meet the default immediately. .NET coverage, whose
     Cobertura report has no per-file function metric, keeps the line-only low
-    default `{ line: min(80, aggregate line) }`. An adapter's uncovered branches
-    are the effect boundary a unit test cannot reach, and the aggregate still
-    counts the file, so the whole-report floor is the backstop. A file
+    default `{ line: min(80, aggregate line) }`. A declared effect adapter in
+    `purity.effects.allow` faces `coverage.node.adapterMinimums` when declared
+    (line required, every metric at least 80) and `fileMinimums` otherwise, so
+    no floor is lowered implicitly: its uncovered branches are the effect
+    boundary a unit test cannot reach, so a thin adapter declares the lower
+    floor it needs, and the aggregate still counts the file. A file
     whose report carries no branches is not held to a branch floor. A path
     reported more than once — a test runner writes one `SF:` record per test
     process, so a module imported by several tests or by a spawned child lands
@@ -630,7 +632,10 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     declared frontier widens a whole-repository run to every file it covers,
     because "no file outside a declaration uses this" is the contract. Adopting
     it on an existing repo is an effect inventory, so start with the
-    directories where the discipline matters and grow outward.
+    directories where the discipline matters and grow outward. A scope that
+    names only declared adapters is a policy error: widen it to the code you
+    own (for example the `coverage.node.source` selectors), or the rule guards
+    nothing.
 
     `boundaries` states dependency direction: a file matching `from` may not
     import one matching `deny`, or — with `allow` instead — may import only the

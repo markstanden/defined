@@ -86,12 +86,14 @@ declared effect, and nothing else. When a module needs an effect to compute
 something, move the read to an adapter and pass the value in — the same remedy
 `defined/pure-module` gives.
 
-- **Coverage follows the same shape.** `coverage.node.fileMinimums` exempts
-  every file named in `allow`: the branches an adapter cannot reach are the
-  effect boundary itself. That makes a large orchestrator declared as an adapter
-  doubly wrong — it gains an effect it should not have and escapes the per-file
-  floor — so keep adapters small and injectable. The aggregate floor still
-  counts the file.
+- **Coverage follows the same shape.** A declared adapter faces
+  `coverage.node.adapterMinimums` when declared (line required, every metric at
+  least 80) and `fileMinimums` otherwise. The branches an adapter cannot reach
+  are the effect boundary itself, so a thin adapter declares the lower floor it
+  needs and nothing is lowered implicitly. That makes a large orchestrator
+  declared as an adapter doubly wrong — it gains an effect it should not have
+  and hides behind the adapter floor — so keep adapters small and injectable.
+  The aggregate floor still counts the file.
 
 - **Vocabulary.** `clock` (`Date()`, `new Date()`, `Date.now`,
   `performance.now`, `node:perf_hooks`), `timer`
@@ -110,6 +112,10 @@ something, move the read to an adapter and pass the value in — the same remedy
   built-in because its contract is dependency purity, not effect purity.
 - **A scope file with no `allow` entry is a pure-by-default participant.** Its
   effect use is a finding, and the message names the config key to add.
+- **A scope of only declared adapters is a policy error.** The repo would have
+  opted into the frontier and exempted every file it judges, so the run fails
+  naming the widening: cover the code you own (for example the
+  `coverage.node.source` selectors).
 - **Test files are exempt**, like the house ESLint floor: a test drives the
   effects it proves. `*.test.*` and `*.spec.*` are never part of the frontier.
 - **A declaration the file never exercises is a finding.** An allow-list entry
@@ -139,9 +145,9 @@ transitively within the file. A name imported from another declared adapter is
 wiring too: calling it forwards to effects that file owns.
 
 - **A pure export is the finding.** A formatter, a label or a resolver sitting
-  in an adapter is behaviour behind an exemption from the per-file coverage
-  floor; move it into its own module. Exported constants and types are not
-  behaviour and are exempt.
+  in an adapter is behaviour behind the adapter's declared coverage floor; move
+  it into its own module. Exported constants and types are not behaviour and are
+  exempt.
 - **A deliberate seam carries a note.** `Why use adapter-surface here:` above
   the export records a genuine seam instead of contorting the code. A default
   argument that _references_ an effectful local without calling it
@@ -387,8 +393,9 @@ execution errors, never a pass.
    package, not the whole repo) and list the adapters that already exist —
    the sweep is an inventory of where effects actually live, so it should
    come out small and honest rather than aspirational. Once the frontier is
-   declared, `coverage.node.fileMinimums` can be turned on: every adapter is
-   already exempt, so the floor applies only to the pure code you own.
+   declared, `coverage.node.fileMinimums` can be turned on: declared adapters
+   take `adapterMinimums` (or the file floor), so the strict default applies to
+   the pure code you own.
 3. Run `defined comply` (repair, then verification) and fix the remedy the
    diagnostic names — usually by moving the read to the caller or turning a
    query write into a command.

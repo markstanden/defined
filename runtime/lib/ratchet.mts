@@ -16,6 +16,7 @@
 //   coverage minimums           higher wins; an absent value is the house 80
 //   coverage fileMinimums       higher wins; an absent value is the house
 //                               default (100/100/100 node, capped line .NET)
+//   coverage adapterMinimums    higher wins per metric; absent = fileMinimums
 //   coverage source/exclude/root  base-governed once a population exists:
 //                               `source` unions, `exclude` keeps base entries
 //                               the branch also lists, a branch `root` is
