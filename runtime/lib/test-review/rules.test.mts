@@ -1668,6 +1668,7 @@ test("requires Arrange when a statement precedes the first label", () => {
     // Assert
     assert.match(finding?.message ?? "", /found: act, assert\b/u);
     assert.match(finding?.message ?? "", /Arrange only when statements/u);
+    assert.doesNotMatch(finding?.message ?? "", /Act & Assert/u);
 });
 
 test("a line with no statement before the first label needs no Arrange", () => {
@@ -1733,7 +1734,8 @@ test("a body with other phases is not offered the Act & Assert label", () => {
         (candidate) => candidate.rule === "missing-structure",
     );
 
-    // Assert
+    // Assert — the body is still reported, without the combined-label advice.
+    assert.match(finding?.message ?? "", /found: arrange/u);
     assert.doesNotMatch(finding?.message ?? "", /Act & Assert/u);
 });
 

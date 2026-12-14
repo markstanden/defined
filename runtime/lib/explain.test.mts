@@ -254,7 +254,10 @@ test("unknownTopic_advertisesOnlyTopicsExplainServes", () => {
 
     // Assert — every advertised rule id resolves, and the layer rule is listed.
     const advertised = [...new Set(message.match(/defined\/[a-z-]+/gu) ?? [])];
-    assert.ok(advertised.includes("defined/layer-direction"));
+    assert.ok(
+        advertised.includes("defined/layer-direction"),
+        `advertised: ${advertised.join(", ")}`,
+    );
     assert.deepEqual(
         advertised.filter((id) => !isKnownTopic(id)),
         [],

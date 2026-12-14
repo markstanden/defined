@@ -1241,11 +1241,7 @@ test("the adapter count skips an adapter at the floor and an excluded one", asyn
         runs.map((run) => ({
             label: run.label,
             status: run.status,
-            hasClause:
-                run.notice?.includes(
-                    "adapter-exempt file(s) below fileMinimums",
-                ) ?? false,
-            exactOne:
+            counted:
                 run.notice?.includes(
                     "; 1 adapter-exempt file(s) below fileMinimums",
                 ) ?? false,
@@ -1253,8 +1249,7 @@ test("the adapter count skips an adapter at the floor and an excluded one", asyn
         CASES.map((row) => ({
             label: row.label,
             status: "pass",
-            hasClause: row.counted,
-            exactOne: row.counted,
+            counted: row.counted,
         })),
     );
 });
