@@ -1629,7 +1629,16 @@ function declarationExports(declaration, anchor) {
 /** The exported functions one export statement carries. */
 function exportFunctions(node, functions) {
     if (node.declaration !== null && node.declaration !== undefined) {
-        return declarationExports(node.declaration, node);
+        const declared = declarationExports(node.declaration, node);
+        if (declared.length > 0) {
+            return declared;
+        }
+    }
+    if (node.declaration?.type === "Identifier") {
+        const fn = functions.get(node.declaration.name);
+        return fn === undefined
+            ? []
+            : [{ name: node.declaration.name, fn, anchor: node }];
     }
     return (node.specifiers ?? []).flatMap((specifier) => {
         const fn = functions.get(specifier.local?.name);
@@ -1666,37 +1675,22 @@ function exportedFunctions(program, functions) {
  * it silences every binding it declares.
  *
  * A binding is not private when an export names it — directly, by specifier or
- * as the default; a default export is unread, as before.
+ * as the default: the export is judged, with its own name and label.
  */
 function topLevelPrivateFunctions(program, exportedFns) {
     const exported = new Set(exportedFns.map((entry) => entry.fn));
-    const defaulted = defaultExportNames(program);
     return program.body.flatMap((node) =>
         topLevelBindings(node)
-            .filter(
-                (binding) =>
-                    !exported.has(binding.fn) && !defaulted.has(binding.name),
-            )
+            .filter((binding) => !exported.has(binding.fn))
             .map((binding) => ({ ...binding, anchor: node })),
-    );
-}
-
-/** The binding names a `export default <identifier>` names. */
-function defaultExportNames(program) {
-    return new Set(
-        program.body.flatMap((node) =>
-            node.type === "ExportDefaultDeclaration" &&
-            node.declaration?.type === "Identifier"
-                ? [node.declaration.name]
-                : [],
-        ),
     );
 }
 
 /** The function bindings one top-level statement holds, when it holds any. */
 function topLevelBindings(node) {
     if (node.type === "FunctionDeclaration") {
-        const binding = functionBinding(node);
+        // An overload signature carries no body, so it is not behaviour.
+        const binding = node.body === null ? null : functionBinding(node);
         return binding === null ? [] : [binding];
     }
     if (node.type !== "VariableDeclaration") {
@@ -1706,6 +1700,21 @@ function topLevelBindings(node) {
         const binding = functionBinding(declarator);
         return binding === null ? [] : [binding];
     });
+}
+
+/**
+ * The functions the module's own top level binds, by name. An export resolves
+ * in module scope, so a nested closure that rebinds a name never changes which
+ * function an export names.
+ */
+function topLevelFunctions(program) {
+    const functions = new Map();
+    for (const node of program.body) {
+        for (const binding of topLevelBindings(node)) {
+            functions.set(binding.name, binding.fn);
+        }
+    }
+    return functions;
 }
 
 /**
@@ -1767,7 +1776,13 @@ export const adapterSurfaceRule = {
                 effectAt,
                 effectNamesOf(program, file, adapterFiles),
             );
-            const exported = exportedFunctions(program, inventory.functions);
+            const exported = exportedFunctions(
+                program,
+                new Map([
+                    ...inventory.functions,
+                    ...topLevelFunctions(program),
+                ]),
+            );
             const judgement = [
                 ...exported.map((entry) => ({ ...entry, what: "export" })),
                 ...topLevelPrivateFunctions(program, exported).map((entry) => ({

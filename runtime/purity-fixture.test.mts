@@ -1194,6 +1194,9 @@ const ADAPTER_FILES: Record<string, string> = {
         "    return 1;",
         "}",
         "",
+        "/** A private pure arrow: the const-bound spelling is judged too. */",
+        "const arrowed = (): number => 2;",
+        "",
         "/** Reaches fs directly, so it is wiring. */",
         "function probe(): boolean {",
         '    return existsSync("/");',
@@ -1219,10 +1222,17 @@ const ADAPTER_FILES: Record<string, string> = {
         "    return check() === 1 && existsSync(mount);",
         "}",
         "",
+        "/** Overload signatures carry no body, so only the implementation is judged. */",
+        "function readIt(path: string): string;",
+        "function readIt(path: number): string;",
+        "function readIt(path: string | number): string {",
+        "    return String(existsSync(String(path)));",
+        "}",
+        "",
         "/** A noted private pure helper is a declared seam. */",
         "// Why use adapter-surface here: the fixture pins the honest escape",
         "function seam(): number {",
-        "    return 2;",
+        "    return 3;",
         "}",
         "",
         "/** Exported by name: judged as an export, not a private helper. */",
@@ -1232,9 +1242,21 @@ const ADAPTER_FILES: Record<string, string> = {
         "",
         "export { forwarded };",
         "",
-        "/** A default export stays unread, as documented. */",
-        "function named(): number {",
+        "/** A nested closure rebinds the name; the export keeps its binding. */",
+        "function shadowed(): number {",
         "    return 5;",
+        "}",
+        "",
+        "export function useShadowed(): boolean {",
+        "    const shadowed = (): number => 6;",
+        "    return existsSync(String(shadowed()));",
+        "}",
+        "",
+        "export { shadowed };",
+        "",
+        "/** A default export names its binding, so it is judged as an export. */",
+        "function named(): number {",
+        "    return 7;",
         "}",
         "",
         "export default named;",
@@ -1310,22 +1332,29 @@ test(
                     'lib/mounts.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/mounts.mts:export "summarise" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/private.mts:export "forwarded" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/private.mts:export "named" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/private.mts:export "shadowed" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                    'lib/private.mts:private function "arrowed" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                     'lib/private.mts:private function "dangle" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
                 ],
             );
 
-            // A private top-level helper is judged like an export, and a binding
-            // an export names keeps its export label. Everything else in the
-            // file is silent: a nested closure inside an effectful export, an
-            // effect reached through a direct call or through a local handed to
-            // a call, a noted seam, a default export, a constant and a type.
+            // A private function declaration and a private const arrow are
+            // judged alike; an export keeps its own binding and label however a
+            // nested closure rebinds the name. Everything else in the file is
+            // silent: a nested closure inside an effectful export, an effect
+            // reached through a direct call or through a local handed to a
+            // call, an overload signature, a noted seam, a constant and a type.
             assert.deepEqual(
                 byFile("lib/private.mts")
                     .map((error) => [error.rule, error.line])
-                    .sort(),
+                    .sort((left, right) => Number(left[1]) - Number(right[1])),
                 [
                     ["defined/adapter-surface", 4],
-                    ["defined/adapter-surface", 40],
+                    ["defined/adapter-surface", 9],
+                    ["defined/adapter-surface", 50],
+                    ["defined/adapter-surface", 57],
+                    ["defined/adapter-surface", 69],
                 ],
             );
 
