@@ -1740,7 +1740,7 @@ export const adapterSurfaceRule = {
         type: "problem",
         docs: {
             description:
-                "Every export of an effect adapter reaches one of the capabilities that file declares; a pure helper belongs in its own module.",
+                "Every top-level function of an effect adapter reaches one of the capabilities that file declares; a pure helper belongs in its own module.",
         },
         schema: POLICY_OPTIONS,
     },
