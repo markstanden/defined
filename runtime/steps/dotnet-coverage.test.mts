@@ -661,6 +661,34 @@ test("the pass notice names the line and branch rates", async () => {
     );
 });
 
+test("the pass notice omits branch when Cobertura reports none", async () => {
+    // Arrange — a report with no branch-rate attribute at all.
+    const dir = await makeTempDir("quality-dc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: { dotnet: { command: "dotnet test" } },
+        },
+        reportPath: "TestResults/coverage.cobertura.xml",
+        reportContent: '<coverage line-rate="0.9"></coverage>',
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        mode: "no-fix",
+        repoWritable: true,
+        trackedFiles: ["App.csproj"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert — no dangling comma and no invented zero.
+    assert.equal(result.status, "pass");
+    assert.equal(result.notice, "dotnet-coverage: 90.0% line");
+});
+
 // Why use assertion-in-loop here: both report locations are one behaviour
 // (the step finds the report and passes), and the message names the failing row.
 test("passes when coverage meets default 80% minimum", async () => {

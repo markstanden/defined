@@ -245,15 +245,20 @@ test("explainTopic_architecture_noticeNamesRankedLayers", async () => {
     });
 
     // Assert
-    assert.match(e.notice ?? "", /ranked layers|purity\.layers/u);
+    assert.match(e.notice ?? "", /ranked layers \(purity\.layers\)/u);
 });
 
-test("unknownTopic_namesLayerDirection", () => {
+test("unknownTopic_advertisesOnlyTopicsExplainServes", () => {
     // Act
     const message = unknownTopic("no-such-topic").message;
 
-    // Assert
-    assert.match(message, /defined\/layer-direction/u);
+    // Assert — every advertised rule id resolves, and the layer rule is listed.
+    const advertised = [...new Set(message.match(/defined\/[a-z-]+/gu) ?? [])];
+    assert.ok(advertised.includes("defined/layer-direction"));
+    assert.deepEqual(
+        advertised.filter((id) => !isKnownTopic(id)),
+        [],
+    );
 });
 
 test("explainTopic_stepWithoutAStandardsDoc_carriesANotice", async () => {

@@ -1719,6 +1719,24 @@ test("an assert-only body is offered the combined Act & Assert label", () => {
     );
 });
 
+test("a body with other phases is not offered the Act & Assert label", () => {
+    // Arrange — an arrange-only body has no act or assert to combine.
+    const source = {
+        path: "a.test.ts",
+        content: declaredBody(
+            ["    // Arrange", "    const total = add(1, 2);"].join("\n"),
+        ),
+    };
+
+    // Act
+    const [finding] = reviewAll([source]).filter(
+        (candidate) => candidate.rule === "missing-structure",
+    );
+
+    // Assert
+    assert.doesNotMatch(finding?.message ?? "", /Act & Assert/u);
+});
+
 test("does not accept Given / When / Then as a substitute", () => {
     // Arrange
     const source = {
@@ -7302,13 +7320,13 @@ test("each determinism finding names its rule's why-note", () => {
             .map((finding) => finding.message),
     );
 
-    // Assert
+    // Assert — each row names the statement, so a failure reports which one.
     assert.deepEqual(
         messages.map((found, index) => {
             const hint = `(or record "Why use ${cases[index]![1]} here: <reason>" above the test)`;
-            return found.length === 1 && found[0]!.endsWith(hint);
+            return `${cases[index]![0]} -> ${found.length === 1 && found[0]!.endsWith(hint)}`;
         }),
-        cases.map(() => true),
+        cases.map(([statement]) => `${statement} -> true`),
     );
 });
 
