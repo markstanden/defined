@@ -22,7 +22,8 @@ Summary: Run `defined explain test-discovery-parity` for the rule and its owner;
   call to a same-file top-level helper that creates a temp directory without
   cleaning it, cleaned only in a file-level `after()`/`afterAll()`;
   `temp-cleanup-missing` reports no prompt cleanup at all. The helper trace is
-  one hop; imported and nested helpers are unread.
+  one hop; imported and nested helpers, a helper whose return type contains an
+  object-literal brace, and calls through an alias are unread.
 - The contract is
   [`standards/testing/test-review.md`](../../standards/testing/test-review.md) §
   Rules with a why-note.

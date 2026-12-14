@@ -126,8 +126,9 @@
 // prompt and silent, as is a `t.after` registration in the test or an
 // `afterEach`. A suite-shared root carries a why-note. A direct call to a
 // same-file top-level helper whose body creates a temp directory without
-// cleaning it is traced one hop; an imported or nested helper, or one that
-// cleans up itself, is unread.
+// cleaning it is traced one hop; an imported or nested helper, one whose
+// return type holds an object-literal brace, or one that cleans up itself, is
+// unread.
 //
 // `temp-cleanup-missing` is the sibling debt: the same creation with no prompt
 // cleanup anywhere — no removal in the test body, no `t.after` inside the
@@ -3887,9 +3888,6 @@ function expressionArrowEnd({
         if (OPEN_BRACKETS.includes(character)) {
             depth += 1;
         } else if (CLOSE_BRACKETS.includes(character)) {
-            if (depth === 0) {
-                return index;
-            }
             depth -= 1;
         } else if (depth === 0 && (character === ";" || character === "\n")) {
             return index;

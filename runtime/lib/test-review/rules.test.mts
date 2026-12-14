@@ -8200,6 +8200,117 @@ test("an arrow helper creating a temp dir cleaned only in after() reports", () =
     assert.equal(findings[0]?.line, 13);
 });
 
+test("an expression-bodied arrow helper cleaned only in after() reports", () => {
+    // Arrange
+    const content = [
+        'import { it, after } from "node:test";',
+        'import { mkdtempSync, rmSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'const makeRepo = () => mkdtempSync(join(tmpdir(), "case-"));',
+        "",
+        'it("creates", () => {',
+        "    makeRepo();",
+        "});",
+        "",
+        "after(() => {",
+        '    rmSync(join(tmpdir(), "case-"), { recursive: true, force: true });',
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-after",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 8);
+});
+
+test("an expression-bodied arrow helper terminated by a newline reports", () => {
+    // Arrange — semicolonless statement ending at the line break.
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtempSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'const makeRepo = () => mkdtempSync(join(tmpdir(), "case-"))',
+        "",
+        'it("creates", () => {',
+        "    makeRepo();",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 8);
+});
+
+test("an expression-bodied arrow helper at end of file reports", () => {
+    // Arrange — no terminator after the helper declaration.
+    const content = [
+        'import { it } from "node:test";',
+        'import { mkdtempSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'it("creates", () => {',
+        "    makeRepo();",
+        "});",
+        "",
+        'const makeRepo = () => mkdtempSync(join(tmpdir(), "case-"))',
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0]?.line, 6);
+});
+
+test("a helper declared inside a suite stays unread", () => {
+    // Arrange — nested declaration, not module scope.
+    const content = [
+        'import { describe, it, after } from "node:test";',
+        'import { mkdtempSync, rmSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        "",
+        'describe("suite", () => {',
+        "    function makeRepo(): string {",
+        '        return mkdtempSync(join(tmpdir(), "case-"));',
+        "    }",
+        "",
+        '    it("creates", () => {',
+        "        makeRepo();",
+        "    });",
+        "});",
+        "",
+        "after(() => {",
+        '    rmSync(join(tmpdir(), "case-"), { recursive: true, force: true });',
+        "});",
+    ].join("\n");
+
+    // Act
+    const rules = reviewTestSources([{ path: "a.test.ts", content }])
+        .map((finding) => finding.rule)
+        .filter((rule) => rule.startsWith("temp-cleanup"));
+
+    // Assert
+    assert.deepEqual(rules, []);
+});
+
 test("a helper creating a temp dir with no cleanup reports temp-cleanup-missing", () => {
     // Arrange
     const content = [
