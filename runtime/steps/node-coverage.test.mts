@@ -2295,6 +2295,42 @@ test("adapterMinimums lower a declared adapter's floor", async () => {
     assert.equal(result.status, "pass");
 });
 
+test("an adapter floor states only the metrics it declares", async () => {
+    // Arrange — the file floor carries a 90% branch floor; the adapter floor
+    // declares the line only, so the branch metric is unchecked for it.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: adapterConfig({ adapterMinimums: { line: 80 } }),
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/a.mts",
+            "LF:10",
+            "LH:10",
+            "BRF:2",
+            "BRH:2",
+            "end_of_record",
+            "SF:src/b.mts",
+            "LF:10",
+            "LH:8",
+            "BRF:4",
+            "BRH:0",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
 test("an absolute SF path still matches its adapter declaration", async () => {
     // Arrange — a reporter may write the absolute path it ran from.
     const dir = await makeTempDir("quality-nc-");

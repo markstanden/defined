@@ -319,7 +319,10 @@ function selectEffects({
     // A frontier that names only the adapters guards no pure code: the repo has
     // opted into the policy but exempted everything it touches. The fix is a
     // wider scope (for example the `coverage.node.source` selectors).
-    if (Object.keys(allow).length > 0 && scope.every((file) => file in allow)) {
+    if (
+        Object.keys(allow).length > 0 &&
+        scope.every((file) => Object.hasOwn(allow, file))
+    ) {
         throw new Error(
             "purity: effects.scope matches only declared adapters — widen it to cover the code you own (for example your coverage.node.source selectors)",
         );
