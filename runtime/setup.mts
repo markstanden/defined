@@ -101,7 +101,7 @@ function optedIn(config: DefinedConfig, token: SeedToken): boolean {
  * absent or differs from the gate copy — the working tree no longer carries
  * the seeded config and rule modules the consumer's ESLint would run.
  */
-export function eslintSeedDrifted({
+export function hasDriftedEslintSeed({
     files,
 }: {
     files: readonly CheckedFile[];

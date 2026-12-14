@@ -39,7 +39,7 @@ import { homedir } from "node:os";
 import { trackedFiles, absoluteGitDir } from "../lib/git.mts";
 import { run } from "../lib/proc.mts";
 import { resolveCacheDir } from "./lib/cache.mts";
-import { checkSetup, eslintSeedDrifted, runSetup } from "./setup.mts";
+import { checkSetup, hasDriftedEslintSeed, runSetup } from "./setup.mts";
 import {
     buildResult,
     mergeRepairErrors,
@@ -1266,7 +1266,7 @@ async function runVerify({
     // every verb) and the advisory drift `scan` must still surface.
     const context = await configContext({ repoRoot });
     const seedDrifted =
-        setup !== undefined && eslintSeedDrifted({ files: setup.files });
+        setup !== undefined && hasDriftedEslintSeed({ files: setup.files });
     const results = await measure(timings, "no-fix pass", () =>
         runPassFn({
             mode: "no-fix",
