@@ -208,17 +208,13 @@ function mergeFileMinimums({
     working: CoverageConfig;
     defaultFloor: FileFloor;
 }): CoverageMinimums {
+    if (base.fileMinimums === undefined && working.fileMinimums === undefined) {
+        return defaultFloor;
+    }
     const declaredLine = maxDefined(
         base.fileMinimums?.line,
         working.fileMinimums?.line,
     );
-    if (
-        declaredLine === undefined &&
-        base.fileMinimums === undefined &&
-        working.fileMinimums === undefined
-    ) {
-        return defaultFloor;
-    }
     const merged: CoverageMinimums = {
         line: declaredLine ?? defaultFloor.line,
     };
