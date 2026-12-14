@@ -1064,6 +1064,7 @@ const ADAPTER_FILES: Record<string, string> = {
                         "lib/io.mts": ["fs"],
                         "lib/forward-local.mts": ["fs"],
                         "lib/delegate.mts": ["fs"],
+                        "lib/mounts.mts": ["fs"],
                         "lib/undeclared.mts": ["env"],
                     },
                 },
@@ -1109,6 +1110,19 @@ const ADAPTER_FILES: Record<string, string> = {
         "/** Forwards to the effectful local. */",
         "export function forward() {",
         "    return load();",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/mounts.mts": [
+        'import { existsSync } from "node:fs";',
+        "",
+        "function mountEntryProblems(mount: string): string[] {",
+        '    return existsSync(mount) ? [] : ["missing"];',
+        "}",
+        "",
+        "/** Reports each mount that does not exist. */",
+        "export function mountProblems(mounts: string[]): string[] {",
+        "    return mounts.flatMap(mountEntryProblems);",
         "}",
         "",
     ].join("\n"),
@@ -1205,6 +1219,9 @@ test(
                 ["defined/adapter-surface"],
             );
             assert.deepEqual(byFile("lib/forward-local.mts"), []);
+            // A local function passed by reference as a callback argument is
+            // followed, so the export reaches the declared effect.
+            assert.deepEqual(byFile("lib/mounts.mts"), []);
             assert.deepEqual(
                 byFile("lib/delegate.mts").map((error) => error.rule),
                 ["defined/adapter-surface", "defined/adapter-surface"],

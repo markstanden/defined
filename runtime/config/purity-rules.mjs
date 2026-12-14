@@ -1462,18 +1462,27 @@ function effectNamesOf(program, file, adapterFiles) {
     return names;
 }
 
-/** The local functions a body calls by name. */
+/** The local functions a body calls by name, or hands to a call by reference
+ * (`mounts.flatMap(mountEntryProblems)`): a local passed into a callback slot is
+ * reached through that call, so its effects count. */
 function calledLocals(fn, functions) {
     const called = new Set();
+    const follow = (node) => {
+        if (node?.type !== "Identifier") {
+            return;
+        }
+        const next = functions.get(node.name);
+        if (next !== undefined) {
+            called.add(next);
+        }
+    };
     walkAst(fn, (node) => {
-        if (
-            node.type === "CallExpression" &&
-            node.callee?.type === "Identifier"
-        ) {
-            const next = functions.get(node.callee.name);
-            if (next !== undefined) {
-                called.add(next);
-            }
+        if (node.type !== "CallExpression") {
+            return;
+        }
+        follow(node.callee);
+        for (const argument of node.arguments ?? []) {
+            follow(argument);
         }
     });
     return [...called];

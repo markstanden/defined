@@ -56,6 +56,12 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   without calling it (`sink = writeToStderr`) is unread, so
   `timings.createTimings` reports although it wires stderr. Its honest remedy
   is a why-note, not a move.
+- **Correction 5 — callback-argument references (2026-12-14).** A local handed
+  to a call by reference (`mounts.flatMap(mountEntryProblems)`) was unread, so an
+  export reaching an effect only through that callback was a false positive.
+  `calledLocals` now follows an `Identifier` argument that resolves to a local
+  function as well as an identifier callee; the purity fixture pins the case
+  (`lib/mounts.mts`). A default-argument _reference_ stays the ceiling above.
 - **Six-consumer distribution (2026-12-11, read-only `scan --full` with the
   source runtime):** the dotfiles consumer **25** findings across 10 of its 20
   declared adapters; the other five consumers **0** each, because none declares
@@ -100,8 +106,9 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
 
 ## Open questions
 
-- The rule ships with the why-note for `timings.createTimings`; whether the
-  model should follow references to effectful locals instead remains open.
+- Whether the model should follow a default-argument _reference_ to an
+  effectful local (the "known ceiling") remains open; callback-argument
+  references were answered on 2026-12-14 (correction 5).
 - Does the rule need a deliberate opt-in per repo rather than "every file in
   `purity.effects.allow`", given that adoption is a refactor rather than a
   migration?
