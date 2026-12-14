@@ -54,10 +54,13 @@ export interface CoverageConfig {
     /**
      * Per-file minimums: every instrumented file must meet them, except a file
      * declared an effect adapter in `purity.effects.allow` (node), or a file
-     * matching `exclude` (both ecosystems). Omitted defaults to
-     * `{ line: min(80, aggregate line) }`, so it never disables the per-file
-     * check; a `legacyCodebase` migration raises the target toward the repo
-     * aggregate. The aggregate still counts exempt files.
+     * matching `exclude` (both ecosystems). Omitted defaults to the house
+     * `{ line: 100, branch: 100, function: 100 }` for node coverage and to the
+     * line-only `{ line: min(80, aggregate line) }` for .NET coverage, whose
+     * Cobertura report has no per-file function metric, so it never disables
+     * the per-file check. A `legacyCodebase` migration stages a raise, its
+     * `from` grandfathering a base file below the default; the aggregate still
+     * counts exempt files.
      */
     fileMinimums?: CoverageMinimums;
     /**

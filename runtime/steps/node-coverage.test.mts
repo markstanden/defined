@@ -1519,7 +1519,7 @@ function hiddenGapReport({ secondHit }: { secondHit: number }): string {
 
 /**
  * A repo with one aggregate minimum and optionally a per-file floor: the
- * per-file floor must default to `min(80, aggregate line)` when it is absent.
+ * per-file floor must default to the house 100/100/100 when it is absent.
  */
 async function defaultFloorRepo({
     minimums,
@@ -1585,11 +1585,11 @@ function baseConfigWithMigration({
     };
 }
 
-test("an absent fileMinimums defaults the file floor to the house 80", async () => {
-    // Arrange — src/b sits exactly on 80%, the low default; the aggregate passes.
+test("an absent fileMinimums defaults the file floor to the house 100", async () => {
+    // Arrange — src/b sits exactly on 100%, the house default; the aggregate passes.
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
-        reportContent: hiddenGapReport({ secondHit: 8 }),
+        reportContent: hiddenGapReport({ secondHit: 10 }),
     });
 
     // Act
@@ -1604,7 +1604,7 @@ test("an absent fileMinimums defaults the file floor to the house 80", async () 
     assert.equal(result.status, "pass");
 });
 
-test("an absent fileMinimums fails a file below the house 80", async () => {
+test("an absent fileMinimums fails a file below the house 100", async () => {
     // Arrange — 7/10 is below the default floor while the aggregate still passes.
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
@@ -1628,13 +1628,14 @@ test("an absent fileMinimums fails a file below the house 80", async () => {
             line: 0,
             column: 0,
             rule: "coverage/line",
-            message: "line 70.0% (7/10) < 80% minimum — 1 more line hit needed",
+            message:
+                "line 70.0% (7/10) < 100% minimum — 3 more line hits needed",
         },
     ]);
 });
 
-test("an absent fileMinimums caps the default floor at a low aggregate", async () => {
-    // Arrange — an 18% aggregate gives an 18% file floor, not the house 80.
+test("an absent fileMinimums does not cap the floor at a low aggregate", async () => {
+    // Arrange — an 18% aggregate still gets the 100% file floor.
     const dir = await defaultFloorRepo({
         minimums: { line: 18 },
         reportContent: [
@@ -1658,13 +1659,13 @@ test("an absent fileMinimums caps the default floor at a low aggregate", async (
         trackedFiles: ["package.json"],
     });
 
-    // Assert — the 18/100 report passes 18%, and src/b fails the 18% file floor.
+    // Assert — the 18/100 report passes 18%, and src/b fails the 100% file floor.
     assert.equal(result.status, "fail");
-    assert.match(result.errors?.[0]?.message ?? "", /< 18% minimum/u);
+    assert.match(result.errors?.[0]?.message ?? "", /< 100% minimum/u);
 });
 
-test("an absent fileMinimums keeps the house floor below a high aggregate", async () => {
-    // Arrange — a 97% aggregate caps the file floor at 80, not 97.
+test("an absent fileMinimums keeps the 100 floor below a high aggregate", async () => {
+    // Arrange — a 97% aggregate no longer caps the file floor at 80.
     const dir = await defaultFloorRepo({
         minimums: { line: 97 },
         reportContent: [
@@ -1688,13 +1689,13 @@ test("an absent fileMinimums keeps the house floor below a high aggregate", asyn
         trackedFiles: ["package.json"],
     });
 
-    // Assert — 3079/3100 passes 97%, and src/a fails the 80% file floor.
+    // Assert — 3079/3100 passes 97%, and src/a fails the 100% file floor.
     assert.equal(result.status, "fail");
-    assert.match(result.errors?.[0]?.message ?? "", /< 80% minimum/u);
+    assert.match(result.errors?.[0]?.message ?? "", /< 100% minimum/u);
 });
 
 test("an absent aggregate minimum still applies the house file floor", async () => {
-    // Arrange — no minimums key: the aggregate defaults to 80, so does the file floor.
+    // Arrange — no minimums key: the aggregate defaults to 80, the file floor to 100.
     const dir = await defaultFloorRepo({
         reportContent: hiddenGapReport({ secondHit: 7 }),
     });
@@ -1709,7 +1710,7 @@ test("an absent aggregate minimum still applies the house file floor", async () 
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(result.errors?.[0]?.message ?? "", /< 80% minimum/u);
+    assert.match(result.errors?.[0]?.message ?? "", /< 100% minimum/u);
 });
 
 test("an explicit fileMinimums overrides the default floor", async () => {
@@ -1770,6 +1771,7 @@ test("a migration keeps a base file low while new code meets the target", async 
     applyBaseFiles(["src/legacy.mts"]);
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
+        fileMinimums: { line: 80 },
         reportContent: [
             "SF:src/legacy.mts",
             "LF:10",
@@ -1825,6 +1827,7 @@ test("a migration passes with the base file low and reports the remaining gap", 
     applyBaseFiles(["src/legacy.mts"]);
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
+        fileMinimums: { line: 80 },
         reportContent: [
             "SF:src/legacy.mts",
             "LF:10",
@@ -1871,6 +1874,7 @@ test("a past-due migration applies the target to the base file too", async () =>
     applyBaseFiles(["src/legacy.mts"]);
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
+        fileMinimums: { line: 80 },
         reportContent: [
             "SF:src/legacy.mts",
             "LF:10",
@@ -1909,6 +1913,65 @@ test("a past-due migration applies the target to the base file too", async () =>
     // Assert — src/legacy is now held to 97 despite being a base file.
     assert.equal(result.status, "fail");
     assert.match(result.errors?.[0]?.message ?? "", /< 97% minimum/u);
+});
+
+test("a migration grandfathers a base file below the house 100 floor", async () => {
+    // Arrange — no declared floor; the house default is 100/100/100.
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: [
+            "SF:src/legacy.mts",
+            "LF:100",
+            "LH:95",
+            "end_of_record",
+            "",
+            "SF:src/new.mts",
+            "LF:100",
+            "LH:95",
+            "end_of_record",
+        ].join("\n"),
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 90,
+                        to: 100,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert — the base file keeps its 90% `from` floor; new code hits 100.
+    assert.equal(result.status, "fail");
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "src/new.mts",
+            line: 0,
+            column: 0,
+            rule: "coverage/line",
+            message:
+                "line 95.0% (95/100) < 100% minimum — 5 more line hits needed",
+        },
+    ]);
+    assert.match(
+        result.notice ?? "",
+        /1 base file\(s\) below the 100% target/u,
+    );
 });
 
 test("a stale migration fails when no base file is below the target", async () => {

@@ -4,8 +4,8 @@
 // Config:   .defined.json "coverage.node" — command, aggregate minimums and
 //           optional per-file minimums. A file declared an effect adapter in
 //           "purity.effects.allow" is exempt from the per-file floor. An absent
-//           `fileMinimums` defaults to `{ line: min(80, aggregate line) }`, so
-//           omitting it no longer disables the per-file check.
+//           `fileMinimums` defaults to `{ line: 100, branch: 100, function:
+//           100 }`, so omitting it no longer disables the per-file check.
 // Fix:      none — coverage generation is verification, so repair skips and it
 //           runs once in the no-fix pass (#65)
 // No-fix:   runs the consumer's coverage command and validates the report. A
@@ -806,8 +806,7 @@ function fileMinimumsFailure({
     today: string;
 }): StepResult | null {
     const minimums: CoverageMinimums =
-        coverage.fileMinimums ??
-        defaultFileMinimums({ minimums: coverage.minimums });
+        coverage.fileMinimums ?? defaultFileMinimums();
     const exempt = exemptFiles({ files, coverage, purity });
     const { pass, failedFiles, failures } = checkFileMinimums({
         files,
@@ -815,6 +814,7 @@ function fileMinimumsFailure({
         minimumsForFile: (file) =>
             fileFloorsForFile({
                 minimums,
+                declared: coverage.fileMinimums,
                 migrations,
                 isLegacyFile: isBaseFile(file.path),
                 today,
@@ -895,8 +895,7 @@ function evaluateFileFloors({
         }),
     }));
     const minimums: CoverageMinimums =
-        coverage.fileMinimums ??
-        defaultFileMinimums({ minimums: coverage.minimums });
+        coverage.fileMinimums ?? defaultFileMinimums();
     const exempt = exemptFiles({ files, coverage, purity });
     const adapters = new Set(Object.keys(purity?.effects?.allow ?? {}));
     const excluded = (coverage.exclude ?? []).map(globMatcher);
@@ -1123,7 +1122,7 @@ async function verifyCoverageReport({
  * in a /tmp scratch copy of the git scope (a read-only verify cannot write a
  * report into the repo), then validates the report against the aggregate
  * minimums and the per-file minimums (the declared floor, or the low
- * `min(80, aggregate line)` default). A file declared an effect adapter in
+ * `100/100/100` default). A file declared an effect adapter in
  * `purity.effects.allow` is exempt from the per-file floor.
  */
 export async function runNodeCoverageStep({
