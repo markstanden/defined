@@ -18,6 +18,8 @@ import {
     makeGitRepo,
     parseGate,
     removeFixtureRepo,
+    type GateError,
+    type GateResult,
 } from "./test-helpers.mts";
 
 const DOCS_DIR = resolve(import.meta.dirname, "../docs/defined");
@@ -127,71 +129,88 @@ test("remedyExamples_catalogue_marksEachPairedRuleExample", () => {
     assert.deepEqual(before, [...EXPECTED_MARKERS].sort());
 });
 
+/** Lint the marked examples in a fresh fixture repo through the gate shim. */
+async function lintExamples(examples: RemedyExample[]): Promise<{
+    gate: GateResult;
+    eslintErrors: GateError[];
+}> {
+    const files: Record<string, string> = { ".defined.json": "{}\n" };
+    for (const example of examples) {
+        files[example.file] = `${example.code}\n`;
+    }
+    const root = await makeGitRepo({
+        files,
+        prefix: "quality-remedy-fixture-",
+    });
+    try {
+        const check = await run({
+            cmd: gateShim(),
+            args: ["--check-only", "--full"],
+            cwd: root,
+        });
+        const gate = parseGate(check.stdout);
+        return {
+            gate,
+            eslintErrors: (gate.errors ?? []).filter(
+                (error) => error.check === "eslint",
+            ),
+        };
+    } finally {
+        await removeFixtureRepo(root);
+    }
+}
+
 test(
-    "remedyExamples_markedExamples_failTheirRuleAndPassClean",
+    "remedyExamples_beforeBlocks_failTheirNamedRule",
     { skip: !hasContainerEngine() },
     async () => {
         // Arrange
-        const examples = markedExamples();
-        const files: Record<string, string> = { ".defined.json": "{}\n" };
-        for (const example of examples) {
-            files[example.file] = `${example.code}\n`;
-        }
-        const root = await makeGitRepo({
-            files,
-            prefix: "quality-remedy-fixture-",
-        });
-        try {
-            // Act
-            const check = await run({
-                cmd: gateShim(),
-                args: ["--check-only", "--full"],
-                cwd: root,
-            });
+        const examples = markedExamples().filter(
+            (example) => example.kind === "before",
+        );
 
-            // Assert
-            assert.equal(
-                check.status,
-                1,
-                `the before examples must fail, got:\n${check.stdout}`,
-            );
-            const gate = parseGate(check.stdout);
-            const eslintErrors = (gate.errors ?? []).filter(
-                (error) => error.check === "eslint",
-            );
-            const failures: string[] = [];
-            for (const example of examples) {
-                const messages = eslintErrors.filter(
-                    (error) => error.file === example.file,
-                );
-                if (example.kind === "before") {
-                    if (
-                        !messages.some((error) => error.rule === example.rule)
-                    ) {
-                        failures.push(
-                            `${example.page} before must fail ${example.rule}, got ${
-                                messages
-                                    .map((error) => error.rule ?? "unknown")
-                                    .join(", ") || "no findings"
-                            }`,
-                        );
-                    }
-                    continue;
-                }
-                if (messages.length > 0) {
-                    failures.push(
-                        `${example.page} after must pass clean, got ${messages
-                            .map(
-                                (error) =>
-                                    `${error.rule ?? "unknown"}: ${error.message}`,
-                            )
-                            .join("; ")}`,
-                    );
-                }
-            }
-            assert.deepEqual(failures, []);
-        } finally {
-            await removeFixtureRepo(root);
-        }
+        // Act
+        const { eslintErrors } = await lintExamples(examples);
+
+        // Assert
+        const failures = examples.flatMap((example) => {
+            const rules = eslintErrors
+                .filter((error) => error.file === example.file)
+                .map((error) => error.rule ?? "unknown");
+            return rules.includes(example.rule)
+                ? []
+                : [
+                      `${example.page} before must fail ${example.rule}, got ${rules.join(", ") || "no findings"}`,
+                  ];
+        });
+        assert.ok(examples.length > 0, "there must be marked before examples");
+        assert.deepEqual(failures, []);
+    },
+);
+
+test(
+    "remedyExamples_afterBlocks_passClean",
+    { skip: !hasContainerEngine() },
+    async () => {
+        // Arrange
+        const examples = markedExamples().filter(
+            (example) => example.kind === "after",
+        );
+
+        // Act
+        const { gate, eslintErrors } = await lintExamples(examples);
+
+        // Assert
+        const failures = eslintErrors.map(
+            (error) =>
+                `${error.file ?? "unknown"} after must pass clean: ${error.rule ?? "unknown"}: ${error.message}`,
+        );
+        assert.ok(examples.length > 0, "there must be marked after examples");
+        assert.deepEqual(failures, []);
+        assert.equal(
+            gate.results.eslint,
+            "pass",
+            "the after examples must be linted and clean",
+        );
     },
 );
