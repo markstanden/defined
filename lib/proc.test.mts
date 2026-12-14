@@ -10,12 +10,9 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
-import {
-    run,
-    TRUNCATION_MARKER,
-    type CommandResult,
-    type SpawnFn,
-} from "./proc.mts";
+import { TRUNCATION_MARKER } from "./capture.mts";
+import { startError } from "./proc-errors.mts";
+import { run, type CommandResult, type SpawnFn } from "./proc.mts";
 import { failureDetail } from "./proc-result.mts";
 
 /** A shared baseline so each failureDetail case names only what it varies. */
@@ -102,6 +99,14 @@ test("run reports a synchronous spawn failure with its message", async () => {
         run({ cmd: "tool" }, spawnFn),
         /cannot run 'tool': EACCES: permission denied/u,
     );
+});
+
+test("startError keeps the text of a failure that is not an Error", () => {
+    // Act
+    const error = startError("tool", "EACCES");
+
+    // Assert
+    assert.equal(error.message, "cannot run 'tool': EACCES");
 });
 
 test("run honours cwd for the invoked command", async () => {

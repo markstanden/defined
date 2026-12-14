@@ -23,6 +23,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { isErrno } from "./errno.mts";
+
 /** The lock file name inside the checkout's git dir. */
 export const LOCK_FILE = "defined.lock";
 
@@ -67,15 +69,6 @@ export type AcquireLockResult =
           /** Git-scope files edited after that run started (see lock.mts header). */
           newerThanRun: string[];
       };
-
-/** True when a filesystem error is the exclusive-create collision we expect. */
-function isEexist(err: unknown): boolean {
-    return (
-        typeof err === "object" &&
-        err !== null &&
-        (err as { code?: string }).code === "EEXIST"
-    );
-}
 
 /** Parse a lock file into its identity, or null when unreadable/malformed. */
 function readLock({ path }: { path: string }): LockInfo | null {
@@ -260,7 +253,7 @@ export function acquireLock({
                 handle: makeHandle({ path, info, heartbeatMs }),
             };
         } catch (err) {
-            if (!isEexist(err)) {
+            if (!isErrno(err, "EEXIST")) {
                 throw err;
             }
         }

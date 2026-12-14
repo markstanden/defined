@@ -11,11 +11,8 @@
 // legitimate absence, and it reports a notice so the baseline is visible.
 
 import { run } from "../../lib/proc.mts";
-import {
-    materialiseBaseTree,
-    resolveBaseRef,
-    type BaseTreeRunner,
-} from "./base-tree.mts";
+import { materialiseBaseTree, resolveBaseRef } from "./base-tree.mts";
+import type { BaseTreeRunner } from "./base-tree-git.mts";
 import type { DefinedConfig } from "./config.mts";
 import { parseConfigText } from "./config-parse.mts";
 import {

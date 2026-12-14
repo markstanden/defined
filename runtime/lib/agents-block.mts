@@ -8,14 +8,12 @@
 
 import { readFile, writeFile } from "node:fs/promises";
 
+import { isErrno } from "./errno.mts";
+
 export const BLOCK_START = "<!-- defined:start -->";
 export const BLOCK_END = "<!-- defined:end -->";
 
 export type MarkedBlockStatus = "present" | "absent" | "drift" | "corrupt";
-
-function isErrno(err: unknown, code: string): boolean {
-    return (err as NodeJS.ErrnoException).code === code;
-}
 
 /** Read a file's text, returning "" when it does not exist. */
 export async function readContentsOrEmpty({
