@@ -813,18 +813,6 @@ function findCoberturaFile({ repoRoot }: { repoRoot: string }): string | null {
     return null;
 }
 
-/**
- * Run dotnet coverage gate. Skips when no config entry; runs the consumer's
- * command once in the authoritative no-fix pass, in a /tmp scratch copy of the
- * git scope (a read-only verify cannot write a report into the repo), then
- * validates the report against configured minimums. Looks for
- * coverage.cobertura.xml at the working root or TestResults/.
- */
-/**
- * Locate, read and parse the Cobertura report: `coverage.cobertura.xml` at
- * the working root or under TestResults/. Returns the failed result when the
- * report is missing or contains no coverage data.
- */
 /** Recursively list files under `dir`, relative to `root`. */
 async function filesUnder({
     root,
@@ -906,6 +894,12 @@ async function reportPaths({
     return [...found].sort();
 }
 
+/**
+ * Locate, read and parse the Cobertura report: `coverage.cobertura.xml` at
+ * the working root or under TestResults/, or the files named by
+ * `coverage.dotnet.reports`. Returns the failed result when the report is
+ * missing or contains no coverage data.
+ */
 async function loadCoberturaSummary({
     workingRoot,
     reports,
