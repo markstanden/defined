@@ -518,6 +518,247 @@ test("runGate_verifyFailingStep_exitsOne", async () => {
     assert.deepEqual(exits, [1]);
 });
 
+test("runGate_verify derives eslintSeedDrifted from the seeded eslint files", async () => {
+    // Arrange — present and unrelated files never trigger; any drifted or
+    // absent eslint-owned seed file does.
+    const cases = [
+        {
+            files: [{ name: "eslint.config.mjs", status: "present" as const }],
+            expected: false,
+        },
+        {
+            files: [{ name: "eslint.config.mjs", status: "drift" as const }],
+            expected: true,
+        },
+        {
+            files: [{ name: "eslint.config.mjs", status: "absent" as const }],
+            expected: true,
+        },
+        {
+            files: [
+                { name: "eslint.config.mjs", status: "present" as const },
+                { name: "no-boolean-flag.mjs", status: "drift" as const },
+            ],
+            expected: true,
+        },
+        {
+            files: [{ name: ".editorconfig", status: "drift" as const }],
+            expected: false,
+        },
+    ];
+    const observed: Array<boolean | undefined> = [];
+
+    // Act
+    for (const row of cases) {
+        await runGate({
+            verb: "verify",
+            repoRoot: "/repo",
+            files: [],
+            deps: {
+                checkSetupFn: async () => ({
+                    files: row.files,
+                    agents: "present",
+                    drift: [],
+                }),
+                runPassFn: async ({ eslintSeedDrifted }) => {
+                    observed.push(eslintSeedDrifted);
+                    return allGreen();
+                },
+                printFn: () => undefined,
+                exitFn: () => undefined,
+            },
+        });
+    }
+
+    // Assert
+    assert.deepEqual(
+        observed,
+        cases.map((row) => row.expected),
+    );
+});
+
+// Why use assertion-in-loop here: both seed states are rows of one contract,
+// and the assertions are labelled with the failing row.
+test("runGate_verify_reportsBootstrapAndNewPinLintForDriftedOrAbsentSeededConfig", async () => {
+    // Arrange — the stale working-tree config differs from the gate copy, so
+    // verify must preview with the baked ESLint instead of the stale config.
+    const cases = [
+        {
+            label: "drift",
+            status: "drift" as const,
+            files: {
+                ".defined.json":
+                    '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+                "eslint.config.mjs": "export default [];\n",
+                "a.ts": "export function selects(flag: boolean): number {\n    if (flag) {\n        return 1;\n    }\n    return 0;\n}\n",
+            },
+            trackedFiles: [".defined.json", "eslint.config.mjs", "a.ts"],
+        },
+        {
+            label: "absence",
+            status: "absent" as const,
+            files: {
+                ".defined.json":
+                    '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+                "a.ts": "export function selects(flag: boolean): number {\n    if (flag) {\n        return 1;\n    }\n    return 0;\n}\n",
+            },
+            trackedFiles: [".defined.json", "a.ts"],
+        },
+    ];
+    for (const row of cases) {
+        const repoRoot = await mkdtemp(
+            join(tmpdir(), `quality-verify-preview-${row.label}-`),
+        );
+        const cacheDir = await mkdtemp(
+            join(tmpdir(), `quality-verify-preview-cache-${row.label}-`),
+        );
+        for (const [path, content] of Object.entries(row.files)) {
+            await writeFile(join(repoRoot, path), content);
+        }
+        const calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
+        const runner = (async (input: {
+            cmd: string;
+            args: string[];
+            cwd?: string;
+        }): Promise<CommandResult> => {
+            calls.push(input);
+            if (
+                input.cmd === "eslint" &&
+                input.args[0] === "--config" &&
+                input.args.includes("a.ts")
+            ) {
+                return {
+                    status: 1,
+                    stdout: JSON.stringify([
+                        {
+                            filePath: join(input.cwd ?? "", "a.ts"),
+                            messages: [
+                                {
+                                    ruleId: "house/no-boolean-flag",
+                                    severity: 2,
+                                    line: 2,
+                                    column: 21,
+                                    message:
+                                        "boolean parameter selects behaviour",
+                                },
+                            ],
+                        },
+                    ]),
+                    stderr: "",
+                    signal: null,
+                    timedOut: false,
+                    cancelled: false,
+                    truncated: false,
+                };
+            }
+            return {
+                status: 0,
+                stdout: "",
+                stderr: "",
+                signal: null,
+                timedOut: false,
+                cancelled: false,
+                truncated: false,
+            };
+        }) as typeof import("../lib/proc.mts").run;
+        const printed: string[] = [];
+        const exits: number[] = [];
+
+        try {
+            // Act
+            await runGate({
+                verb: "verify",
+                repoRoot,
+                files: row.trackedFiles,
+                presentation: "full",
+                deps: {
+                    checkSetupFn: async () => ({
+                        files: [
+                            {
+                                name: "eslint.config.mjs",
+                                status: row.status,
+                            },
+                        ],
+                        agents: "present",
+                        drift: [],
+                    }),
+                    runPassFn: (input) =>
+                        runPass({ ...input, runner, concurrency: 1 }),
+                    cacheDir,
+                    printFn: (line) => printed.push(line),
+                    exitFn: (code) => exits.push(code),
+                },
+            });
+        } finally {
+            await rm(repoRoot, { recursive: true, force: true });
+            await rm(cacheDir, { recursive: true, force: true });
+        }
+
+        // Assert
+        const result = parsePrinted(printed);
+        assert.equal(result.status, "not_compliant", row.label);
+        assert.equal(result.results.bootstrap, "fail", row.label);
+        assert.equal(result.results.eslint, "fail", row.label);
+        assert.deepEqual(
+            result.errors.filter((error) => error.check === "bootstrap"),
+            [
+                {
+                    check: "bootstrap",
+                    kind: "finding",
+                    message:
+                        row.status === "drift"
+                            ? "eslint.config.mjs: differs from gate copy"
+                            : "eslint.config.mjs: absent (run comply)",
+                    file: "eslint.config.mjs",
+                },
+            ],
+            row.label,
+        );
+        assert.deepEqual(
+            result.errors.filter((error) => error.check === "eslint"),
+            [
+                {
+                    check: "eslint",
+                    kind: "finding",
+                    file: "a.ts",
+                    line: 2,
+                    column: 21,
+                    rule: "house/no-boolean-flag",
+                    message: "boolean parameter selects behaviour",
+                    source: "    if (flag) {",
+                    hint: "defined explain house/no-boolean-flag",
+                },
+            ],
+            row.label,
+        );
+        const eslintCall = calls.find(
+            (call) =>
+                call.cmd === "eslint" &&
+                call.args[0] === "--config" &&
+                call.args.includes("a.ts"),
+        );
+        assert.ok(eslintCall, `${row.label}: baked eslint ran`);
+        assert.match(
+            eslintCall.args[1] ?? "",
+            /standards\/eslint\.config\.mjs$/u,
+            row.label,
+        );
+        assert.deepEqual(
+            result.notices,
+            [
+                {
+                    kind: "preview",
+                    file: "eslint.config.mjs",
+                    message:
+                        "eslint: seed eslintConfig differs from the gate copy — previewed with the baked house config (run comply to restore)",
+                },
+            ],
+            row.label,
+        );
+        assert.deepEqual(exits, [1], row.label);
+    }
+});
+
 test("runGate_scan_skipsTheBootstrapCheckAndRunsTheNoFixPass", async () => {
     // Arrange
     const printed: string[] = [];

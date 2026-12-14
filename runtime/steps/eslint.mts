@@ -95,6 +95,8 @@ export interface EslintRunContext {
     cacheDir?: string;
     /** Opt-in metric sink (`--timings`); metrics are silent without it. */
     notify?: (line: string) => void;
+    /** Read-only verify only: the seeded eslintConfig differs from the gate copy. */
+    eslintSeedDrifted?: boolean;
 }
 
 type Runner = typeof run;
@@ -649,7 +651,7 @@ export async function runEslintStep({
     // Verification: one authoritative lint, per-file cached where the house
     // config lets it (#68). A narrowed `--files` scope cannot prove a migration
     // is stale, so it judges only the base's own findings.
-    return verifyEslint({
+    return verifyPreparedEslint({
         ctx,
         kind,
         config,
@@ -664,6 +666,38 @@ export async function runEslintStep({
                 ? "whole"
                 : "narrowed",
     });
+}
+
+const SEED_PREVIEW_NOTICE = {
+    kind: "preview" as const,
+    file: "eslint.config.mjs",
+    message:
+        "eslint: seed eslintConfig differs from the gate copy — previewed with the baked house config (run comply to restore)",
+};
+
+/**
+ * Run the authoritative no-fix lint. A drifted or absent seeded config is
+ * previewed with the baked house config: the working-tree seed no longer
+ * carries the gate's rules, and read-only verify must still judge the new pin.
+ */
+async function verifyPreparedEslint({
+    ctx,
+    kind,
+    ...pass
+}: VerifyPass): Promise<StepResult> {
+    const preview = kind === "seeded" && ctx.eslintSeedDrifted === true;
+    const result = await verifyEslint({
+        ...pass,
+        ctx,
+        kind: preview ? "house" : kind,
+    });
+    if (!preview) {
+        return result;
+    }
+    return {
+        ...result,
+        notices: [...(result.notices ?? []), SEED_PREVIEW_NOTICE],
+    };
 }
 
 /** The active config, scope and working root for one pass. */
