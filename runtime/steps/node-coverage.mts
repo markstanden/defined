@@ -3,9 +3,10 @@
 // Tools:    none (runs the consumer's coverage command; parses lcov)
 // Config:   .defined.json "coverage.node" — command, aggregate minimums and
 //           optional per-file minimums. A file declared an effect adapter in
-//           "purity.effects.allow" is exempt from the per-file floor. An absent
-//           `fileMinimums` defaults to `{ line: min(80, aggregate line) }`, so
-//           omitting it no longer disables the per-file check.
+//           "purity.effects.allow" faces `adapterMinimums` when declared, else
+//           the file floor. An absent `fileMinimums` defaults to `{ line: 100,
+//           branch: 100, function: 100 }`, so omitting it no longer disables
+//           the per-file check.
 // Fix:      none — coverage generation is verification, so repair skips and it
 //           runs once in the no-fix pass (#65)
 // No-fix:   runs the consumer's coverage command and validates the report. A
@@ -624,12 +625,12 @@ export interface FileMinimumFailure {
 
 /**
  * Enforce per-file minimums against the report's sourced records. A file named
- * in `exempt` is skipped: the gate exempts declared effect adapters, whose
- * uncovered branches are the effect boundary a unit test cannot reach. A
- * metric with nothing to cover (`found === 0`) is skipped, so a branch-free
- * module cannot fail a branch floor. Failures carry the file, metric, pair and
- * the hits needed; the list is capped so one report stays readable, while
- * `failedFiles` counts every failing file.
+ * in `exempt` is skipped: only a declared `exclude` exempts, because a declared
+ * adapter now carries its own floor. A metric with nothing to cover
+ * (`found === 0`) is skipped, so a branch-free module cannot fail a branch
+ * floor. Failures carry the file, metric, pair and the hits needed; the list is
+ * capped so one report stays readable, while `failedFiles` counts every failing
+ * file.
  */
 export function checkFileMinimums({
     files,
@@ -772,23 +773,67 @@ function aggregateFailure({
         : failed({ notice: `node-coverage: ${failures.join("; ")}` });
 }
 
-/** The files exempt from the per-file floor: declared adapters and exclusions. */
-function exemptFiles({
+/** The files excluded from the per-file floor by a declared exclusion. */
+function excludedFiles({
     files,
     coverage,
-    purity,
 }: {
     files: readonly LcovFileSummary[];
     coverage: CoverageConfig;
-    purity: DefinedConfig["purity"];
 }): Set<string> {
     const excluded = (coverage.exclude ?? []).map(globMatcher);
-    return new Set([
-        ...Object.keys(purity?.effects?.allow ?? {}),
-        ...files
+    return new Set(
+        files
             .filter((file) => excluded.some((matches) => matches(file.path)))
             .map((file) => file.path),
-    ]);
+    );
+}
+
+/** The declared adapter files the per-file check judges. */
+function adapterFiles(purity: DefinedConfig["purity"]): Set<string> {
+    return new Set(Object.keys(purity?.effects?.allow ?? {}));
+}
+
+/**
+ * The per-file floors one report file is judged against: a declared adapter
+ * floor replaces `fileMinimums` (and its migrations) for an adapter, and every
+ * other file takes the file floor with any staged migration.
+ *
+ * @param input The coverage entry, purity policy, floors and date.
+ * @param input.coverage The node coverage entry, carrying the adapter floor.
+ * @param input.purity The resolved purity policy naming the adapters.
+ * @param input.minimums The effective per-file floor.
+ * @param input.migrations The retained coverage migrations.
+ * @param input.today ISO date the gate is running.
+ * @returns A resolver for one report file's effective minimums.
+ */
+function fileFloorResolver({
+    coverage,
+    purity,
+    minimums,
+    migrations,
+    today,
+}: {
+    coverage: CoverageConfig;
+    purity: DefinedConfig["purity"];
+    minimums: CoverageMinimums;
+    migrations: readonly LegacyMigration[] | undefined;
+    today: string;
+}): (file: LcovFileSummary) => CoverageMinimums {
+    const adapters = adapterFiles(purity);
+    const adapterMinimums = coverage.adapterMinimums;
+    return (file) => {
+        if (adapterMinimums !== undefined && adapters.has(file.path)) {
+            return adapterMinimums;
+        }
+        return fileFloorsForFile({
+            minimums,
+            declared: coverage.fileMinimums,
+            migrations,
+            isLegacyFile: isBaseFile(file.path),
+            today,
+        });
+    };
 }
 
 /** The per-file floor's failure result, or null when every checked file passes. */
@@ -806,19 +851,18 @@ function fileMinimumsFailure({
     today: string;
 }): StepResult | null {
     const minimums: CoverageMinimums =
-        coverage.fileMinimums ??
-        defaultFileMinimums({ minimums: coverage.minimums });
-    const exempt = exemptFiles({ files, coverage, purity });
+        coverage.fileMinimums ?? defaultFileMinimums();
+    const exempt = excludedFiles({ files, coverage });
     const { pass, failedFiles, failures } = checkFileMinimums({
         files,
         minimums,
-        minimumsForFile: (file) =>
-            fileFloorsForFile({
-                minimums,
-                migrations,
-                isLegacyFile: isBaseFile(file.path),
-                today,
-            }),
+        minimumsForFile: fileFloorResolver({
+            coverage,
+            purity,
+            minimums,
+            migrations,
+            today,
+        }),
         exempt,
     });
     return pass
@@ -857,11 +901,10 @@ interface FileFloorOutcome {
     /** The migration notices, appended to a pass. */
     suffix: string;
     /**
-     * Declared adapters the floor exempts that still sit below it, counted
-     * against the declared minimums rather than a migration target. The
-     * notice names `fileMinimums`, so the count follows the same floor.
+     * Reported declared adapters on a declared adapter floor below the house
+     * 100. The notice names the lowering so a reader can see it.
      */
-    hiddenAdapters: number;
+    loweredAdapters: number;
 }
 
 /** Check the per-file floors, including every staged migration. */
@@ -895,19 +938,28 @@ function evaluateFileFloors({
         }),
     }));
     const minimums: CoverageMinimums =
-        coverage.fileMinimums ??
-        defaultFileMinimums({ minimums: coverage.minimums });
-    const exempt = exemptFiles({ files, coverage, purity });
-    const adapters = new Set(Object.keys(purity?.effects?.allow ?? {}));
+        coverage.fileMinimums ?? defaultFileMinimums();
+    const exempt = excludedFiles({ files, coverage });
+    const adapters = adapterFiles(purity);
     const excluded = (coverage.exclude ?? []).map(globMatcher);
-    const hiddenAdapters = files.filter(
+    const adapterMinimums = coverage.adapterMinimums;
+    const judgedAdapters = files.filter(
         (file) =>
             adapters.has(file.path) &&
-            !excluded.some((matches) => matches(file.path)) &&
-            fileFailures({ file, minimums }).length > 0,
-    ).length;
+            !excluded.some((matches) => matches(file.path)),
+    );
+    const adapterFloorLowered =
+        adapterMinimums !== undefined &&
+        (["line", "branch", "function"] as const).some(
+            (metric) => (adapterMinimums[metric] ?? 100) < 100,
+        );
+    const loweredAdapters = adapterFloorLowered ? judgedAdapters.length : 0;
     const rows = files
-        .filter((file) => !exempt.has(file.path))
+        .filter(
+            (file) =>
+                !exempt.has(file.path) &&
+                !(adapterMinimums !== undefined && adapters.has(file.path)),
+        )
         .map((file) => ({
             file: file.path,
             isLegacyFile: isBaseFile(file.path),
@@ -933,7 +985,7 @@ function evaluateFileFloors({
                 notices,
             },
             suffix,
-            hiddenAdapters,
+            loweredAdapters,
         };
     }
     const stale = staleMigrationFailure({ prefix: "node-coverage", gaps });
@@ -947,7 +999,7 @@ function evaluateFileFloors({
                       notices,
                   },
         suffix,
-        hiddenAdapters,
+        loweredAdapters,
     };
 }
 
@@ -1076,8 +1128,8 @@ async function verifyCoverageReport({
         owned: isCoverageMigration,
     });
 
-    // An effect adapter is exempt by declaration; the purity rule already
-    // proves the declaration honest.
+    // A declared adapter floor replaces the file floor for those files; the
+    // purity rule already proves the declaration honest.
     const floors = evaluateFileFloors({
         report,
         workingRoot,
@@ -1106,10 +1158,10 @@ async function verifyCoverageReport({
             `${formatPercent({ numerator: totals.functionsHit, denominator: totals.functionsFound })}% function (${totals.functionsHit}/${totals.functionsFound})`,
         );
     }
-    const hiddenAdapters = floors.hiddenAdapters;
+    const loweredAdapters = floors.loweredAdapters;
     const adapterNote =
-        hiddenAdapters > 0
-            ? `; ${hiddenAdapters} adapter-exempt file(s) below fileMinimums`
+        loweredAdapters > 0
+            ? `; ${loweredAdapters} adapter file(s) on a floor below the house 100`
             : "";
     return passed({
         notice: `node-coverage: ${metrics.join(", ")}${adapterNote}${floors.suffix}`,
@@ -1123,8 +1175,9 @@ async function verifyCoverageReport({
  * in a /tmp scratch copy of the git scope (a read-only verify cannot write a
  * report into the repo), then validates the report against the aggregate
  * minimums and the per-file minimums (the declared floor, or the low
- * `min(80, aggregate line)` default). A file declared an effect adapter in
- * `purity.effects.allow` is exempt from the per-file floor.
+ * `100/100/100` default). A file declared an effect adapter in
+ * `purity.effects.allow` faces the declared `adapterMinimums`, when any, and
+ * the file floor otherwise.
  */
 export async function runNodeCoverageStep({
     ctx,

@@ -27,12 +27,16 @@ Everything else is consumer-owned in `.defined.json` under
   is not checked. A fractional value is a config error: the comparison is
   exact integer arithmetic.
 - `fileMinimums` — the same shape per file. Omitting the key **no longer
-  disables the per-file check**: it defaults to `{ line: min(80, aggregate
-line) }`, so a repo at 18% aggregate gets an 18% file floor and a repo at 97%
-  gets the house 80. A metric with nothing to cover is skipped. In node, a file
-  declared an effect adapter in `purity.effects.allow` is exempt; a file matching
-  `exclude` is exempt in both ecosystems. The aggregate still counts an exempt
-  file. A `.NET` summary-only Cobertura report carries no per-file data and is
+  disables the per-file check**: node coverage defaults to the house
+  `{ line: 100, branch: 100, function: 100 }`, so every file the per-file check
+  judges must be fully covered unless a floor is declared. .NET coverage, whose
+  Cobertura report has no per-file function metric, keeps the line-only low
+  default `{ line: min(80, aggregate line) }`. A metric with nothing to cover is
+  skipped. In node, a declared effect adapter in `purity.effects.allow` faces
+  `adapterMinimums` when declared (line required, every metric at least 80) and
+  `fileMinimums` otherwise; a file matching `exclude` is exempt in both
+  ecosystems. The aggregate still counts the file. A `.NET` summary-only
+  Cobertura report carries no per-file data and is
   judged on the aggregate alone; with `source` declared it cannot prove the
   population, so the step fails with a named notice rather than reporting every
   source file absent.
@@ -65,7 +69,7 @@ omission.
 
 Effect adapters are **not** exempt from membership: an adapter is still source,
 and a genuinely unreportable one belongs in `exclude` with its reason. The
-per-file floor's adapter exemption and this membership check answer different
+adapter's lower coverage floor and this membership check answer different
 questions.
 
 The check is opt-in because the source population is repo-specific. Adoption of
@@ -76,11 +80,14 @@ name the files that are missing. A missing file is a `coverage/source` finding
 naming the path; the remedy is a test that loads it, `include-all` in the
 coverage command, or a declared exclusion.
 
-The low per-file default is a **workaround, not the standard**: it stops a repo
-opting out of per-file coverage altogether. The standard is the repo aggregate
-applied per file. A `legacyCodebase` migration stages the raise — new files meet
-the target immediately, existing files below it are grandfathered until the
-due date — and the migration is removed once the gap reaches zero. Removal is a
+The per-file floor is the house standard, **not a repo opt-out**: node coverage
+holds every file it judges to 100/100/100, and .NET keeps the line-only low
+default because its report has no per-file function metric. The repo aggregate
+is a separate floor over the whole report. A `legacyCodebase` migration stages
+a raise — new files meet the target immediately, existing files below it are
+grandfathered until the due date — and the migration is removed once the gap
+reaches zero. A migration's `from` is the grandfathered floor, so it may sit
+below the house default. Removal is a
 retirement judged against the working config: a migration the base declares and
 the working `.defined.json` no longer declares is dropped for the run and
 reported as retired, not failed as stale. The declared floors still merge

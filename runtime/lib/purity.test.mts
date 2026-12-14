@@ -313,6 +313,42 @@ test("selectPurityPolicy rejects an adapter that is not in the git scope", () =>
     );
 });
 
+test("selectPurityPolicy rejects a frontier that covers only declared adapters", () => {
+    // Arrange — the scope names the adapter alone, so nothing is guarded.
+    const config: PurityConfig = {
+        effects: { scope: ["lib/proc.mts"], allow: { "lib/proc.mts": ["fs"] } },
+    };
+
+    // Act & Assert
+    assert.throws(
+        () =>
+            selectPurityPolicy({
+                config,
+                files: ["lib/a.mts", "lib/proc.mts"],
+            }),
+        /purity: effects\.scope matches only declared adapters — widen it to cover the code you own/u,
+    );
+});
+
+test("selectPurityPolicy accepts a frontier with one non-adapter file", () => {
+    // Arrange — the same adapter plus a pure file in the scope.
+    const config: PurityConfig = {
+        effects: {
+            scope: ["lib/a.mts", "lib/proc.mts"],
+            allow: { "lib/proc.mts": ["fs"] },
+        },
+    };
+
+    // Act
+    const policy = selectPurityPolicy({
+        config,
+        files: ["lib/a.mts", "lib/proc.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(policy.effects?.scope, ["lib/a.mts", "lib/proc.mts"]);
+});
+
 test("selectLayers resolves each rank to its files in git order", () => {
     // Arrange
     const config: PurityConfig = {
@@ -618,7 +654,7 @@ test("purityPolicyJson carries the effect frontier when one is declared", () => 
         config: {
             effects: { scope: ["lib/**"], allow: { "lib/a.mts": ["fs"] } },
         },
-        files: ["lib/a.mts"],
+        files: ["lib/a.mts", "lib/pure.mts"],
     });
 
     // Act
@@ -627,7 +663,7 @@ test("purityPolicyJson carries the effect frontier when one is declared", () => 
     // Assert
     assert.match(
         json,
-        /"effects":\{"scope":\["lib\/a\.mts"\],"allow":\{"lib\/a\.mts":\["fs"\]\}\}/u,
+        /"effects":\{"scope":\["lib\/a\.mts","lib\/pure\.mts"\],"allow":\{"lib\/a\.mts":\["fs"\]\}\}/u,
     );
 });
 

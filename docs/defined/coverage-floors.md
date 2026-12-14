@@ -1,6 +1,6 @@
 ---
 Area: defined
-Keywords: coverage/line, coverage/branch, coverage/function, coverage/source, coverage/fileMinimums, coverage floor, lcov, cobertura, source population, adapter exemption
+Keywords: coverage/line, coverage/branch, coverage/function, coverage/source, coverage/fileMinimums, coverage floor, lcov, cobertura, source population, adapter floor
 Summary: Run `defined explain coverage/line` for the rule and its owner; this doc is the preferred way to make a source file reachable and tested rather than lowering the floor.
 ---
 
@@ -23,11 +23,12 @@ Summary: Run `defined explain coverage/line` for the rule and its owner; this do
   ecosystems honour it.
 - `root` maps a report's package-relative paths onto the repo (for example a
   Vitest report written under `frontend/`). Both ecosystems honour it.
-- On Node, an effect adapter declared in `purity.effects.allow` is also exempt
-  from the per-file floor; the aggregate still counts it. The exemption is for
-  the uncovered wiring, not for a large orchestrator. There is no .NET
-  equivalent: a C# file that a suite cannot reach needs a test, or an explicit
-  `exclude` with its reason.
+- On Node, a declared effect adapter in `purity.effects.allow` faces
+  `adapterMinimums` when declared (line required, every metric at least 80) and
+  `fileMinimums` otherwise; the aggregate still counts it. The lower adapter
+  floor is for the uncovered wiring, not for a large orchestrator. There is no
+  .NET equivalent: a C# file that a suite cannot reach needs a test, or an
+  explicit `exclude` with its reason.
 - Measured on a .NET integration corpus, 2026-12-12: a Cobertura report can list a
   referenced assembly the declared suite cannot reach, and the per-file floor
   judges that class record at 0%. Scoping instrumentation to the project under
@@ -48,9 +49,10 @@ Ask **why the line is not covered**, in this order:
 1. **A real test gap.** The module has a decision no test drives. Add the test;
    a total result (one return per outcome) makes one test per branch obvious.
 2. **(Node) An effect adapter.** The file is thin wiring; declare the effect in
-   `purity.effects.allow` and cover it with one integration test. Keep the
-   adapter small, or it is both an over-broad effect owner and an escape from
-   the per-file floor.
+   `purity.effects.allow`, set `coverage.node.adapterMinimums` when the wiring
+   cannot reach the file floor, and cover it with one integration test. Keep the
+   adapter small, or it is both an over-broad effect owner and a large
+   orchestrator hiding behind a lower adapter floor.
 3. **Generated or vendored code.** Declare it in `exclude` with a reason; an
    excluded file leaves the population and the per-file floor. An exclusion is a
    reviewed base-level change; the ratchet ignores a branch's new ones.

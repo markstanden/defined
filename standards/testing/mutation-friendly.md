@@ -267,13 +267,15 @@ absent from the base is never grandfathered, a past-due migration fails, and a
 stale one (no gap left) is a finding to remove.
 
 The file coverage floor uses this shape. An absent `fileMinimums` defaults to
-`{ line: min(80, aggregate line) }` — a workaround that stops a repo opting out
-of per-file coverage altogether. A dated migration raises the target to the
-repo aggregate; a lower explicit floor is a reviewed base-level exception, not
-a branch decision. The remediation is the work list: list every file below the
-aggregate, classify it (real test gap, effect adapter, generated/vendored, dead
-code), fix the cause, raise the target, and remove the migration when the gap
-is zero.
+the house `100 / 100 / 100` for node coverage, so every file the per-file check
+judges is fully covered; .NET keeps the line-only `min(80, aggregate line)`
+default because a Cobertura report has no per-file function metric. A dated
+migration stages the raise: its `from` grandfathers a base file, possibly below
+the house default, while new files meet the target; a lower explicit floor is a
+reviewed base-level exception, not a branch decision. The remediation is the work list:
+list every file below the target, classify it (real test gap, effect adapter,
+generated/vendored, dead code), fix the cause, raise the target, and remove the
+migration when the gap is zero.
 
 ## Related guidance
 

@@ -44,7 +44,7 @@ import {
 } from "../lib/coverage.mts";
 import { populationFailure } from "../lib/coverage-population.mts";
 import { globMatcher } from "../lib/glob.mts";
-import { defaultFileMinimums } from "../lib/ratchet.mts";
+import { cappedLineFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
@@ -657,7 +657,7 @@ function perFileFailure({
 }): StepResult | null {
     const minimums: CoverageMinimums =
         coverage.fileMinimums ??
-        defaultFileMinimums({ minimums: coverage.minimums });
+        cappedLineFileMinimums({ minimums: coverage.minimums });
     const functionMigration = coverageMigration({
         migrations,
         metric: "function",
@@ -674,6 +674,7 @@ function perFileFailure({
         minimumsForFile: (file) =>
             fileFloorsForFile({
                 minimums,
+                declared: coverage.fileMinimums,
                 migrations,
                 isLegacyFile: isBaseFile(file.path),
                 today,
@@ -954,7 +955,7 @@ async function evaluateCobertura({
     );
     const floors: CoverageMinimums =
         coverageConfig.fileMinimums ??
-        defaultFileMinimums({ minimums: coverageConfig.minimums });
+        cappedLineFileMinimums({ minimums: coverageConfig.minimums });
     const gaps = migrationGaps({
         files: judged.map((file) => ({
             file: file.path,

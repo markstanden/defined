@@ -168,6 +168,114 @@ test("loadConfig rejects an unknown per-file minimum metric", async () => {
     );
 });
 
+test("loadConfig parses adapter coverage minimums", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm run test:coverage",
+                adapterMinimums: { line: 80, branch: 85 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.coverage?.node?.adapterMinimums, {
+        line: 80,
+        branch: 85,
+    });
+});
+
+test("loadConfig rejects adapter minimums without a line floor", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm t",
+                adapterMinimums: { branch: 80 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /coverage\.node\.adapterMinimums.*must state a line floor/u,
+    );
+});
+
+test("loadConfig rejects a per-file floor below the house 80", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm t",
+                fileMinimums: { line: 79 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /coverage\.node\.fileMinimums\.line.*at least 80/u,
+    );
+});
+
+test("loadConfig rejects an adapter floor below the house 80", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm t",
+                adapterMinimums: { line: 79 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /coverage\.node\.adapterMinimums\.line.*at least 80/u,
+    );
+});
+
+test("loadConfig rejects adapter minimums on the .NET entry", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                adapterMinimums: { line: 80 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /unknown coverage\.dotnet key "adapterMinimums"/u,
+    );
+});
+
 test("loadConfig rejects invalid JSON", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");

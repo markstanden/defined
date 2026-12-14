@@ -12,8 +12,9 @@
 //                             enumerated ambient effects, or mutate a parameter.
 //   defined/effect-adapter  — a frontier file uses no effect its allow entry
 //                             does not name, and loads nothing dynamically.
-//   defined/adapter-surface — every exported function of a frontier file reaches
-//                             one of that file's declared effects, or carries a
+//   defined/adapter-surface — every function of a frontier file, exported and
+//                             private top-level alike, reaches one of that
+//                             file's declared effects, or carries a
 //                             `Why use adapter-surface here:` note.
 //   defined/import-boundary — a file may not import a module its boundary rule
 //                             denies it.
@@ -1628,7 +1629,16 @@ function declarationExports(declaration, anchor) {
 /** The exported functions one export statement carries. */
 function exportFunctions(node, functions) {
     if (node.declaration !== null && node.declaration !== undefined) {
-        return declarationExports(node.declaration, node);
+        const declared = declarationExports(node.declaration, node);
+        if (declared.length > 0) {
+            return declared;
+        }
+    }
+    if (node.declaration?.type === "Identifier") {
+        const fn = functions.get(node.declaration.name);
+        return fn === undefined
+            ? []
+            : [{ name: node.declaration.name, fn, anchor: node }];
     }
     return (node.specifiers ?? []).flatMap((specifier) => {
         const fn = functions.get(specifier.local?.name);
@@ -1659,11 +1669,65 @@ function exportedFunctions(program, functions) {
 }
 
 /**
+ * The private functions a top-level statement declares: an unexported function
+ * declaration, or an unexported binding whose initialiser is a function. The
+ * statement carries the anchor so a `Why use adapter-surface here:` note above
+ * it silences every binding it declares.
+ *
+ * A binding is not private when an export names it — directly, by specifier or
+ * as the default: the export is judged, with its own name and label.
+ */
+function topLevelPrivateFunctions(program, exportedFns) {
+    const exported = new Set(exportedFns.map((entry) => entry.fn));
+    return program.body.flatMap((node) =>
+        topLevelBindings(node)
+            .filter((binding) => !exported.has(binding.fn))
+            .map((binding) => ({ ...binding, anchor: node })),
+    );
+}
+
+/** The function bindings one top-level statement holds, when it holds any. */
+function topLevelBindings(node) {
+    if (node.type === "FunctionDeclaration") {
+        // An overload signature carries no body, so it is not behaviour.
+        const binding = node.body === null ? null : functionBinding(node);
+        return binding === null ? [] : [binding];
+    }
+    if (node.type !== "VariableDeclaration") {
+        return [];
+    }
+    return node.declarations.flatMap((declarator) => {
+        const binding = functionBinding(declarator);
+        return binding === null ? [] : [binding];
+    });
+}
+
+/**
+ * The functions the module's own top level binds, by name. An export resolves
+ * in module scope, so a nested closure that rebinds a name never changes which
+ * function an export names.
+ */
+function topLevelFunctions(program) {
+    const functions = new Map();
+    for (const node of program.body) {
+        for (const binding of topLevelBindings(node)) {
+            functions.set(binding.name, binding.fn);
+        }
+    }
+    return functions;
+}
+
+/**
  * The adapter-surface rule: an effect adapter is wiring, so every export of a
  * `purity.effects.allow` file must reach one of that file's capabilities —
  * directly, or through a local function it calls. A pure export inside an
  * adapter is behaviour escaping the per-file coverage floor; the remedy is a
  * move, not a comment.
+ *
+ * A private top-level function is judged the same way: a pure helper in an
+ * adapter hides behind the same floor whether or not it is exported. A nested
+ * closure lives inside a function body, not at the top level, so it is not a
+ * second finding.
  *
  * Exported constants and types are not behaviour and are exempt. A deliberate
  * test seam carries `Why use adapter-surface here:` above the export.
@@ -1676,7 +1740,7 @@ export const adapterSurfaceRule = {
         type: "problem",
         docs: {
             description:
-                "Every export of an effect adapter reaches one of the capabilities that file declares; a pure helper belongs in its own module.",
+                "Every top-level function of an effect adapter reaches one of the capabilities that file declares; a pure helper belongs in its own module.",
         },
         schema: POLICY_OPTIONS,
     },
@@ -1712,16 +1776,27 @@ export const adapterSurfaceRule = {
                 effectAt,
                 effectNamesOf(program, file, adapterFiles),
             );
-            for (const entry of exportedFunctions(
+            const exported = exportedFunctions(
                 program,
-                inventory.functions,
-            )) {
+                new Map([
+                    ...inventory.functions,
+                    ...topLevelFunctions(program),
+                ]),
+            );
+            const judgement = [
+                ...exported.map((entry) => ({ ...entry, what: "export" })),
+                ...topLevelPrivateFunctions(program, exported).map((entry) => ({
+                    ...entry,
+                    what: "private function",
+                })),
+            ];
+            for (const entry of judgement) {
                 if (noted(entry) || effectReached(entry.fn, inventory)) {
                     continue;
                 }
                 context.report({
                     node: entry.fn,
-                    message: `export "${entry.name}" reaches none of the effects declared for this adapter (${declared.join(", ")}): move a pure helper into its own module, or record "Why use adapter-surface here:" above it`,
+                    message: `${entry.what} "${entry.name}" reaches none of the effects declared for this adapter (${declared.join(", ")}): move a pure helper into its own module, or record "Why use adapter-surface here:" above it`,
                 });
             }
         }

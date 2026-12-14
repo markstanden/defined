@@ -40,13 +40,14 @@ audit rather than a threshold.
   command reaches. Boolean-flag parameters become the house ESLint rule
   `house/no-boolean-flag`, with a staged migration for the existing estate.
   The remaining shape rules ship in waves, each with its own migration.
-- **The per-file coverage floor defaults low.** An absent `fileMinimums` is
-  `{ line: min(80, aggregate line) }`, node and .NET: 80 for the dotfiles
-  consumer (97% aggregate), 18 for a TypeScript server (18%), 80 where no
-  aggregate is declared. Omitting the key no longer disables the per-file check. The real
-  standard is the repo aggregate applied per file; a dated migration raises the
-  target while existing files are grandfathered and new files meet it from day
-  one. The low default is a workaround, not the bar.
+- **The per-file coverage floor is the house 100/100/100.** An absent
+  `fileMinimums` is `{ line: 100, branch: 100, function: 100 }` for node
+  coverage, so every file the per-file check judges is fully covered. .NET
+  keeps the line-only low default `min(80, aggregate line)` because a Cobertura
+  report has no per-file function metric. Omitting the key no longer disables
+  the per-file check. A dated migration stages the raise: its `from` grandfathers
+  a file present at the base — even below the house default — and new files meet
+  the target from day one.
 - **The base ref is part of the contract.** CI passes the PR base SHA (or the
   previous main tip on a push) as `DEFINED_BASE_REF` and fetches it; local
   `comply`/`verify` default to `origin/HEAD`. A missing base on a
@@ -60,9 +61,8 @@ audit rather than a threshold.
 - A shape rule with a base-derived legacy set is calibrated by its own first
   run: the distribution is recorded by the base findings, not a separate
   advisory pass.
-- The coverage default stops a repo opting out of per-file coverage, but it can
-  hide a small-file gap; the migration target and the per-file count are the
-  signal, not a green default.
+- A house 100/100/100 per-file default makes the aggregate a backstop rather
+  than the signal; the migration's remaining count is the work list.
 - The two zero-calibration rules are the cheapest proof that the model works
   before the remaining waves ask for consumer refactors.
 
@@ -75,9 +75,11 @@ audit rather than a threshold.
   floors, ESLint ceilings and opt-outs, scope/workspace/purity unions, purity
   exemptions, node checks, seed and migrations; the gate runs the effective
   config.
-- 2026-12-10: the node and .NET coverage steps default an absent
-  `fileMinimums` to `min(80, aggregate line)`, including the low-aggregate and
-  high-aggregate caps; an explicit floor still wins.
+- 2026-12-14: the node coverage step defaults an absent `fileMinimums` to
+  100/100/100 regardless of the aggregate; a migration's `from` grandfathers a
+  base file below the default while a new file meets the target. The .NET step
+  keeps the line-only `min(80, aggregate line)` cap, including the low- and
+  high-aggregate caps; an explicit floor still wins on both.
 - 2026-12-10 estate: the dotfiles consumer 97/91/98 and a TypeScript server
   18/20/21 declare no `fileMinimums`; the other five consumers declare one.
 - Discovery parity is measured in fixtures: an orphan test file, a stale

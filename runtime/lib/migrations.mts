@@ -167,7 +167,7 @@ export function isMigrationDue({
     return today > due;
 }
 
-/** The stricter of a migration target and a declared floor. */
+/** The stricter of a staged value and a floor. */
 function stricter(target: number, declared: number | undefined): number {
     return Math.max(target, declared ?? 0);
 }
@@ -176,7 +176,11 @@ function stricter(target: number, declared: number | undefined): number {
  * One file's effective coverage minimums under the staged migrations.
  *
  * @param input The declared minimums, migrations, base-file status and date.
- * @param input.minimums The floor before migrations.
+ * @param input.minimums The floor before migrations (declared or the house
+ *   default); the migration target never undercuts it.
+ * @param input.declared The `fileMinimums` the config declares, if any. A
+ *   migration's `from` is the grandfathered floor, so it may sit below the
+ *   house default; a declared floor above `from` still wins.
  * @param input.migrations The effective migrations.
  * @param input.isLegacyFile Whether the file existed at the base revision.
  * @param input.today `YYYY-MM-DD` the gate is running.
@@ -184,11 +188,13 @@ function stricter(target: number, declared: number | undefined): number {
  */
 export function fileFloorsForFile({
     minimums,
+    declared,
     migrations,
     isLegacyFile,
     today,
 }: {
     minimums: CoverageMinimums;
+    declared: CoverageMinimums | undefined;
     migrations: readonly LegacyMigration[] | undefined;
     isLegacyFile: boolean;
     today: string;
@@ -200,7 +206,7 @@ export function fileFloorsForFile({
             continue;
         }
         const target = stricter(Number(migration.to), minimums[metric]);
-        const legacy = stricter(Number(migration.from), minimums[metric]);
+        const legacy = stricter(Number(migration.from), declared?.[metric]);
         const due = isMigrationDue({ due: migration.due, today });
         if (!isLegacyFile || due) {
             floors[metric] = target;

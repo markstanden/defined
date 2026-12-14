@@ -18,6 +18,10 @@
                 "line": 90,
                 "branch": 90
             },
+            "adapterMinimums": {
+                "line": 80,
+                "branch": 80
+            },
             "source": ["lib/**/*.mts", "runtime/**/*.mts", "standards/*.mjs"],
             "exclude": [
                 "**/*.test.mts",
