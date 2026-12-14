@@ -470,3 +470,34 @@ test("architecture resolves pureModules over the whole inventory", async () => {
     assert.equal(result.status, "pass");
     assert.match(result.notice ?? "", /1 file\(s\) clean/u);
 });
+
+test("architecture follows a chain only through judged helpers", async () => {
+    // Arrange — mid.mts is inventory, never judged, so the chain is unseen.
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: {
+                pureModules: ["lib/pure.mts"],
+                effects: {
+                    scope: ["lib/**"],
+                    allow: { "lib/adapter.mts": ["fs"] },
+                },
+            },
+        }),
+        "lib/pure.mts":
+            'import { mid } from "./mid.mts";\nexport const pure = mid;\n',
+        "lib/mid.mts":
+            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/adapter.mts": "export const read = 1;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["lib/pure.mts", "lib/adapter.mts"],
+        inventoryFiles: ["lib/pure.mts", "lib/mid.mts", "lib/adapter.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /2 file\(s\) clean/u);
+});

@@ -674,7 +674,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     a chain that reaches a `purity.effects.allow` adapter, naming the whole path
     (`lib/pure.mts → lib/mid.mts → lib/adapter.mts`). Type-only imports are
     erased and never extend a chain, and a file inside `effects.scope` but not
-    `pureModules` is an orchestrator that may call an adapter. Both lists
+    `pureModules` is an orchestrator that may call an adapter. The selectors
     resolve over the git inventory, so a narrowed selection judges only the
     chains it can see.
 

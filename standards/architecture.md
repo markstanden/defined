@@ -42,8 +42,8 @@ A runtime import whose specifier is relative (`./`, `../`):
 
 A cycle is a strongly connected component with two or more files, or a file
 that imports itself. Namespaces, conditionals and re-export chains are not
-followed beyond the direct import: the check proves the direct-edge graph, not
-reachability.
+followed beyond the direct import: the cycle check proves the direct-edge graph,
+not general reachability.
 
 ## The only escape
 
@@ -118,10 +118,11 @@ effect in, or move the calculation out of purity.pureModules
 - Only pure modules are heads. A file in `purity.effects.scope` but not in
   `pureModules` is an orchestrator: it may call an adapter, so the search never
   starts there.
-- **Both selector lists resolve over the whole tracked inventory**, like ranks
-  above: `scope.include` or `scan --files` narrows what is judged, never what a
-  selector may name. The search is over judged modules, as the cycle graph is,
-  so a narrowed run only reports chains whose helpers it judged.
+- **The `pureModules` selectors resolve over the whole tracked inventory**,
+  like ranks above, and `effects.allow` names exact files: `scope.include` or
+  `scan --files` narrows what is judged, never what a selector may name. The
+  search is over judged modules, as the cycle graph is, so a narrowed run only
+  reports chains whose helpers it judged.
 
 ## Limits
 

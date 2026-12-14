@@ -332,12 +332,15 @@ function architectureResult({
         policy.layers === undefined
             ? []
             : findLayerViolations({ files, inventory, layers: policy.layers });
-    const chains = findPureModuleViolations({
-        files,
-        inventory,
-        pureModules: policy.pureModules,
-        adapters: policy.adapters,
-    });
+    const chains =
+        policy.pureModules.length === 0 || policy.adapters.length === 0
+            ? []
+            : findPureModuleViolations({
+                  files,
+                  inventory,
+                  pureModules: policy.pureModules,
+                  adapters: policy.adapters,
+              });
     const pure = new Set(policy.pureModules);
     const pureModuleCount = files.filter((module) =>
         pure.has(module.file),

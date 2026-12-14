@@ -134,11 +134,11 @@ export function selectPurityPolicy({
 /**
  * Resolve `pureModules` to its exact files, in git order.
  *
- * The architecture step consumes this as well as the purity step: a declared
- * pure module's dependency purity is an import-graph property, so both steps
- * must agree on which files it names. Selectors are positive, must match a
- * supported file, and resolve over `files` — the gate's content scope, or the
- * whole inventory on a scan — never over the consumer's own selection.
+ * The architecture step consumes this too: a declared pure module's dependency
+ * purity is an import-graph property, so the step needs the same selector
+ * grammar and the same stale-selector errors. Selectors are positive, must
+ * match a supported file, and resolve over `files` — the gated content scope,
+ * or the whole inventory when the caller narrows the judged set elsewhere.
  *
  * @param input The policy, the judged files and the whole inventory.
  * @param input.config The consumer's purity policy.
