@@ -8,6 +8,7 @@ import {
     appendFileSync,
     cpSync,
     existsSync,
+    rmSync,
     symlinkSync,
     writeFileSync,
     type PathLike,
@@ -61,6 +62,36 @@ test("runWithLocalBin merges an env overlay and keeps the local bins ahead of PA
         calls[0]!.env?.PATH?.startsWith(join(pkg, "node_modules", ".bin")),
         true,
         "the package's local binaries stay ahead of PATH",
+    );
+});
+
+// Why use ambient-environment here: the test verifies the fallback when PATH is unset, so it must remove and restore it
+test("runWithLocalBin treats an unset PATH as empty", async () => {
+    // Arrange
+    const pkg = await makeTempDir("quality-node-bin-");
+    const { runner, calls } = recordingRunner();
+    const previousPath = process.env.PATH;
+    delete process.env.PATH;
+    try {
+        // Act
+        await runWithLocalBin({
+            runner,
+            packageDir: pkg,
+            workingRoot: pkg,
+            command: "eslint .",
+        });
+    } finally {
+        process.env.PATH = previousPath;
+    }
+
+    // Assert
+    assert.equal(
+        calls[0]!.env?.PATH,
+        [
+            join(pkg, "node_modules", ".bin"),
+            join(pkg, "node_modules", ".bin"),
+            "",
+        ].join(":"),
     );
 });
 
@@ -186,6 +217,49 @@ test("restoreNodePackages copies a matching warm tree instead of installing", as
     assert.deepEqual(result, { failures: [], restored: 0, reused: 1 });
     assert.equal(calls.length, 0);
     assert.equal(existsSync(join(scratch, "node_modules/.warm")), true);
+});
+
+test("restoreNodePackages reinstalls when the working lockfile is absent", async () => {
+    // Arrange
+    const { repo, scratch } = await warmFixture();
+    rmSync(join(scratch, "package-lock.json"));
+    const { runner, calls } = fakeRunner({}, true);
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.equal(calls.length, 1);
+});
+
+test("restoreNodePackages reports an unresolvable package directory", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-packages-");
+    await writeTree(root, { "package.json": "{}\n" });
+    const { runner, calls } = fakeRunner({}, true);
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: root,
+        trackedFiles: ["lib/main.mts"],
+        packages: [{}],
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(result, {
+        failures: ["no tracked package.json found"],
+        restored: 0,
+        reused: 0,
+    });
+    assert.equal(calls.length, 0);
 });
 
 test("restoreNodePackages reinstalls when the warm lockfile differs", async () => {

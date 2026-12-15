@@ -63,6 +63,14 @@ the checkout is green. `verify` exists solely for the pipeline: it is the
 read-only check the installed `defined--verify.yml` runs in CI (never writes),
 and is not the command for a developer to reach for.
 
+**Run `comply` alone — never chain `defined comply && defined scan` (or
+`&& defined verify`).** `comply` already ends with the same no-fix verification
+pass that `verify` and `scan` run, so the second read-only verb repeats every
+check and doubles the CPU time for no new signal. Use `scan` _instead of_
+`comply` only when you need an install-less read-only pass on a repo you are
+not adopting; use `verify` only in CI. `defined explain comply` (or `verify`,
+`scan`) serves the same run-mode guidance offline.
+
 ### Try the gate without adopting it: `defined scan`
 
 `scan` runs the same lint/scan steps as `verify` with the bootstrap check

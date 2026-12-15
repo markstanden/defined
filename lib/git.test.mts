@@ -2,7 +2,14 @@
 // Run: node --test lib/git.test.mts
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+    chmod,
+    mkdir,
+    mkdtemp,
+    rm,
+    symlink,
+    writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -169,5 +176,56 @@ test("absoluteGitDir throws outside a git repository", async () => {
     await assert.rejects(
         absoluteGitDir({ repoRoot: dir }),
         /git rev-parse --absolute-git-dir failed/u,
+    );
+});
+
+async function withFakeGit({
+    body,
+    run: act,
+}: {
+    body: string;
+    run: () => Promise<unknown>;
+}): Promise<unknown> {
+    const bin = await mkdtemp(join(tmpdir(), "quality-git-bin-"));
+    tempDirs.push(bin);
+    const script = join(bin, "git");
+    await writeFile(script, `#!/bin/sh\n${body}\n`);
+    await chmod(script, 0o755);
+    const previousPath = process.env.PATH;
+    process.env.PATH = `${bin}:${previousPath ?? ""}`;
+    try {
+        return await act();
+    } finally {
+        process.env.PATH = previousPath;
+    }
+}
+
+test("absoluteGitDir reports stdout when a failed git command has no stderr", async () => {
+    // Arrange
+    const dir = await mkdtemp(join(tmpdir(), "quality-notgit-"));
+    tempDirs.push(dir);
+
+    // Act & Assert
+    await assert.rejects(
+        withFakeGit({
+            body: "printf 'stdout detail'; exit 7",
+            run: () => absoluteGitDir({ repoRoot: dir }),
+        }),
+        /git rev-parse --absolute-git-dir failed \(exit 7\): stdout detail/u,
+    );
+});
+
+test("absoluteGitDir says no output when a failed git command is silent", async () => {
+    // Arrange
+    const dir = await mkdtemp(join(tmpdir(), "quality-notgit-"));
+    tempDirs.push(dir);
+
+    // Act & Assert
+    await assert.rejects(
+        withFakeGit({
+            body: "exit 9",
+            run: () => absoluteGitDir({ repoRoot: dir }),
+        }),
+        /git rev-parse --absolute-git-dir failed \(exit 9\): no output/u,
     );
 });

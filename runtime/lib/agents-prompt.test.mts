@@ -33,6 +33,16 @@ test("the block is well formed and non-trivial", async () => {
     assert.ok(text.split("\n").length > 12, "block carries real guidance");
 });
 
+test("the block tells agents to run comply alone rather than chain a read-only verb", async () => {
+    // Act
+    const text = await block();
+
+    // Assert
+    assert.match(text, /Run `comply` alone/u);
+    assert.match(text, /never chain\s+`comply && scan`/u);
+    assert.match(text, /doubles the CPU time/u);
+});
+
 test("the block states run timing: after edits, before commit or handoff", async () => {
     // Act
     const text = await block();

@@ -1127,7 +1127,13 @@ export async function runPass({
 /** Report the verbs: the three result verbs with flags, and the guidance verb. */
 export function printUsage(): void {
     console.log(
-        "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule>",
+        [
+            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule>",
+            "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone",
+            "  verify: read-only CI pipeline check; scan: read-only install-less try-out that never adopts",
+            "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal.",
+            "  defined explain comply | verify | scan explains the run modes in full.",
+        ].join("\n"),
     );
 }
 

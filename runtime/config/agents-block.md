@@ -1,10 +1,13 @@
 <!-- defined:start -->
 
 This project is gated by Mark's portable defined gate. Run `defined comply` —
-bootstrap, repair and verify in one pass. (`defined verify` is the
-pipeline-only read-only check; `defined scan` is the install-less read-only
-check that never adopts.) A missing ecosystem skips; a missing tool fails
-loudly.
+bootstrap, repair and verify in one pass. Run `comply` alone: never chain
+`comply && scan` (or `&& verify`) — `comply` already ends with the same no-fix
+verification pass, so the second read-only verb repeats every check and
+doubles the CPU time for no new signal. (`defined verify` is the pipeline-only
+read-only check; `defined scan` is the install-less read-only check that never
+adopts, for trying a repo without adopting it.) A missing ecosystem skips; a
+missing tool fails loudly.
 
 **When to run it.** After a coherent set of edits, before committing or
 handing work back. One run after a batch beats one per file.

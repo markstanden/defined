@@ -151,6 +151,39 @@ test("ensureScratch re-copies a file the source changed mid-copy", async () => {
     }
 });
 
+test("ensureScratch retries when a copy throws mid-copy", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-scratch-");
+    await writeFile(join(repoRoot, "App.csproj"), "<Project/>\n");
+    const scratch = { dir: null as string | null };
+    let first = true;
+    const copyFn: typeof cpSync = (from, to) => {
+        if (first) {
+            first = false;
+            throw new Error("source vanished mid-copy");
+        }
+        cpSync(from, to);
+    };
+    try {
+        // Act
+        const dir = ensureScratch({
+            scratch,
+            repoRoot,
+            files: ["App.csproj"],
+            copyFn,
+        });
+
+        // Assert
+        assert.equal(
+            await readFile(join(dir, "App.csproj"), "utf8"),
+            "<Project/>\n",
+        );
+    } finally {
+        cleanupScratch(scratch);
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+});
+
 test("ensureScratch fails loudly when the source never stops changing", async () => {
     // Arrange
     const repoRoot = await makeTempDir("quality-scratch-");

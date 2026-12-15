@@ -536,6 +536,34 @@ test("explainTopic_propertyTestingConventionsGuide_routesToTheSharedDoc", async 
     });
 });
 
+test("explainTopic_runModeGuides_routeToTheRunModesDoc", async () => {
+    // Arrange
+    const topics = ["comply", "verify", "scan"];
+
+    // Act
+    const explanations = await Promise.all(
+        topics.map((topic) =>
+            explainTopic({
+                topic,
+                repoRoot: "/repo",
+                deps: fakeDeps({ doc: "# Run modes\n" }),
+            }),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        explanations.map((explanation) => [explanation.kind, explanation.doc]),
+        topics.map(() => ["guide", "standards/run-modes.md"]),
+    );
+    assert.match(explanations[0]!.notice ?? "", /never chain comply/u);
+    assert.match(
+        explanations[1]!.notice ?? "",
+        /do not chain it after comply/u,
+    );
+    assert.match(explanations[2]!.notice ?? "", /never after comply/u);
+});
+
 test("explainTopic_mutationFriendlyGuide_routesToTheMutationDoc", async () => {
     // Act
     const e = await explainTopic({

@@ -66,6 +66,27 @@ test("createRunContext_resolvesNamedFilesAgainstTheRepo", async () => {
     assert.deepEqual(ctx.files, ["tests/a.test.ts"]);
 });
 
+test("createRunContext_rejectsANamedFileOutsideTheRepository", async () => {
+    // Arrange
+    const dir = await tempGitTree();
+    const outside = await mkdtemp(join(tmpdir(), "quality-outside-"));
+    tempDirs.push(outside);
+    const file = join(outside, "outside.test.ts");
+    await writeFile(file, "");
+
+    // Act & Assert
+    await assert.rejects(
+        createRunContext({
+            verb: "scan",
+            startDir: dir,
+            presentation: "min",
+            timings: false,
+            files: [file],
+        }),
+        /no such file in the repository/u,
+    );
+});
+
 test("createRunContext_rejectsANamedFileThatDoesNotExist", async () => {
     // Arrange
     const dir = await tempGitTree();

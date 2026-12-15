@@ -63,6 +63,25 @@ test("measure_withoutTimings_runsTheWorkAndReportsNothing", async () => {
     assert.equal(value, 7);
 });
 
+test("record_withDefaultSink_writesToStderr", () => {
+    // Arrange
+    const lines: string[] = [];
+    const original = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+        lines.push(String(chunk));
+        return true;
+    }) as typeof process.stderr.write;
+    try {
+        // Act
+        createTimings().record("comply", 5.2);
+    } finally {
+        process.stderr.write = original;
+    }
+
+    // Assert
+    assert.deepEqual(lines, ["defined: timing comply 5ms\n"]);
+});
+
 test("now_isMonotonicNonDecreasing", () => {
     // Act
     const first = now();

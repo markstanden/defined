@@ -197,6 +197,38 @@ test("run cancels at once when the signal is already aborted", async () => {
     assert.deepEqual(child.signals, ["SIGKILL"]);
 });
 
+test("run falls back to killing the child when its process group is gone", async () => {
+    // Arrange — a fake child with a pid whose process group does not exist.
+    const child = new FakeChild();
+    child.pid = 2_147_483_647;
+    const controller = new AbortController();
+    controller.abort();
+
+    // Act
+    const result = await run(
+        { cmd: "tool", signal: controller.signal },
+        spawnThat(child),
+    );
+
+    // Assert
+    assert.equal(result.cancelled, true);
+    assert.deepEqual(child.signals, ["SIGKILL"]);
+});
+
+test("run ignores a spawn error that arrives after the child closed", async () => {
+    // Arrange
+    const child = new FakeChild();
+    const promise = run({ cmd: "tool" }, spawnThat(child));
+    child.emit("close", 0, null);
+
+    // Act
+    const result = await promise;
+
+    // Assert
+    child.emit("error", new Error("late spawn error"));
+    assert.equal(result.status, 0);
+});
+
 test("run bounds captured output and flags truncation", async () => {
     // Act
     const result = await run({

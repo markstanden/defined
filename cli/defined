@@ -69,6 +69,10 @@ LAUNCHER_REV=""
 
 usage() {
     echo "usage: ${PROGRAM} comply [--min|--full] [--timings] | ${PROGRAM} verify [--min|--full] [--timings] | ${PROGRAM} scan [--min|--full] [--timings] | ${PROGRAM} explain <step-or-rule> | ${PROGRAM} version | ${PROGRAM} update [<sha>|latest] | ${PROGRAM} prune [--dry-run] | ${PROGRAM} --version" >&2
+    echo "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone" >&2
+    echo "  verify: read-only CI pipeline check; scan: read-only install-less try-out that never adopts" >&2
+    echo "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal." >&2
+    echo "  ${PROGRAM} explain comply | verify | scan explains the run modes in full." >&2
     return 0
 }
 
