@@ -19,8 +19,9 @@
                 "branch": 90
             },
             "adapterMinimums": {
-                "line": 80,
-                "branch": 80
+                "line": 100,
+                "branch": 100,
+                "function": 100
             },
             "source": ["lib/**/*.mts", "runtime/**/*.mts", "standards/*.mjs"],
             "exclude": [
@@ -97,6 +98,30 @@
     },
     "legacyCodebase": {
         "migrations": [
+            {
+                "rule": "coverage.fileMinimums.line",
+                "from": 90,
+                "to": 100,
+                "owner": "mark",
+                "ticket": "coverage-house-floor",
+                "due": "2027-02-01"
+            },
+            {
+                "rule": "coverage.fileMinimums.branch",
+                "from": 90,
+                "to": 100,
+                "owner": "mark",
+                "ticket": "coverage-house-floor",
+                "due": "2027-02-01"
+            },
+            {
+                "rule": "coverage.fileMinimums.function",
+                "from": 80,
+                "to": 100,
+                "owner": "mark",
+                "ticket": "coverage-house-floor",
+                "due": "2027-02-01"
+            },
             {
                 "rule": "defined/effect-adapter",
                 "from": "off",

@@ -3,13 +3,21 @@
 // Run: node --test runtime/lib/lock.test.mts
 
 import assert from "node:assert/strict";
-import { existsSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    statSync,
+    unlinkSync,
+    utimesSync,
+    writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
 import {
     acquireLock,
+    isStale,
     LOCK_FILE,
     type AcquireLockResult,
     type LockInfo,
@@ -305,6 +313,70 @@ test("a file edited exactly when the run started is not reported newer", async (
         assert.deepEqual(busyResult.newerThanRun, []);
     } finally {
         held.handle.release();
+    }
+});
+
+test("isStale treats a missing lock file as stale", async () => {
+    // Arrange
+    const dir = await makeTempDir("defined-lock-");
+
+    // Act & Assert
+    assert.equal(isStale({ path: join(dir, LOCK_FILE), staleMs: 1000 }), true);
+});
+
+test("isStale treats a fresh lock file as live", async () => {
+    // Arrange
+    const dir = await makeTempDir("defined-lock-");
+    const path = join(dir, LOCK_FILE);
+    writeFileSync(path, JSON.stringify(info()));
+
+    // Act & Assert
+    assert.equal(isStale({ path, staleMs: 60_000 }), false);
+});
+
+test("a lock path that cannot be unlinked is reported busy", async () => {
+    // Arrange — a directory at the lock path: create collides, unlink fails.
+    const dir = await makeTempDir("defined-lock-");
+    mkdirSync(join(dir, LOCK_FILE));
+
+    // Act
+    const result = acquireLock({ gitDir: dir, info: info(), repoRoot: dir });
+
+    // Assert
+    assert.equal(result.kind, "busy");
+    if (result.kind !== "busy") {
+        return;
+    }
+    assert.equal(result.lock.command, "comply");
+});
+
+test("a lost lock file during heartbeat is ignored and release still works", async (t) => {
+    // Arrange — a held lock with a mocked heartbeat timer.
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const dir = await makeTempDir("defined-lock-");
+    const path = join(dir, LOCK_FILE);
+    const result = acquireLock({
+        gitDir: dir,
+        info: info(),
+        repoRoot: dir,
+        heartbeatMs: 5,
+    });
+    assert.equal(result.kind, "acquired");
+    if (result.kind !== "acquired") {
+        t.mock.timers.reset();
+        return;
+    }
+    try {
+        unlinkSync(path);
+
+        // Act — the heartbeat fires after the lock file vanished.
+        t.mock.timers.tick(5);
+
+        // Assert — the lost file is ignored and release does not throw.
+        assert.equal(existsSync(path), false);
+        assert.doesNotThrow(() => result.handle.release());
+    } finally {
+        t.mock.timers.reset();
     }
 });
 

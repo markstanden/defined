@@ -53,15 +53,16 @@ minimum — 13 more branch hits needed` — so a red run names the work rather
   coverage, so unreachable index and `match.index` fallbacks were removed as
   dead code instead, and the few genuinely reachable guards were tested.
 - **This repo's own floor.** `.defined.json` carries `fileMinimums` 90 line and
-  90 branch per file, and `adapterMinimums` 80 line and 80 branch for the
-  declared adapters. The baked ESLint config and the type-declaration files are
-  excluded from the coverage command, not the whole `standards/` tree:
-  `standards/cognitive-complexity.mjs` is the in-house rule and the unit tests
-  import it, so it stays measured.
-- **Adapters below the floor, intentionally.** `lib/git.mts`, `lib/paths.mts`,
-  `runtime/lib/explain.mts` and `runtime/lib/lock.mts` stay below 90% branch and
-  sit on the declared 80/80 adapter floor; their uncovered branches are the
-  effect boundary.
+  90 branch per file, with dated `legacyCodebase` migrations raising line and
+  branch to 100 (from 90) and function to 100 (from 80) by 2027-02-01; new
+  files meet 100/100/100 immediately. Declared adapters carry
+  `adapterMinimums` 100/100/100 and are fully covered now. The baked ESLint
+  config and the type-declaration files are excluded from the coverage command,
+  not the whole `standards/` tree: `standards/cognitive-complexity.mjs` is the
+  in-house rule and the unit tests import it, so it stays measured.
+- **Adapters sit on the house floor.** The declared adapter files reach
+  100/100/100 rather than a lower floor; their error-handling branches are
+  covered through injected seams and fakes.
 
 ## Inferred
 

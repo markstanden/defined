@@ -89,6 +89,23 @@ test("deriveRepoRoot stops at the nearest .git, not an ancestor's", async () => 
     }
 });
 
+test("deriveRepoRoot throws when no .git marker exists above the start", async () => {
+    // Arrange
+    const root = await makeTempTree();
+    try {
+        const nested = join(root, "no-marker");
+        await mkdir(nested);
+
+        // Act & Assert
+        await assert.rejects(
+            deriveRepoRoot({ startDir: nested }),
+            /no \.git found above/u,
+        );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("deriveRepoRoot resolves symlinks in the start path first", async () => {
     // Arrange
     const root = await makeTempTree();

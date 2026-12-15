@@ -94,8 +94,15 @@ function readLock({ path }: { path: string }): LockInfo | null {
     }
 }
 
-/** True when the lock file has not been touched within the stale window. */
-function isStale({
+/**
+ * True when the lock file has not been touched within the stale window.
+ *
+ * @param input The lock file path and stale window in milliseconds.
+ * @param input.path The lock file path.
+ * @param input.staleMs The stale window in milliseconds.
+ * @returns True when the file is absent or its mtime is older than the window.
+ */
+export function isStale({
     path,
     staleMs,
 }: {
