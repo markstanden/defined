@@ -317,6 +317,24 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
  * of the run plan.
  */
 const GUIDE_ENTRIES: Record<string, TopicEntry> = {
+    comply: {
+        kind: "guide",
+        docRel: "run-modes.md",
+        notice: "run locally: bootstrap, repair and verify in one pass — run comply alone, never chain comply && scan or comply && verify, because comply already ends with the same no-fix verification pass and the second verb doubles CPU for no new signal",
+        owner: house("standards/run-modes.md"),
+    },
+    verify: {
+        kind: "guide",
+        docRel: "run-modes.md",
+        notice: "the read-only pipeline check; do not chain it after comply — comply already ends with the same no-fix pass",
+        owner: house("standards/run-modes.md"),
+    },
+    scan: {
+        kind: "guide",
+        docRel: "run-modes.md",
+        notice: "the read-only install-less try-out that never adopts; use it instead of comply on an unadopted repo, never after comply",
+        owner: house("standards/run-modes.md"),
+    },
     "mutation-friendly": {
         kind: "guide",
         docRel: "testing/mutation-friendly.md",
@@ -610,7 +628,8 @@ export function isKnownTopic(topic: string): boolean {
 export function unknownTopic(raw: string): Error {
     return new Error(
         `unknown topic '${raw}' — known steps: ${STEP_IDS.join(", ")}; ` +
-            "house guides: mutation-friendly, legacyCodebase, property-testing, " +
+            "house guides: comply, verify, scan, mutation-friendly, " +
+            "legacyCodebase, property-testing, " +
             "property-testing-typescript, property-testing-conventions; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
             "(line-length, document-start, truthy, comments, …), eslint " +
