@@ -350,7 +350,7 @@ test("a lock path that cannot be unlinked is reported busy", async () => {
     assert.equal(result.lock.command, "comply");
 });
 
-test("a lost lock file during heartbeat is ignored and release still works", async (t) => {
+test("the heartbeat ignores a lock file that vanished", async (t) => {
     // Arrange — a held lock with a mocked heartbeat timer.
     t.mock.timers.enable({ apis: ["setInterval"] });
     const dir = await makeTempDir("defined-lock-");
@@ -372,12 +372,27 @@ test("a lost lock file during heartbeat is ignored and release still works", asy
         // Act — the heartbeat fires after the lock file vanished.
         t.mock.timers.tick(5);
 
-        // Assert — the lost file is ignored and release does not throw.
+        // Assert — the lost file is not recreated.
         assert.equal(existsSync(path), false);
-        assert.doesNotThrow(() => result.handle.release());
     } finally {
+        result.handle.release();
         t.mock.timers.reset();
     }
+});
+
+test("release ignores a lock file that is already gone", async () => {
+    // Arrange
+    const dir = await makeTempDir("defined-lock-");
+    const path = join(dir, LOCK_FILE);
+    const result = acquireLock({ gitDir: dir, info: info(), repoRoot: dir });
+    assert.equal(result.kind, "acquired");
+    if (result.kind !== "acquired") {
+        return;
+    }
+    unlinkSync(path);
+
+    // Act & Assert
+    assert.doesNotThrow(() => result.handle.release());
 });
 
 test("release is idempotent", async () => {
