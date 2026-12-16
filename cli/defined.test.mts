@@ -705,6 +705,36 @@ test("forwards no base env when the caller names none", async () => {
     });
 });
 
+test("forwards DEFINED_CONCURRENCY to the engine when the caller names one", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { DEFINED_CONCURRENCY: "8" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e DEFINED_CONCURRENCY=8( |$)/u);
+    });
+});
+
+test("forwards no concurrency env when the caller names none", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { DEFINED_CONCURRENCY: "" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.doesNotMatch(run!, /DEFINED_CONCURRENCY/u);
+    });
+});
+
 test("leaves a host node_modules and its contents in place", async () => {
     await withFixture("abc12345", async (fixture) => {
         // Arrange

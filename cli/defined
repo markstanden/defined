@@ -1157,6 +1157,13 @@ main() {
         base_args=(-e "DEFINED_BASE_REF=${DEFINED_BASE_REF}")
     fi
 
+    # The verification concurrency bound: forwarded when the caller names one,
+    # so the container runs with the same bound the host asked for.
+    local -a concurrency_args=()
+    if [[ -n "${DEFINED_CONCURRENCY:-}" ]]; then
+        concurrency_args=(-e "DEFINED_CONCURRENCY=${DEFINED_CONCURRENCY}")
+    fi
+
     # Not exec: the mount point is cleaned up whichever way the run ends, and
     # the engine's status is the launcher's status.
     local status=0
@@ -1167,6 +1174,7 @@ main() {
         ${mount_arg} \
         "${cache_args[@]}" \
         "${base_args[@]}" \
+        "${concurrency_args[@]}" \
         --workdir /repo \
         "${image}" "${verb}" "${forward[@]}" || status=$?
 

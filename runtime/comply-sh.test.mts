@@ -473,3 +473,33 @@ test("forwards no base env when the caller names none", async () => {
         assert.doesNotMatch(run!, /DEFINED_BASE_REF/u);
     });
 });
+
+test("forwards DEFINED_CONCURRENCY to the engine when the caller names one", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, [], { DEFINED_CONCURRENCY: "8" });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e DEFINED_CONCURRENCY=8( |$)/u);
+    });
+});
+
+test("forwards no concurrency env when the caller names none", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, [], { DEFINED_CONCURRENCY: "" });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.doesNotMatch(run!, /DEFINED_CONCURRENCY/u);
+    });
+});
