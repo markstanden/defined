@@ -70,7 +70,9 @@ selector (stricter) but cannot remove one, and it cannot add an exclusion or
 change the root. Add the keys to the base `.defined.json`, then let the next run
 name the files that are missing. A missing file is a `coverage/source` finding
 naming the path; the remedy is a test that loads it, `include-all` in the
-coverage command, or a declared exclusion.
+coverage command, or a declared exclusion. A type-only module emits no runtime
+lines: move its types into a runtime module, or add a reviewed coverage
+exclusion if it must stay separate.
 
 The low per-file default is a **workaround, not the standard**: it stops a repo
 opting out of per-file coverage altogether. The standard is the repo aggregate

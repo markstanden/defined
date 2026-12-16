@@ -525,16 +525,20 @@ property. Surface it to the owner; do not let a generated test settle it.
   passes to `fc.property`/`fc.asyncProperty`/`fc.sample`, with no JSDoc block
   directly above it; the clause and mutant docblocks stay a review lead.
 - `property-canary-missing` reports a TypeScript law family with no canary in
-  the same file; `property-canary-shape` reports a TypeScript canary with no
-  mutation matrix; `property-canary-control-row` reports a matrix with no
-  literal `expected: true`.
+  the same file; the canary name takes the law's first `_` or whitespace token,
+  so rename a law whose first word is not a whole subject.
+  `property-canary-shape` reports a TypeScript canary with no mutation matrix;
+  `property-canary-control-row` reports a matrix with no literal
+  `expected: true`.
 - `property-clause-name` reports a TypeScript clause outside
   `is*`/`has*`/`composesToIdentity*`; `property-canary-clause-coverage` reports
   a clause the family canary rows never call.
 - `property-trigger-unmet` reports a four-plus-row static table with no
   property marker or house why-note; a computed or dynamic table is unread.
 - `property-sampling-missing` reports a `.property.test` file with a law and
-  no `fc.sample`; a why-note above the first law records a generator with no
+  no `fc.sample`; the sampling test must use the law's generator and assert
+  its documented boundary values are reachable, not only that sampled values
+  stay in range. A why-note above the first law records a generator with no
   documented edge. PT16's overlap judgement and PT17's model fit stay review
   leads. The survivor families a mutation audit finds, and the test shape that
   kills them, are in [`mutation-friendly.md`](mutation-friendly.md).

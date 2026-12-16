@@ -1037,7 +1037,7 @@ function sourcePopulationFailure({
             column: 0,
             rule: "coverage/source",
             message:
-                "not in the coverage report; load it from a test, include-all in the coverage command, or declare it in coverage.node.exclude",
+                "not in the coverage report; load it from a test, include-all in the coverage command, or declare it in coverage.node.exclude. A type-only module emits no runtime lines: move its types into a runtime module, or add a reviewed coverage exclusion if it must stay separate",
         })),
     });
 }

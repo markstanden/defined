@@ -2195,6 +2195,7 @@ test("a source file absent from the report fails by name", async () => {
         })),
         [{ rule: "coverage/source", file: "src/b.mts" }],
     );
+    assert.match(result.errors?.[0]?.message ?? "", /type-only module/u);
 });
 
 test("a branch coverage command cannot hide a file in the base source population", async () => {

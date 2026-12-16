@@ -1140,7 +1140,7 @@ function missingCanaryFindings({
             rule: "property-canary-missing",
             file: source.path,
             line: declaration.line,
-            message: `property "${declaration.name}" has no falsifiability canary ${where}: add ${lawFamily(declaration.name)}${CANARY_SUFFIX} beside the laws, or a why-note saying why this law needs none`,
+            message: `property "${declaration.name}" has no falsifiability canary ${where}: add ${lawFamily(declaration.name)}${CANARY_SUFFIX} beside the laws (the canary is named from the law's first token), or a why-note saying why this law needs none`,
         },
     ];
 }
@@ -1287,7 +1287,7 @@ function typeScriptCanaryFindings({
                     rule: "property-canary-missing",
                     file: source.path,
                     line: declaration.line,
-                    message: `property "${declaration.name}" has no falsifiability canary in this file: add ${canaryName}, or a why-note saying why this law needs none`,
+                    message: `property "${declaration.name}" has no falsifiability canary in this file: add ${canaryName} (the canary is named from the law's first token, "${family}"); rename the law if that subject is not a whole word, or add a why-note saying why this law needs none`,
                 },
             ];
         },
@@ -2103,7 +2103,7 @@ function samplingFindings({
             rule,
             file: source.path,
             line: first.declaration.line,
-            message: `property file states ${laws.length} law(s) but has no sampling test: prove the generator reaches its documented edges with fc.sample, or add a why-note`,
+            message: `property file states ${laws.length} law(s) but has no sampling test: use fc.sample on the law's generator and assert its documented boundary values are reachable, not only that sampled values stay in range, or add a why-note`,
         },
     ];
 }
