@@ -1,4 +1,5 @@
-// lib/import-graph.mts — relative-import cycles over source text.
+// lib/import-graph.mts — relative-import cycles and ranked-layer direction over
+// source text.
 //
 // Pure: the step hands in each judged file's text and the tracked inventory,
 // and this module parses, resolves and reports. An edge is a runtime import to
@@ -29,11 +30,12 @@ export interface SourceModule {
     text: string;
 }
 
-/** One import edge, with the line it sits on and its escape note. */
+/** One import edge, with the line it sits on and its escape notes. */
 interface ImportEdge {
     to: string;
     line: number;
     noted: boolean;
+    notedLayer: boolean;
 }
 
 /** One import cycle, reported at the import that closes it. */
@@ -48,8 +50,47 @@ export interface ImportCycle {
     noted: boolean;
 }
 
-/** The regex the escape note must match in the comment above the import. */
-const WHY_NOTE = /Why use import-cycle here:/u;
+/** One rank's resolved files, for the dependency-direction check. */
+export interface LayerRanking {
+    /** The rank; lower is more foundational. */
+    rank: number;
+    /** The files that belong to the rank, in git order. */
+    files: string[];
+}
+
+/** One import chain from a declared pure module to a declared effect adapter. */
+export interface PureModuleViolation {
+    /** The declared pure module at the head of the chain. */
+    file: string;
+    /** 1-based line of the chain's first import. */
+    line: number;
+    /** The declared effect adapter the chain reaches. */
+    adapter: string;
+    /** The chain, head first and adapter last. */
+    path: string[];
+}
+
+/** One import that points from a lower rank into a higher rank. */
+export interface LayerViolation {
+    /** The importing file. */
+    file: string;
+    /** 1-based line of the import. */
+    line: number;
+    /** The imported file. */
+    to: string;
+    /** The importing file's rank. */
+    fromRank: number;
+    /** The imported file's rank. */
+    toRank: number;
+    /** True when the import carries a `Why use layer-direction here:` note. */
+    noted: boolean;
+}
+
+/** The regex the cycle escape note must match in the comment above the import. */
+const CYCLE_NOTE = /Why use import-cycle here:/u;
+
+/** The regex the layer escape note must match in the comment above the import. */
+const LAYER_NOTE = /Why use layer-direction here:/u;
 
 /** The ScriptKind a source path needs (JSX/TSX change the grammar). */
 function scriptKind(file: string): ts.ScriptKind {
@@ -216,12 +257,18 @@ function candidatesOf({
     return found;
 }
 
-/** True when a `Why use import-cycle here:` note sits above `node`. */
-function notedAbove({ text, node }: { text: string; node: ts.Node }): boolean {
+/** True when the `note` escape sits above `node`. */
+function notedAbove({
+    text,
+    node,
+    note,
+}: {
+    text: string;
+    node: ts.Node;
+    note: RegExp;
+}): boolean {
     const ranges = ts.getLeadingCommentRanges(text, node.getFullStart()) ?? [];
-    return ranges.some((range) =>
-        WHY_NOTE.test(text.slice(range.pos, range.end)),
-    );
+    return ranges.some((range) => note.test(text.slice(range.pos, range.end)));
 }
 
 /** The judged target a relative specifier names, or null. */
@@ -408,6 +455,104 @@ function components({
     return state.found;
 }
 
+/** One adapter a search from a pure module reaches, with the path taken. */
+interface AdapterChain {
+    adapter: string;
+    line: number;
+    path: string[];
+}
+
+/** A node awaiting its edges, with the line of the chain's first import. */
+interface SearchNode {
+    file: string;
+    line: number;
+}
+
+/** The mutable breadth-first search from one pure module. */
+interface ChainSearch {
+    /** The head of every chain. */
+    readonly start: string;
+    /** File → the file that first reached it, for path rebuilding. */
+    readonly previous: Map<string, string>;
+    /** Files already reached, so a cycle is walked once. */
+    readonly seen: Set<string>;
+    /** Files whose edges are still to be read. */
+    readonly queue: SearchNode[];
+    /** The chains found so far, nearest first. */
+    readonly chains: AdapterChain[];
+}
+
+/**
+ * Record one discovered edge: end a chain at an adapter, or queue it.
+ *
+ * Reaching an adapter stops there, so every path names the first declared
+ * adapter it meets. The first import's line is carried down the search; a
+ * direct edge takes its own.
+ */
+function followEdge({
+    search,
+    at,
+    edge,
+    adapters,
+}: {
+    search: ChainSearch;
+    at: SearchNode;
+    edge: ImportEdge;
+    adapters: ReadonlySet<string>;
+}): void {
+    if (search.seen.has(edge.to)) {
+        return;
+    }
+    search.seen.add(edge.to);
+    search.previous.set(edge.to, at.file);
+    const line = at.file === search.start ? edge.line : at.line;
+    if (!adapters.has(edge.to)) {
+        search.queue.push({ file: edge.to, line });
+        return;
+    }
+    search.chains.push({
+        adapter: edge.to,
+        line,
+        path: tracePath({
+            start: search.start,
+            goal: edge.to,
+            previous: search.previous,
+        }),
+    });
+}
+
+/**
+ * The nearest chains from `start` to any of `adapters`, nearest first.
+ *
+ * A breadth-first search over the judged edges, so each chain is a shortest
+ * one. `previous` rebuilds the path and `seen` keeps a cycle from being walked
+ * twice.
+ */
+function adapterChains({
+    start,
+    adapters,
+    edges,
+}: {
+    start: string;
+    adapters: ReadonlySet<string>;
+    edges: ReadonlyMap<string, readonly ImportEdge[]>;
+}): AdapterChain[] {
+    const search: ChainSearch = {
+        start,
+        previous: new Map(),
+        seen: new Set([start]),
+        queue: [{ file: start, line: 0 }],
+        chains: [],
+    };
+    while (search.queue.length > 0) {
+        const at = search.queue.shift()!;
+        for (const edge of edges.get(at.file) ?? []) {
+            followEdge({ search, at, edge, adapters });
+        }
+    }
+    return search.chains;
+}
+
 /** The first import inside `component`, in judged-file then source order. */
 function closingEdge({
     component,
@@ -479,7 +624,16 @@ function edgesOf({
         edges.push({
             to: target,
             line: candidate.line,
-            noted: notedAbove({ text: module.text, node: candidate.node }),
+            noted: notedAbove({
+                text: module.text,
+                node: candidate.node,
+                note: CYCLE_NOTE,
+            }),
+            notedLayer: notedAbove({
+                text: module.text,
+                node: candidate.node,
+                note: LAYER_NOTE,
+            }),
         });
     }
     return edges;
@@ -537,4 +691,120 @@ export function findImportCycles({
             (order.get(left.file) ?? 0) - (order.get(right.file) ?? 0) ||
             left.line - right.line,
     );
+}
+
+/**
+ * Report every runtime import that points from a lower layer into a higher one.
+ *
+ * Only ranked files are judged: an unranked file has no rank to compare, and an
+ * import to a file outside the judged set is not an edge. A
+ * `Why use layer-direction here:` note above the import silences the finding;
+ * the step still counts it.
+ *
+ * @param input The judged modules, the tracked inventory and the resolved ranks.
+ * @param input.files The judged modules, in git order.
+ * @param input.inventory Every tracked supported path, for resolution.
+ * @param input.layers Each rank's resolved files.
+ * @returns One violation per offending import, in judged-file then source order.
+ */
+export function findLayerViolations({
+    files,
+    inventory,
+    layers,
+}: {
+    files: readonly SourceModule[];
+    inventory: readonly string[];
+    layers: readonly LayerRanking[];
+}): LayerViolation[] {
+    const ranks = new Map<string, number>();
+    for (const layer of layers) {
+        for (const file of layer.files) {
+            ranks.set(file, layer.rank);
+        }
+    }
+    const judged = new Set(files.map((module) => module.file));
+    const tracked = new Set(inventory);
+    const violations: LayerViolation[] = [];
+    for (const module of files) {
+        for (const edge of edgesOf({ module, judged, tracked })) {
+            const fromRank = ranks.get(module.file);
+            const toRank = ranks.get(edge.to);
+            if (
+                fromRank === undefined ||
+                toRank === undefined ||
+                fromRank >= toRank
+            ) {
+                continue;
+            }
+            violations.push({
+                file: module.file,
+                line: edge.line,
+                to: edge.to,
+                fromRank,
+                toRank,
+                noted: edge.notedLayer,
+            });
+        }
+    }
+    return violations;
+}
+
+/**
+ * Report every runtime chain from a declared pure module to a declared adapter.
+ *
+ * A pure module's contract is dependency purity, so a relative helper that
+ * reaches a `purity.effects.allow` adapter is the same dependency one edge
+ * further out. The chain is followed over judged modules only, like the cycle
+ * graph: a helper outside the selection cannot be resolved. Type-only imports
+ * are not edges, so they never extend a chain. A declared adapter ends its own
+ * chain, so every path names the first one it meets.
+ *
+ * @param input The judged modules, the inventory, the pure and adapter files.
+ * @param input.files The judged modules, in git order.
+ * @param input.inventory Every tracked supported path, for resolution.
+ * @param input.pureModules The resolved `purity.pureModules` files.
+ * @param input.adapters The resolved `purity.effects.allow` files.
+ * @returns One violation per pure module and reachable adapter, in judged-file
+ *   then nearest-adapter order.
+ */
+export function findPureModuleViolations({
+    files,
+    inventory,
+    pureModules,
+    adapters,
+}: {
+    files: readonly SourceModule[];
+    inventory: readonly string[];
+    pureModules: readonly string[];
+    adapters: readonly string[];
+}): PureModuleViolation[] {
+    const judged = new Set(files.map((module) => module.file));
+    const tracked = new Set(inventory);
+    const edges = new Map(
+        files.map((module) => [
+            module.file,
+            edgesOf({ module, judged, tracked }),
+        ]),
+    );
+    const pure = new Set(pureModules);
+    const adapterSet = new Set(adapters);
+    const violations: PureModuleViolation[] = [];
+    for (const module of files) {
+        if (!pure.has(module.file)) {
+            continue;
+        }
+        for (const chain of adapterChains({
+            start: module.file,
+            adapters: adapterSet,
+            edges,
+        })) {
+            violations.push({
+                file: module.file,
+                line: chain.line,
+                adapter: chain.adapter,
+                path: chain.path,
+            });
+        }
+    }
+    return violations;
 }

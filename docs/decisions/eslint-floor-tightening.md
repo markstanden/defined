@@ -8,7 +8,7 @@ Summary: Grew the baked house ESLint floor with the core @eslint/js and typescri
 
 The baked house ESLint floor gained the core `@eslint/js` and typescript-eslint
 recommended sets, the `@typescript-eslint/naming-convention` rule and a Node
-globals map (2026-10-12), largely ported from `markstanden/opencode-docs-plugin`'s
+globals map (2026-10-12), largely ported from a TypeScript OpenCode plugin's
 repo config so a repo like it can drop its own `eslint.config.*`. It is a
 deliberate tightening of the one floor, not a versioned release: a rule that
 flags conforming code is a defect to fix, not a floor to hold back.
@@ -38,18 +38,20 @@ flags conforming code is a defect to fix, not a floor to hold back.
       off for TS where the compiler checks);
     - the core set adds nothing else across the house repos and the fixture except
       `no-useless-escape` (a redundant `\[` inside a character class).
-- Consumers (a `.defined.json` each): `defined` is clean; `energy-comparison`
-  skips (no JS/TS); `system-config` has six `no-explicit-any` and one
-  `no-useless-escape`; `rdd-astro` has one `GET` (Astro's mandated endpoint);
-  `opencode-docs-plugin` owns a config (four pre-existing findings surface once
-  its config is deleted). The genuine consumer findings are separate follow-ups.
+- Consumers (a `.defined.json` each): `defined` is clean; an energy-comparison
+  consumer skips (no JS/TS); the dotfiles consumer has six `no-explicit-any` and
+  one `no-useless-escape`; an Astro site has one `GET` (Astro's mandated
+  endpoint); a TypeScript OpenCode plugin owns a config (four pre-existing
+  findings surface once its config is deleted). The genuine consumer findings
+  are separate follow-ups.
 
 ## Inferred
 
-- `rdd-astro`'s `GET` is a framework contract, not a naming defect: a local
+- An Astro site's `GET` is a framework contract, not a naming defect: a local
   disable, not a rename.
-- `system-config`'s `any`s sit in an OpenCode plugin's hook types; replacing
-  them with `unknown` or a concrete type is repo work, not a gate change.
+- The dotfiles consumer's `any`s sit in an OpenCode plugin's hook types;
+  replacing them with `unknown` or a concrete type is repo work, not a gate
+  change.
 
 ## Tested
 
@@ -61,5 +63,5 @@ flags conforming code is a defect to fix, not a floor to hold back.
 
 ## Open questions
 
-- Do the consumer follow-ups (system-config, rdd-astro, opencode-docs-plugin)
-  land as one PR per repo?
+- Do the consumer follow-ups (the dotfiles consumer, the Astro site, the
+  OpenCode plugin) land as one PR per repo?

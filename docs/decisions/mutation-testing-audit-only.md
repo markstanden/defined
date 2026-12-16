@@ -70,4 +70,6 @@ audit; it does not as a per-pass gate check.
 - How changed-file scope reaches a `node.checks` command without `.git` (gate
   env, comply-only, or a separate task).
 - A survivor baseline and an equivalent-mutant policy for any future threshold.
-- Stryker.NET for the C# repos; not piloted.
+- Stryker.NET for the C# repos: first run 2026-12-12 on a .NET integration corpus (5.2.0, .NET 10,
+  xunit.v3): 831 mutants tested, 69.92% after the gap pass, audit-only. Mechanics
+  and the 0% trap: `testing/stryker-net-dotnet-first-run.md` (lake).

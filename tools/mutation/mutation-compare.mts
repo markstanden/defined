@@ -4,7 +4,7 @@
 // file only binds the effects.
 //
 // Usage:
-//   node tools/mutation/mutation-compare.mts <before.csv> <after.csv> [out-dir]
+//   node tools/mutation/mutation-compare.mts <before.json|before.csv> <after.json|after.csv> [out-dir]
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 

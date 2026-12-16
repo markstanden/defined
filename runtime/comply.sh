@@ -153,6 +153,13 @@ if [[ -n "${DEFINED_BASE_REF:-}" ]]; then
     BASE_ARGS=(-e "DEFINED_BASE_REF=${DEFINED_BASE_REF}")
 fi
 
+# The verification concurrency bound: forwarded when the caller names one, so
+# the container runs with the same bound the host asked for.
+CONCURRENCY_ARGS=()
+if [[ -n "${DEFINED_CONCURRENCY:-}" ]]; then
+    CONCURRENCY_ARGS=(-e "DEFINED_CONCURRENCY=${DEFINED_CONCURRENCY}")
+fi
+
 # Not exec: an empty mount point is removed whichever way the run ends, and the
 # gate's status is the shim's status.
 STATUS=0
@@ -168,6 +175,7 @@ STATUS=0
     -v "defined-cache-${PINHASH}-${REPO_HASH}:/home/node/.cache/defined" \
     -e "NUGET_PACKAGES=/home/node/.nuget/packages" \
     "${BASE_ARGS[@]}" \
+    "${CONCURRENCY_ARGS[@]}" \
     --workdir /repo \
     "${IMAGE}" "${VERB}" "$@" || STATUS=$?
 

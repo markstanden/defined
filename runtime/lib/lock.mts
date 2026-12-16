@@ -23,6 +23,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { isErrno } from "./errno.mts";
+
 /** The lock file name inside the checkout's git dir. */
 export const LOCK_FILE = "defined.lock";
 
@@ -68,15 +70,6 @@ export type AcquireLockResult =
           newerThanRun: string[];
       };
 
-/** True when a filesystem error is the exclusive-create collision we expect. */
-function isEexist(err: unknown): boolean {
-    return (
-        typeof err === "object" &&
-        err !== null &&
-        (err as { code?: string }).code === "EEXIST"
-    );
-}
-
 /** Parse a lock file into its identity, or null when unreadable/malformed. */
 function readLock({ path }: { path: string }): LockInfo | null {
     try {
@@ -101,8 +94,15 @@ function readLock({ path }: { path: string }): LockInfo | null {
     }
 }
 
-/** True when the lock file has not been touched within the stale window. */
-function isStale({
+/**
+ * True when the lock file has not been touched within the stale window.
+ *
+ * @param input The lock file path and stale window in milliseconds.
+ * @param input.path The lock file path.
+ * @param input.staleMs The stale window in milliseconds.
+ * @returns True when the file is absent or its mtime is older than the window.
+ */
+export function isStale({
     path,
     staleMs,
 }: {
@@ -260,7 +260,7 @@ export function acquireLock({
                 handle: makeHandle({ path, info, heartbeatMs }),
             };
         } catch (err) {
-            if (!isEexist(err)) {
+            if (!isErrno(err, "EEXIST")) {
                 throw err;
             }
         }

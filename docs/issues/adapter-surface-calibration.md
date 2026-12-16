@@ -1,7 +1,7 @@
 ---
 Area: issues
 Keywords: adapter-surface, purity.effects, effect adapter, calibration, false positive, reach model, parameter defaults, mutation survivors, coverage floor, round 4, WS3
-Summary: The measured calibration of defined/adapter-surface against this repo: four reach-model corrections took 58 findings to 31 to 16, committed moves cleared the rest, and the rule is registered with this repo at zero findings. Records the corrections (effect-import bindings, cross-adapter forwarding, parameter defaults, type-only specifiers), the moves, and the known ceiling.
+Summary: The measured calibration of defined/adapter-surface against this repo: three reach-model corrections took 58 findings to 47 to 31 to 16, two later corrections cleared individual false positives, committed moves cleared the rest, and the rule is registered with this repo at zero findings. Records the corrections (effect-import bindings, cross-adapter forwarding, parameter defaults, type-only specifiers, callback-argument references), the moves, and the known ceiling.
 ---
 
 # defined/adapter-surface: the calibration, in numbers
@@ -12,7 +12,7 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   must reach one of that file's declared capabilities. Its claim is that an
   effect adapter is wiring, so a pure export inside one is behaviour escaping
   the per-file coverage floor (the round-4 evidence: exempt adapters held about
-  29% of system-config's mutation survivors).
+  29% of the dotfiles consumer's mutation survivors).
 - **The rule is implemented, measured and now registered** as
   `defined/adapter-surface` beside `defined/effect-adapter`. Registration waited
   until this repo's own adapters were clean: the clean-up is a sequence of
@@ -56,11 +56,17 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   without calling it (`sink = writeToStderr`) is unread, so
   `timings.createTimings` reports although it wires stderr. Its honest remedy
   is a why-note, not a move.
+- **Correction 5 — callback-argument references (2026-12-14).** A local handed
+  to a call by reference (`mounts.flatMap(mountEntryProblems)`) was unread, so an
+  export reaching an effect only through that callback was a false positive.
+  `calledLocals` now follows an `Identifier` argument that resolves to a local
+  function as well as an identifier callee; the purity fixture pins the case
+  (`lib/mounts.mts`). A default-argument _reference_ stays the ceiling above.
 - **Six-consumer distribution (2026-12-11, read-only `scan --full` with the
-  source runtime):** system-config **25** findings across 10 of its 20 declared
-  adapters; f1, rdd-astro, cv-server--ts, opencode-test-container and
-  opencode-docs-plugin **0** each, because none declares `purity.effects`.
-  system-config holds the whole estate's exposure: 7 in the caveman-native
+  source runtime):** the dotfiles consumer **25** findings across 10 of its 20
+  declared adapters; the other five consumers **0** each, because none declares
+  `purity.effects`. The dotfiles consumer holds the whole estate's exposure:
+  7 in the caveman-native
   plugin, 4 in the observe-loop plugin, 3 each in epub-tools and mgsv-mods-cli,
   2 each in healthcheck-cli and observe, and 1 each in session-usage-cli,
   system-status-cli, test-review-cli and the commands plugin. All are real
@@ -68,10 +74,8 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
 - **The enforcement gap:** `legacyCodebase` migration belongs to the ESLint
   step; the purity step has no staging. A consumer with adapter findings can
   therefore not bump onto the rule without first finishing the split, unless a
-  dated file-granular staging is added to purity. system-config's dated split
-  list is in
-  `/home/mark/bin/system-config/docs/testing/house-gate-adherence-on-system-config.md`
-  (due 2027-01-31).
+  dated file-granular staging is added to purity. The dotfiles consumer keeps
+  its own dated split list in its docs (due 2027-01-31).
 
 ## Inferred
 
@@ -88,7 +92,7 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
 ## Tested
 
 - The effect classifier was extracted from `effectAdapterRule` into
-  `effectClassifier` (`123fd4a`, `18dc9d4`); the five-case purity fixture still
+  `effectClassifier` (`123fd4a`, `18dc9d4`); the purity fixture still
   passes, including the effect-frontier case that pins undeclared effects, the
   computed-key double report and the dead declaration.
 - After the five moves: `node --test` 1887 pass, `./runtime/comply.sh
@@ -98,12 +102,16 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   tree stayed green while it was unregistered.
 - With the rule registered and the last 11 moved: no findings on this repo,
   `node --test` 1888 pass and `comply --check-only` compliant (`c15b00d` plus
-  the review fix). The purity fixture now pins five adapter-surface cases.
+  the review fix). The purity fixture pins the adapter-surface cases: a pure
+  export, a declared effect, one-hop local forwarding, a callback argument, a
+  bare reference that stays unread, a shadowing parameter that is not the local
+  function, a cross-adapter call, a noted seam and a type-only name.
 
 ## Open questions
 
-- The rule ships with the why-note for `timings.createTimings`; whether the
-  model should follow references to effectful locals instead remains open.
+- Whether the model should follow a default-argument _reference_ to an
+  effectful local (the "known ceiling") remains open; callback-argument
+  references were answered on 2026-12-14 (correction 5).
 - Does the rule need a deliberate opt-in per repo rather than "every file in
   `purity.effects.allow`", given that adoption is a refactor rather than a
   migration?

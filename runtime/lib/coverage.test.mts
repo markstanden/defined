@@ -5,7 +5,11 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { formatPercent, runScopedCommand } from "./coverage.mts";
+import {
+    formatPercent,
+    normaliseCoveragePath,
+    runScopedCommand,
+} from "./coverage.mts";
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
@@ -100,4 +104,112 @@ test("runScopedCommand names an empty failure as possibly consumed output", asyn
 
     // Assert
     assert.match(outcome.failure ?? "", /no diagnostics captured/u);
+});
+
+test("runScopedCommand points an empty failure at a visible reporter", async () => {
+    // Arrange — the reporter swallowed the test output.
+    const root = await makeTempDir("coverage-empty-hint-");
+    const runner = (async () => ({
+        status: 1,
+        stdout: "",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "coverage",
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.match(outcome.failure ?? "", /Node: add --test-reporter=spec/u);
+});
+
+test("runScopedCommand leaves a failure with output unblamed", async () => {
+    // Arrange — real diagnostics, not a swallowed stream.
+    const root = await makeTempDir("coverage-output-");
+    const runner = (async () => ({
+        status: 1,
+        stdout: "boom",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "coverage",
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.match(outcome.failure ?? "", /boom/u);
+    assert.doesNotMatch(outcome.failure ?? "", /may have consumed them/u);
+});
+
+test("runScopedCommand treats whitespace-only output as empty", async () => {
+    // Arrange — a reporter that emitted only spacing.
+    const root = await makeTempDir("coverage-space-");
+    const runner = (async () => ({
+        status: 1,
+        stdout: "\n",
+        stderr: " \t",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "coverage",
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.match(outcome.failure ?? "", /Node: add --test-reporter=spec/u);
+});
+
+// Why use assertion-in-loop here: the rows are one behaviour — normalising a
+// report path to repo-relative — and the row rides the assertion message.
+test("normaliseCoveragePath maps every report path shape to repo-relative", () => {
+    // Arrange
+    const CASES = [
+        { path: "src/a.mts", root: "src", expected: "src/a.mts" },
+        { path: "./src/a.mts", root: "src", expected: "src/a.mts" },
+        { path: "a.mts", root: "src", expected: "src/a.mts" },
+        { path: "file:///repo/src/a.mts", root: "src", expected: "src/a.mts" },
+        { path: "/repo/src/a.mts", root: "src", expected: "src/a.mts" },
+        { path: "a.mts", root: "", expected: "a.mts" },
+    ];
+
+    for (const { path, root, expected } of CASES) {
+        // Act
+        const normalised = normaliseCoveragePath({
+            path,
+            root: "/repo",
+            coverageRoot: root,
+        });
+
+        // Assert
+        assert.equal(normalised, expected, `${path} @ root ${root}`);
+    }
 });

@@ -13,8 +13,12 @@ the repo with prettier (house config + `.editorconfig` for indentation).
 `node-deps` restores the consumer's dependencies first, and `node-checks` then
 runs the consumer's declared ESLint/`tsc`/tests from the package's own
 `node_modules/.bin` — never the gate's global tools. Nested and monorepo
-packages are supported; an absent declaration skips cleanly. The `.defined.json`
-`node` key and its examples are documented in the [README](../../README.md).
+packages are supported; an absent declaration skips cleanly. A repo tracking
+more than one `package.json` must declare which package each target is: a
+target with no `dir` fails with `multiple package.json tracked (<paths>); set
+"dir" or "packages"`, so the missing declaration is the finding, not the nested
+manifest. The `.defined.json` `node` key and its examples are documented in the
+[README](../../README.md).
 
 ## Testing stack (gate-internal, guidance)
 
@@ -44,6 +48,20 @@ rule:
   look for the verb; without it a helper reads as "no assertions".
 - **Colocation**: tests live next to the module as `<module>.test.mts`.
 - **No test grab-bags**: one test file per module.
+- **A table of cases is one test per row, not a loop inside one test.** Register
+  the rows in an outer loop so each case is its own test and a failure names it:
+
+    ```ts
+    for (const row of CASES) {
+        test(`formats ${row.label}`, () => {
+            assert.equal(format(row.input), row.expected);
+        });
+    }
+    ```
+
+    Asserting every row inside a single `test(...)` hides which case broke, so an
+    inner loop is a note (`// Why use assertion-in-loop here: ...`) at best, never
+    the default.
 
 The code and test shapes that let a mutation audit kill every reasonable
 mutant — total results, one grammar home, one behaviour per assertion, exact

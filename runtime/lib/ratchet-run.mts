@@ -11,17 +11,16 @@
 // legitimate absence, and it reports a notice so the baseline is visible.
 
 import { run } from "../../lib/proc.mts";
-import {
-    materialiseBaseTree,
-    resolveBaseRef,
-    type BaseTreeRunner,
-} from "./base-tree.mts";
+import { materialiseBaseTree, resolveBaseRef } from "./base-tree.mts";
+import type { BaseTreeRunner } from "./base-tree-git.mts";
 import type { DefinedConfig } from "./config.mts";
 import { parseConfigText } from "./config-parse.mts";
 import {
+    applyBaseCommit,
     applyBaseConfig,
     applyBaseFiles,
     applyBaseTreeDir,
+    resetBaseCommit,
     resetBaseConfig,
     resetBaseFiles,
     resetBaseTreeDir,
@@ -91,12 +90,14 @@ export async function openRatchet({
             tree.configText === null
                 ? undefined
                 : parseBaseConfig(tree.configText);
+        applyBaseCommit(tree.commit);
         applyBaseConfig(base);
         applyBaseFiles(tree.files);
         applyBaseTreeDir(tree.dir);
         return {
             notices: base === undefined ? [adoptionNotice()] : [],
             dispose: async () => {
+                resetBaseCommit();
                 resetBaseConfig();
                 resetBaseFiles();
                 resetBaseTreeDir();

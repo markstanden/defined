@@ -14,10 +14,10 @@ export const HOUSE_COVERAGE_LINE_MINIMUM = 80;
 export interface DriftNotice {
     /**
      * Consumer config weakening (`config`), the steps a `scan --files` run
-     * left whole (`selection`), or staged debt a migration still grandfathers
-     * (`migration`).
+     * left whole (`selection`), staged debt a migration still grandfathers
+     * (`migration`), or a step's baked-config preview (`preview`).
      */
-    kind: "config" | "selection" | "migration";
+    kind: "config" | "selection" | "migration" | "preview";
     /** Single-line, single-phrase description of the drift. */
     message: string;
     /** Repo-relative file that owns the drift, when one does. */

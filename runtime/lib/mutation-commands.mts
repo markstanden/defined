@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { changedModules, newSurvivors } from "./mutation-changed.mts";
 import {
     codepointOrder,
+    compareMutationReports,
     compareReport,
     compareSurvivors,
     parseDryRunNetMs,
@@ -159,8 +160,9 @@ export function auditConfig({
         concurrency,
         // Audit-comparability pins: a mutant timeout is
         // timeoutFactor * dry-run net time + timeoutMS, so changing either makes
-        // two runs incomparable. Pin them per campaign.
-        timeoutMS: 5000,
+        // two runs incomparable. Pin them per campaign; 10,000 ms matches the
+        // 2026-12-13 estate default.
+        timeoutMS: 10000,
         timeoutFactor: 0.1,
         // The tap runner's dry run is sequential over every selected file; a wide
         // suite on a loaded host can exceed the 5-minute default.
@@ -208,7 +210,7 @@ export function changedRunConfig({
         coverageAnalysis: "perTest",
         reporters: ["json"],
         concurrency,
-        timeoutMS: 5000,
+        timeoutMS: 10000,
         timeoutFactor: 0.1,
         dryRunTimeoutMinutes: 20,
         thresholds: { high: 100, low: 0, break: null },
@@ -295,14 +297,31 @@ export function runCompare(io: ReportIo): number {
     const [beforePath, afterPath, outDir] = io.argv;
     if (beforePath === undefined || afterPath === undefined) {
         io.error(
-            "usage: node mutation-compare.mts <before-survivors.csv> <after-survivors.csv> [out-dir]",
+            "usage: node mutation-compare.mts <before.json|before.csv> <after.json|after.csv> [out-dir]",
         );
         return 2;
     }
 
-    const before = parseSurvivorsCsv(io.readFile(beforePath));
-    const after = parseSurvivorsCsv(io.readFile(afterPath));
-    const report = compareReport(compareSurvivors(before, after));
+    const beforeText = io.readFile(beforePath);
+    const afterText = io.readFile(afterPath);
+    const beforeIsReport = beforePath.endsWith(".json");
+    const afterIsReport = afterPath.endsWith(".json");
+    if (beforeIsReport !== afterIsReport) {
+        io.error(
+            "compare takes two Stryker report.json files or two survivor CSV ledgers",
+        );
+        return 2;
+    }
+    const diff = beforeIsReport
+        ? compareMutationReports(
+              JSON.parse(beforeText) as MutationReport,
+              JSON.parse(afterText) as MutationReport,
+          )
+        : compareSurvivors(
+              parseSurvivorsCsv(beforeText),
+              parseSurvivorsCsv(afterText),
+          );
+    const report = compareReport(diff);
 
     for (const line of report.console) {
         io.log(line);

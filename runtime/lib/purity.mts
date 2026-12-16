@@ -19,6 +19,7 @@ import type {
     PurityTarget,
 } from "./config.mts";
 import { matchesGlob } from "./glob.mts";
+import type { LayerRanking } from "./import-graph.mts";
 import { hasJsTsExtension, isTestFile } from "./js-files.mts";
 
 /** One file's command/query declarations, as the baked rule sees them. */
@@ -117,7 +118,7 @@ export function selectPurityPolicy({
 }): PurityPolicy {
     const supported = files.filter((file) => hasJsTsExtension({ file }));
     const supportedAll = allFiles.filter((file) => hasJsTsExtension({ file }));
-    const pure = selectPureModules({ config, supported, supportedAll });
+    const pure = resolvePureModules({ config, supported, supportedAll });
     requireTargetsInScope({ config, files, allFiles });
     const cqs = collectCqs(config);
     const effects = selectEffects({
@@ -130,8 +131,40 @@ export function selectPurityPolicy({
     return { pure, cqs, effects, boundaries };
 }
 
+/**
+ * Resolve `pureModules` to its exact files, in git order.
+ *
+ * The architecture step consumes this too: a declared pure module's dependency
+ * purity is an import-graph property, so the step needs the same selector
+ * grammar and the same stale-selector errors. Selectors are positive, must
+ * match a supported file, and resolve over `files` — the gated content scope,
+ * or the whole inventory when the caller narrows the judged set elsewhere.
+ *
+ * @param input The policy, the judged files and the whole inventory.
+ * @param input.config The consumer's purity policy.
+ * @param input.files The gated content scope, or the whole inventory on a scan.
+ * @param input.allFiles The whole inventory, for the stale-vs-out-of-scope
+ *   diagnostic. Defaults to `files`.
+ * @returns The selected files, in inventory order.
+ */
+export function selectPureModules({
+    config,
+    files,
+    allFiles = files,
+}: {
+    config: PurityConfig;
+    files: string[];
+    allFiles?: string[];
+}): string[] {
+    return resolvePureModules({
+        config,
+        supported: files.filter((file) => hasJsTsExtension({ file })),
+        supportedAll: allFiles.filter((file) => hasJsTsExtension({ file })),
+    });
+}
+
 /** Resolve `pureModules` against the gated files, throwing on a stale selector. */
-function selectPureModules({
+function resolvePureModules({
     config,
     supported,
     supportedAll,
@@ -315,6 +348,17 @@ function selectEffects({
         requireAdapter({ file, supported, scope, allFiles });
         allow[file] = effects;
     }
+    // A frontier that names only the adapters guards no pure code: the repo has
+    // opted into the policy but exempted everything it touches. The fix is a
+    // wider scope (for example the `coverage.node.source` selectors).
+    if (
+        Object.keys(allow).length > 0 &&
+        scope.every((file) => Object.hasOwn(allow, file))
+    ) {
+        throw new Error(
+            "purity: effects.scope matches only declared adapters — widen it to cover the code you own (for example your coverage.node.source selectors)",
+        );
+    }
     return { scope, allow };
 }
 
@@ -417,7 +461,84 @@ function requireInScope({
     );
 }
 
-/** Serialise the policy for the baked ESLint config's env channel. */
-export function purityPolicyEnv({ policy }: { policy: PurityPolicy }): string {
+/**
+ * True when the purity policy declares a rule the purity step judges.
+ *
+ * Ranked layers live under `purity` for a single policy home but are judged by
+ * the architecture step, so a layers-only object must not start the purity
+ * step: it selects no pure module, CQS target, frontier or boundary, and would
+ * otherwise fail as an empty policy.
+ *
+ * @param purity The consumer's purity policy, or undefined.
+ * @returns True when at least one purity-step rule is declared.
+ */
+export function hasPurityPolicy(
+    purity: PurityConfig | undefined,
+): purity is PurityConfig {
+    return (
+        purity !== undefined &&
+        Object.keys(purity).some((key) => key !== "layers")
+    );
+}
+
+/**
+ * Resolve `purity.layers` to each rank's exact files, sorted by rank.
+ *
+ * Selectors are positive and must match a supported file; a stale one is a
+ * policy error. Test files are exempt, as they are from the effect frontier and
+ * boundary rules: a test may legitimately reach across the layers it proves. A
+ * file claimed by two ranks has no single direction, so it is a policy error
+ * rather than a silent first-wins.
+ *
+ * @param input The policy, the judged files and the whole inventory.
+ * @param input.config The consumer's purity policy.
+ * @param input.files The gated content scope, or the whole inventory on a scan.
+ * @param input.allFiles The whole inventory, for the stale-vs-out-of-scope
+ *   diagnostic. Defaults to `files`.
+ * @returns The resolved ranks, or undefined when no layers are declared.
+ */
+export function selectLayers({
+    config,
+    files,
+    allFiles = files,
+}: {
+    config: PurityConfig;
+    files: string[];
+    allFiles?: string[];
+}): LayerRanking[] | undefined {
+    if (config.layers === undefined) {
+        return undefined;
+    }
+    const supported = files.filter((file) => hasJsTsExtension({ file }));
+    const supportedAll = allFiles.filter((file) => hasJsTsExtension({ file }));
+    const claimed = new Map<string, number>();
+    const layers = config.layers.map((layer, index) => {
+        const matched = selectFiles({
+            selectors: layer.selectors,
+            supported,
+            supportedAll,
+            label: `layers[${index}].selectors`,
+        });
+        const ranked: string[] = [];
+        for (const file of matched) {
+            if (isTestFile({ file })) {
+                continue;
+            }
+            const previous = claimed.get(file);
+            if (previous !== undefined) {
+                throw new Error(
+                    `purity: layers: "${file}" is declared in rank ${previous} and rank ${layer.rank}`,
+                );
+            }
+            claimed.set(file, layer.rank);
+            ranked.push(file);
+        }
+        return { rank: layer.rank, files: ranked };
+    });
+    return layers.sort((left, right) => left.rank - right.rank);
+}
+
+/** Serialise the policy for the baked ESLint config's staged policy file. */
+export function purityPolicyJson({ policy }: { policy: PurityPolicy }): string {
     return JSON.stringify(policy);
 }

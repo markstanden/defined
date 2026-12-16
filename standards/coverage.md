@@ -2,19 +2,21 @@
 
 The gate enforces coverage through two steps: `node-coverage` (lcov) and
 `dotnet-coverage` (Cobertura). Each runs the consumer's command, then parses
-the report at a **fixed path** and checks it against configured minimums.
+the report at its configured or default location and checks it against
+configured minimums.
 
-## Fixed report paths
+## Default report paths
 
-The gate reads only these locations, so the command must land its report there:
+Unless `.NET` declares `coverage.dotnet.reports`, the gate reads only these
+locations, so the command must land its report there:
 
 | Step              | Report                                                              |
 | ----------------- | ------------------------------------------------------------------- |
 | `node-coverage`   | `coverage/lcov.info`                                                |
 | `dotnet-coverage` | `coverage.cobertura.xml`, else `TestResults/coverage.cobertura.xml` |
 
-The paths travel with the image (`runtime/steps/`), so they are not
-configurable; a report written anywhere else is treated as missing.
+The default paths travel with the image (`runtime/steps/`); a report written
+anywhere else is treated as missing unless `coverage.dotnet.reports` names it.
 
 ## Configuration
 
@@ -27,28 +29,43 @@ Everything else is consumer-owned in `.defined.json` under
   is not checked. A fractional value is a config error: the comparison is
   exact integer arithmetic.
 - `fileMinimums` — the same shape per file. Omitting the key **no longer
-  disables the per-file check**: it defaults to `{ line: min(80, aggregate
-line) }`, so a repo at 18% aggregate gets an 18% file floor and a repo at 97%
-  gets the house 80. A metric with nothing to cover is skipped. In node, a file
-  declared an effect adapter in `purity.effects.allow` is exempt; the aggregate
-  still counts it. A `.NET` summary-only Cobertura report carries no per-file
-  data and is judged on the aggregate alone.
+  disables the per-file check**: node coverage defaults to the house
+  `{ line: 100, branch: 100, function: 100 }`, so every file the per-file check
+  judges must be fully covered unless a floor is declared. .NET coverage, whose
+  Cobertura report has no per-file function metric, keeps the line-only low
+  default `{ line: min(80, aggregate line) }`. A metric with nothing to cover is
+  skipped. In node, a declared effect adapter in `purity.effects.allow` faces
+  `adapterMinimums` when declared (line required, every metric at least 80) and
+  `fileMinimums` otherwise; a file matching `exclude` is exempt in both
+  ecosystems. The aggregate still counts the file. A `.NET` summary-only
+  Cobertura report carries no per-file data and is
+  judged on the aggregate alone; with `source` declared it cannot prove the
+  population, so the step fails with a named notice rather than reporting every
+  source file absent.
 - `satisfies` (node only) — names a `node.checks` entry the coverage command
   also runs, so `node-checks` skips it instead of running the suite twice.
 - `source` — repo-relative selectors for the source population the report must
   contain. Every tracked file matching a selector must appear in the report, or
   be named in `exclude`; a selector matching no tracked file is a finding.
-  Absent skips the check.
+  Absent skips the check. Both ecosystems honour it.
 - `exclude` — declared exceptions to `source` (generated, vendored, fixtures).
   Each entry needs a reason in the change that adds it. The ratchet keeps the
   base's entries and ignores a branch's new ones, so hiding a file needs a
   reviewed base change; a branch may remove an exclusion, which is stricter. An
   excluded file is also skipped by the per-file floor; the aggregate still
-  counts it.
+  counts it. Both ecosystems honour it.
 - `root` — the repo-relative package root the report's relative `SF:` paths are
   written against (for example `frontend` when Vitest runs there). Absent means
   the report's relative paths are repo-relative. The base's value governs while
-  the base declares one, because a changed root could hide files.
+  the base declares one, because a changed root could hide files. Both
+  ecosystems honour it.
+- `reports` (.NET only) — repo-relative globs of Cobertura reports to merge by
+  filename before the aggregate and per-file floor checks. A line covered or a
+  branch outcome taken by any report counts once; the merged counters drive both
+  checks. A list that matches no report files, or reports with no per-file class
+  records, fails with a named notice. Omitted uses the default single-report
+  path. The ratchet unions the list with the base, so a branch may add a report
+  but cannot remove one.
 
 ## Source population
 
@@ -61,7 +78,7 @@ omission.
 
 Effect adapters are **not** exempt from membership: an adapter is still source,
 and a genuinely unreportable one belongs in `exclude` with its reason. The
-per-file floor's adapter exemption and this membership check answer different
+adapter's lower coverage floor and this membership check answer different
 questions.
 
 The check is opt-in because the source population is repo-specific. Adoption of
@@ -74,11 +91,14 @@ coverage command, or a declared exclusion. A type-only module emits no runtime
 lines: move its types into a runtime module, or add a reviewed coverage
 exclusion if it must stay separate.
 
-The low per-file default is a **workaround, not the standard**: it stops a repo
-opting out of per-file coverage altogether. The standard is the repo aggregate
-applied per file. A `legacyCodebase` migration stages the raise — new files meet
-the target immediately, existing files below it are grandfathered until the
-due date — and the migration is removed once the gap reaches zero. Removal is a
+The per-file floor is the house standard, **not a repo opt-out**: node coverage
+holds every file it judges to 100/100/100, and .NET keeps the line-only low
+default because its report has no per-file function metric. The repo aggregate
+is a separate floor over the whole report. A `legacyCodebase` migration stages
+a raise — new files meet the target immediately, existing files below it are
+grandfathered until the due date — and the migration is removed once the gap
+reaches zero. A migration's `from` is the grandfathered floor, so it may sit
+below the house default. Removal is a
 retirement judged against the working config: a migration the base declares and
 the working `.defined.json` no longer declares is dropped for the run and
 reported as retired, not failed as stale. The declared floors still merge

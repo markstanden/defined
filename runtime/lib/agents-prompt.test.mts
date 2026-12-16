@@ -33,6 +33,27 @@ test("the block is well formed and non-trivial", async () => {
     assert.ok(text.split("\n").length > 12, "block carries real guidance");
 });
 
+test("the block tells agents to run comply alone rather than chain a read-only verb", async () => {
+    // Act
+    const text = await block();
+
+    // Assert
+    assert.match(text, /Run `comply` alone/u);
+    assert.match(text, /never chain\s+`comply && scan`/u);
+    assert.match(text, /doubles the CPU time/u);
+});
+
+test("the block names defined scan --files as the inner loop with its selection notice", async () => {
+    // Act
+    const text = await block();
+
+    // Assert
+    assert.match(text, /`defined scan --files`/u);
+    assert.match(text, /inner\s+loop/u);
+    assert.match(text, /selection.? notice/u);
+    assert.match(text, /run `comply` for the full\s+verdict/u);
+});
+
 test("the block states run timing: after edits, before commit or handoff", async () => {
     // Act
     const text = await block();
@@ -115,6 +136,20 @@ test("the block points at mutation-friendly design and the ratchet rule", async 
     assert.match(text, /defined explain mutation-friendly/u);
     assert.match(text, /Never weaken a ratchet/u);
     assert.match(text, /never a lowering/u);
+});
+
+test("the block carries the first-time oracle checks", async () => {
+    // Act
+    const text = await block();
+
+    // Assert — the five estate-measured survivor classes, named for an agent
+    // that never opens the test guides.
+    assert.match(text, /limit ± 1/u);
+    assert.match(text, /both ends of\s+`\.trim\(\)`/u);
+    assert.match(text, /≥2-element/u);
+    assert.match(text, /whole-shape `deepEqual`/u);
+    assert.match(text, /positive and negative per named/u);
+    assert.match(text, /untested `\?\.`\/`\?\?`/u);
 });
 
 test("the block preserves project content above and below on re-install", async () => {

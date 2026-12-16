@@ -65,7 +65,7 @@ The other half is durable knowledge: how to write the docs under `docs/` — see
 Durable knowledge lives under `docs/<area>/<title>.md`. Its generic convention —
 the front-matter metadata, the doc's identity and the near-twin audit, and the
 claim-section requirement — is owned by the `docs` plugin, shipped as
-`CONVENTION.md` in the `@markstanden/opencode-docs-plugin` package and restated
+`CONVENTION.md` in an OpenCode plugin package and restated
 as the runtime `docs` skill. Read it there; never restate it here. The house
 writing rules below sit on top.
 

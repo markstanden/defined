@@ -186,7 +186,7 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
     architecture: {
         kind: "step",
         docRel: "architecture.md",
-        notice: "default-on import cycles: one finding per cycle at the closing import, with a why-note escape",
+        notice: "default-on import cycles and ranked layers (purity.layers): one finding per cycle at the closing import, one per upward import, each with a why-note escape",
         owner: house("standards/architecture.md"),
     },
     "test-hygiene": {
@@ -317,6 +317,24 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
  * of the run plan.
  */
 const GUIDE_ENTRIES: Record<string, TopicEntry> = {
+    comply: {
+        kind: "guide",
+        docRel: "run-modes.md",
+        notice: "run locally: bootstrap, repair and verify in one pass — run comply alone, never chain comply && scan or comply && verify, because comply already ends with the same no-fix verification pass and the second verb doubles CPU for no new signal",
+        owner: house("standards/run-modes.md"),
+    },
+    verify: {
+        kind: "guide",
+        docRel: "run-modes.md",
+        notice: "the read-only pipeline check; do not chain it after comply — comply already ends with the same no-fix pass",
+        owner: house("standards/run-modes.md"),
+    },
+    scan: {
+        kind: "guide",
+        docRel: "run-modes.md",
+        notice: "the read-only install-less static tier that never adopts: skips dynamic steps and names them in one selection notice — run comply for the full verdict; use scan --files as the inner loop, never after comply",
+        owner: house("standards/run-modes.md"),
+    },
     "mutation-friendly": {
         kind: "guide",
         docRel: "testing/mutation-friendly.md",
@@ -439,6 +457,7 @@ export const OWNED_RULE_IDS: readonly string[] = [
     "house/cognitive-complexity",
     ...PURITY_RULE_IDS,
     "defined/import-cycle",
+    "defined/layer-direction",
     ...COVERAGE_RULE_IDS,
 ];
 
@@ -496,6 +515,11 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
         docRel: "architecture.md",
         owner: house("standards/architecture.md"),
     },
+    "layer-direction": {
+        kind: "rule",
+        docRel: "architecture.md",
+        owner: house("standards/architecture.md"),
+    },
     coverage: {
         kind: "rule",
         docRel: "coverage.md",
@@ -506,6 +530,14 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
         docRel: "testing/test-review.md",
         owner: house("runtime/lib/test-review/"),
     },
+};
+
+/** The import-architecture topics and the rule entry each names. */
+const IMPORT_RULE_TOPICS: Record<string, string> = {
+    "defined/import-cycle": "import-cycle",
+    "import-cycle": "import-cycle",
+    "defined/layer-direction": "layer-direction",
+    "layer-direction": "layer-direction",
 };
 
 /** The step or guide entry named directly by a topic, if any. */
@@ -556,8 +588,9 @@ function matchedRuleEntry(topic: string): TopicEntry | undefined {
     if (HOUSE_ESLINT_RULES.has(topic)) {
         return RULE_ENTRIES[topic];
     }
-    if (topic === "defined/import-cycle" || topic === "import-cycle") {
-        return RULE_ENTRIES["import-cycle"];
+    const importRule = IMPORT_RULE_TOPICS[topic];
+    if (importRule !== undefined) {
+        return RULE_ENTRIES[importRule];
     }
     const family = familyRuleEntry(topic);
     if (family !== undefined) {
@@ -595,7 +628,8 @@ export function isKnownTopic(topic: string): boolean {
 export function unknownTopic(raw: string): Error {
     return new Error(
         `unknown topic '${raw}' — known steps: ${STEP_IDS.join(", ")}; ` +
-            "house guides: mutation-friendly, legacyCodebase, property-testing, " +
+            "house guides: comply, verify, scan, mutation-friendly, " +
+            "legacyCodebase, property-testing, " +
             "property-testing-typescript, property-testing-conventions; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
             "(line-length, document-start, truthy, comments, …), eslint " +
@@ -606,7 +640,8 @@ export function unknownTopic(raw: string): Error {
             "@typescript-eslint/naming-convention, defined/pure-module, " +
             "defined/cqs-command, defined/cqs-query, defined/cqs-targets, " +
             "defined/effect-adapter, defined/adapter-surface, " +
-            "defined/import-boundary, defined/import-cycle, coverage/<rule>, " +
+            "defined/import-boundary, defined/import-cycle, " +
+            "defined/layer-direction, coverage/<rule>, " +
             "and the test-review rule ids (standards/testing/test-review.md)",
     );
 }

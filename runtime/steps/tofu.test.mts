@@ -314,3 +314,27 @@ for (const c of failureCases) {
         assert.ok((result.notice ?? "").includes(c.notice));
     });
 }
+
+test("staticTier checks fmt only and never runs tflint, init or validate", async () => {
+    // Arrange
+    const { runner, calls } = fakeRunner({}, true);
+
+    // Act
+    const result = await runTofuStep({
+        ctx: {
+            mode: "no-fix",
+            repoRoot: REPO,
+            scratch: { dir: "/scratch" },
+            staticTier: true,
+        },
+        trackedFiles: ["main.tf"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(
+        calls.map((c) => c.join(" ")),
+        ["tofu fmt -check main.tf /scratch"],
+    );
+});

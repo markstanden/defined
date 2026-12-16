@@ -124,16 +124,19 @@
 // cleanup sits in a file-level `after()`/`afterAll()` leaks until the suite
 // ends when the test fails. A same-body cleanup (`try/finally`, `rm`) is
 // prompt and silent, as is a `t.after` registration in the test or an
-// `afterEach`. A suite-shared root carries a why-note; a temp created through
-// a helper the lexical read cannot see is unread.
+// `afterEach`. A suite-shared root carries a why-note. A direct call to a
+// same-file top-level helper whose body creates a temp directory without
+// cleaning it is traced one hop; an imported or nested helper, one whose
+// return type holds an object-literal brace, or one that cleans up itself, is
+// unread.
 //
-// `temp-cleanup-missing` is the sibling debt: the same direct creation with
-// no prompt cleanup anywhere — no removal in the test body, no `t.after`
-// inside the test, no `afterEach` that removes the root. The after-only shape
-// above stays `temp-cleanup-after`; a file-level after hook that cleans
-// therefore keeps this rule silent. The same why-note and helper ceiling
-// apply, plus one scope ceiling: an `afterEach` anywhere in the file is read
-// as prompt, so a hook nested in another `describe` still silences the file.
+// `temp-cleanup-missing` is the sibling debt: the same creation with no prompt
+// cleanup anywhere — no removal in the test body, no `t.after` inside the
+// test, no `afterEach` that removes the root. The after-only shape above stays
+// `temp-cleanup-after`; a file-level after hook that cleans therefore keeps
+// this rule silent. The same why-note and single-hop helper trace apply, plus
+// one scope ceiling: an `afterEach` anywhere in the file is read as prompt, so
+// a hook nested in another `describe` still silences the file.
 
 //
 // The tautology patterns cover the Jest/Vitest `expect` shapes and the
@@ -195,16 +198,16 @@
 
 import {
     isEmptyTheoryData,
-    lineAt,
     memberDataBody,
     precedingAttributes,
     scanTestDeclarations,
 } from "./declarations.mts";
 import { escapeRegex, identifierPattern } from "../regex-escape.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
+import { createLineIndex, type LineIndex } from "./line-index.mts";
 import { maskTestSource } from "./mask.mts";
 import {
-    commentBlockAbove,
+    commentBlockAboveIndex,
     isVacuous,
     readNote,
     resolveRule,
@@ -322,6 +325,20 @@ interface ReviewedDeclaration {
     readonly suppressed: ReadonlySet<string>;
 }
 
+/** Per-source line tables, built once per source object and reused by every rule. */
+const SOURCE_LINE_INDEX = new WeakMap<TestReviewSource, LineIndex>();
+
+/** The source's line index, created on first use and shared for the pass. */
+function linesOf(source: TestReviewSource): LineIndex {
+    const cached = SOURCE_LINE_INDEX.get(source);
+    if (cached !== undefined) {
+        return cached;
+    }
+    const created = createLineIndex({ content: source.content });
+    SOURCE_LINE_INDEX.set(source, created);
+    return created;
+}
+
 /** Rule class membership as exact-case sets, so a wrong-case id is not a rule. */
 const DEFECT_IDS: ReadonlySet<string> = new Set(DEFECT_RULES);
 const SUPPRESSIBLE_IDS: ReadonlySet<string> = new Set(SUPPRESSIBLE_RULES);
@@ -381,17 +398,18 @@ function classifyNote({
  * is accepted and inert.
  */
 function readSuppressions({
-    file,
-    content,
+    source,
     line,
 }: {
-    file: string;
-    content: string;
+    source: TestReviewSource;
     line: number;
 }): { suppressed: ReadonlySet<string>; faults: TestHygieneFinding[] } {
     const suppressed = new Set<string>();
     const faults: TestHygieneFinding[] = [];
-    for (const entry of commentBlockAbove({ content, line })) {
+    for (const entry of commentBlockAboveIndex({
+        lines: linesOf(source),
+        line,
+    })) {
         const note = readNote(entry.text);
         if (note === null) {
             continue;
@@ -400,7 +418,13 @@ function readSuppressions({
         const kind = classifyNote({ rule, reason: note.reason });
         const fault = NOTE_FAULTS[kind]?.(note.rule);
         if (fault !== undefined) {
-            faults.push(noteFault({ file, line: entry.line, message: fault }));
+            faults.push(
+                noteFault({
+                    file: source.path,
+                    line: entry.line,
+                    message: fault,
+                }),
+            );
         }
         if (kind === "suppress") {
             suppressed.add(rule);
@@ -447,7 +471,7 @@ function matchFindings({
     return [...masked.matchAll(pattern)].map((match) => ({
         rule,
         file: source.path,
-        line: lineAt({ content: source.content, index: match.index! }),
+        line: linesOf(source).lineAt(match.index!),
         message: message(match[0].trim()),
     }));
 }
@@ -465,14 +489,15 @@ const TICKET = /(?:#\d+\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/\S+)/;
  * immediately above it carries a ticket reference.
  */
 function parkedSkip({
-    content,
+    source,
     line,
 }: {
-    content: string;
+    source: TestReviewSource;
     line: number;
 }): boolean {
-    const own = content.split("\n")[line - 1] ?? "";
-    const block = commentBlockAbove({ content, line }).map(
+    const lines = linesOf(source);
+    const own = lines.line(line);
+    const block = commentBlockAboveIndex({ lines, line }).map(
         (entry) => entry.text,
     );
     return TICKET.test([own, ...block].join("\n"));
@@ -491,7 +516,7 @@ function skippedFindings({
             !declaration.skipped ||
             (declaration.skipReason ?? "").trim() !== "" ||
             parkedSkip({
-                content: source.content,
+                source,
                 line: commentAnchor(declaration),
             })
         ) {
@@ -650,7 +675,7 @@ function determinismFindings({
                                       bodyLine: declaration.bodyLine,
                                       index,
                                   }),
-                                  message: `${rule.subject} in test "${declaration.name}": "${collapse(raw.slice(index, index + match[0].length))}" — ${rule.consequence}`,
+                                  message: `${rule.subject} in test "${declaration.name}": "${collapse(raw.slice(index, index + match[0].length))}" — ${rule.consequence} (or record "Why use ${rule.rule} here: <reason>" above the test)`,
                               };
                           }),
             );
@@ -1037,7 +1062,7 @@ function propertySeedFindings({
         ...(source.path.endsWith(".cs") ? replayMatches({ masked, raw }) : []),
     ];
     return matches.flatMap((match): TestHygieneFinding[] => {
-        const line = lineAt({ content: raw, index: match.index });
+        const line = linesOf(source).lineAt(match.index);
         const owner = entries.find(({ declaration }) =>
             bodyCovers(declaration, line),
         );
@@ -1046,11 +1071,7 @@ function propertySeedFindings({
         }
         const suppressed =
             owner?.suppressed.has(rule) === true ||
-            readSuppressions({
-                file: source.path,
-                content: raw,
-                line,
-            }).suppressed.has(rule);
+            readSuppressions({ source, line }).suppressed.has(rule);
         if (suppressed) {
             return [];
         }
@@ -1600,12 +1621,8 @@ function assemblyArbitraryFinding({
     match: RegExpExecArray;
     rule: SuppressibleRule;
 }): TestHygieneFinding[] {
-    const line = lineAt({ content: source.content, index: match.index! });
-    const suppressed = readSuppressions({
-        file: source.path,
-        content: source.content,
-        line,
-    }).suppressed;
+    const line = linesOf(source).lineAt(match.index!);
+    const suppressed = readSuppressions({ source, line }).suppressed;
     return suppressed.has(rule)
         ? []
         : [
@@ -1695,11 +1712,7 @@ function inlineGeneratorFinding({
         bodyLine: declaration.bodyLine,
         index: call.index!,
     });
-    const direct = readSuppressions({
-        file: source.path,
-        content: source.content,
-        line,
-    }).suppressed;
+    const direct = readSuppressions({ source, line }).suppressed;
     return direct.has(rule)
         ? []
         : [
@@ -1914,18 +1927,11 @@ function generatorDocblockFindings({
         if (declaration === null) {
             continue;
         }
-        const line = lineAt({
-            content: source.content,
-            index: declaration.index,
-        });
+        const line = linesOf(source).lineAt(declaration.index);
         if (hasDocblockAbove(source.content, line)) {
             continue;
         }
-        const { suppressed, faults } = readSuppressions({
-            file: source.path,
-            content: source.content,
-            line,
-        });
+        const { suppressed, faults } = readSuppressions({ source, line });
         findings.push(...faults);
         if (suppressed.has(rule)) {
             continue;
@@ -2045,12 +2051,8 @@ function filteredGeneratorFindings({
         if (memberChainRoot(masked, match.index) !== "fc") {
             continue;
         }
-        const line = lineAt({ content: source.content, index: match.index });
-        const { suppressed, faults } = readSuppressions({
-            file: source.path,
-            content: source.content,
-            line,
-        });
+        const line = linesOf(source).lineAt(match.index);
+        const { suppressed, faults } = readSuppressions({ source, line });
         findings.push(...faults);
         if (suppressed.has(rule)) {
             continue;
@@ -2163,11 +2165,7 @@ function triggerFindingsFor({
             ? []
             : [triggerFinding({ source, rule, line, rows })];
     }
-    const loop = readSuppressions({
-        file: source.path,
-        content: source.content,
-        line,
-    });
+    const loop = readSuppressions({ source, line });
     return loop.suppressed.has(rule)
         ? [...loop.faults]
         : [...loop.faults, triggerFinding({ source, rule, line, rows })];
@@ -2237,15 +2235,8 @@ function clauseNameFindings({
         if (!fromALaw) {
             continue;
         }
-        const line = lineAt({
-            content: source.content,
-            index: match.index!,
-        });
-        const { suppressed, faults } = readSuppressions({
-            file: source.path,
-            content: source.content,
-            line,
-        });
+        const line = linesOf(source).lineAt(match.index!);
+        const { suppressed, faults } = readSuppressions({ source, line });
         findings.push(...faults);
         if (suppressed.has(rule)) {
             continue;
@@ -2420,10 +2411,7 @@ function clauseDeclarations({
             : [
                   {
                       name,
-                      line: lineAt({
-                          content: source.content,
-                          index: match.index!,
-                      }),
+                      line: linesOf(source).lineAt(match.index!),
                   },
               ];
     });
@@ -2442,8 +2430,7 @@ function coverageFindings({
     law: TestDeclaration;
 }): TestHygieneFinding[] {
     const { suppressed, faults } = readSuppressions({
-        file: source.path,
-        content: source.content,
+        source,
         line: clause.line,
     });
     if (suppressed.has(rule)) {
@@ -2578,10 +2565,7 @@ function typeScriptClauseDeclarations({
             : [
                   {
                       name,
-                      line: lineAt({
-                          content: source.content,
-                          index: match.index!,
-                      }),
+                      line: linesOf(source).lineAt(match.index!),
                   },
               ];
     });
@@ -2624,8 +2608,7 @@ function typeScriptClauseNameFindings({
             continue;
         }
         const { suppressed, faults } = readSuppressions({
-            file: source.path,
-            content: source.content,
+            source,
             line: clause.line,
         });
         findings.push(...faults);
@@ -3473,11 +3456,15 @@ function missingStructureFinding(
     const present = PHASE_LABELS.filter((label) => found.has(label));
     const evidence =
         present.length === 0 ? "found: none" : `found: ${present.join(", ")}`;
+    const assertOnly =
+        present.length === 1 && present[0] === "assert"
+            ? ` — an assert-only body may label it "// Act & Assert"`
+            : "";
     return {
         rule: "missing-structure",
         file: declaration.path,
         line: declaration.line,
-        message: `test "${declaration.name}" has incomplete phase structure (${evidence}): Act and Assert must be labelled, and Arrange only when statements precede the first label`,
+        message: `test "${declaration.name}" has incomplete phase structure (${evidence}): Act and Assert must be labelled, and Arrange only when statements precede the first label${assertOnly}`,
     };
 }
 
@@ -3859,6 +3846,142 @@ function closeOf(text: string, open: number): number {
     return text.length;
 }
 
+/** A top-level function declaration head. */
+const TOP_LEVEL_FUNCTION =
+    /(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/uy;
+
+/** A top-level arrow-function declaration head, through the `=`. */
+const TOP_LEVEL_ARROW =
+    /(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?/uy;
+
+/** An arrow parameter list, optional return type and `=>`. */
+const ARROW_TAIL = /(?:\([^)]*\)|[\w$]+)\s*(?::[^=]+)?=>\s*/uy;
+
+/** The end of an expression-bodied arrow declaration, at depth zero. */
+function expressionArrowEnd({
+    masked,
+    start,
+}: {
+    masked: string;
+    start: number;
+}): number {
+    let depth = 0;
+    for (let index = start; index < masked.length; index += 1) {
+        const character = masked[index]!;
+        if (OPEN_BRACKETS.includes(character)) {
+            depth += 1;
+        } else if (CLOSE_BRACKETS.includes(character)) {
+            depth -= 1;
+        } else if (depth === 0 && (character === ";" || character === "\n")) {
+            return index;
+        }
+    }
+    return masked.length;
+}
+
+/** One top-level declaration's body at `index`, or null when it has none. */
+function declarationBodyAt({
+    masked,
+    index,
+}: {
+    masked: string;
+    index: number;
+}): { readonly name: string; readonly body: string } | null {
+    TOP_LEVEL_FUNCTION.lastIndex = index;
+    const fn = TOP_LEVEL_FUNCTION.exec(masked);
+    if (fn !== null) {
+        const name = fn[1]!;
+        const openParen = index + fn[0].length - 1;
+        const closeParen = closeOf(masked, openParen);
+        const openBrace = masked.indexOf("{", closeParen + 1);
+        const semicolon = masked.indexOf(";", closeParen + 1);
+        if (openBrace === -1 || (semicolon !== -1 && semicolon < openBrace)) {
+            return null;
+        }
+        return {
+            name,
+            body: masked.slice(openBrace, closeOf(masked, openBrace) + 1),
+        };
+    }
+    TOP_LEVEL_ARROW.lastIndex = index;
+    const arrow = TOP_LEVEL_ARROW.exec(masked);
+    if (arrow === null) {
+        return null;
+    }
+    ARROW_TAIL.lastIndex = index + arrow[0].length;
+    const tail = ARROW_TAIL.exec(masked);
+    if (tail === null) {
+        return null;
+    }
+    const bodyStart = index + arrow[0].length + tail[0].length;
+    if (masked[bodyStart] === "{") {
+        return {
+            name: arrow[1]!,
+            body: masked.slice(bodyStart, closeOf(masked, bodyStart) + 1),
+        };
+    }
+    return {
+        name: arrow[1]!,
+        body: masked.slice(
+            bodyStart,
+            expressionArrowEnd({ masked, start: bodyStart }),
+        ),
+    };
+}
+
+/** True when a helper body creates a temp directory without cleaning it. */
+function isTempCreatingHelper(body: string): boolean {
+    return (
+        TEMP_CREATE.test(body) &&
+        !TEMP_CLEANUP.test(body) &&
+        !TEST_SCOPED_CLEANUP.test(body)
+    );
+}
+
+/** The name of a temp-creating helper declared at `index`, or null. */
+function tempHelperNameAt({
+    masked,
+    index,
+}: {
+    masked: string;
+    index: number;
+}): string | null {
+    const declaration = declarationBodyAt({ masked, index });
+    if (declaration === null || !isTempCreatingHelper(declaration.body)) {
+        return null;
+    }
+    return declaration.name;
+}
+
+/**
+ * Same-file top-level helpers whose body creates a temp directory without
+ * cleaning it itself. An imported helper, a nested declaration, or a helper
+ * that calls a cleanup or registers `t.after` is unread.
+ */
+function tempCreatingHelpers(masked: string): string[] {
+    const helpers: string[] = [];
+    let depth = 0;
+    for (let index = 0; index < masked.length; index += 1) {
+        const character = masked[index]!;
+        if (character === "{") {
+            depth += 1;
+            continue;
+        }
+        if (character === "}") {
+            depth = Math.max(0, depth - 1);
+            continue;
+        }
+        if (depth !== 0 || !"efca".includes(character)) {
+            continue;
+        }
+        const name = tempHelperNameAt({ masked, index });
+        if (name !== null) {
+            helpers.push(name);
+        }
+    }
+    return helpers;
+}
+
 /** True when any hook matching `hook` contains a cleanup call. */
 function hookCleans(masked: string, hook: RegExp): boolean {
     for (const match of masked.matchAll(hook)) {
@@ -3887,7 +4010,11 @@ function suiteAfterCleans(masked: string): boolean {
 function leakingTempDeclarations(
     entries: readonly ReviewedDeclaration[],
     rule: SuppressibleRule,
+    helpers: readonly string[],
 ): ReviewedDeclaration[] {
+    const helperCalls = helpers.map(
+        (name) => new RegExp(String.raw`${identifierPattern(name)}\s*\(`, "u"),
+    );
     return entries.filter(({ declaration, suppressed }) => {
         if (suppressed.has(rule)) {
             return false;
@@ -3895,7 +4022,8 @@ function leakingTempDeclarations(
         const body = declaration.maskedBody;
         return (
             body !== null &&
-            TEMP_CREATE.test(body) &&
+            (TEMP_CREATE.test(body) ||
+                helperCalls.some((helperCall) => helperCall.test(body))) &&
             !TEMP_CLEANUP.test(body) &&
             !TEST_SCOPED_CLEANUP.test(body)
         );
@@ -3906,8 +4034,8 @@ function leakingTempDeclarations(
  * A test that creates a temp directory and leaves cleanup to a file-level
  * `after()`/`afterAll()` hook leaks it until the suite ends when the test
  * fails. A test-scoped cleanup (try/finally, `t.after`) is silent; so is a
- * temp root the suite intentionally shares and a call through a helper the
- * lexical read cannot see.
+ * temp root the suite intentionally shares, an imported or nested helper, and
+ * a same-file helper whose own body cleans up.
  */
 function tempCleanupFindings({
     source,
@@ -3921,14 +4049,16 @@ function tempCleanupFindings({
     if (!suiteAfterCleans(masked)) {
         return [];
     }
-    return leakingTempDeclarations(entries, "temp-cleanup-after").map(
-        ({ declaration }) => ({
-            rule: "temp-cleanup-after" as const,
-            file: source.path,
-            line: declaration.line,
-            message: `temp directory created in "${declaration.name}" is cleaned only in a file-level after() hook: a failing test leaks it until the suite ends — clean it in the test (try/finally or t.after)`,
-        }),
-    );
+    return leakingTempDeclarations(
+        entries,
+        "temp-cleanup-after",
+        tempCreatingHelpers(masked),
+    ).map(({ declaration }) => ({
+        rule: "temp-cleanup-after" as const,
+        file: source.path,
+        line: declaration.line,
+        message: `temp directory created in "${declaration.name}" is cleaned only in a file-level after() hook: a failing test leaks it until the suite ends — clean it in the test (try/finally or t.after)`,
+    }));
 }
 
 /**
@@ -3936,8 +4066,8 @@ function tempCleanupFindings({
  * until the process ends. A `try/finally` removal, a `t.after` registered
  * inside the test, or an `afterEach` that removes the root is silent. The
  * after-only shape is `temp-cleanup-after`; a file-level after hook that cleans
- * keeps this rule silent, and the shared-root why-note and helper ceiling are
- * the same.
+ * keeps this rule silent, and the shared-root why-note and single-hop helper
+ * trace are the same.
  */
 function tempCleanupMissingFindings({
     source,
@@ -3951,14 +4081,16 @@ function tempCleanupMissingFindings({
     if (suiteAfterCleans(masked) || hookCleans(masked, AFTER_EACH)) {
         return [];
     }
-    return leakingTempDeclarations(entries, "temp-cleanup-missing").map(
-        ({ declaration }) => ({
-            rule: "temp-cleanup-missing" as const,
-            file: source.path,
-            line: declaration.line,
-            message: `temp directory created in "${declaration.name}" has no prompt cleanup: a failing test leaks it until the process ends — remove it in the test (try/finally or t.after) or in an afterEach`,
-        }),
-    );
+    return leakingTempDeclarations(
+        entries,
+        "temp-cleanup-missing",
+        tempCreatingHelpers(masked),
+    ).map(({ declaration }) => ({
+        rule: "temp-cleanup-missing" as const,
+        file: source.path,
+        line: declaration.line,
+        message: `temp directory created in "${declaration.name}" has no prompt cleanup: a failing test leaks it until the process ends — remove it in the test (try/finally or t.after) or in an afterEach`,
+    }));
 }
 
 function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
@@ -3968,11 +4100,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         content: source.content,
     });
     const suppressions = declarations.map((declaration) =>
-        readSuppressions({
-            file: source.path,
-            content: source.content,
-            line: commentAnchor(declaration),
-        }),
+        readSuppressions({ source, line: commentAnchor(declaration) }),
     );
     const entries: ReviewedDeclaration[] = declarations.map(
         (declaration, index) => ({

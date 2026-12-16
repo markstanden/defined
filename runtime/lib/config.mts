@@ -53,38 +53,60 @@ export interface CoverageConfig {
     minimums?: CoverageMinimums;
     /**
      * Per-file minimums: every instrumented file must meet them, except a file
-     * declared an effect adapter in `purity.effects.allow`. Omitted defaults to
-     * `{ line: min(80, aggregate line) }`, so it never disables the per-file
-     * check; a `legacyCodebase` migration raises the target toward the repo
-     * aggregate. The aggregate still counts exempt files.
+     * declared an effect adapter in `purity.effects.allow` (node), or a file
+     * matching `exclude` (both ecosystems). Omitted defaults to the house
+     * `{ line: 100, branch: 100, function: 100 }` for node coverage and to the
+     * line-only `{ line: min(80, aggregate line) }` for .NET coverage, whose
+     * Cobertura report has no per-file function metric, so it never disables
+     * the per-file check. A `legacyCodebase` migration stages a raise, its
+     * `from` grandfathering a base file below the default; the aggregate still
+     * counts exempt files.
      */
     fileMinimums?: CoverageMinimums;
+    /**
+     * Node only: the per-file floor for files declared effect adapters in
+     * `purity.effects.allow`, replacing the `fileMinimums` they would otherwise
+     * face. Must state `line`; every declared metric is at least 80. Omitted
+     * means adapters face `fileMinimums`, so no floor is lowered implicitly.
+     */
+    adapterMinimums?: CoverageMinimums;
     /**
      * Explicit relationship to a declared node check this coverage command
      * also executes (issue #66): the named check is skipped in `node-checks`
      * and the coverage command runs once. Never inferred from command text.
+     * Node only: the config parse rejects it under `coverage.dotnet`, which has
+     * no equivalent list.
      */
     satisfies?: CoverageSatisfies;
     /**
      * The source population the report must contain: repo-relative selectors
      * over the git inventory. A tracked file matching `source`, not matching
      * `exclude` and absent from the report fails the step, so a module no test
-     * loads cannot leave the denominator. Omitted = no population check.
+     * loads cannot leave the denominator. Omitted = no population check. Both
+     * ecosystems honour it.
      */
     source?: string[];
     /**
      * Declared exceptions to `source` (generated, vendored, fixtures). Each
      * entry needs a reason in the change that adds it; the ratchet keeps the
-     * base's entries and ignores a branch's new ones.
+     * base's entries and ignores a branch's new ones. An excluded file is also
+     * skipped by the per-file floor; the aggregate still counts it. Both
+     * ecosystems honour it.
      */
     exclude?: string[];
     /**
      * Repo-relative package root the report's relative `SF:` paths are written
      * against (for example `frontend` when Vitest runs there). Absent means
      * the report's relative paths are repo-relative. The base's value governs
-     * while the base declares one.
+     * while the base declares one. Both ecosystems honour it.
      */
     root?: string;
+    /**
+     * .NET only: repo-relative globs of Cobertura reports to merge by filename
+     * before the aggregate and per-file floor checks. Omitted uses the fixed
+     * `coverage.cobertura.xml` / `TestResults/coverage.cobertura.xml` path.
+     */
+    reports?: string[];
 }
 
 /** One consumer-declared Node check (lint/typecheck/test/...). */
@@ -201,6 +223,15 @@ export interface DotnetConfig {
      * Absent = discovery. Never combined with `disable`.
      */
     workspaces?: string[];
+    /**
+     * The test projects the declared suite owns (repo-relative `*.csproj`
+     * paths). Dotnet discovery parity judges only these projects; tracked test
+     * projects omitted from the list are reported as a selection notice, not a
+     * finding, and each listed project must still be reached by
+     * `coverage.dotnet.command` or carry a why-note. Omitted = the whole
+     * inventory is judged.
+     */
+    testProjects?: string[];
 }
 
 /** One declared command or query implementation. */
@@ -256,6 +287,18 @@ export interface PurityBoundaryRule {
     allow?: string[];
 }
 
+/** One declared rank: files matching `selectors` belong to it. */
+export interface PurityLayerRule {
+    /**
+     * The rank, a non-negative integer. Lower is more foundational: a runtime
+     * import from a lower rank into a higher rank is a finding. Each rank is
+     * declared once across the list.
+     */
+    rank: number;
+    /** Repo-relative paths or globs naming the files in this rank. */
+    selectors: string[];
+}
+
 /** Consumer purity/CQS policy (`.defined.json` `purity` key). */
 export interface PurityConfig {
     /**
@@ -278,6 +321,12 @@ export interface PurityConfig {
      * matching `deny`. Absent = no boundary rules.
      */
     boundaries?: PurityBoundaryRule[];
+    /**
+     * Ranked layers: the declared ranks, each naming the files that belong to
+     * it. Read by the architecture step; an import from a lower rank into a
+     * higher rank is a finding. Absent = no layer rule.
+     */
+    layers?: PurityLayerRule[];
 }
 
 /**

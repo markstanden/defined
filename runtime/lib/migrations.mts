@@ -107,31 +107,45 @@ export function retirementNotices({
  * @param input The effective migrations and the loaded working config.
  * @param input.effective The merged base + working migrations.
  * @param input.workingConfig The working config, or undefined when absent.
+ * @param input.owned The rules this step owns; other rules are ignored.
  * @returns The migrations still declared by the working config, the step-notice
  *   suffix for retirements, and the advisory notices the report lifts.
  */
 export function migrationsForRun({
     effective,
     workingConfig,
+    owned = () => true,
 }: {
     effective: readonly LegacyMigration[] | undefined;
     workingConfig: DefinedConfig | undefined;
+    /** The rules this step owns; other rules are neither retained nor retired. */
+    owned?: (rule: string) => boolean;
 }): {
     migrations: readonly LegacyMigration[] | undefined;
     retirement: string;
     notices: readonly StepNotice[];
 } {
+    const mine = (list: readonly LegacyMigration[] | undefined) =>
+        list?.filter((entry) => owned(entry.rule));
     const migrations = retainedMigrations({
-        effective,
-        working: workingConfig?.legacyCodebase?.migrations,
+        effective: mine(effective),
+        working: mine(workingConfig?.legacyCodebase?.migrations),
         workingPresent: workingConfig !== undefined,
     });
-    const notices = retirementNotices({ effective, retained: migrations });
+    const notices = retirementNotices({
+        effective: mine(effective),
+        retained: migrations,
+    });
     return {
         migrations,
         retirement: notices.map((notice) => `; ${notice.message}`).join(""),
         notices,
     };
+}
+
+/** Whether a migration rule belongs to the coverage steps. */
+export function isCoverageMigration(rule: string): boolean {
+    return rule.startsWith("coverage.");
 }
 
 /**
@@ -153,7 +167,7 @@ export function isMigrationDue({
     return today > due;
 }
 
-/** The stricter of a migration target and a declared floor. */
+/** The stricter of a staged value and a floor. */
 function stricter(target: number, declared: number | undefined): number {
     return Math.max(target, declared ?? 0);
 }
@@ -162,7 +176,11 @@ function stricter(target: number, declared: number | undefined): number {
  * One file's effective coverage minimums under the staged migrations.
  *
  * @param input The declared minimums, migrations, base-file status and date.
- * @param input.minimums The floor before migrations.
+ * @param input.minimums The floor before migrations (declared or the house
+ *   default); the migration target never undercuts it.
+ * @param input.declared The `fileMinimums` the config declares, if any. A
+ *   migration's `from` is the grandfathered floor, so it may sit below the
+ *   house default; a declared floor above `from` still wins.
  * @param input.migrations The effective migrations.
  * @param input.isLegacyFile Whether the file existed at the base revision.
  * @param input.today `YYYY-MM-DD` the gate is running.
@@ -170,11 +188,13 @@ function stricter(target: number, declared: number | undefined): number {
  */
 export function fileFloorsForFile({
     minimums,
+    declared,
     migrations,
     isLegacyFile,
     today,
 }: {
     minimums: CoverageMinimums;
+    declared: CoverageMinimums | undefined;
     migrations: readonly LegacyMigration[] | undefined;
     isLegacyFile: boolean;
     today: string;
@@ -186,7 +206,7 @@ export function fileFloorsForFile({
             continue;
         }
         const target = stricter(Number(migration.to), minimums[metric]);
-        const legacy = stricter(Number(migration.from), minimums[metric]);
+        const legacy = stricter(Number(migration.from), declared?.[metric]);
         const due = isMigrationDue({ due: migration.due, today });
         if (!isLegacyFile || due) {
             floors[metric] = target;

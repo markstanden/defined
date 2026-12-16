@@ -36,16 +36,26 @@ single-use literal into a named constant does silence the rule — a named home 
 exempt — but it is documentation, not a win: the design is a grammar with more
 than one reader.
 
+A named grammar is still a grammar under test: a pattern with several named
+alternatives needs a positive and a negative case per alternative, or the
+mutation audit finds exactly the branch the naming hid.
+
 ## Worked example
 
 Illustrative:
+
+<!-- before: house/regex-density -->
 
 ```ts
 // before: seven alternatives score 7, over the budget of 6, so this reports
 if (/^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)$/.test(method)) {
     handle(method);
 }
+```
 
+<!-- after: house/regex-density -->
+
+```ts
 // after: one named grammar, one test
 const HTTP_METHOD = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)$/u;
 

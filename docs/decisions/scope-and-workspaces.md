@@ -1,6 +1,6 @@
 ---
 Area: decisions
-Keywords: scope, allowlist, scope.include, dotnet.workspaces, work repos, content checks, scratch, notices, scan, glob
+Keywords: scope, allowlist, scope.include, dotnet.workspaces, consumer repos, content checks, scratch, notices, scan, glob
 Summary: A repository can narrow the content checks to a declared allowlist (`scope.include`) and pin the .NET workspaces it gates (`dotnet.workspaces`), while the repository stays the default scope and the working copy stays whole.
 ---
 
@@ -8,8 +8,15 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
 
 ## Facts
 
+- `dotnet.testProjects` (2026-12-14) is the discovery-parity allowlist of
+  repo-relative `*.csproj` paths, separate from `dotnet.workspaces` (the build
+  target) because a repo may build fewer or more workspaces than the declared
+  suite owns. Listed test projects are still judged against
+  `coverage.dotnet.command`; tracked test projects omitted from the list become
+  a selection notice, not findings. The ratchet unions the list with the base so
+  a branch can add a project but cannot remove a base entry.
 - The gate's scope is git's: `git ls-files -co --exclude-standard`
-  (`lib/git.mts`). Tracked files cannot be ignored out of it, so a work repo
+  (`lib/git.mts`). Tracked files cannot be ignored out of it, so a consumer repo
   with trees that will never be house-clean had no way to gate part of itself.
 - The `.defined.json` grammar had no path concept. Its keys were `version`,
   `coverage.{node,dotnet}`, `node`, `naming`, `tofu`, `eslint`, `workflow`,
@@ -51,7 +58,7 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
   `scope: scope.include matches no file in the git scope (N selector(s))`;
   machinery steps still report.
 - `configDrift` is exported and computed for `scan`, so a narrowed scope is
-  visible on the verb a work repo runs. `buildResult` merges it through a new
+  visible on the verb a consumer repo runs. `buildResult` merges it through a new
   `notices` input; comply/verify output is unchanged.
 - The glob dialect moved to `runtime/lib/glob.mts`; purity imports it and keeps
   exporting `selectorMatches`, so its documented behaviour is unchanged.
@@ -73,13 +80,16 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
   disk.
 - A selection matching nothing after the intersection fails every scoped step
   with `files: --files selection matches no file in the git scope (N path(s))`,
-  and the report carries one `selection` notice naming the six steps that still
-  judge the whole repository (`dotnet`, `dotnet-coverage`, `naming`,
-  `node-checks`, `node-coverage`, `workflow`). A `tofu` selection narrows `fmt`
-  to the named `.tf` files, but `tflint` and `validate` still run per module
-  directory, so those phases can name an unnamed sibling `.tf` file. `files` and
-  `scratchFiles` stay whole, so the scratch copy, dependency restore, manifest
-  probes and purity's policy view keep the full inventory.
+  and the report carries one `selection` notice naming the static steps that
+  still judge the whole repository (`naming`, `workflow`) and the skipped
+  dynamic steps (`node-checks`, `typecheck`, `node-coverage`, `dotnet`,
+  `dotnet-coverage`, plus consumer `naming.command` and `tofu`
+  init/validate; gate performance Phase 2). A `tofu` selection narrows `fmt`
+  to the named `.tf` files, but `verify`/`comply` still run `tflint` and
+  `validate` per module directory, so those phases can name an unnamed sibling
+  `.tf` file; `scan` runs `fmt` only. `files` and `scratchFiles` stay whole, so
+  the scratch copy, dependency restore, manifest probes and purity's policy
+  view keep the full inventory.
 
 ## Inferred
 
@@ -176,6 +186,6 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
   scope is what emptied it. The `scope.include` notice is always alongside, so
   the operator can tell, but the per-step wording does not distinguish the two
   cases.
-- **CI parity.** A gitignored scope config narrows local runs only. If a work
+- **CI parity.** A gitignored scope config narrows local runs only. If a consumer
   repo ever runs the gate in CI, the committed config (or its absence) decides
   there, so local green does not imply merge green for that repo.

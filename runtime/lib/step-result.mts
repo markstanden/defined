@@ -10,8 +10,8 @@ export type StepStatus = "pass" | "fail" | "skip" | "error" | "blocked";
 
 /** An advisory notice a step raises; the report lifts it to the top level. */
 export interface StepNotice {
-    /** What the notice is about; `migration` for staged debt. */
-    kind: "migration";
+    /** What the notice is about; `migration` for staged debt, `preview` for a baked-config preview, `selection` for a declared subset. */
+    kind: "migration" | "preview" | "selection";
     /** Single-line, single-phrase description. */
     message: string;
     /** Repo-relative file that owns the notice, when one does. */

@@ -35,7 +35,10 @@ import {
 import { gateConfigPath, standardsDir } from "./lib/config-path.mts";
 import { loadConfig, type DefinedConfig } from "./lib/config.mts";
 import { SEED_TOKENS, type SeedToken } from "./lib/config-parse.mts";
-import { hasConsumerEslintConfig } from "./lib/eslint-config.mts";
+import {
+    hasConsumerEslintConfig,
+    SEEDED_ESLINT_FILES,
+} from "./lib/eslint-config.mts";
 import { removeExample } from "./lib/eslint-example.mts";
 import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";
 import { trackedFiles } from "../lib/git.mts";
@@ -50,17 +53,10 @@ import { deriveRepoRoot } from "../lib/paths.mts";
 const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile[]> = {
     editorconfig: [{ source: ".editorconfig", target: ".editorconfig" }],
     gitattributes: [{ source: ".gitattributes", target: ".gitattributes" }],
-    eslintConfig: [
-        { source: "eslint.config.mjs", target: "eslint.config.mjs" },
-        {
-            source: "cognitive-complexity.mjs",
-            target: "cognitive-complexity.mjs",
-        },
-        { source: "no-boolean-flag.mjs", target: "no-boolean-flag.mjs" },
-        { source: "duplicate-shapes.mjs", target: "duplicate-shapes.mjs" },
-        { source: "regex-density.mjs", target: "regex-density.mjs" },
-        { source: "ast-walk.mjs", target: "ast-walk.mjs" },
-    ],
+    eslintConfig: SEEDED_ESLINT_FILES.map((target) => ({
+        source: target,
+        target,
+    })),
     dotnetProps: [
         {
             source: "Directory.Build.props",
@@ -94,6 +90,22 @@ function optedInFiles(config: DefinedConfig): ManagedFile[] {
 /** True when `.defined.json` seed names the token. */
 function optedIn(config: DefinedConfig, token: SeedToken): boolean {
     return config.seed?.includes(token) ?? false;
+}
+
+/**
+ * The gate-owned files the `eslintConfig` seed token installs that are absent
+ * or differ from the gate copy — the working tree no longer carries the seeded
+ * config and rule modules the consumer's ESLint would run.
+ */
+export function driftedEslintSeedFiles({
+    files,
+}: {
+    files: readonly CheckedFile[];
+}): string[] {
+    const owned = new Set(SEED_FILES.eslintConfig.map((file) => file.target));
+    return files
+        .filter((file) => owned.has(file.name) && file.status !== "present")
+        .map((file) => file.name);
 }
 
 const CONFIG_FILE = ".defined.json";

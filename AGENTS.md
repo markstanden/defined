@@ -44,6 +44,13 @@ Where to look:
 
 ## Working here
 
+- **Inner loop.** `./runtime/comply.sh scan --files <paths>` narrows the eight
+  content steps to the files you touched and runs the same rule set — measured
+  at 27 s over three source files, against the full `comply`. The repo-wide
+  steps (both coverage steps, `dotnet`, `naming`, `node-checks`, `typecheck`,
+  `workflow`) still run, so it shortens the lint/format side, not the suite.
+  Keep one full `./runtime/comply.sh` for the commit boundary; the gate owns
+  formatting, so a hand-run prettier is not a substitute for it.
 - Keep it green on both levels: `node --test` **and** `./runtime/comply.sh` (the
   internal source-development shim; `--check-only` is its read-only pass).
   Host-green does not mean gate-green.
@@ -55,16 +62,31 @@ Where to look:
   copy here. It is baked into the image, so a wording change reaches consumers
   on the next release.
 
+**Concurrent sessions.** Two agents in one checkout race the same files, and a
+container cannot follow a git worktree's `.git` pointer. For parallel work use
+`git clone --no-local <repo> <path>`, never a shared checkout or a worktree, and
+never edit a tree while a mutation run is copying it.
+
 <!-- defined:start -->
 
 This project is gated by Mark's portable defined gate. Run `defined comply` —
-bootstrap, repair and verify in one pass. (`defined verify` is the
-pipeline-only read-only check; `defined scan` is the install-less read-only
-check that never adopts.) A missing ecosystem skips; a missing tool fails
-loudly.
+bootstrap, repair and verify in one pass. Run `comply` alone: never chain
+`comply && scan` (or `&& verify`) — `comply` already ends with the same no-fix
+verification pass, so the second read-only verb repeats every check and
+doubles the CPU time for no new signal. (`defined verify` is the pipeline-only
+read-only check; `defined scan` runs the static tier only — install-less,
+read-only and never adopting — and skips tests, coverage, typecheck, the
+.NET family, consumer naming commands and tofu module checks. Its `selection` notice
+names every skipped step and tells you to run `comply` for the full verdict.)
+A missing ecosystem skips; a missing tool fails loudly.
+
+**Inner loop.** Use `defined scan --files` with `<paths>` as the fast inner
+loop over the files you just changed; the `selection` notice names the skipped
+steps, so it is never the full verdict.
 
 **When to run it.** After a coherent set of edits, before committing or
-handing work back. One run after a batch beats one per file.
+handing work back, run `defined comply`. One run after a batch beats one per
+file.
 
 **Reading the result.** Every result verb prints one compact JSON line:
 `status` and actionable `errors` — read the errors instead of re-running tools
@@ -105,6 +127,10 @@ checklist: `standards/documentation.md`.
 **Design mutation-friendly code and tests.** Design by decision, not line
 count: total results, one grammar home, exact assertions and in-process
 fakes. `defined explain mutation-friendly` serves the code and test rules.
+Oracle checks before the first edit: the limit and limit ± 1; both ends of
+`.trim()` (a prefix case is not a suffix case); ≥2-element collections with one
+whole-shape `deepEqual`; a positive and negative per named regex alternative;
+no untested `?.`/`??` fallback.
 
 **Never weaken a ratchet.** `legacyCodebase` stages a raise to a stricter
 standard, never a lowering; new code meets the target from day one. A

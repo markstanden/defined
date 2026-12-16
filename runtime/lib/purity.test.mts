@@ -7,7 +7,8 @@ import { test } from "node:test";
 import type { DefinedConfig, PurityConfig } from "./config.mts";
 import {
     compareStrings,
-    purityPolicyEnv,
+    purityPolicyJson,
+    selectLayers,
     selectPurityPolicy,
     selectorMatches,
 } from "./purity.mts";
@@ -312,6 +313,122 @@ test("selectPurityPolicy rejects an adapter that is not in the git scope", () =>
     );
 });
 
+test("selectPurityPolicy rejects a frontier that covers only declared adapters", () => {
+    // Arrange — the scope names the adapter alone, so nothing is guarded.
+    const config: PurityConfig = {
+        effects: { scope: ["lib/proc.mts"], allow: { "lib/proc.mts": ["fs"] } },
+    };
+
+    // Act & Assert
+    assert.throws(
+        () =>
+            selectPurityPolicy({
+                config,
+                files: ["lib/a.mts", "lib/proc.mts"],
+            }),
+        /purity: effects\.scope matches only declared adapters — widen it to cover the code you own/u,
+    );
+});
+
+test("selectPurityPolicy accepts a frontier with one non-adapter file", () => {
+    // Arrange — the same adapter plus a pure file in the scope.
+    const config: PurityConfig = {
+        effects: {
+            scope: ["lib/a.mts", "lib/proc.mts"],
+            allow: { "lib/proc.mts": ["fs"] },
+        },
+    };
+
+    // Act
+    const policy = selectPurityPolicy({
+        config,
+        files: ["lib/a.mts", "lib/proc.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(policy.effects?.scope, ["lib/a.mts", "lib/proc.mts"]);
+});
+
+test("selectLayers resolves each rank to its files in git order", () => {
+    // Arrange
+    const config: PurityConfig = {
+        layers: [
+            { rank: 1, selectors: ["app/**"] },
+            { rank: 0, selectors: ["lib/**"] },
+        ],
+    };
+    const files = ["lib/a.mts", "lib/b.ts", "app/run.mts", "README.md"];
+
+    // Act
+    const layers = selectLayers({ config, files });
+
+    // Assert
+    assert.deepEqual(layers, [
+        { rank: 0, files: ["lib/a.mts", "lib/b.ts"] },
+        { rank: 1, files: ["app/run.mts"] },
+    ]);
+});
+
+test("selectLayers keeps test files out of every rank", () => {
+    // Arrange
+    const config: PurityConfig = {
+        layers: [
+            { rank: 0, selectors: ["lib/**"] },
+            { rank: 1, selectors: ["app/**"] },
+        ],
+    };
+    const files = ["lib/a.mts", "lib/a.test.mts", "app/run.mts"];
+
+    // Act
+    const layers = selectLayers({ config, files });
+
+    // Assert
+    assert.deepEqual(layers, [
+        { rank: 0, files: ["lib/a.mts"] },
+        { rank: 1, files: ["app/run.mts"] },
+    ]);
+});
+
+test("selectLayers rejects a file declared in two ranks", () => {
+    // Arrange
+    const config: PurityConfig = {
+        layers: [
+            { rank: 0, selectors: ["lib/**"] },
+            { rank: 1, selectors: ["lib/a.mts"] },
+        ],
+    };
+
+    // Act & Assert
+    assert.throws(
+        () => selectLayers({ config, files: ["lib/a.mts"] }),
+        /purity: layers: "lib\/a\.mts" is declared in rank 0 and rank 1/u,
+    );
+});
+
+test("selectLayers rejects a selector matching no supported file", () => {
+    // Arrange
+    const config: PurityConfig = {
+        layers: [{ rank: 0, selectors: ["gone/**"] }],
+    };
+
+    // Act & Assert
+    assert.throws(
+        () => selectLayers({ config, files: ["lib/a.mts"] }),
+        /purity: layers\[0\]\.selectors selector "gone\/\*\*" matches no supported file in the git scope/u,
+    );
+});
+
+test("selectLayers returns undefined when no layers are declared", () => {
+    // Arrange
+    const config: PurityConfig = {};
+
+    // Act
+    const layers = selectLayers({ config, files: ["lib/a.mts"] });
+
+    // Assert
+    assert.equal(layers, undefined);
+});
+
 test("selectPurityPolicy resolves each boundary to its exact denied files", () => {
     // Arrange
     const config: PurityConfig = {
@@ -517,7 +634,7 @@ test("a branch cannot widen a boundary allow set into an exemption", () => {
     ]);
 });
 
-test("purityPolicyEnv carries boundaries when declared", () => {
+test("purityPolicyJson carries boundaries when declared", () => {
     // Arrange
     const policy = selectPurityPolicy({
         config: { boundaries: [{ from: ["lib/**"], deny: ["cli/**"] }] },
@@ -525,32 +642,32 @@ test("purityPolicyEnv carries boundaries when declared", () => {
     });
 
     // Act
-    const env = purityPolicyEnv({ policy });
+    const json = purityPolicyJson({ policy });
 
     // Assert
-    assert.match(env, /"boundaries":\{"lib\/a\.mts":\["cli\/run\.mts"\]\}/u);
+    assert.match(json, /"boundaries":\{"lib\/a\.mts":\["cli\/run\.mts"\]\}/u);
 });
 
-test("purityPolicyEnv carries the effect frontier when one is declared", () => {
+test("purityPolicyJson carries the effect frontier when one is declared", () => {
     // Arrange
     const policy = selectPurityPolicy({
         config: {
             effects: { scope: ["lib/**"], allow: { "lib/a.mts": ["fs"] } },
         },
-        files: ["lib/a.mts"],
+        files: ["lib/a.mts", "lib/pure.mts"],
     });
 
     // Act
-    const env = purityPolicyEnv({ policy });
+    const json = purityPolicyJson({ policy });
 
     // Assert
     assert.match(
-        env,
-        /"effects":\{"scope":\["lib\/a\.mts"\],"allow":\{"lib\/a\.mts":\["fs"\]\}\}/u,
+        json,
+        /"effects":\{"scope":\["lib\/a\.mts","lib\/pure\.mts"\],"allow":\{"lib\/a\.mts":\["fs"\]\}\}/u,
     );
 });
 
-test("purityPolicyEnv omits the effect frontier when none is declared", () => {
+test("purityPolicyJson omits the effect frontier when none is declared", () => {
     // Arrange
     const policy = selectPurityPolicy({
         config: { pureModules: ["lib/a.mts"] },
@@ -558,13 +675,13 @@ test("purityPolicyEnv omits the effect frontier when none is declared", () => {
     });
 
     // Act
-    const env = purityPolicyEnv({ policy });
+    const json = purityPolicyJson({ policy });
 
     // Assert
-    assert.doesNotMatch(env, /effects/u);
+    assert.doesNotMatch(json, /effects/u);
 });
 
-test("purityPolicyEnv is stable JSON for the baked rule", () => {
+test("purityPolicyJson is stable JSON for the baked rule", () => {
     // Arrange
     const policy = {
         pure: ["lib/a.ts"],
@@ -572,11 +689,11 @@ test("purityPolicyEnv is stable JSON for the baked rule", () => {
     };
 
     // Act
-    const env = purityPolicyEnv({ policy });
+    const json = purityPolicyJson({ policy });
 
     // Assert
     assert.equal(
-        env,
+        json,
         '{"pure":["lib/a.ts"],"cqs":{"lib/b.mts":{"commands":["save"],"queries":[]}}}',
     );
 });

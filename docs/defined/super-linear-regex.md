@@ -41,21 +41,30 @@ dynamic constructor.
 
 ## Worked example
 
-Illustrative — the super-linear shape first, then the data fragment:
+Illustrative — the super-linear shape first (rule-checked), then the data
+fragment (policy, not a lint rule):
+
+<!-- before: regexp/no-super-linear-backtracking -->
 
 ```ts
 // before: the inner group can match the same text two ways, so a near-miss
 // backtracks exponentially
-const REPEATED = /^(a+)+$/u;
+export const REPEATED = /^(a+)+$/u;
+```
 
+<!-- after: regexp/no-super-linear-backtracking -->
+
+```ts
 // after: one quantifier owns the repetition; the match is linear
-const REPEATED = /^a+$/u;
+export const REPEATED = /^a+$/u;
 ```
 
 ```ts
 // before: the captured name is spliced in as grammar
 const pattern = new RegExp(`^${name}$`, "u");
+```
 
+```ts
 // after: the name is data
 import { identifierPattern } from "./regex-escape.mts";
 

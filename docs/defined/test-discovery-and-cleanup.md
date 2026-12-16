@@ -15,10 +15,19 @@ Summary: Run `defined explain test-discovery-parity` for the rule and its owner;
   inventory: a tracked Node/TypeScript test file the suite never reaches is a
   finding, as is a selector that reaches no file.
 - `dotnet-test-discovery-parity` does the same for a test project not reached by
-  `coverage.dotnet.command`.
-- `temp-cleanup-after` reports a direct `mkdtemp`/`mkdtempSync` cleaned only in
-  a file-level `after()`/`afterAll()`; `temp-cleanup-missing` reports no prompt
-  cleanup at all.
+  `coverage.dotnet.command`. Measured on a .NET integration corpus, 2026-12-12: a config declaring
+  one suite against 27 test projects needed 26 project-file notes to pass, and
+  `scan --files` does not avoid them (private lake calibration record).
+  `dotnet.testProjects` is the declared-suite allowlist (`*.csproj` paths):
+  listed test projects are still judged, while tracked test projects omitted
+  from the list are reported as one selection notice instead of findings. The
+  ratchet unions the list with the base, so a branch cannot remove a base entry.
+- `temp-cleanup-after` reports a direct `mkdtemp`/`mkdtempSync`, or a direct
+  call to a same-file top-level helper that creates a temp directory without
+  cleaning it, cleaned only in a file-level `after()`/`afterAll()`;
+  `temp-cleanup-missing` reports no prompt cleanup at all. The helper trace is
+  one hop; imported and nested helpers, a helper whose return type contains an
+  object-literal brace, and calls through an alias are unread.
 - The contract is
   [`standards/testing/test-review.md`](../../standards/testing/test-review.md) §
   Rules with a why-note.

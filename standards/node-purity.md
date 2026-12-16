@@ -11,8 +11,10 @@ dependency graph may not cross; a **declared command** returns no value, and a
 The checks reuse the pinned ESLint engine and TypeScript parser, but not the
 consumer's ESLint setup: `eslint.disable`, a repo-owned `eslint.config.*`, its
 `ignores`/rules, inline disable comments and restored dependencies do not affect
-this step. There is no cache in v1, so a policy, source or parser change cannot
-replay a stale green.
+this step. Per-file verdicts are reused only under an identity of the tool pin,
+the purity config and rule module, the resolved policy JSON and the gated JS/TS
+inventory hash, so a policy, source or parser change is a new identity and
+cannot replay a stale green.
 
 ## Enable it
 
@@ -54,15 +56,15 @@ The short version:
 
 ## The rules
 
-| rule id                   | contract                                                                                                                                  | rejected                                                                                                                                                                                                                                                       | allowed                                                                                                                                                                                        |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defined/pure-module`     | a selected file takes no runtime Node built-in edge, no loader, no ambient effect, and does not write a parameter's property              | bare/`node:` built-in imports and re-exports, side-effect imports, empty `export {} from`, dynamic `import()`, ambient `require`, runtime `import x = require()`, the ambient globals below, `Date()`/`new Date()`/`Date.now`/`Math.random`, `input.count = 1` | type-only imports/exports, static imports of ordinary dependencies, relative pure helpers, `Math.max`, `new Date(0)`, `Date.parse`, shadowed names, local accumulators                         |
-| `defined/cqs-command`     | a declared command returns no value                                                                                                       | `return value`, expression-bodied arrows, async payloads, `return undefined` where `undefined` is shadowed                                                                                                                                                     | fallthrough, bare `return`, unshadowed `return undefined`, `return void call()`; returns inside nested callbacks                                                                               |
-| `defined/cqs-query`       | a declared query writes no parameter property, captured binding or ambient global                                                         | `input.count = 1`, `state = value` on an outer/module binding, `delete`, `++`, `for…of` assignment to an outer binding                                                                                                                                         | reading external state, local accumulators, returning a calculated value                                                                                                                       |
-| `defined/cqs-targets`     | every declared symbol resolves to a supported, implemented top-level declaration                                                          | missing symbol, overload signatures without an implementation, methods, generators, `let`/`var`-bound functions, non-callable values                                                                                                                           | top-level function declarations, const-bound arrows/function expressions, exported or private, async                                                                                           |
-| `defined/effect-adapter`  | a frontier file uses no effect its `allow` entry does not name, and loads nothing dynamically                                             | an undeclared effect (an effect built-in import, an ambient global, `Date()`/`now`, `Math.random`, a timer), `import()`, `require()`, a declared effect the file never uses                                                                                    | a declared effect, deterministic built-ins (`node:path`, `node:url`, `node:crypto`), static relative helpers, types, a colocated test file                                                     |
-| `defined/adapter-surface` | every exported function of an allow-listed adapter reaches one of that file's capabilities, directly or through a local function it calls | a pure exported function or public class method that reaches no declared effect                                                                                                                                                                                | an export that reaches a declared effect, one-hop forwarding to an effectful local, a call into another declared adapter, exported constants and types, a `Why use adapter-surface here:` note |
-| `defined/import-boundary` | a file matched by a boundary rule does not import a target the rule denies                                                                | a static import, a re-export, a literal `import()` or `require()` of a denied relative target, and any target outside the rule's `allow` set                                                                                                                   | type-only imports and re-exports, bare package and built-in specifiers, an allowed target or a direction no rule names                                                                         |
+| rule id                   | contract                                                                                                                                                                      | rejected                                                                                                                                                                                                                                                                                                                           | allowed                                                                                                                                                                                                                    |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defined/pure-module`     | a selected file takes no runtime Node built-in edge, no loader, no ambient effect, does not write a parameter's property, and reaches no declared effect adapter transitively | bare/`node:` built-in imports and re-exports, side-effect imports, empty `export {} from`, dynamic `import()`, ambient `require`, runtime `import x = require()`, the ambient globals below, `Date()`/`new Date()`/`Date.now`/`Math.random`, `input.count = 1`, a runtime relative chain reaching a `purity.effects.allow` adapter | type-only imports/exports, static imports of ordinary dependencies, relative pure helpers that reach no declared adapter, `Math.max`, `new Date(0)`, `Date.parse`, shadowed names, local accumulators                      |
+| `defined/cqs-command`     | a declared command returns no value                                                                                                                                           | `return value`, expression-bodied arrows, async payloads, `return undefined` where `undefined` is shadowed                                                                                                                                                                                                                         | fallthrough, bare `return`, unshadowed `return undefined`, `return void call()`; returns inside nested callbacks                                                                                                           |
+| `defined/cqs-query`       | a declared query writes no parameter property, captured binding or ambient global                                                                                             | `input.count = 1`, `state = value` on an outer/module binding, `delete`, `++`, `for…of` assignment to an outer binding                                                                                                                                                                                                             | reading external state, local accumulators, returning a calculated value                                                                                                                                                   |
+| `defined/cqs-targets`     | every declared symbol resolves to a supported, implemented top-level declaration                                                                                              | missing symbol, overload signatures without an implementation, methods, generators, `let`/`var`-bound functions, non-callable values                                                                                                                                                                                               | top-level function declarations, const-bound arrows/function expressions, exported or private, async                                                                                                                       |
+| `defined/effect-adapter`  | a frontier file uses no effect its `allow` entry does not name, and loads nothing dynamically                                                                                 | an undeclared effect (an effect built-in import, an ambient global, `Date()`/`now`, `Math.random`, a timer), `import()`, `require()`, a declared effect the file never uses                                                                                                                                                        | a declared effect, deterministic built-ins (`node:path`, `node:url`, `node:crypto`), static relative helpers, types, a colocated test file                                                                                 |
+| `defined/adapter-surface` | every function of an allow-listed adapter, exported or private top-level, reaches one of that file's capabilities, directly or through a local function it calls              | a pure exported function, private top-level helper or public class method that reaches no declared effect                                                                                                                                                                                                                          | an export or helper that reaches a declared effect, one-hop forwarding to an effectful local, a call into another declared adapter, a nested closure, exported constants and types, a `Why use adapter-surface here:` note |
+| `defined/import-boundary` | a file matched by a boundary rule does not import a target the rule denies                                                                                                    | a static import, a re-export, a literal `import()` or `require()` of a denied relative target, and any target outside the rule's `allow` set                                                                                                                                                                                       | type-only imports and re-exports, bare package and built-in specifiers, an allowed target or a direction no rule names                                                                                                     |
 
 The rules are deliberately distinct: an effect frontier confines an effect to
 its named adapters without judging a module's dependency direction, while a
@@ -86,12 +88,14 @@ declared effect, and nothing else. When a module needs an effect to compute
 something, move the read to an adapter and pass the value in — the same remedy
 `defined/pure-module` gives.
 
-- **Coverage follows the same shape.** `coverage.node.fileMinimums` exempts
-  every file named in `allow`: the branches an adapter cannot reach are the
-  effect boundary itself. That makes a large orchestrator declared as an adapter
-  doubly wrong — it gains an effect it should not have and escapes the per-file
-  floor — so keep adapters small and injectable. The aggregate floor still
-  counts the file.
+- **Coverage follows the same shape.** A declared adapter faces
+  `coverage.node.adapterMinimums` when declared (line required, every metric at
+  least 80) and `fileMinimums` otherwise. The branches an adapter cannot reach
+  are the effect boundary itself, so a thin adapter declares the lower floor it
+  needs and nothing is lowered implicitly. That makes a large orchestrator
+  declared as an adapter doubly wrong — it gains an effect it should not have
+  and hides behind the adapter floor — so keep adapters small and injectable.
+  The aggregate floor still counts the file.
 
 - **Vocabulary.** `clock` (`Date()`, `new Date()`, `Date.now`,
   `performance.now`, `node:perf_hooks`), `timer`
@@ -110,6 +114,10 @@ something, move the read to an adapter and pass the value in — the same remedy
   built-in because its contract is dependency purity, not effect purity.
 - **A scope file with no `allow` entry is a pure-by-default participant.** Its
   effect use is a finding, and the message names the config key to add.
+- **A scope of only declared adapters is a policy error.** The repo would have
+  opted into the frontier and exempted every file it judges, so the run fails
+  naming the widening: cover the code you own (for example the
+  `coverage.node.source` selectors).
 - **Test files are exempt**, like the house ESLint floor: a test drives the
   effects it proves. `*.test.*` and `*.spec.*` are never part of the frontier.
 - **A declaration the file never exercises is a finding.** An allow-list entry
@@ -132,16 +140,21 @@ states the capability, not every call site.
 
 ## The adapter surface
 
-An allow-listed file is wiring, so every function it exports must reach one of
-the capabilities declared for it — directly (an effect site anywhere in the
-function, parameter defaults included), or through a local function it calls,
-transitively within the file. A name imported from another declared adapter is
-wiring too: calling it forwards to effects that file owns.
+An allow-listed file is wiring, so every function it declares at the top level,
+exported or private, must reach one of the capabilities declared for it —
+directly (an effect site anywhere in the function, parameter defaults included),
+or through a local function it calls, transitively within the file. A name
+imported from another declared adapter is wiring too: calling it forwards to
+effects that file owns.
 
-- **A pure export is the finding.** A formatter, a label or a resolver sitting
-  in an adapter is behaviour behind an exemption from the per-file coverage
-  floor; move it into its own module. Exported constants and types are not
-  behaviour and are exempt.
+- **A pure export or private helper is the finding.** A formatter, a label or a
+  resolver sitting in an adapter is behaviour behind the adapter's declared
+  coverage floor, whether or not it is exported; move it into its own module.
+  Exported constants and types are not behaviour and are exempt.
+- **A nested closure is not a declaration.** A callback or arrow inside a
+  function body is part of that function, so only top-level declarations are
+  judged — an effectful export may hold a pure inner helper without a second
+  finding.
 - **A deliberate seam carries a note.** `Why use adapter-surface here:` above
   the export records a genuine seam instead of contorting the code. A default
   argument that _references_ an effectful local without calling it
@@ -150,11 +163,16 @@ wiring too: calling it forwards to effects that file owns.
   never declares is `defined/effect-adapter`'s finding, reported once there.
 
 Limits: a call through a variable, a property or a cross-file function is
-unread — only a direct call to a local function or to a name imported from a
-declared adapter forwards. An exported class is judged by its public methods; a
-binding re-exported from another module and an expression-bodied default export
-are unread, because the first is owned and measured where it is declared and the
-second carries no name to report.
+unread — only a direct call to a local function, a local function handed to a
+call by reference (`mounts.flatMap(mountEntryProblems)`), or a name imported
+from a declared adapter forwards. A parameter that shadows a local name is a
+different binding and is not followed; a local variable or nested closure that
+rebinds one is still read by name, which is the model's ceiling. An overload
+signature carries no body, so only the implemented declaration is judged. An
+exported class is judged by its public methods; a binding re-exported from
+another module and an expression-bodied default export are unread, because the
+first is owned and measured where it is declared and the second carries no name
+to report.
 
 ## Import boundaries
 
@@ -202,9 +220,37 @@ not resolve to `./a.mts` here either. An `allow` rule closes the set over the
 **gated content scope** (`scope.include`), not the whole inventory: a target
 outside the scope is never judged, and `scope.include` is base-owned by the
 ratchet, so a branch cannot widen the hole. The flattened policy travels through
-one environment string, which Linux caps at 128 KiB — roughly 3,000 deny
-entries — and an `allow` complement is larger than a deny list on a big repo, so
-the step reports the limit and the narrowing fix rather than failing the spawn.
+a temporary JSON file staged by the step, not one environment string, so an
+`allow` complement is carried intact however large it grows. The file is
+removed when the run returns.
+
+## Ranked layers
+
+`purity.layers` states the repository's ranks so the architecture step can
+enforce dependency direction: each entry names a non-negative `rank` and the
+`selectors` for the files that belong to it. Lower is more foundational, and a
+runtime import from a lower rank into a higher rank is a finding. Ranks are
+declared under `purity` for one policy home, but the step that judges them is
+`architecture`, which owns the import graph; the rule id is
+`defined/layer-direction`.
+
+- **Only ranked files are judged.** An unranked file has no direction to hold,
+  and the rule does not guess a rank for it.
+- **Same-rank and downward imports are free.** A rank states a direction, not a
+  clique: files in one rank may import each other.
+- **A file claimed by two ranks is a policy error**, as is a selector matching
+  no supported file: a check that judges nothing must not read green.
+- **Test files are exempt**, as from the frontier and boundaries.
+- **Type-only imports cross freely**, because they erase at runtime.
+- **A layers-only `purity` object does not start the purity step.** It declares
+  nothing this step judges, so the step skips with a notice naming the
+  architecture step; otherwise an architecture-only policy would fail as an
+  empty purity selection.
+
+The escape is a `// Why use layer-direction here: <reason>` note above the
+import; the notice still counts it. Contract and worked remedy:
+[`architecture.md`](architecture.md) and the `defined explain
+layer-direction` remedy doc.
 
 ## Staging a pre-existing violation
 
@@ -258,9 +304,24 @@ result in.
 - Mixed declarations are not exempted: one value specifier keeps the whole
   declaration a runtime edge.
 - Static imports of ordinary (non-built-in) dependencies remain possible.
-- A relative wrapper that imports a built-in is **not** visible to this check;
-  that is the documented blind spot. Keep the adapter outside the selected
-  module, or add an import-graph contract later.
+- A relative wrapper that imports a built-in is **not** visible to this rule
+  (it sees one file's AST), but it is not a free pass: the architecture step
+  follows runtime relative imports from every selected pure module to a
+  declared `purity.effects.allow` adapter, so the wrapper fails
+  `defined/pure-module` with the whole chain named. That check is the
+  import-graph half of the same contract; the direct rule stays the fast,
+  single-file judge.
+
+- **The dependency chain is judged transitively by the architecture step.**
+  Each selected pure module is the head of a search over runtime relative
+  imports; reaching a declared adapter is a finding at the pure module's first
+  import, naming the whole chain
+  (`lib/pure.mts → lib/mid.mts → lib/adapter.mts`). Type-only imports are
+  erased and never extend a chain. Only `purity.pureModules` files start a
+  chain: a file in `purity.effects.scope` but not in `pureModules` is an
+  orchestrator and may call an adapter. The walk sees judged modules, as the
+  cycle graph does, so a `scan --files` selection judges the chains it can
+  resolve.
 
 Loaders are rejected wholesale in a pure module: every runtime `import()`
 (literal or computed), the ambient CommonJS `require()`, and a runtime
@@ -339,11 +400,11 @@ void callback can still return a value, and `readonly` is shallow.
 
 The `purity` step is read-only and image-owned. It runs in the authoritative
 no-fix pass used by both `comply` and `verify`; repair skips it. It selects the
-git scope, invokes the baked ESLint once over the selected files with
-`--no-config-lookup`, an explicit `--config`, and `--no-inline-config`, and
-reports one diagnostic per finding with the stable rule id, file, line, column
-and remedy. Parse errors, ignored selected files and tool failures are
-execution errors, never a pass.
+git scope, invokes the baked ESLint over the selected files not served by the
+per-file cache with `--no-config-lookup`, an explicit `--config`, and
+`--no-inline-config`, and reports one diagnostic per finding with the stable
+rule id, file, line, column and remedy. Parse errors, ignored selected files and
+tool failures are execution errors, never a pass.
 
 ## Adoption
 
@@ -356,8 +417,9 @@ execution errors, never a pass.
    package, not the whole repo) and list the adapters that already exist —
    the sweep is an inventory of where effects actually live, so it should
    come out small and honest rather than aspirational. Once the frontier is
-   declared, `coverage.node.fileMinimums` can be turned on: every adapter is
-   already exempt, so the floor applies only to the pure code you own.
+   declared, `coverage.node.fileMinimums` can be turned on: declared adapters
+   take `adapterMinimums` (or the file floor), so the strict default applies to
+   the pure code you own.
 3. Run `defined comply` (repair, then verification) and fix the remedy the
    diagnostic names — usually by moving the read to the caller or turning a
    query write into a command.

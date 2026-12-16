@@ -69,6 +69,10 @@ LAUNCHER_REV=""
 
 usage() {
     echo "usage: ${PROGRAM} comply [--min|--full] [--timings] | ${PROGRAM} verify [--min|--full] [--timings] | ${PROGRAM} scan [--min|--full] [--timings] | ${PROGRAM} explain <step-or-rule> | ${PROGRAM} version | ${PROGRAM} update [<sha>|latest] | ${PROGRAM} prune [--dry-run] | ${PROGRAM} --version" >&2
+    echo "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone" >&2
+    echo "  verify: read-only CI pipeline check; scan: read-only install-less try-out that never adopts" >&2
+    echo "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal." >&2
+    echo "  ${PROGRAM} explain comply | verify | scan explains the run modes in full." >&2
     return 0
 }
 
@@ -514,6 +518,8 @@ repo_hash_of() {
 }
 
 # Print `<hash>\t<path>` for every git checkout and worktree in the estate.
+# Stop at `.git` once printed: descending a checkout's object store is enormous
+# and can surface nested fixtures as phantom checkouts.
 estate_hashes() {
     local -a roots
     if [[ -n "${DEFINED_ESTATE_ROOTS:-}" ]]; then
@@ -537,7 +543,7 @@ estate_hashes() {
     local entries
     entries="$(find "${roots[@]}" -maxdepth 9 \
         \( "${prune[@]}" \) -prune -o \
-        -name .git -print 2>/dev/null || true)"
+        -name .git -print -prune 2>/dev/null || true)"
     local entry root
     {
         while IFS= read -r entry; do
@@ -715,6 +721,15 @@ run_update() {
 
     echo "update: ${CONFIG_FILE} -> ${pin} (working-tree change — commit it)"
     echo "update: launcher and image ${image} up to date"
+
+    # The image bakes the last 20 one-line commit summaries at build time, so
+    # the changelog prints offline from the image already pulled.
+    local changes
+    changes="$("${engine}" run --rm --entrypoint cat "${image}" /opt/defined/RECENT_CHANGES.txt 2>/dev/null || true)"
+    if [[ -n "${changes}" ]]; then
+        echo "update: recent changes in ${pin}:"
+        printf '%s\n' "${changes}" | sed 's/^/  /'
+    fi
     return 0
 }
 
@@ -1144,6 +1159,13 @@ main() {
         base_args=(-e "DEFINED_BASE_REF=${DEFINED_BASE_REF}")
     fi
 
+    # The verification concurrency bound: forwarded when the caller names one,
+    # so the container runs with the same bound the host asked for.
+    local -a concurrency_args=()
+    if [[ -n "${DEFINED_CONCURRENCY:-}" ]]; then
+        concurrency_args=(-e "DEFINED_CONCURRENCY=${DEFINED_CONCURRENCY}")
+    fi
+
     # Not exec: the mount point is cleaned up whichever way the run ends, and
     # the engine's status is the launcher's status.
     local status=0
@@ -1154,6 +1176,7 @@ main() {
         ${mount_arg} \
         "${cache_args[@]}" \
         "${base_args[@]}" \
+        "${concurrency_args[@]}" \
         --workdir /repo \
         "${image}" "${verb}" "${forward[@]}" || status=$?
 

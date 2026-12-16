@@ -3,13 +3,18 @@
 // intentionally blind to the consumer's own eslint.config.*, ignores and inline
 // disable comments: it runs the pinned parser and only the local rules.
 //
-// The per-file policy travels through DEFINED_PURITY_POLICY (JSON produced by
-// lib/purity.mts), because a baked config cannot read the consumer's
-// .defined.json. Each rule looks its own file up by exact repo-relative path;
-// ESLint's `files` globbing is deliberately not used for selection.
+// The per-file policy travels through the JSON file named by
+// DEFINED_PURITY_POLICY_FILE (produced by lib/purity.mts), because a baked
+// config cannot read the consumer's .defined.json. A file rather than an
+// environment variable: Linux caps one environment string at 128 KiB and an
+// `allow` boundary's deny set can overrun it. Each rule looks its own file up
+// by exact repo-relative path; ESLint's `files` globbing is deliberately not
+// used for selection.
 //
 // Canonical copy:
 // https://github.com/markstanden/defined/blob/main/runtime/config/purity.config.mjs
+
+import { readFileSync } from "node:fs";
 
 import tseslint from "typescript-eslint";
 
@@ -36,23 +41,29 @@ const PURITY_FILES = [
     "**/*.tsx",
 ];
 
-function policyFromEnv() {
-    const raw = process.env.DEFINED_PURITY_POLICY;
-    if (raw === undefined || raw === "") {
+function policyFromFile() {
+    const path = process.env.DEFINED_PURITY_POLICY_FILE;
+    if (path === undefined || path === "") {
         throw new Error(
-            "purity: DEFINED_PURITY_POLICY is unset — run the purity step, not eslint directly",
+            "purity: DEFINED_PURITY_POLICY_FILE is unset — run the purity step, not eslint directly",
         );
+    }
+    let raw;
+    try {
+        raw = readFileSync(path, "utf8");
+    } catch {
+        throw new Error("purity: DEFINED_PURITY_POLICY_FILE cannot be read");
     }
     let parsed;
     try {
         parsed = JSON.parse(raw);
     } catch {
-        throw new Error("purity: DEFINED_PURITY_POLICY is not valid JSON");
+        throw new Error("purity: DEFINED_PURITY_POLICY_FILE is not valid JSON");
     }
     return parsed;
 }
 
-const policy = policyFromEnv();
+const policy = policyFromFile();
 const options = { policy };
 
 export default [

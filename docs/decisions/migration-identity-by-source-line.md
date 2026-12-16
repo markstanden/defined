@@ -9,7 +9,7 @@ Summary: A staged house ESLint finding is keyed by path:rule:<trimmed source lin
 _2026-12-10, round 4 WS0. Supersedes the identity in
 [`mutation-shape-rules-shipped-the-per-finding-eslint-migration.md`](mutation-shape-rules-shipped-the-per-finding-eslint-migration.md);
 the contract is [`standards/node-eslint.md`](../../standards/node-eslint.md).
-The personal-lake record is `decisions/migration-identity-by-source-line-not-position.md`._
+The knowledge-lake record is `decisions/migration-identity-by-source-line-not-position.md`._
 
 ## Facts
 
@@ -18,7 +18,7 @@ The personal-lake record is `decisions/migration-identity-by-source-line-not-pos
   reformat.
 - **No consumer has used a per-finding ESLint migration.** The only live
   migrations in the estate are three file-level coverage floors in
-  `opencode-test-container`; every shape finding so far was refactored. The
+  a TypeScript container harness; every shape finding so far was refactored. The
   first intended user is the adapter-surface rule, whose remedy is an edit to a
   staged file — position keys would un-grandfather that file on its first split
   commit.

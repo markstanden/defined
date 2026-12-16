@@ -316,6 +316,7 @@ test("runNodeDepsStep reuses the repo's warm tree in no-fix instead of reinstall
         "package.json": manifest,
         "package-lock.json": lockfile,
         "node_modules/.warm": "warm tree\n",
+        "node_modules/.package-lock.json": lockfile,
     });
     await writeConfig(root, {
         node: {
@@ -347,6 +348,77 @@ test("runNodeDepsStep reuses the repo's warm tree in no-fix instead of reinstall
     }
 });
 
+test("fix mode reuses a current warm tree instead of reinstalling", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-fix-warm-");
+    const manifest = '{"name":"bench","private":true}\n';
+    const lockfile = '{"lockfileVersion":3,"packages":{}}\n';
+    await writeTree(root, {
+        "package.json": manifest,
+        "package-lock.json": lockfile,
+        "node_modules/.warm": "warm tree\n",
+        "node_modules/.package-lock.json": lockfile,
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeDepsStep({
+        ctx: { mode: "fix", repoRoot: root },
+        trackedFiles: ["package.json", "package-lock.json"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(calls.length, 0);
+    assert.equal(result.notice, "node-deps: reused 1 warm tree(s)");
+});
+
+test("fix mode reinstalls when the warm tree is stale against the lockfile", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-fix-stale-");
+    await writeTree(root, {
+        "package.json": '{"name":"bench","private":true}\n',
+        "package-lock.json": JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+                "node_modules/a": {
+                    version: "1.2.3",
+                    integrity: "sha512-a",
+                },
+            },
+        }),
+        "node_modules/.package-lock.json":
+            '{"lockfileVersion":3,"packages":{}}\n',
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeDepsStep({
+        ctx: { mode: "fix", repoRoot: root },
+        trackedFiles: ["package.json", "package-lock.json"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.args[1], "npm ci");
+    assert.equal(result.notice, "node-deps: restored 1 package(s)");
+});
+
 test("runNodeDepsStep reinstalls when the warm copy changes mid-copy", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-deps-");
@@ -356,6 +428,7 @@ test("runNodeDepsStep reinstalls when the warm copy changes mid-copy", async () 
         "package.json": manifest,
         "package-lock.json": lockfile,
         "node_modules/.warm": "warm tree\n",
+        "node_modules/.package-lock.json": lockfile,
     });
     await writeConfig(root, {
         node: {
@@ -386,6 +459,51 @@ test("runNodeDepsStep reinstalls when the warm copy changes mid-copy", async () 
         // Assert
         assert.equal(calls.length, 1);
         assert.equal(result.notice, "node-deps: restored 1 package(s)");
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("staticTier restores only a config-triggered root, never a declared package", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-static-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "package-lock.json": "{}\n",
+        "prettier.config.mjs": "export default {};\n",
+        "lib/package.json": "{}\n",
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                {
+                    dir: "lib",
+                    checks: [{ name: "probe", command: "probe-check.sh" }],
+                },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+    const scratch = { dir: null };
+    const trackedFiles = [
+        "package.json",
+        "package-lock.json",
+        "prettier.config.mjs",
+        "lib/package.json",
+    ];
+    try {
+        // Act
+        const result = await runNodeDepsStep({
+            ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
+            trackedFiles,
+            runner,
+        });
+
+        // Assert — the root restores once; the declared nested package does not.
+        assert.equal(result.status, "pass");
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0]?.args[1], "npm ci");
+        assert.equal(calls[0]?.cwd, scratch.dir);
     } finally {
         cleanupScratch(scratch);
     }

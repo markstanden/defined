@@ -168,6 +168,114 @@ test("loadConfig rejects an unknown per-file minimum metric", async () => {
     );
 });
 
+test("loadConfig parses adapter coverage minimums", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm run test:coverage",
+                adapterMinimums: { line: 80, branch: 85 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.coverage?.node?.adapterMinimums, {
+        line: 80,
+        branch: 85,
+    });
+});
+
+test("loadConfig rejects adapter minimums without a line floor", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm t",
+                adapterMinimums: { branch: 80 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /coverage\.node\.adapterMinimums.*must state a line floor/u,
+    );
+});
+
+test("loadConfig rejects a per-file floor below the house 80", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm t",
+                fileMinimums: { line: 79 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /coverage\.node\.fileMinimums\.line.*at least 80/u,
+    );
+});
+
+test("loadConfig rejects an adapter floor below the house 80", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            node: {
+                command: "npm t",
+                adapterMinimums: { line: 79 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /coverage\.node\.adapterMinimums\.line.*at least 80/u,
+    );
+});
+
+test("loadConfig rejects adapter minimums on the .NET entry", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    const cfg = {
+        version: SHA,
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                adapterMinimums: { line: 80 },
+            },
+        },
+    };
+    await writeConfig(dir, JSON.stringify(cfg));
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadConfig({ repoRoot: dir }),
+        /unknown coverage\.dotnet key "adapterMinimums"/u,
+    );
+});
+
 test("loadConfig rejects invalid JSON", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
@@ -1469,16 +1577,16 @@ test("loadConfig rejects malformed import boundaries", async () => {
     }
 });
 
-test("loadConfig parses dotnet.workspaces in declared order", async () => {
+test("loadConfig parses ranked layers in declared order", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
     await writeConfig(
         dir,
         JSON.stringify({
-            dotnet: {
-                workspaces: [
-                    "tests/FunctionAppLoyalty.Tests/FunctionAppLoyalty.Tests.csproj",
-                    "./D365i.sln",
+            purity: {
+                layers: [
+                    { rank: 1, selectors: ["./app/**"] },
+                    { rank: 0, selectors: ["lib/**", "shared/**"] },
                 ],
             },
         }),
@@ -1488,9 +1596,91 @@ test("loadConfig parses dotnet.workspaces in declared order", async () => {
     const config = await loadConfig({ repoRoot: dir });
 
     // Assert
+    assert.deepEqual(config.purity?.layers, [
+        { rank: 1, selectors: ["app/**"] },
+        { rank: 0, selectors: ["lib/**", "shared/**"] },
+    ]);
+});
+
+test("loadConfig rejects malformed ranked layers", async () => {
+    // Arrange
+    const cases: Array<[unknown, RegExp]> = [
+        [{}, /"purity\.layers" must be a non-empty array/u],
+        [[], /"purity\.layers" must be a non-empty array/u],
+        [["lib/**"], /"purity\.layers\[0\]" must be an object/u],
+        [
+            [{ selectors: ["lib/**"] }],
+            /"purity\.layers\[0\]\.rank" must be a non-negative integer/u,
+        ],
+        [
+            [{ rank: -1, selectors: ["lib/**"] }],
+            /"purity\.layers\[0\]\.rank" must be a non-negative integer/u,
+        ],
+        [
+            [{ rank: 1.5, selectors: ["lib/**"] }],
+            /"purity\.layers\[0\]\.rank" must be a non-negative integer/u,
+        ],
+        [
+            [{ rank: "0", selectors: ["lib/**"] }],
+            /"purity\.layers\[0\]\.rank" must be a non-negative integer/u,
+        ],
+        [
+            [{ rank: 0 }],
+            /"purity\.layers\[0\]\.selectors" must be a non-empty array/u,
+        ],
+        [
+            [{ rank: 0, selectors: [] }],
+            /"purity\.layers\[0\]\.selectors" must be a non-empty array/u,
+        ],
+        [
+            [{ rank: 0, selectors: [""] }],
+            /"purity\.layers\[0\]\.selectors\[0\]" must be a non-empty string/u,
+        ],
+        [
+            [{ rank: 0, selectors: ["/lib/**"] }],
+            /"purity\.layers\[0\]\.selectors\[0\]" must be a repo-relative path or glob/u,
+        ],
+        [
+            [{ rank: 0, selectors: ["lib/**"], name: "core" }],
+            /unknown purity\.layers\[0\] key "name"/u,
+        ],
+        [
+            [
+                { rank: 0, selectors: ["lib/**"] },
+                { rank: 0, selectors: ["app/**"] },
+            ],
+            /"purity\.layers" must declare each rank once/u,
+        ],
+    ];
+    for (const [layers, re] of cases) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: { purity: { layers } },
+            re,
+        });
+    }
+});
+
+test("loadConfig parses dotnet.workspaces in declared order", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            dotnet: {
+                workspaces: ["tests/App.Tests/App.Tests.csproj", "./App.sln"],
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
     assert.deepEqual(config.dotnet?.workspaces, [
-        "tests/FunctionAppLoyalty.Tests/FunctionAppLoyalty.Tests.csproj",
-        "D365i.sln",
+        "tests/App.Tests/App.Tests.csproj",
+        "App.sln",
     ]);
 });
 
@@ -1548,16 +1738,17 @@ test("loadConfig rejects dotnet.workspaces combined with dotnet.disable", async 
     });
 });
 
-test("loadConfig parses scope.include and normalises a trailing slash", async () => {
+test("loadConfig parses dotnet.testProjects in declared order and dedupes", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
     await writeConfig(
         dir,
         JSON.stringify({
-            scope: {
-                include: [
-                    "./src/FunctionAppLoyalty/**",
-                    "tests/FunctionAppLoyalty.Tests/",
+            dotnet: {
+                testProjects: [
+                    "tests/Unit/Unit.csproj",
+                    "./tests/Api/Api.csproj",
+                    "tests/Unit/Unit.csproj",
                 ],
             },
         }),
@@ -1567,9 +1758,79 @@ test("loadConfig parses scope.include and normalises a trailing slash", async ()
     const config = await loadConfig({ repoRoot: dir });
 
     // Assert
+    assert.deepEqual(config.dotnet?.testProjects, [
+        "tests/Unit/Unit.csproj",
+        "tests/Api/Api.csproj",
+    ]);
+});
+
+test("loadConfig rejects malformed dotnet.testProjects entries", async () => {
+    // Arrange
+    const cases: [unknown, RegExp][] = [
+        [[], /"dotnet\.testProjects" must be a non-empty array/u],
+        [
+            ["../escape.csproj"],
+            /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u,
+        ],
+        [
+            ["/abs/app.csproj"],
+            /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u,
+        ],
+        [
+            ["src/app.txt"],
+            /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u,
+        ],
+        [
+            ["src/*.csproj"],
+            /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u,
+        ],
+        [
+            ["app.sln"],
+            /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u,
+        ],
+        [[42], /"dotnet\.testProjects\[0\]" must be a non-empty string/u],
+        ["app.csproj", /"dotnet\.testProjects" must be a non-empty array/u],
+    ];
+    for (const [testProjects, re] of cases) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: { dotnet: { testProjects } },
+            re,
+        });
+    }
+});
+
+test("loadConfig rejects dotnet.testProjects combined with dotnet.disable", async () => {
+    // Act & Assert
+    await assertLoadRejects({
+        dir: await makeTempDir("quality-config-"),
+        config: {
+            dotnet: { disable: true, testProjects: ["tests/Unit/Unit.csproj"] },
+        },
+        re: /"dotnet\.disable" cannot be combined with "dotnet\.testProjects"/u,
+    });
+});
+
+test("loadConfig parses scope.include and normalises a trailing slash", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            scope: {
+                include: ["./src/App/**", "tests/App.Tests/"],
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
     assert.deepEqual(config.scope?.include, [
-        "src/FunctionAppLoyalty/**",
-        "tests/FunctionAppLoyalty.Tests/**",
+        "src/App/**",
+        "tests/App.Tests/**",
     ]);
 });
 
@@ -1983,4 +2244,103 @@ test("loadConfig rejects a coverage root that escapes the repo", async () => {
         loadConfig({ repoRoot: dir }),
         /must be a repo-relative directory/u,
     );
+});
+
+test("loadConfig rejects satisfies under coverage.dotnet", async () => {
+    // Arrange — satisfies names a node.checks entry; .NET has no equivalent.
+    const dir = await makeTempDir("quality-config-");
+
+    // Act & Assert
+    await assertLoadRejects({
+        dir,
+        config: {
+            version: SHA,
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    satisfies: { check: "tests" },
+                },
+            },
+        },
+        re: /unknown coverage\.dotnet key "satisfies"/u,
+    });
+});
+
+test("loadConfig parses coverage.dotnet.reports as globs in declared order", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    reports: [
+                        "./TestResults/**/*.cobertura.xml",
+                        "reports/unit.cobertura.xml",
+                        "TestResults/**/*.cobertura.xml",
+                    ],
+                },
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(config.coverage?.dotnet?.reports, [
+        "TestResults/**/*.cobertura.xml",
+        "reports/unit.cobertura.xml",
+    ]);
+});
+
+test("loadConfig rejects malformed coverage.dotnet.reports selectors", async () => {
+    // Arrange
+    const cases: [unknown, RegExp][] = [
+        [[], /"coverage\.dotnet\.reports" must be a non-empty array/u],
+        [
+            ["../escape.xml"],
+            /"coverage\.dotnet\.reports\[0\]" must be a repo-relative path or glob/u,
+        ],
+        [
+            ["/abs/report.xml"],
+            /"coverage\.dotnet\.reports\[0\]" must be a repo-relative path or glob/u,
+        ],
+        [
+            ["reports/"],
+            /"coverage\.dotnet\.reports\[0\]" must be a repo-relative path or glob/u,
+        ],
+        [[42], /"coverage\.dotnet\.reports\[0\]" must be a non-empty string/u],
+        [
+            "reports/unit.xml",
+            /"coverage\.dotnet\.reports" must be a non-empty array/u,
+        ],
+    ];
+    for (const [reports, re] of cases) {
+        // Act & Assert
+        await assertLoadRejects({
+            dir: await makeTempDir("quality-config-"),
+            config: {
+                coverage: { dotnet: { command: "dotnet test", reports } },
+            },
+            re,
+        });
+    }
+});
+
+test("loadConfig rejects coverage.dotnet.reports under coverage.node", async () => {
+    // Act & Assert — reports is a .NET-only merge key, not a silent node no-op.
+    await assertLoadRejects({
+        dir: await makeTempDir("quality-config-"),
+        config: {
+            coverage: {
+                node: {
+                    command: "npm t",
+                    reports: ["coverage/lcov.info"],
+                },
+            },
+        },
+        re: /unknown coverage\.node key "reports"/u,
+    });
 });

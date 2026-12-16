@@ -1,12 +1,15 @@
 // steps/dotnet-coverage.mts — .NET coverage gate: parse Cobertura, enforce minimums.
 //
 // Tools:    none (runs the consumer's coverage command; parses Cobertura)
-// Config:   .defined.json "coverage.dotnet" — command, aggregate minimums and
-//           optional per-file minimums. An absent `fileMinimums` defaults to
+// Config:   .defined.json "coverage.dotnet" — command, aggregate minimums,
+//           optional per-file minimums, the source population (`source`,
+//           `exclude`, `root`), and `reports` globs to merge Cobertura files. An absent `fileMinimums` defaults to
 //           `{ line: min(80, aggregate line) }`, so omitting it no longer
 //           disables the per-file check. Cobertura class records supply the
 //           per-file line and branch counts; a summary-only report carries no
-//           per-file data and is judged on the aggregate alone.
+//           per-file data and is judged on the aggregate alone. `satisfies` is
+//           node-only: .NET has no equivalent of a `node.checks` entry, so the
+//           config parse rejects it under this ecosystem.
 // Fix:      none — coverage generation is verification, so repair skips and it
 //           runs once in the no-fix pass (#65)
 // No-fix:   runs the consumer's coverage command and validates the report. A
@@ -22,9 +25,9 @@
 // and enforces line/branch minimums.
 // The runner is injected so tests need no host binaries.
 
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
 
 import {
     failed,
@@ -34,8 +37,15 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { escapeRegex } from "../lib/regex-escape.mts";
-import { formatPercent, runScopedCommand } from "../lib/coverage.mts";
-import { defaultFileMinimums } from "../lib/ratchet.mts";
+import {
+    formatPercent,
+    normaliseCoveragePath,
+    runScopedCommand,
+} from "../lib/coverage.mts";
+import { populationFailure } from "../lib/coverage-population.mts";
+import { globMatcher, isGlob } from "../lib/glob.mts";
+import { compareStrings } from "../lib/purity.mts";
+import { cappedLineFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
@@ -50,6 +60,7 @@ import { isBaseFile } from "../lib/base-session.mts";
 import {
     coverageMigration,
     fileFloorsForFile,
+    isCoverageMigration,
     migrationGaps,
     migrationSuffix,
     migrationsForRun,
@@ -71,6 +82,18 @@ export interface DotNetCoverageRunContext {
 type Runner = typeof run;
 
 const COBERTURA_NAME = "coverage.cobertura.xml";
+
+/** The .NET test-host line naming a framework runtime the image lacks. */
+const MISSING_RUNTIME_RE =
+    /Framework:\s*['"]Microsoft\.NETCore\.App['"],\s*version\s*['"]([^'"]+)['"]/u;
+
+/** The command-failure notice, naming a missing runtime when the host reports one. */
+function coverageFailureNotice(failure: string): string {
+    const match = MISSING_RUNTIME_RE.exec(failure);
+    return match === null
+        ? `dotnet-coverage: coverage command failed: ${failure}`
+        : `dotnet-coverage: coverage command failed: missing runtime Microsoft.NETCore.App ${match[1]} — the gate image does not carry this framework; retarget the test project or exclude it from coverage.dotnet.command`;
+}
 
 /**
  * An exact non-negative decimal rate as a Cobertura report writes it:
@@ -119,6 +142,28 @@ export function parseRate(attr: string | undefined): CoberturaRate | undefined {
     };
 }
 
+/** A decimal rate derived from merged file counts, truncated at ten places. */
+const COUNT_RATE_SCALE = 10;
+
+function rateFromCounts({
+    hit,
+    found,
+}: {
+    hit: number;
+    found: number;
+}): CoberturaRate {
+    if (found <= 0) {
+        return ZERO_RATE;
+    }
+    let value = (BigInt(hit) * 10n ** BigInt(COUNT_RATE_SCALE)) / BigInt(found);
+    let scale = COUNT_RATE_SCALE;
+    while (scale > 0 && value % 10n === 0n) {
+        value /= 10n;
+        scale -= 1;
+    }
+    return { value, scale };
+}
+
 /** The rate as written in the report, for a failure message (`"0.29"`). */
 function rateText({ value, scale }: CoberturaRate): string {
     const digits = value.toString().padStart(scale + 1, "0");
@@ -134,6 +179,13 @@ function formatRate(rate: CoberturaRate): string {
         numerator: rate.value,
         denominator: 10n ** BigInt(rate.scale),
     });
+}
+
+/** The branch clause for the pass notice, or empty when Cobertura reports none. */
+function branchRateSuffix(summary: CoberturaSummary): string {
+    return summary.branchRate === undefined
+        ? ""
+        : `, ${formatRate(summary.branchRate)}% branch`;
 }
 
 /**
@@ -354,6 +406,18 @@ export function parseCoberturaFiles({
     content: string;
 }): CoberturaFileSummary[] {
     const byPath = new Map<string, Map<number, FileLineDetail>>();
+    collectCoberturaLines({ content, byPath });
+    return [...byPath].map(([path, lines]) => summariseFile({ path, lines }));
+}
+
+/** Merge one report's class records into a shared filename → line map. */
+function collectCoberturaLines({
+    content,
+    byPath,
+}: {
+    content: string;
+    byPath: Map<string, Map<number, FileLineDetail>>;
+}): void {
     for (const classMatch of content.matchAll(CLASS_RE)) {
         const parsed = parseClass({
             attrs: classMatch[1]!,
@@ -368,7 +432,66 @@ export function parseCoberturaFiles({
         }
         byPath.set(parsed.file, lines);
     }
-    return [...byPath].map(([path, lines]) => summariseFile({ path, lines }));
+}
+
+/** A merged Cobertura report's aggregate summary and per-file records. */
+export interface MergedCobertura {
+    /** Aggregate rate derived from the merged per-file counters. */
+    readonly summary: CoberturaSummary;
+    /** Per-file records merged by filename across the reports. */
+    readonly files: CoberturaFileSummary[];
+}
+
+/** The aggregate summary from merged file counters. */
+function summaryFromFiles({
+    files,
+}: {
+    files: readonly CoberturaFileSummary[];
+}): CoberturaSummary {
+    let linesFound = 0;
+    let linesHit = 0;
+    let branchesFound = 0;
+    let branchesHit = 0;
+    for (const file of files) {
+        linesFound += file.linesFound;
+        linesHit += file.linesHit;
+        branchesFound += file.branchesFound;
+        branchesHit += file.branchesHit;
+    }
+    return {
+        lineRate: rateFromCounts({ hit: linesHit, found: linesFound }),
+        branchRate:
+            branchesFound === 0
+                ? undefined
+                : rateFromCounts({
+                      hit: branchesHit,
+                      found: branchesFound,
+                  }),
+    };
+}
+
+/**
+ * Merge several Cobertura reports by filename as a line-level union: a line
+ * covered or a branch outcome taken by any report counts, and each line is
+ * counted once. The aggregate summary is derived from the merged files.
+ *
+ * @param input The report XML contents to merge.
+ * @param input.contents One string per report.
+ * @returns The merged summary and per-file records.
+ */
+export function parseCoberturaReports({
+    contents,
+}: {
+    contents: readonly string[];
+}): MergedCobertura {
+    const byPath = new Map<string, Map<number, FileLineDetail>>();
+    for (const content of contents) {
+        collectCoberturaLines({ content, byPath });
+    }
+    const files = [...byPath].map(([path, lines]) =>
+        summariseFile({ path, lines }),
+    );
+    return { summary: summaryFromFiles({ files }), files };
 }
 
 /**
@@ -510,10 +633,21 @@ interface PerFileFailure {
     readonly message: string;
 }
 
-/** Make a report path repo-relative so a diagnostic names the checkout file. */
-function reportPath({ path, root }: { path: string; root: string }): string {
-    const normalised = normaliseCoberturaPath(path);
-    return isAbsolute(normalised) ? relative(root, normalised) : normalised;
+/** A report path as a repo-relative path, mapped through the declared root. */
+function reportPath({
+    path,
+    root,
+    coverageRoot,
+}: {
+    path: string;
+    root: string;
+    coverageRoot?: string;
+}): string {
+    return normaliseCoveragePath({
+        path: normaliseCoberturaPath(path),
+        root,
+        coverageRoot,
+    });
 }
 
 /** One metric comparison: the failure, or null when the file passes it. */
@@ -613,24 +747,23 @@ function reportMetricCounts(
  * The floor is the declared `fileMinimums`, else the low
  * `min(80, aggregate line)` default. Cobertura has no per-file function metric,
  * so a declared per-file function floor fails loudly rather than passing
- * unproven.
+ * unproven. `files` carry repo-relative paths and already exclude any declared
+ * exclusion.
  */
 function perFileFailure({
     files,
     coverage,
-    workingRoot,
     migrations,
     today,
 }: {
     files: readonly CoberturaFileSummary[];
     coverage: CoverageConfig;
-    workingRoot: string;
     migrations: readonly LegacyMigration[] | undefined;
     today: string;
 }): StepResult | null {
     const minimums: CoverageMinimums =
         coverage.fileMinimums ??
-        defaultFileMinimums({ minimums: coverage.minimums });
+        cappedLineFileMinimums({ minimums: coverage.minimums });
     const functionMigration = coverageMigration({
         migrations,
         metric: "function",
@@ -641,16 +774,13 @@ function perFileFailure({
             notice: `dotnet-coverage: per-file function: report format has no per-file function coverage (minimum ${floor}%)`,
         });
     }
-    const normalised = files.map((file) => ({
-        ...file,
-        path: reportPath({ path: file.path, root: workingRoot }),
-    }));
     const { pass, failedFiles, failures } = checkPerFile({
-        files: normalised,
+        files,
         minimums,
         minimumsForFile: (file) =>
             fileFloorsForFile({
                 minimums,
+                declared: coverage.fileMinimums,
                 migrations,
                 isLegacyFile: isBaseFile(file.path),
                 today,
@@ -684,27 +814,121 @@ function findCoberturaFile({ repoRoot }: { repoRoot: string }): string | null {
     return null;
 }
 
-/**
- * Run dotnet coverage gate. Skips when no config entry; runs the consumer's
- * command once in the authoritative no-fix pass, in a /tmp scratch copy of the
- * git scope (a read-only verify cannot write a report into the repo), then
- * validates the report against configured minimums. Looks for
- * coverage.cobertura.xml at the working root or TestResults/.
- */
+/** Recursively list files under `dir`, relative to `root`. */
+async function filesUnder({
+    root,
+    dir,
+}: {
+    root: string;
+    dir: string;
+}): Promise<string[]> {
+    let entries;
+    try {
+        entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+        return [];
+    }
+    const files: string[] = [];
+    for (const entry of entries) {
+        if (entry.name === ".git" || entry.name === "node_modules") {
+            continue;
+        }
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+            files.push(...(await filesUnder({ root, dir: full })));
+        } else if (entry.isFile()) {
+            files.push(relative(root, full).replaceAll("\\", "/"));
+        }
+    }
+    return files;
+}
+
+/** The literal directory prefix of a report selector, or `.`. */
+function reportBase(selector: string): string {
+    const literal: string[] = [];
+    for (const segment of selector.split("/")) {
+        if (isGlob(segment)) {
+            break;
+        }
+        literal.push(segment);
+    }
+    return literal.join("/") || ".";
+}
+
+/** One report selector's matching files, sorted by the caller. */
+async function selectorMatches({
+    workingRoot,
+    selector,
+}: {
+    workingRoot: string;
+    selector: string;
+}): Promise<string[]> {
+    if (!isGlob(selector)) {
+        const full = join(workingRoot, selector);
+        return existsSync(full) && statSync(full).isFile() ? [selector] : [];
+    }
+    const base = reportBase(selector);
+    const basePath = join(workingRoot, base);
+    if (!existsSync(basePath)) {
+        return [];
+    }
+    const matches = globMatcher(selector);
+    return (await filesUnder({ root: workingRoot, dir: basePath })).filter(
+        matches,
+    );
+}
+
+/** Every report file matched by the selectors, deduped and sorted. */
+async function reportPaths({
+    workingRoot,
+    selectors,
+}: {
+    workingRoot: string;
+    selectors: readonly string[];
+}): Promise<string[]> {
+    const found = new Set<string>();
+    for (const selector of selectors) {
+        for (const path of await selectorMatches({ workingRoot, selector })) {
+            found.add(path);
+        }
+    }
+    return [...found].sort(compareStrings);
+}
+
 /**
  * Locate, read and parse the Cobertura report: `coverage.cobertura.xml` at
- * the working root or under TestResults/. Returns the failed result when the
- * report is missing or contains no coverage data.
+ * the working root or under TestResults/, or the files named by
+ * `coverage.dotnet.reports`. Returns the failed result when the report is
+ * missing or contains no coverage data.
  */
 async function loadCoberturaSummary({
     workingRoot,
+    reports,
     readFileFn,
 }: {
     workingRoot: string;
+    reports?: readonly string[];
     readFileFn: typeof readFile;
-}): Promise<
-    StepResult | { summary: CoberturaSummary; files: CoberturaFileSummary[] }
-> {
+}): Promise<StepResult | MergedCobertura> {
+    if (reports !== undefined) {
+        const paths = await reportPaths({ workingRoot, selectors: reports });
+        if (paths.length === 0) {
+            return failed({
+                notice: `dotnet-coverage: coverage.dotnet.reports matched no report files: ${reports.join(", ")}`,
+            });
+        }
+        const contents: string[] = [];
+        for (const path of paths) {
+            contents.push(await readFileFn(resolve(workingRoot, path), "utf8"));
+        }
+        const merged = parseCoberturaReports({ contents });
+        if (merged.files.length === 0) {
+            return failed({
+                notice: "dotnet-coverage: coverage.dotnet.reports matched no per-file Cobertura records",
+            });
+        }
+        return merged;
+    }
     const coberturaPath = findCoberturaFile({ repoRoot: workingRoot });
     if (coberturaPath === null) {
         return failed({
@@ -795,9 +1019,7 @@ export async function runDotNetCoverageStep({
         target: ctx.repoWritable === true ? "repo" : undefined,
     });
     if (failure !== null) {
-        return failed({
-            notice: `dotnet-coverage: coverage command failed: ${failure}`,
-        });
+        return failed({ notice: coverageFailureNotice(failure) });
     }
 
     // A migration the working config no longer declares is a retirement, not a
@@ -809,9 +1031,11 @@ export async function runDotNetCoverageStep({
     const { migrations, retirement, notices } = migrationsForRun({
         effective: config.legacyCodebase?.migrations,
         workingConfig,
+        owned: isCoverageMigration,
     });
     return evaluateCobertura({
         workingRoot,
+        trackedFiles,
         coverageConfig,
         migrations,
         retirement,
@@ -822,15 +1046,55 @@ export async function runDotNetCoverageStep({
 }
 
 /**
+ * The source-population verdict: every declared source file must appear in the
+ * report, or carry a declared exclusion. A Cobertura report can omit a project
+ * entirely when the command does not instrument it, so the floor never sees it;
+ * this check closes that gap. Absent `coverage.dotnet.source` skips it.
+ */
+function sourcePopulationFailure({
+    trackedFiles,
+    coverage,
+    reportFiles,
+    notices,
+}: {
+    trackedFiles: readonly string[];
+    coverage: CoverageConfig;
+    /** Report paths, already repo-relative. */
+    reportFiles: readonly string[];
+    /** Advisory notices a failure keeps in the report. */
+    notices: readonly StepNotice[];
+}): StepResult | null {
+    if (coverage.source !== undefined && reportFiles.length === 0) {
+        return failed({
+            notice: "dotnet-coverage: coverage.dotnet.source cannot be proven from a summary-only report — enable per-file Cobertura class records or remove source",
+            notices,
+        });
+    }
+    const failure = populationFailure({
+        ecosystem: "dotnet",
+        trackedFiles,
+        source: coverage.source,
+        exclude: coverage.exclude,
+        reportFiles,
+        absentMessage:
+            "not in the coverage report; add the project to the coverage command, or declare it in coverage.dotnet.exclude",
+    });
+    return failure === null
+        ? null
+        : failed({ ...failure, errors: [...failure.errors] });
+}
+
+/**
  * Validate the generated Cobertura report against the configured minimums:
  * a missing/empty report or a below-minimum metric is a failure, otherwise a
  * pass naming the achieved line coverage. After the aggregate passes, the
- * per-file floor (declared, or the low default) is checked over the class
- * records; a summary-only report has no per-file data and is judged on the
- * aggregate alone.
+ * declared source population and the per-file floor (declared, or the low
+ * default) are checked over the class records; a summary-only report has no
+ * per-file data and is judged on the aggregate alone.
  */
 async function evaluateCobertura({
     workingRoot,
+    trackedFiles,
     coverageConfig,
     migrations,
     retirement,
@@ -839,6 +1103,7 @@ async function evaluateCobertura({
     readFileFn,
 }: {
     workingRoot: string;
+    trackedFiles: readonly string[];
     coverageConfig: CoverageConfig;
     migrations: readonly LegacyMigration[] | undefined;
     /** The notice for migrations the branch retired, or an empty string. */
@@ -848,7 +1113,11 @@ async function evaluateCobertura({
     today: string;
     readFileFn: typeof readFile;
 }): Promise<StepResult> {
-    const loaded = await loadCoberturaSummary({ workingRoot, readFileFn });
+    const loaded = await loadCoberturaSummary({
+        workingRoot,
+        reports: coverageConfig.reports,
+        readFileFn,
+    });
     if (!("summary" in loaded)) {
         return loaded;
     }
@@ -866,13 +1135,31 @@ async function evaluateCobertura({
 
     const normalised = files.map((file) => ({
         ...file,
-        path: reportPath({ path: file.path, root: workingRoot }),
+        path: reportPath({
+            path: file.path,
+            root: workingRoot,
+            coverageRoot: coverageConfig.root,
+        }),
     }));
+    const population = sourcePopulationFailure({
+        trackedFiles,
+        coverage: coverageConfig,
+        reportFiles: normalised.map((file) => file.path),
+        notices,
+    });
+    if (population !== null) {
+        return population;
+    }
+
+    const excluded = (coverageConfig.exclude ?? []).map(globMatcher);
+    const judged = normalised.filter(
+        (file) => !excluded.some((matches) => matches(file.path)),
+    );
     const floors: CoverageMinimums =
         coverageConfig.fileMinimums ??
-        defaultFileMinimums({ minimums: coverageConfig.minimums });
+        cappedLineFileMinimums({ minimums: coverageConfig.minimums });
     const gaps = migrationGaps({
-        files: normalised.map((file) => ({
+        files: judged.map((file) => ({
             file: file.path,
             isLegacyFile: isBaseFile(file.path),
             hit: (metric: CoverageMetric) =>
@@ -884,9 +1171,8 @@ async function evaluateCobertura({
         migrations,
     });
     const perFile = perFileFailure({
-        files,
+        files: judged,
         coverage: coverageConfig,
-        workingRoot,
         migrations,
         today,
     });
@@ -910,7 +1196,7 @@ async function evaluateCobertura({
     }
 
     return passed({
-        notice: `dotnet-coverage: ${formatRate(summary.lineRate)}% line coverage${migrationSuffix(
+        notice: `dotnet-coverage: ${formatRate(summary.lineRate)}% line${branchRateSuffix(summary)}${migrationSuffix(
             { gaps, today },
         )}${retirement}`,
         notices,

@@ -4,7 +4,7 @@
 // Run: node --test runtime/comply.test.mts
 
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,7 +14,9 @@ import {
     cancellableRunner,
     CONSUMER_RESOURCE,
     DEFAULT_CONCURRENCY,
+    DYNAMIC_STEP_IDS,
     printUsage,
+    prepareRun,
     resolveConcurrency,
     guardFailure,
     reviewFilesInput,
@@ -25,15 +27,21 @@ import {
     SCOPED_STEP_IDS,
     selectReviewFiles,
     settleExit,
+    STATIC_STEP_IDS,
     STEP_IDS,
     STEP_PLAN,
     WHOLE_REPO_STEP_IDS,
 } from "./comply.mts";
 import { STEP_IDS as EXPLAIN_STEP_IDS } from "./lib/explain-topics.mts";
 import type { AcquireLockResult, LockInfo } from "./lib/lock.mts";
+import type { RatchetSession } from "./lib/ratchet-run.mts";
 import { failed, passed, type StepResult } from "./lib/step-result.mts";
 import type { GateResult } from "./lib/report.mts";
-import type { Timings } from "./lib/timings.mts";
+import {
+    createTimings,
+    parseTimingLines,
+    type Timings,
+} from "./lib/timings.mts";
 import type { SetupCheck } from "./setup.mts";
 import type { CommandResult } from "../lib/proc.mts";
 
@@ -518,6 +526,246 @@ test("runGate_verifyFailingStep_exitsOne", async () => {
     assert.deepEqual(exits, [1]);
 });
 
+test("runGate_verify derives the drifted eslint seed files", async () => {
+    // Arrange — present and unrelated files never trigger; drifted or absent
+    // eslint-owned seed files are named.
+    const cases = [
+        {
+            files: [{ name: "eslint.config.mjs", status: "present" as const }],
+            expected: [],
+        },
+        {
+            files: [{ name: "eslint.config.mjs", status: "drift" as const }],
+            expected: ["eslint.config.mjs"],
+        },
+        {
+            files: [{ name: "eslint.config.mjs", status: "absent" as const }],
+            expected: ["eslint.config.mjs"],
+        },
+        {
+            files: [
+                { name: "eslint.config.mjs", status: "present" as const },
+                { name: "no-boolean-flag.mjs", status: "drift" as const },
+            ],
+            expected: ["no-boolean-flag.mjs"],
+        },
+        {
+            files: [{ name: ".editorconfig", status: "drift" as const }],
+            expected: [],
+        },
+    ];
+    const observed: Array<readonly string[] | undefined> = [];
+
+    // Act
+    for (const row of cases) {
+        await runGate({
+            verb: "verify",
+            repoRoot: "/repo",
+            files: [],
+            deps: {
+                checkSetupFn: async () => ({
+                    files: row.files,
+                    agents: "present",
+                    drift: [],
+                }),
+                runPassFn: async ({ eslintSeedDriftFiles }) => {
+                    observed.push(eslintSeedDriftFiles);
+                    return allGreen();
+                },
+                printFn: () => undefined,
+                exitFn: () => undefined,
+            },
+        });
+    }
+
+    // Assert
+    assert.deepEqual(
+        observed,
+        cases.map((row) => row.expected),
+    );
+});
+
+// Why use assertion-in-loop here: both seed states are rows of one contract,
+// and the assertions are labelled with the failing row.
+test("runGate_verify_reportsBootstrapAndNewPinLintForDriftedOrAbsentSeededConfig", async () => {
+    // Arrange — the stale working-tree config differs from the gate copy, so
+    // verify must preview with the baked ESLint instead of the stale config.
+    const cases = [
+        {
+            label: "drift",
+            status: "drift" as const,
+            files: {
+                ".defined.json":
+                    '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+                "eslint.config.mjs": "export default [];\n",
+                "a.ts": "export function selects(flag: boolean): number {\n    if (flag) {\n        return 1;\n    }\n    return 0;\n}\n",
+            },
+            trackedFiles: [".defined.json", "eslint.config.mjs", "a.ts"],
+        },
+        {
+            label: "absence",
+            status: "absent" as const,
+            files: {
+                ".defined.json":
+                    '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+                "a.ts": "export function selects(flag: boolean): number {\n    if (flag) {\n        return 1;\n    }\n    return 0;\n}\n",
+            },
+            trackedFiles: [".defined.json", "a.ts"],
+        },
+    ];
+    for (const row of cases) {
+        const repoRoot = await mkdtemp(
+            join(tmpdir(), `quality-verify-preview-${row.label}-`),
+        );
+        const cacheDir = await mkdtemp(
+            join(tmpdir(), `quality-verify-preview-cache-${row.label}-`),
+        );
+        for (const [path, content] of Object.entries(row.files)) {
+            await writeFile(join(repoRoot, path), content);
+        }
+        const calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
+        const runner = (async (input: {
+            cmd: string;
+            args: string[];
+            cwd?: string;
+        }): Promise<CommandResult> => {
+            calls.push(input);
+            if (
+                input.cmd === "eslint" &&
+                input.args[0] === "--config" &&
+                input.args.includes("a.ts")
+            ) {
+                return {
+                    status: 1,
+                    stdout: JSON.stringify([
+                        {
+                            filePath: join(input.cwd ?? "", "a.ts"),
+                            messages: [
+                                {
+                                    ruleId: "house/no-boolean-flag",
+                                    severity: 2,
+                                    line: 2,
+                                    column: 21,
+                                    message:
+                                        "boolean parameter selects behaviour",
+                                },
+                            ],
+                        },
+                    ]),
+                    stderr: "",
+                    signal: null,
+                    timedOut: false,
+                    cancelled: false,
+                    truncated: false,
+                };
+            }
+            return {
+                status: 0,
+                stdout: "",
+                stderr: "",
+                signal: null,
+                timedOut: false,
+                cancelled: false,
+                truncated: false,
+            };
+        }) as typeof import("../lib/proc.mts").run;
+        const printed: string[] = [];
+        const exits: number[] = [];
+
+        try {
+            // Act
+            await runGate({
+                verb: "verify",
+                repoRoot,
+                files: row.trackedFiles,
+                presentation: "full",
+                deps: {
+                    checkSetupFn: async () => ({
+                        files: [
+                            {
+                                name: "eslint.config.mjs",
+                                status: row.status,
+                            },
+                        ],
+                        agents: "present",
+                        drift: [],
+                    }),
+                    runPassFn: (input) =>
+                        runPass({ ...input, runner, concurrency: 1 }),
+                    cacheDir,
+                    printFn: (line) => printed.push(line),
+                    exitFn: (code) => exits.push(code),
+                },
+            });
+        } finally {
+            await rm(repoRoot, { recursive: true, force: true });
+            await rm(cacheDir, { recursive: true, force: true });
+        }
+
+        // Assert
+        const result = parsePrinted(printed);
+        assert.equal(result.status, "not_compliant", row.label);
+        assert.equal(result.results.bootstrap, "fail", row.label);
+        assert.equal(result.results.eslint, "fail", row.label);
+        assert.deepEqual(
+            result.errors.filter((error) => error.check === "bootstrap"),
+            [
+                {
+                    check: "bootstrap",
+                    kind: "finding",
+                    message:
+                        row.status === "drift"
+                            ? "eslint.config.mjs: differs from gate copy"
+                            : "eslint.config.mjs: absent (run comply)",
+                    file: "eslint.config.mjs",
+                },
+            ],
+            row.label,
+        );
+        assert.deepEqual(
+            result.errors.filter((error) => error.check === "eslint"),
+            [
+                {
+                    check: "eslint",
+                    kind: "finding",
+                    file: "a.ts",
+                    line: 2,
+                    column: 21,
+                    rule: "house/no-boolean-flag",
+                    message: "boolean parameter selects behaviour",
+                    source: "    if (flag) {",
+                    hint: "defined explain house/no-boolean-flag",
+                },
+            ],
+            row.label,
+        );
+        const eslintCall = calls.find(
+            (call) =>
+                call.cmd === "eslint" &&
+                call.args[0] === "--config" &&
+                call.args.includes("a.ts"),
+        );
+        assert.ok(eslintCall, `${row.label}: baked eslint ran`);
+        assert.match(
+            eslintCall.args[1] ?? "",
+            /standards\/eslint\.config\.mjs$/u,
+            row.label,
+        );
+        assert.deepEqual(
+            result.notices,
+            [
+                {
+                    kind: "preview",
+                    message:
+                        "eslint: seed eslintConfig (eslint.config.mjs) differs from the gate copy — previewed with the baked house config (run comply to restore)",
+                },
+            ],
+            row.label,
+        );
+        assert.deepEqual(exits, [1], row.label);
+    }
+});
+
 test("runGate_scan_skipsTheBootstrapCheckAndRunsTheNoFixPass", async () => {
     // Arrange
     const printed: string[] = [];
@@ -573,6 +821,432 @@ test("runGate_scanFailingStep_exitsOne", async () => {
 
     // Assert
     assert.deepEqual(exits, [1]);
+});
+
+test("the run plan assigns every step to the static or dynamic tier", () => {
+    // Act & Assert — scan runs the static tier; every other step is skipped.
+    assert.deepEqual(
+        STEP_PLAN.map(({ id, tier }) => [id, tier]),
+        [
+            ["naming", "static"],
+            ["node-deps", "static"],
+            ["node", "static"],
+            ["eslint", "static"],
+            ["purity", "static"],
+            ["architecture", "static"],
+            ["test-hygiene", "static"],
+            ["node-checks", "dynamic"],
+            ["typecheck", "dynamic"],
+            ["node-coverage", "dynamic"],
+            ["dotnet", "dynamic"],
+            ["dotnet-coverage", "dynamic"],
+            ["shell", "static"],
+            ["smoke", "static"],
+            ["yaml", "static"],
+            ["workflow", "static"],
+            ["tofu", "static"],
+        ],
+    );
+});
+
+test("the static and dynamic step id lists partition the plan", () => {
+    // Act & Assert — scan runs every static id; the rest are skipped.
+    assert.deepEqual(
+        { static: [...STATIC_STEP_IDS], dynamic: [...DYNAMIC_STEP_IDS] },
+        {
+            static: [
+                "naming",
+                "node-deps",
+                "node",
+                "eslint",
+                "purity",
+                "architecture",
+                "test-hygiene",
+                "shell",
+                "smoke",
+                "yaml",
+                "workflow",
+                "tofu",
+            ],
+            dynamic: [
+                "node-checks",
+                "typecheck",
+                "node-coverage",
+                "dotnet",
+                "dotnet-coverage",
+            ],
+        },
+    );
+});
+
+test("runGate_scan runs the static tier and names every skipped step", async () => {
+    // Arrange
+    const printed: string[] = [];
+    const exits: number[] = [];
+    const staticTiers: Array<boolean | undefined> = [];
+
+    // Act
+    await runGate({
+        verb: "scan",
+        repoRoot: "/repo",
+        files: ["a.ts"],
+        presentation: "full",
+        deps: {
+            runPassFn: async ({ staticTier }) => {
+                staticTiers.push(staticTier);
+                return allGreen();
+            },
+            printFn: (line) => printed.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    const result = parsePrinted(printed);
+    assert.deepEqual(staticTiers, [true]);
+    assert.equal(result.status, "compliant");
+    assert.deepEqual(result.notices, [
+        {
+            kind: "selection",
+            message:
+                "scan: static tier — skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; run comply for the full verdict",
+        },
+    ]);
+    assert.deepEqual(exits, [], "a green scan exits zero");
+});
+
+for (const verb of ["verify", "comply"] as const) {
+    test(`runGate_${verb} keeps the full pass`, async () => {
+        // Arrange
+        const staticTiers: Array<boolean | undefined> = [];
+
+        // Act
+        await runGate({
+            verb,
+            repoRoot: "/repo",
+            files: [],
+            deps: {
+                runSetupFn: async () => undefined,
+                checkSetupFn: async () => cleanSetup(),
+                trackedFilesFn: async () => [],
+                runPassFn: async ({ staticTier }) => {
+                    staticTiers.push(staticTier);
+                    return allGreen();
+                },
+                printFn: () => undefined,
+                exitFn: () => undefined,
+            },
+        });
+
+        // Assert
+        assert.deepEqual(
+            staticTiers,
+            verb === "comply" ? [undefined, undefined] : [undefined],
+        );
+    });
+}
+
+test("runPass_staticTier_skipsDynamicStepsAndKeepsTheirResults", async () => {
+    // Arrange
+    const ran: string[] = [];
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        staticTier: true,
+        steps: [
+            {
+                id: "static-step",
+                tier: "static",
+                run: async () => {
+                    ran.push("static-step");
+                    return passed({});
+                },
+            },
+            {
+                id: "dynamic-step",
+                tier: "dynamic",
+                run: async () => {
+                    ran.push("dynamic-step");
+                    return passed({});
+                },
+            },
+        ],
+    });
+
+    // Assert
+    assert.deepEqual(ran, ["static-step"]);
+    assert.deepEqual(
+        [...results].map(([id, result]) => [id, result.status]),
+        [
+            ["static-step", "pass"],
+            ["dynamic-step", "skip"],
+        ],
+    );
+});
+
+test("runPass_staticTier skips a dynamic step even when its prerequisite fails", async () => {
+    // Arrange — a static prerequisite that fails, and a dynamic dependent.
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        staticTier: true,
+        steps: [
+            {
+                id: "static-fail",
+                tier: "static",
+                run: async () => failed({ notice: "install failed" }),
+            },
+            {
+                id: "dynamic-dependent",
+                tier: "dynamic",
+                needs: ["static-fail"],
+                run: async () => passed({}),
+            },
+        ],
+    });
+
+    // Assert
+    assert.deepEqual(
+        [...results].map(([id, result]) => [id, result.status]),
+        [
+            ["static-fail", "fail"],
+            ["dynamic-dependent", "skip"],
+        ],
+    );
+});
+
+test("runPass_staticTier restores only a config-triggered root, never declared packages", async () => {
+    // Arrange — a declared nested package and a consumer Prettier config.
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-scan-root-"));
+    const calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
+    const runner = (async (input: {
+        cmd: string;
+        args: string[];
+        cwd?: string;
+    }): Promise<CommandResult> => {
+        calls.push(input);
+        return {
+            status: 0,
+            stdout: "",
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as unknown as typeof import("../lib/proc.mts").run;
+    const files = [
+        ".defined.json",
+        "package.json",
+        "package-lock.json",
+        "prettier.config.mjs",
+        "lib/package.json",
+    ];
+    try {
+        await mkdir(join(repoRoot, "lib"));
+        await writeFile(
+            join(repoRoot, ".defined.json"),
+            JSON.stringify({
+                node: {
+                    packages: [
+                        {
+                            dir: "lib",
+                            checks: [
+                                { name: "probe", command: "probe-check.sh" },
+                            ],
+                        },
+                    ],
+                },
+            }),
+        );
+        await writeFile(
+            join(repoRoot, "package.json"),
+            '{"name":"consumer","private":true}\n',
+        );
+        await writeFile(
+            join(repoRoot, "package-lock.json"),
+            '{"lockfileVersion":3,"packages":{}}\n',
+        );
+        await writeFile(
+            join(repoRoot, "prettier.config.mjs"),
+            "export default {};\n",
+        );
+        await writeFile(join(repoRoot, "lib/package.json"), '{"name":"lib"}\n');
+
+        // Act
+        const results = await runPass({
+            mode: "no-fix",
+            repoRoot,
+            files,
+            staticTier: true,
+            runner,
+            concurrency: 1,
+        });
+
+        // Assert — only the config-triggered root restores, in scratch.
+        const installs = calls.filter(
+            (call) => call.cmd === "sh" && call.args[1] === "npm ci",
+        );
+        assert.equal(results.get("node-deps")?.status, "pass");
+        assert.equal(installs.length, 1);
+        assert.notEqual(installs[0]?.cwd, join(repoRoot, "lib"));
+        assert.equal(
+            calls.some((call) =>
+                call.args.join(" ").includes("probe-check.sh"),
+            ),
+            false,
+        );
+        assert.equal(results.get("node-checks")?.status, "skip");
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+});
+
+test("runGate_scan_withFiles_runsNoDynamicStep", async () => {
+    // Arrange — a repo declaring every dynamic command and ecosystem.
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-scan-static-"));
+    const cacheDir = await mkdtemp(
+        join(tmpdir(), "quality-scan-static-cache-"),
+    );
+    const calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
+    const runner = (async (input: {
+        cmd: string;
+        args: string[];
+        cwd?: string;
+    }): Promise<CommandResult> => {
+        calls.push(input);
+        return {
+            status: 0,
+            stdout: "",
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as unknown as typeof import("../lib/proc.mts").run;
+    const files = [
+        ".defined.json",
+        "package.json",
+        "a.mts",
+        "tsconfig.json",
+        "App.csproj",
+        "main.tf",
+    ];
+    const printed: string[] = [];
+    try {
+        await writeFile(
+            join(repoRoot, ".defined.json"),
+            JSON.stringify({
+                node: {
+                    packages: [
+                        {
+                            dir: "",
+                            checks: [
+                                {
+                                    name: "tests",
+                                    command: "consumer-tests.sh",
+                                },
+                            ],
+                        },
+                    ],
+                },
+                coverage: { node: { command: "consumer-coverage.sh" } },
+                naming: { command: "consumer-naming.sh" },
+            }),
+        );
+        await writeFile(
+            join(repoRoot, "package.json"),
+            '{"name":"consumer","private":true}\n',
+        );
+        await writeFile(join(repoRoot, "a.mts"), "export const a = 1;\n");
+        await writeFile(join(repoRoot, "tsconfig.json"), "{}\n");
+        await writeFile(
+            join(repoRoot, "App.csproj"),
+            '<Project Sdk="Microsoft.NET.Sdk" />\n',
+        );
+        await writeFile(
+            join(repoRoot, "main.tf"),
+            'terraform {\n  required_version = ">= 1.0"\n}\n',
+        );
+
+        // Act
+        await runGate({
+            verb: "scan",
+            repoRoot,
+            files,
+            reviewFiles: ["a.mts", "main.tf"],
+            presentation: "full",
+            deps: {
+                cacheDir,
+                runPassFn: (input) =>
+                    runPass({ ...input, runner, concurrency: 1 }),
+                printFn: (line) => printed.push(line),
+                exitFn: () => undefined,
+            },
+        });
+
+        // Assert — every dynamic step is a skip and no dynamic command ran.
+        const result = parsePrinted(printed);
+        assert.equal(result.status, "compliant");
+        assert.deepEqual(
+            [
+                "node-checks",
+                "typecheck",
+                "node-coverage",
+                "dotnet",
+                "dotnet-coverage",
+            ].map((id) => result.results[id]),
+            ["skip", "skip", "skip", "skip", "skip"],
+        );
+        assert.equal(result.results.node, "pass");
+        assert.equal(result.results.eslint, "pass");
+        assert.equal(result.results.tofu, "pass");
+        assert.equal(
+            calls.some(
+                (call) =>
+                    call.cmd === "sh" && call.args[1]?.includes("consumer-"),
+            ),
+            false,
+        );
+        assert.equal(
+            calls.some(
+                (call) =>
+                    call.cmd === "tsc" ||
+                    call.cmd === "dotnet" ||
+                    call.cmd === "tflint",
+            ),
+            false,
+        );
+        assert.deepEqual(
+            calls
+                .filter((call) => call.cmd === "tofu")
+                .map((call) => call.args.join(" ")),
+            ["fmt -check main.tf"],
+        );
+        assert.equal(
+            calls.some(
+                (call) => call.cmd === "sh" && call.args[1]?.includes("npm"),
+            ),
+            false,
+            "declared packages are never restored by the static tier",
+        );
+        assert.equal(result.notices?.length, 1);
+        assert.equal(result.notices?.[0]?.kind, "selection");
+        assert.match(
+            result.notices?.[0]?.message ?? "",
+            /^scan --files: narrowed node, eslint, purity, architecture, test-hygiene, shell, yaml, tofu to 2 file\(s\); repo-wide checks: naming, workflow; skipped dynamic steps: .*; run comply for the full verdict$/u,
+        );
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+        await rm(cacheDir, { recursive: true, force: true });
+    }
 });
 
 test("runGate_defaultsToMinPresentation", async () => {
@@ -677,6 +1351,156 @@ test("runGate_timings_writesDurationsToStderrAndLeavesStdoutAlone", async () => 
         line.replace(/^defined: timing /u, "").replace(/ \d+ms$/u, ""),
     );
     assert.deepEqual(labels, ["setup check", "no-fix pass", "verify total"]);
+});
+
+test("prepareRun_timesRatchetThenInventory", async () => {
+    // Arrange
+    const lines: string[] = [];
+    const session: RatchetSession = {
+        notices: [],
+        dispose: async () => {},
+    };
+    const sink = createTimings({ sink: (line) => lines.push(line) });
+
+    // Act
+    const prepared = await prepareRun({
+        repoRoot: "/repo",
+        env: {},
+        timings: sink,
+        deps: {
+            openRatchetFn: async () => session,
+            trackedFilesFn: async () => ["a.ts", "b.ts"],
+        },
+    });
+
+    // Assert
+    assert.deepEqual(prepared, {
+        kind: "ready",
+        session,
+        files: ["a.ts", "b.ts"],
+    });
+    assert.deepEqual(
+        parseTimingLines({ text: lines.join("\n") }).map((entry) =>
+            entry.kind === "timing" ? entry.label : entry.kind,
+        ),
+        ["ratchet", "inventory"],
+    );
+});
+
+test("prepareRun_withSelection_returnsNarrowedReviewFiles", async () => {
+    // Arrange
+    const session: RatchetSession = {
+        notices: [],
+        dispose: async () => {},
+    };
+
+    // Act
+    const prepared = await prepareRun({
+        repoRoot: "/repo",
+        env: {},
+        selection: ["b.ts"],
+        deps: {
+            openRatchetFn: async () => session,
+            trackedFilesFn: async () => ["a.ts", "b.ts"],
+        },
+    });
+
+    // Assert
+    assert.deepEqual(prepared, {
+        kind: "ready",
+        session,
+        files: ["a.ts", "b.ts"],
+        reviewFiles: ["b.ts"],
+    });
+});
+
+test("prepareRun_whenRatchetFails_returnsTheFailureAndRecordsTheTiming", async () => {
+    // Arrange
+    const lines: string[] = [];
+    const sink = createTimings({ sink: (line) => lines.push(line) });
+    const failure = new Error("no base revision");
+
+    // Act
+    const prepared = await prepareRun({
+        repoRoot: "/repo",
+        env: {},
+        timings: sink,
+        deps: {
+            openRatchetFn: async () => {
+                throw failure;
+            },
+            trackedFilesFn: async () => [],
+        },
+    });
+
+    // Assert
+    assert.deepEqual(prepared, { kind: "ratchet-failed", error: failure });
+    assert.deepEqual(
+        parseTimingLines({ text: lines.join("\n") }).map((entry) =>
+            entry.kind === "timing" ? entry.label : entry.kind,
+        ),
+        ["ratchet"],
+    );
+});
+
+test("prepareRun_whenSelectionFails_disposesTheSession", async () => {
+    // Arrange
+    const disposed: string[] = [];
+    const session: RatchetSession = {
+        notices: [],
+        dispose: async () => {
+            disposed.push("session");
+        },
+    };
+
+    // Act
+    const prepared = await prepareRun({
+        repoRoot: "/repo",
+        env: {},
+        selection: ["missing.ts"],
+        deps: {
+            openRatchetFn: async () => session,
+            trackedFilesFn: async () => ["a.ts"],
+        },
+    });
+
+    // Assert
+    assert.deepEqual(prepared, {
+        kind: "selection-error",
+        message: "Error: --files: not in the git scope: missing.ts",
+    });
+    assert.deepEqual(disposed, ["session"]);
+});
+
+test("runGate_withSharedTimingsSink_keepsSingleJsonStdoutLine", async () => {
+    // Arrange
+    const printed: string[] = [];
+    const notified: string[] = [];
+    const sink = createTimings({ sink: (line) => notified.push(line) });
+
+    // Act
+    await runGate({
+        verb: "verify",
+        repoRoot: "/repo",
+        files: [],
+        diagnostics: (line) => notified.push(line),
+        timings: sink,
+        deps: {
+            checkSetupFn: async () => cleanSetup(),
+            runPassFn: async () => allGreen(),
+            printFn: (line) => printed.push(line),
+            exitFn: () => undefined,
+        },
+    });
+
+    // Assert
+    assert.deepEqual(printed, ['{"status":"compliant"}']);
+    assert.deepEqual(
+        parseTimingLines({ text: notified.join("\n") }).map((entry) =>
+            entry.kind === "timing" ? entry.label : entry.kind,
+        ),
+        ["setup check", "no-fix pass", "verify total"],
+    );
 });
 
 test("runGate_withoutTimings_writesNoTimingLines", async () => {
@@ -839,7 +1663,13 @@ test("printUsage prints the result-verb usage line with flags", () => {
 
     // Assert
     assert.deepEqual(lines, [
-        "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule>",
+        [
+            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule>",
+            "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone",
+            "  verify: read-only CI pipeline check; scan: read-only static-tier try-out that never adopts (run comply for the full verdict)",
+            "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal.",
+            "  defined explain comply | verify | scan explains the run modes in full.",
+        ].join("\n"),
     ]);
 });
 
@@ -1562,11 +2392,12 @@ test("runGate_scan_surfacesTheConsumerConfigDriftWithoutBootstrap", async () => 
     // Assert
     const result = parsePrinted(printed);
     assert.equal(result.status, "compliant");
-    assert.equal(result.notices?.length, 1);
+    assert.equal(result.notices?.length, 2);
     assert.match(
         result.notices?.[0]?.message ?? "",
         /scope\.include: narrows the content checks to 1 selector\(s\)/u,
     );
+    assert.equal(result.notices?.[1]?.kind, "selection");
 });
 
 test("runPass narrows every scoped step to the review files", async () => {
@@ -1719,15 +2550,16 @@ test("runGate_scan discloses the steps a file selection leaves whole", async () 
 
     // Assert
     const result = parsePrinted(printed);
-    assert.equal(result.notices?.length, 1);
-    assert.equal(result.notices?.[0]?.kind, "selection");
-    assert.match(
-        result.notices?.[0]?.message ?? "",
-        /repo-wide checks: dotnet, dotnet-coverage, naming, node-checks, node-coverage, typecheck, workflow$/u,
-    );
+    assert.deepEqual(result.notices, [
+        {
+            kind: "selection",
+            message:
+                "scan --files: narrowed node, eslint, purity, architecture, test-hygiene, shell, yaml, tofu to 1 file(s); repo-wide checks: naming, workflow; skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; run comply for the full verdict",
+        },
+    ]);
 });
 
-test("runGate_scan has no selection notice without a file list", async () => {
+test("runGate_scan names the skipped steps without a file list", async () => {
     // Arrange
     const printed: string[] = [];
 
@@ -1744,7 +2576,13 @@ test("runGate_scan has no selection notice without a file list", async () => {
     });
 
     // Assert
-    assert.equal(parsePrinted(printed).notices, undefined);
+    assert.deepEqual(parsePrinted(printed).notices, [
+        {
+            kind: "selection",
+            message:
+                "scan: static tier — skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; run comply for the full verdict",
+        },
+    ]);
 });
 
 // Why use assertion-in-loop here: settleExit mirrors its argument, and the

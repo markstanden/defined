@@ -39,10 +39,13 @@ reinstalls the launcher at that revision, then pulls the exact image. After the
 pull it removes the volumes keyed to the pin it replaced (the repo's dependency
 and content caches) and sweeps labelled volumes whose repo path or pin is gone;
 the image and the machine-global npm/nuget stores are shared across pins and
-are never touched. `defined prune` runs the same liveness rule on demand over
-the whole estate, including unlabelled volumes (override the scanned roots with
-`DEFINED_ESTATE_ROOTS`; the scan stops nine levels down and does not follow a
-symlinked directory, so name the real root of a checkout reached that way);
+are never touched. When the image carries one, `update` also prints the newest
+20 one-line commit summaries baked into it as `RECENT_CHANGES.txt`, offline
+from the image already pulled. `defined prune` runs the same liveness rule on
+demand over the whole estate, including unlabelled volumes (override the
+scanned roots with `DEFINED_ESTATE_ROOTS`; the scan stops nine levels down and
+does not follow a symlinked directory, so name the real root of a checkout
+reached that way);
 `--dry-run` lists without removing. `defined update` refuses to run in the
 defined source repo itself.
 
@@ -54,21 +57,42 @@ last release rather than the change in hand. Both verbs delegate to
 read-only `--check-only` pass. A one-line note on stderr says so, keeping stdout
 to the gate's single JSON result line (see **Output** below).
 
-**Always use `comply` for local and agent work.** It installs the artefacts
-`.defined.json` names, repairs safe findings, then re-verifies — one command, exit 0 only when
-the checkout is green. `verify` exists solely for the pipeline: it is the
-read-only check the installed `defined--verify.yml` runs in CI (never writes),
-and is not the command for a developer to reach for.
+**Always use `comply` for the full local and agent verdict.** It installs the
+artefacts `.defined.json` names, repairs safe findings, then re-verifies — one
+command, exit 0 only when the checkout is green. `verify` exists solely for the
+pipeline: it is the full read-only check the installed `defined--verify.yml`
+runs in CI (never writes), and is not the command for a developer to reach for.
 
-### Try the gate without adopting it: `defined scan`
+**Run `comply` alone — never chain `defined comply && defined scan` (or
+`&& defined verify`).** `comply` already ends with the same no-fix verification
+pass that `verify` runs and a superset of `scan`'s static tier, so the second
+read-only verb repeats checks and doubles the CPU time for no new signal. Use
+`scan --files` as the fast inner loop on the files you changed, `scan` to try
+the static tier on a repo you are not adopting, and `verify` only in CI —
+_instead of_ `comply`, never after it. `defined explain comply` (or `verify`,
+`scan`) serves the same run-mode guidance offline.
 
-`scan` runs the same lint/scan steps as `verify` with the bootstrap check
-skipped. It never creates `.editorconfig`, `.gitattributes`,
-`Directory.Build.props`, `tsconfig.json`, the gate workflow, an AGENTS block or
-a `.defined.json`, and it never writes to the checkout. After opt-in seeding
-`verify` also passes on an unadopted repo; `scan` still differs by skipping
-bootstrap and accepting `--files`. Use it to try the gate on a repo you have
-not adopted — or one you do not own.
+### Fast inner loop and try-out: `defined scan`
+
+`scan` runs the **static tier** only: the checks that need only file bytes and
+the image's tools — `node`, `eslint`, `purity`, `architecture`,
+`test-hygiene`, `shell`, `yaml`, `workflow`, the `tofu` format check and the
+workflow-filename grammar. It restores dependencies only for a config-triggered
+repo root when a consumer Prettier or ESLint config needs them, never the
+packages a consumer command declares. It never creates `.editorconfig`,
+`.gitattributes`, `Directory.Build.props`, `tsconfig.json`, the gate workflow,
+an AGENTS block or a `.defined.json`, and it never writes to the checkout.
+
+The static tier skips dynamic work: `node-checks`, `node-coverage`,
+`typecheck`, the dotnet family (`dotnet`, `dotnet-coverage`), a consumer
+`naming.command`, and `tofu init`/`validate`. Those report `skip` in the
+results map under one `selection` notice that names every skipped step and says
+to run `comply` for the full verdict. A green scan stays `compliant`; there is
+no distinct status. Use `verify` for the full read-only verdict and `comply`
+for the full local gate. After opt-in seeding `verify` also passes on an
+unadopted repo; `scan` still differs by running only the static tier and
+accepting `--files`. Use it to try the gate on a repo you have not adopted —
+or one you do not own.
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/markstanden/defined/main/cli/scan.sh)
@@ -84,41 +108,44 @@ Nothing is installed and nothing is added to `PATH`; `--min`/`--full`/
 
 A `.defined.json` is honoured when present — including a **gitignored** one:
 config is read from the mounted repo, never from the git scope, so a
-work-repo config can stay uncommitted. Put `.defined.json` in
-`.git/info/exclude` and `scan` runs your declared checks and coverage
-thresholds locally. Three caveats: CI never sees an ignored config (a fresh
-clone has no file), so a `scope.include` kept out of the commit narrows local
-runs only and `scan` says so in its `notices`; declared commands run against a
-copy of the git scope, so gitignored fixtures or `.env` files are absent there —
-the same rule `verify` follows; and a repo-owned `.prettierignore` must itself
-be in the git scope to travel, so a gitignored one has no effect on `scan`.
+consumer-repo config can stay uncommitted. Put `.defined.json` in
+`.git/info/exclude` and `scan` honours its static-tier settings (scope, ESLint
+tuning, purity rules) locally. Three caveats: CI never sees an
+ignored config (a fresh clone has no file), so a `scope.include` kept out of
+the commit narrows local runs only and `scan` says so in its `notices`;
+declared commands run against a copy of the git scope, so gitignored fixtures
+or `.env` files are absent there — the same rule `verify` follows; and a
+repo-owned `.prettierignore` must itself be in the git scope to travel, so a
+gitignored one has no effect on `scan`.
 
 Consumer commands are never guessed and never taken from argv: `node.checks`,
 `coverage.*.command` and `naming.command` run only when `.defined.json`
-declares them. With no config those steps report `skip`; `scan` runs the
-gate's own lint/scan checks only.
+declares them, and `scan`'s static tier never runs them (it names them in its
+selection notice). With no config those steps report `skip`; `verify` and
+`comply` run declared commands, while `scan` runs the gate's own static checks
+only.
 
-`scan` accepts `--files <paths…>` to narrow the content checks to the named
-files, for a focused pass over what you just changed:
+`scan` accepts `--files <paths…>` to narrow the static content checks to the
+named files, for a focused pass over what you just changed:
 
 ```bash
 defined scan --files src/order.ts tests/order.test.ts
 ```
 
 The named files replace `scope.include` for that run and are handed to the
-eight content steps (`node`, `eslint`, `purity`, `architecture`,
-`test-hygiene`, `shell`, `yaml`, `tofu`); every step reports the same rule set as `verify`, so a
-narrowed pass is the full gate over fewer files. `tofu` format-checks the named
-`.tf` files but runs `tflint` and `validate` per module directory, so those
-phases can name an unnamed sibling `.tf` file. Every other step still judges the
-whole repository: `dotnet`, `dotnet-coverage`, `naming`, `node-checks`,
-`node-coverage`, `typecheck` and `workflow` (actionlint, zizmor, gitleaks). The
-report
-carries a `selection` notice naming those steps, because the exit code keeps
-its whole-repository meaning: a narrowed run can still fail, or pass, on files
-you did not name. A path must be in the git scope (tracked, or untracked and
-not ignored); one that is not is a usage error, so a typo or an ignored file
-never silently narrows the run.
+eight static content steps (`node`, `eslint`, `purity`, `architecture`,
+`test-hygiene`, `shell`, `yaml`, `tofu`); they report the same static rule set
+as `verify`, so a narrowed pass checks fewer files without paying for the
+dynamic steps. `tofu` format-checks the named `.tf` files only — `scan` never
+runs `tflint`, `init` or `validate`, even when `.tf` files are named. The
+static repo-wide steps still judge the whole repository: `naming`'s
+workflow-filename grammar and `workflow` (actionlint, zizmor, gitleaks). The
+report carries one `selection` notice naming the skipped dynamic steps and, on
+a `--files` run, the narrowed steps and repo-wide checks, because the exit code
+keeps its whole-repository meaning: a narrowed run can still fail, or pass, on
+files you did not name. A path must be in the git scope (tracked, or untracked
+and not ignored); one that is not is a usage error, so a typo or an ignored
+file never silently narrows the run.
 
 `scan` needs an image that knows the verb: an unpinned repo rides `latest`
 (always current), while a repo pinned to an older gate image reports that
@@ -166,15 +193,17 @@ the plan and noise on every run after that:
   `scope.include` that narrows what the content checks judge), `migration`
   means a `legacyCodebase` migration still grandfathers findings and names the
   count per file and the deadline, and `selection`
-  means a `scan --files` run narrowed the content checks, with the message
-  naming the steps that still judge the whole repository. Opted-in artefact
-  drift is not a notice — that stays a bootstrap failure. `scan` has no
-  bootstrap check, so it emits no bootstrap errors, but it does report `config`
-  notices: a narrowed scope must be visible on the verb a work repo actually
-  runs.
+  means `scan` skipped its dynamic steps (naming them and pointing at `comply`
+  for the full verdict), and on a `--files` run also names the narrowed steps
+  and the static steps that still judge the whole repository. Opted-in
+  artefact drift is not a notice — that stays a bootstrap failure. `scan` has
+  no bootstrap check, so it emits no bootstrap errors, but it does report
+  `config` notices: a narrowed scope must be visible on the verb a consumer
+  repo actually runs.
 - **`results`** — every check in the run plan, including skipped ones, keyed by
   stable id (`pass`, `fail`, `skip`, `error`, `blocked`). Present with `--full`
-  only. On `scan`, `bootstrap` is `skip`.
+  only. On `scan`, `bootstrap` is `skip` and the dynamic steps (`node-checks`,
+  `node-coverage`, `typecheck`, `dotnet`, `dotnet-coverage`) are `skip`.
 
 When another `comply` already holds this checkout, a run does not wait. It
 prints a third status — `busy` — carrying the running invocation's identity and
@@ -224,6 +253,8 @@ defined comply --timings 2>timings.log
 ```
 
 ```
+defined: timing ratchet 60ms
+defined: timing inventory 40ms
 defined: timing setup 412ms
 defined: timing fix pass 9120ms
 defined: timing fix/node 8110ms
@@ -233,23 +264,39 @@ defined: cache eslint hit=41 miss=3
 defined: timing comply total 14630ms
 ```
 
-Durations use a monotonic clock, so cold and warm runs compare consistently.
-Labels are gate-owned step and phase names only — never command text or
-environment — so no command credential can reach the log. The numbers are
-indicative, not a benchmark contract: image pull, a cold named-volume cache and
-a busy host all land in them. The cache `hit`/`miss` lines are the content-cache
-metrics described below.
+The channel grammar (`parseTimingLines`, exported from `runtime/lib/timings.mts`):
+
+- `defined: timing <label> <ms>ms` — `<label>` is a gate-owned phase/step name
+  and may contain spaces and slashes; `<ms>` is a non-negative integer.
+- `defined: cache <step> hit=<n> miss=<m>` — `<step>` is a gate-owned step id;
+  `<n>` and `<m>` are non-negative integers.
+
+Lines matching neither grammar are ignored by the parser. Durations use a
+monotonic clock, so cold and warm runs compare consistently. Labels are
+gate-owned step and phase names only — never command text or environment — so
+no command credential can reach the log. The numbers are indicative, not a
+benchmark contract: image pull, a cold named-volume cache and a busy host all
+land in them. The cache `hit`/`miss` lines are the content-cache metrics
+described below.
 
 ### Content caches
 
 Repeated iterations over a large checkout mostly reconsider files that did not
-change. With the house config (no consumer-owned prettier/eslint config), the
-`node` (prettier) and `eslint` steps key each file's verdict by its content hash
-plus a gate identity — the pinned tool and plugin versions, the effective house
-config, ignore/`.editorconfig` policy, and the `.defined.json` overrides the
-config reads — and reuse it, re-running only changed or new files. A run where
-nothing changed spawns neither tool. A consumer-owned config bypasses the cache
-until its invalidation inputs are defined.
+change. The `node` (prettier) and `eslint` steps key each file's verdict by its
+content hash plus a gate identity — the pinned tool and plugin versions, the
+effective config, ignore/`.editorconfig` policy, and the `.defined.json`
+overrides the config reads — and reuse it, re-running only changed or new files.
+A run where nothing changed spawns neither tool. A consumer Prettier config is
+cached from its own bytes plus the root `package.json` and lockfiles; a config
+with a relative import bypasses the cache. A seeded ESLint config is cached from
+the seeded gate-owned files, root `package.json` and lockfiles, and the
+`.defined.json` overrides; a relative import outside the seeded files bypasses
+it. A repo-owned ESLint config still bypasses the cache. The repair (`comply`)
+pass reads the same cache and runs only over files without a cached clean
+verdict, never writing it. The `purity` step has the same per-file cache, keyed
+by the tool pin, its config and rule module, the resolved policy JSON and the
+hash of the gated JS/TS inventory. Migration base-tree verdicts are cached under
+the base commit, tool pin, rule code and policy.
 
 The cache lives outside the checkout, on a named volume keyed by pin + repo
 (`defined-cache-<pin>-<repo>` → `/home/node/.cache/defined`), so read-only
@@ -273,6 +320,9 @@ because a dependency tree must match the gate image's ABI. The launcher labels
 those at creation (`defined.repo.path`), and `defined prune`
 removes any whose repo path or pin is gone; a versionless checkout (the source
 repo) keeps every pin-keyed volume.
+
+Both passes reuse a warm tree whose manifest, lockfile and installed metadata
+are current, so a repeated `comply` no longer reinstalls dependencies in place.
 
 Nothing is migrated from the per-repo caches, so each checkout's first restore
 on a launcher carrying the global stores is cold. An online host needs no
@@ -417,19 +467,28 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     a config error, because the gate compares exactly in integer arithmetic.
 
     `fileMinimums` applies the same shape per file: every instrumented file must
-    meet it, except a file declared an effect adapter in `purity.effects.allow`.
-    Omitting `fileMinimums` does **not** disable the per-file check: it defaults
-    to `{ line: min(80, aggregate line) }`, so a repo at 18% aggregate gets an
-    18% file floor and a repo at 97% gets the house 80. An adapter's uncovered
-    branches are the effect boundary a unit test cannot reach, and the aggregate
-    still counts the file, so the whole-report floor is the backstop. A file
+    meet it, except a file named in `exclude` (both ecosystems).
+    Omitting `fileMinimums` does **not** disable the per-file check: node
+    coverage defaults to `{ line: 100, branch: 100, function: 100 }`, so every
+    file the per-file check judges must be fully covered unless a floor is
+    declared. A dated `legacyCodebase` migration stages the raise for existing
+    files; new files meet the default immediately. .NET coverage, whose
+    Cobertura report has no per-file function metric, keeps the line-only low
+    default `{ line: min(80, aggregate line) }`. A declared effect adapter in
+    `purity.effects.allow` faces `coverage.node.adapterMinimums` when declared
+    (line required, every metric at least 80) and `fileMinimums` otherwise, so
+    no floor is lowered implicitly: its uncovered branches are the effect
+    boundary a unit test cannot reach, so a thin adapter declares the lower
+    floor it needs, and the aggregate still counts the file. A file
     whose report carries no branches is not held to a branch floor. A path
     reported more than once — a test runner writes one `SF:` record per test
     process, so a module imported by several tests or by a spawned child lands
     as several records — is merged by union: a line, branch or function any
     record covered counts as covered, and the file is judged once. A .NET
     summary-only Cobertura report carries no per-file data; its per-file floor
-    is unproven and only the aggregate is judged.
+    is unproven and only the aggregate is judged. With `source` declared it
+    cannot prove the population, so the step names that ceiling instead of
+    reporting every source file absent.
 
     `source` closes the other half of the denominator: every tracked file
     matching a source selector must appear in the report, or be named in
@@ -442,7 +501,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     skipped by the per-file floor; the aggregate still counts it. A report
     written from a package subdirectory (`frontend/src/...` reported as
     `src/...`) declares `root`; it is a base-level path mapping, not a branch
-    setting.
+    setting. Both ecosystems honour `source`, `exclude` and `root`, so the same
+    keys shape a Cobertura report.
 
     ```jsonc
     "coverage": {
@@ -510,9 +570,13 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     The flat form targets the sole tracked `package.json` (any depth); set `dir`
     for an explicit package, or `packages: [{ dir, install, checks }]` for a
-    monorepo. Restore auto-detects `npm`/`yarn`/`pnpm` from the lockfile (override
-    with `install`, or `false` to skip); a check's `fix` command runs in `comply`
-    only, then the check re-runs. Absent `node` (or no `checks`) skips cleanly.
+    monorepo. A repo tracking more than one `package.json` must declare its
+    targets: the flat form with no `dir` fails with `multiple package.json
+ tracked (<paths>); set "dir" or "packages"` — the missing declaration is the
+    finding, not the nested manifest. Restore auto-detects `npm`/`yarn`/`pnpm`
+    from the lockfile (override with `install`, or `false` to skip); a check's
+    `fix` command runs in `comply` only, then the check re-runs. Absent `node`
+    (or no `checks`) skips cleanly.
 
     Add optional `naming` rules to enforce your project's naming doctrine — the
     gate always enforces the workflow-filename grammar
@@ -591,9 +655,20 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
         "boundaries": [
             { "from": ["src/core/**"], "deny": ["src/infra/**"] },
             { "from": ["src/ui/**"], "allow": ["src/ui/**", "src/core/**"] }
+        ],
+        "layers": [
+            { "rank": 0, "selectors": ["src/core/**"] },
+            { "rank": 1, "selectors": ["src/app/**"] }
         ]
     }
     ```
+
+    `layers` states the dependency direction for the architecture step: lower
+    ranks are more foundational, and an import from a lower rank into a higher
+    one is a `defined/layer-direction` finding. Ranks are declared once and no
+    file may sit in two; test files are exempt. A `purity` object that declares
+    only `layers` leaves the purity step skipped — the architecture step owns
+    the check.
 
     `effects` is the thin-wrapper check: `scope` is the code the rule is about,
     and `allow` names the adapter that owns each effect — an unlisted file
@@ -607,7 +682,10 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     declared frontier widens a whole-repository run to every file it covers,
     because "no file outside a declaration uses this" is the contract. Adopting
     it on an existing repo is an effect inventory, so start with the
-    directories where the discipline matters and grow outward.
+    directories where the discipline matters and grow outward. A scope that
+    names only declared adapters is a policy error: widen it to the code you
+    own (for example the `coverage.node.source` selectors), or the rule guards
+    nothing.
 
     `boundaries` states dependency direction: a file matching `from` may not
     import one matching `deny`, or — with `allow` instead — may import only the
@@ -638,8 +716,20 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     `defined/pure-module`, `defined/cqs-command`, `defined/cqs-query`,
     `defined/cqs-targets`, `defined/effect-adapter`,
     `defined/adapter-surface`, `defined/import-boundary`. Full table and limits:
-    [`standards/node-purity.md`](standards/node-purity.md). `purity` is uncached
-    in v1, so a policy or source change cannot replay a stale green.
+    [`standards/node-purity.md`](standards/node-purity.md). `purity` reuses its
+    per-file cache only under an identity of the tool pin, its config and rule
+    module, the resolved policy JSON and the gated JS/TS inventory hash; a
+    changed policy or inventory is a new identity, so a stale green cannot
+    replay.
+
+    A pure module is also judged through its helpers: the architecture step
+    follows runtime relative imports from every `pureModules` file and reports
+    a chain that reaches a `purity.effects.allow` adapter, naming the whole path
+    (`lib/pure.mts → lib/mid.mts → lib/adapter.mts`). Type-only imports are
+    erased and never extend a chain, and a file inside `effects.scope` but not
+    `pureModules` is an orchestrator that may call an adapter. The selectors
+    resolve over the git inventory, so a narrowed selection judges only the
+    chains it can see.
 
     Declarations that would silently judge nothing are policy errors rather
     than findings, because a check that passes by selecting no file reads
@@ -660,10 +750,17 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     component is reported once at the import that closes it. Type-only imports,
     bare specifiers, and an extension-less import that names no directory index
     are not edges; test files are exempt; `scope.include` or `scan --files`
-    narrows the judged files. The only escape is a
+    narrows the judged files. The escape is a
     `// Why use import-cycle here: <reason>` note above the closing import,
-    which silences the finding but stays counted in the step notice. Contract
-    and limits: [`standards/architecture.md`](standards/architecture.md).
+    which silences the finding but stays counted in the step notice.
+
+    A repo may also declare ranked layers under `purity.layers`, and the same
+    step enforces the direction: an import from a lower rank into a higher rank
+    is a `defined/layer-direction` finding at the import line. Ranks are
+    declared once, no file may sit in two, and a selector matching nothing is a
+    policy error; the escape is a `// Why use layer-direction here: <reason>`
+    note. Contract and limits:
+    [`standards/architecture.md`](standards/architecture.md).
 
     `.editorconfig`, `.gitattributes`, `eslint.config.mjs`,
     `Directory.Build.props`, `tsconfig.json`, the gate workflow and the AGENTS
@@ -694,8 +791,17 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     `dotnet.disable` turns the `dotnet` and `dotnet-coverage` steps off. It
     does not affect file ownership — `Directory.Build.props` installs only when
-    `seed` names `dotnetProps` — and cannot be combined with `coverage.dotnet`
-    or `dotnet.workspaces`; the config parse rejects both combinations.
+    `seed` names `dotnetProps` — and cannot be combined with `coverage.dotnet`,
+    `dotnet.workspaces` or `dotnet.testProjects`; the config parse rejects every
+    combination.
+
+    `dotnet.testProjects` is the separate discovery-parity allowlist: the test
+    projects the declared suite owns, as repo-relative `*.csproj` paths. Listed
+    projects must still be reached by `coverage.dotnet.command` (or carry a
+    why-note), while tracked test projects omitted from the list are disclosed
+    as a selection notice rather than findings. Absent judges the whole
+    inventory, and the ratchet unions the list so a branch cannot drop a base
+    entry.
 
     A repo gating part of a multi-project solution names its workspaces
     explicitly. This replaces discovery, which needs exactly one solution or one
@@ -704,7 +810,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     ```jsonc
     "dotnet": {
         "workspaces": [
-            "tests/FunctionAppLoyalty.Tests/FunctionAppLoyalty.Tests.csproj",
+            "tests/App.Tests/App.Tests.csproj",
         ],
     }
     ```
@@ -732,7 +838,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     ```jsonc
     "scope": {
-        "include": ["src/FunctionAppLoyalty/**", "tests/FunctionAppLoyalty.Tests/**"],
+        "include": ["src/App/**", "tests/App.Tests/**"],
     }
     ```
 
@@ -754,7 +860,8 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
     **Coverage command examples** — the command must land the report at a fixed
     path: `coverage/lcov.info` (node) or `coverage.cobertura.xml` /
-    `TestResults/coverage.cobertura.xml` (dotnet).
+    `TestResults/coverage.cobertura.xml` (dotnet), unless `.NET` names its
+    reports with `coverage.dotnet.reports`.
 
     ```jsonc
     "coverage": {
@@ -775,7 +882,12 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
       (`CoverletOutput=TestResults/` in the csproj); the `find` stages the
       per-project report to the gate's fixed path. The SDK's
       `--collect:"XPlat Code Coverage"` works too but writes under a GUID
-      subfolder, so staging is still required.
+      subfolder, so staging is still required. For several suites, declare
+      `"reports": ["TestResults/**/*.cobertura.xml"]` on `coverage.dotnet`: the
+      step merges the matched files by filename as a line-level union (each line
+      and branch outcome counted once) before the aggregate and per-file floors.
+      The ratchet unions the list with the base, so a branch can add a report
+      but never remove one.
     - **Minimums are declared only here** (`.defined.json`) — CLI-declared.
       Don't duplicate them in XML (e.g. a coverlet `Threshold`): the gate is
       the single authority.
@@ -793,14 +905,17 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     }
     ```
 
-    Omitting `fileMinimums` sets a low line floor of `min(80, aggregate line)`
-    (80 for a 97% repo, 18 for an 18% repo, the house 80 when no aggregate is
-    declared). The low default is a staging guardrail, not the standard: the
-    dated migration below raises the per-file target to the aggregate while
-    existing files are grandfathered and new files meet the target immediately.
-    The same entry stages a gated rule with `"from": "off"` and `"to": "on"` — a
-    house ESLint rule, or a purity contract (`defined/effect-adapter`,
-    `defined/adapter-surface`) — keyed per finding by
+    Omitting `fileMinimums` sets the node per-file floor to the house standard
+    `{ line: 100, branch: 100, function: 100 }`, so every file the per-file check
+    judges is fully covered. A dated `legacyCodebase` migration stages the raise
+    for existing files while new files meet it immediately; a migration's `from`
+    may sit below the house default, so a grandfathered file keeps the lower
+    floor until the due date. .NET coverage keeps the line-only low default
+    `min(80, aggregate line)` (80 for a 97% repo, 18 for an 18% repo, the house
+    80 when no aggregate is declared) because a Cobertura report has no per-file
+    function metric. The same entry stages a gated rule with `"from": "off"` and
+    `"to": "on"` — a house ESLint rule, or a purity contract
+    (`defined/effect-adapter`, `defined/adapter-surface`) — keyed per finding by
     `path:rule:<trimmed source line>`.
     An explicit lower `fileMinimums` is a reviewed base-level exception, never a
     branch decision; removing the key is not an opt-out. A branch that removes
@@ -1025,7 +1140,7 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/testing/mutation-friendly.md`](standards/testing/mutation-friendly.md) — mutation-friendly code and test rules, the five predictors, non-vacuity, and staged migrations
 - [`standards/node-eslint.md`](standards/node-eslint.md) — the house ESLint step: what it owns, how to override, the v1→v2 growth plan
 - [`standards/node-purity.md`](standards/node-purity.md) — the opt-in purity, effect-frontier and CQS step: rule and exception table, supported grammar and limits
-- [`standards/architecture.md`](standards/architecture.md) — the default-on import-cycle step: the cycle contract, edge rules, why-note and limits
+- [`standards/architecture.md`](standards/architecture.md) — the default-on import-cycle step and opt-in ranked layers: the contracts, edge rules, why-notes and limits
 - [`standards/typecheck.md`](standards/typecheck.md) — the house typecheck step: compiler, seeded floor, door, no-cache rationale and ceilings
 - [`standards/documentation.md`](standards/documentation.md) — the API-documentation doctrine and the durable knowledge-doc convention
 - [`practices/architecture.md`](practices/architecture.md) — delivery, structure, code and working-style preferences

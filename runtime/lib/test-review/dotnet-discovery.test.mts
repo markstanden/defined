@@ -112,6 +112,11 @@ test("an unreached test project reports with the rule id and the remedy", () => 
     assert.equal(result.findings[0]?.file, "tests/Unit/Unit.csproj");
     assert.match(result.findings[0]?.message ?? "", /not reached/u);
     assert.match(result.findings[0]?.message ?? "", /Why use/u);
+    assert.doesNotMatch(
+        result.findings[0]?.message ?? "",
+        /coverage\.dotnet\.command "/u,
+        "the finding must not repeat the whole command per project",
+    );
 });
 
 test("a non-test project is ignored", () => {
@@ -424,4 +429,92 @@ test("a target-less command with no root solution or project is unproven", () =>
     // Assert
     assert.deepEqual(result.findings, []);
     assert.match(result.unproven ?? "", /no solution or project/u);
+});
+
+test("a testProjects allowlist judges only listed projects and reports the omitted ones", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["tests/Unit/Unit.csproj", "tests/Api/Api.csproj"],
+        command: "dotnet test tests/Unit/Unit.csproj",
+        fileContents: new Map([
+            ["tests/Unit/Unit.csproj", TEST_PROJECT],
+            ["tests/Api/Api.csproj", TEST_PROJECT],
+        ]),
+        testProjects: ["tests/Unit/Unit.csproj"],
+    });
+
+    // Assert
+    assert.deepEqual(result, {
+        findings: [],
+        unproven: null,
+        omitted: ["tests/Api/Api.csproj"],
+    });
+});
+
+test("an allowlisted test project the declared suite does not reach still reports", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["tests/Unit/Unit.csproj", "tests/Api/Api.csproj"],
+        command: "dotnet test tests/Unit/Unit.csproj",
+        fileContents: new Map([
+            ["tests/Unit/Unit.csproj", TEST_PROJECT],
+            ["tests/Api/Api.csproj", TEST_PROJECT],
+        ]),
+        testProjects: ["tests/Unit/Unit.csproj", "tests/Api/Api.csproj"],
+    });
+
+    // Assert
+    assert.deepEqual(
+        result.findings.map((finding) => finding.file),
+        ["tests/Api/Api.csproj"],
+    );
+    assert.equal(result.unproven, null);
+    assert.equal(result.omitted, undefined);
+});
+
+test("a testProjects entry naming no tracked test project reports at the config", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["tests/Unit/Unit.csproj"],
+        command: "dotnet test tests/Unit/Unit.csproj",
+        fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
+        testProjects: ["tests/Unit/Unit.csproj", "tests/Ghost/Ghost.csproj"],
+    });
+
+    // Assert
+    assert.deepEqual(
+        result.findings.map((finding) => [finding.file, finding.message]),
+        [
+            [
+                ".defined.json",
+                'dotnet.testProjects entry "tests/Ghost/Ghost.csproj" names no tracked test project',
+            ],
+        ],
+    );
+    assert.equal(result.omitted, undefined);
+});
+
+test("a testProjects entry naming a non-test project reports at the config", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["tests/Unit/Unit.csproj", "src/App/App.csproj"],
+        command: "dotnet test tests/Unit/Unit.csproj",
+        fileContents: new Map([
+            ["tests/Unit/Unit.csproj", TEST_PROJECT],
+            ["src/App/App.csproj", APP_PROJECT],
+        ]),
+        testProjects: ["tests/Unit/Unit.csproj", "src/App/App.csproj"],
+    });
+
+    // Assert
+    assert.deepEqual(
+        result.findings.map((finding) => [finding.file, finding.message]),
+        [
+            [
+                ".defined.json",
+                'dotnet.testProjects entry "src/App/App.csproj" names no tracked test project',
+            ],
+        ],
+    );
+    assert.equal(result.omitted, undefined);
 });

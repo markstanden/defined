@@ -238,62 +238,45 @@ test("ratchetConfig keeps the base satisfies wiring when the branch changes it",
     });
 });
 
-test("ratchetConfig defaults fileMinimums to the house line floor below the aggregate", () => {
-    // Arrange
-    const base = coverageRepo({ minimums: { line: 97 } });
-    const working = coverageRepo({ minimums: { line: 97 } });
-
-    // Act
-    const effective = ratchetConfig({ base, working });
-
-    // Assert
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 80 });
-});
-
-test("ratchetConfig caps the file floor at a low aggregate line", () => {
-    // Arrange
-    const base = coverageRepo({ minimums: { line: 18 } });
-    const working = coverageRepo({ minimums: { line: 18 } });
-
-    // Act
-    const effective = ratchetConfig({ base, working });
-
-    // Assert
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 18 });
-});
-
-test("ratchetConfig ignores a file floor lower than the default", () => {
+test("ratchetConfig applies a declared line below the house default", () => {
     // Arrange
     const base = coverageRepo({ minimums: { line: 97 } });
     const working = coverageRepo({
         minimums: { line: 97 },
-        fileMinimums: { line: 50 },
+        fileMinimums: { line: 85 },
     });
 
     // Act
     const effective = ratchetConfig({ base, working });
 
-    // Assert
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 80 });
+    // Assert — a declaration is the repo's floor, not a weakening of a
+    // previous one, so the reviewed lower floor applies.
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 85 });
 });
 
-test("ratchetConfig applies a file floor higher than the default", () => {
-    // Arrange
-    const base = coverageRepo({ minimums: { line: 90 } });
+test("ratchetConfig keeps a reviewed file floor declared on both sides", () => {
+    // Arrange — an override committed on the base stays the effective floor.
+    const base = coverageRepo({
+        minimums: { line: 90 },
+        fileMinimums: { line: 90, branch: 85 },
+    });
     const working = coverageRepo({
         minimums: { line: 90 },
-        fileMinimums: { line: 95 },
+        fileMinimums: { line: 90, branch: 85 },
     });
 
     // Act
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 95 });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
+        line: 90,
+        branch: 85,
+    });
 });
 
-test("ratchetConfig keeps a file floor the branch removes", () => {
-    // Arrange
+test("ratchetConfig keeps a declared file floor the branch removes", () => {
+    // Arrange — the branch removes the base's fileMinimums entirely.
     const base = coverageRepo({
         minimums: { line: 90 },
         fileMinimums: { line: 90, branch: 85 },
@@ -303,7 +286,7 @@ test("ratchetConfig keeps a file floor the branch removes", () => {
     // Act
     const effective = ratchetConfig({ base, working });
 
-    // Assert
+    // Assert — removing the declaration cannot lower or raise the base floor.
     assert.deepEqual(effective.coverage?.node?.fileMinimums, {
         line: 90,
         branch: 85,
@@ -323,9 +306,75 @@ test("ratchetConfig adds a file metric the branch declares", () => {
 
     // Assert
     assert.deepEqual(effective.coverage?.node?.fileMinimums, {
-        line: 80,
+        line: 100,
         branch: 70,
     });
+});
+
+test("ratchetConfig applies a declared adapter floor below the default", () => {
+    // Arrange — the base declares none; the branch lowers adapters to 80.
+    const base = coverageRepo({ minimums: { line: 90 } });
+    const working = coverageRepo({
+        minimums: { line: 90 },
+        adapterMinimums: { line: 80, branch: 80 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.adapterMinimums, {
+        line: 80,
+        branch: 80,
+    });
+});
+
+test("ratchetConfig raises an adapter floor the branch tightens", () => {
+    // Arrange
+    const base = coverageRepo({
+        minimums: { line: 90 },
+        adapterMinimums: { line: 80, branch: 80 },
+    });
+    const working = coverageRepo({
+        minimums: { line: 90 },
+        adapterMinimums: { line: 80, branch: 90 },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.adapterMinimums, {
+        line: 80,
+        branch: 90,
+    });
+});
+
+test("ratchetConfig keeps a base adapter floor the branch removes", () => {
+    // Arrange
+    const base = coverageRepo({
+        minimums: { line: 90 },
+        adapterMinimums: { line: 85 },
+    });
+    const working = coverageRepo({ minimums: { line: 90 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.adapterMinimums, { line: 85 });
+});
+
+test("ratchetConfig leaves adapter minimums absent when neither declares them", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 90 } });
+    const working = coverageRepo({ minimums: { line: 90 } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.coverage?.node?.adapterMinimums, undefined);
 });
 
 test("ratchetConfig sums maximums per declared aggregate metric", () => {
@@ -1006,28 +1055,61 @@ test("ratchetConfig keeps the working settings when there is no base", () => {
     assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 90 });
 });
 
-test("defaultFileMinimums caps the house floor at the aggregate line", () => {
+test("defaultFileMinimums is the house 100/100/100 file floor", () => {
     // Act
-    const floor = defaultFileMinimums({ minimums: { line: 97 } });
+    const floor = defaultFileMinimums();
 
     // Assert
-    assert.deepEqual(floor, { line: 80 });
+    assert.deepEqual(floor, { line: 100, branch: 100, function: 100 });
 });
 
-test("defaultFileMinimums caps a low aggregate line", () => {
+test("the aggregate line does not cap the house file floor", () => {
+    // Arrange — a 97% aggregate still gets the 100% file floor.
+    const base = coverageRepo({ minimums: { line: 97 } });
+    const working = coverageRepo({ minimums: { line: 97 } });
+
     // Act
-    const floor = defaultFileMinimums({ minimums: { line: 18 } });
+    const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(floor, { line: 18 });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
+        line: 100,
+        branch: 100,
+        function: 100,
+    });
 });
 
-test("defaultFileMinimums uses the house floor with no declared aggregate", () => {
+test("a low aggregate line does not lower the house file floor", () => {
+    // Arrange — an 18% aggregate still gets the 100% file floor.
+    const base = coverageRepo({ minimums: { line: 18 } });
+    const working = coverageRepo({ minimums: { line: 18 } });
+
     // Act
-    const floor = defaultFileMinimums({});
+    const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(floor, { line: 80 });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
+        line: 100,
+        branch: 100,
+        function: 100,
+    });
+});
+
+test("an absent aggregate leaves the house file floor at 100", () => {
+    // Arrange — the aggregate defaults to the house 80; the file floor does not.
+    const base = coverageRepo({});
+    const working = coverageRepo({});
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.minimums, { line: 80 });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
+        line: 100,
+        branch: 100,
+        function: 100,
+    });
 });
 
 test("ratchetConfig unions declared tofu module directories", () => {
@@ -1248,7 +1330,50 @@ test("ratchetConfig fills the house floors into a lone base entry", () => {
 
     // Assert
     assert.deepEqual(effective.coverage?.node?.minimums, { line: 80 });
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, { line: 80 });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
+        line: 100,
+        branch: 100,
+        function: 100,
+    });
+});
+
+test("ratchetConfig caps the .NET file floor at a low aggregate", () => {
+    // Arrange — Cobertura has no per-file function metric, so .NET keeps the
+    // line-only cap while node coverage takes the 100/100/100 floor.
+    const base = config({});
+    const working = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                minimums: { line: 18 },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.fileMinimums, { line: 18 });
+});
+
+test("ratchetConfig caps the .NET file floor at the house line", () => {
+    // Arrange — a 97% aggregate still gets the house 80 file floor.
+    const base = config({});
+    const working = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                minimums: { line: 97 },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.fileMinimums, { line: 80 });
 });
 
 test("source selectors merge upward across the base and branch", () => {
@@ -1355,4 +1480,155 @@ test("a branch adopting a source population keeps its root", () => {
 
     // Assert
     assert.equal(effective.coverage?.node?.root, "frontend");
+});
+
+test("ratchetConfig unions dotnet.testProjects across the base and branch", () => {
+    // Arrange
+    const base = config({
+        dotnet: { testProjects: ["tests/Unit/Unit.csproj"] },
+    });
+    const working = config({
+        dotnet: { testProjects: ["tests/Api/Api.csproj"] },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.dotnet?.testProjects, [
+        "tests/Unit/Unit.csproj",
+        "tests/Api/Api.csproj",
+    ]);
+});
+
+test("ratchetConfig keeps a base dotnet.testProjects entry the branch omits", () => {
+    // Arrange
+    const base = config({
+        dotnet: { testProjects: ["tests/Unit/Unit.csproj"] },
+    });
+    const working = config({});
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.dotnet?.testProjects, [
+        "tests/Unit/Unit.csproj",
+    ]);
+});
+
+test("ratchetConfig unions coverage.dotnet.reports across the base and branch", () => {
+    // Arrange
+    const base = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                reports: ["reports/unit.cobertura.xml"],
+            },
+        },
+    });
+    const working = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                reports: ["reports/api.cobertura.xml"],
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.reports, [
+        "reports/unit.cobertura.xml",
+        "reports/api.cobertura.xml",
+    ]);
+});
+
+test("ratchetConfig keeps coverage.dotnet.reports when the branch omits them", () => {
+    // Arrange — a branch cannot remove a base report from the merged set.
+    const base = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                reports: ["reports/unit.cobertura.xml"],
+            },
+        },
+    });
+    const working = config({
+        coverage: { dotnet: { command: "dotnet test" } },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.reports, [
+        "reports/unit.cobertura.xml",
+    ]);
+});
+
+test("ratchetConfig keeps coverage.dotnet.reports on a lone dotnet entry", () => {
+    // Arrange
+    const base = config({});
+    const working = config({
+        coverage: {
+            dotnet: {
+                command: "dotnet test",
+                reports: ["reports/*.cobertura.xml"],
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.dotnet?.reports, [
+        "reports/*.cobertura.xml",
+    ]);
+});
+
+test("ratchetConfig unions ranked layer selectors by rank", () => {
+    // Arrange
+    const base = config({
+        purity: { layers: [{ rank: 0, selectors: ["lib/**"] }] },
+    });
+    const working = config({
+        purity: {
+            layers: [
+                { rank: 0, selectors: ["lib/**", "shared/**"] },
+                { rank: 1, selectors: ["app/**"] },
+            ],
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.layers, [
+        { rank: 0, selectors: ["lib/**", "shared/**"] },
+        { rank: 1, selectors: ["app/**"] },
+    ]);
+});
+
+test("ratchetConfig keeps a base rank the working config drops", () => {
+    // Arrange
+    const base = config({
+        purity: { layers: [{ rank: 0, selectors: ["lib/**"] }] },
+    });
+    const working = config({
+        purity: { layers: [{ rank: 1, selectors: ["app/**"] }] },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.purity?.layers, [
+        { rank: 0, selectors: ["lib/**"] },
+        { rank: 1, selectors: ["app/**"] },
+    ]);
 });

@@ -14,15 +14,15 @@ Summary: The test-hygiene review tier is removed: every rule runs on `verify`, `
 - Measured at HEAD before removal, through the engine on every adopted repo:
   1,573 hidden findings and 0 gate findings.
 
-    | repo                    | hidden findings |
-    | ----------------------- | --------------- |
-    | system-config           | 0 (swept)       |
-    | defined                 | 138             |
-    | opencode-docs-plugin    | 875             |
-    | opencode-test-container | 391             |
-    | rdd-astro               | 100             |
-    | f1                      | 46              |
-    | cv-server--ts           | 23              |
+    | repo                           | hidden findings |
+    | ------------------------------ | --------------- |
+    | the dotfiles consumer          | 0 (swept)       |
+    | this repo                      | 138             |
+    | a TypeScript OpenCode plugin   | 875             |
+    | a TypeScript container harness | 391             |
+    | an Astro site                  | 100             |
+    | another consumer               | 46              |
+    | a TypeScript server            | 23              |
 
 - The removal is now in: `DEFECT_RULES` (the 13 plus `suppression-note`, no
   escape), `SUPPRESSIBLE_RULES` (the other 19, why-note escape), and
@@ -67,9 +67,10 @@ Summary: The test-hygiene review tier is removed: every rule runs on `verify`, `
 
 ## Open questions
 
-- Consumer sweep pending, one per pin bump: opencode-docs-plugin (875),
-  opencode-test-container (391), rdd-astro (100), f1 (46), cv-server--ts (23).
-  system-config is already clean.
+- Consumer sweep pending, one per pin bump: the TypeScript OpenCode plugin
+  (875), the TypeScript container harness (391), the Astro site (100), another
+  consumer (46), the TypeScript server (23). The dotfiles consumer is
+  already clean.
 - The consumer skills still describe `scan --files` as "the review pass"; the
   commands keep working (same rule set, narrower scope), but their wording is
   the consumer layer's change, not the gate's.

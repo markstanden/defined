@@ -35,11 +35,17 @@ shapes into one helper to silence a count.
 
 Illustrative:
 
+<!-- before: house/optional-spread-duplication -->
+
 ```ts
 // before: the same optional spread twice
-const query = { ...base, ...(limit !== undefined ? { limit } : {}) };
-const page = { ...base, ...(limit !== undefined ? { limit } : {}) };
+export const query = { ...base, ...(limit !== undefined ? { limit } : {}) };
+export const page = { ...base, ...(limit !== undefined ? { limit } : {}) };
+```
 
+<!-- after: house/optional-spread-duplication -->
+
+```ts
 // after: one named decision
 function withDefined<T extends object, K extends string, V>(
     target: T,
@@ -49,7 +55,7 @@ function withDefined<T extends object, K extends string, V>(
     return value === undefined ? target : { ...target, [key]: value };
 }
 
-const query = withDefined(base, "limit", limit);
+export const query = withDefined(base, "limit", limit);
 ```
 
 ## Not the fix

@@ -204,6 +204,9 @@ if [[ "$1" == "volume" ]]; then
     esac
 fi
 if [[ "$1" == "run" ]]; then
+    if [[ "$*" == *RECENT_CHANGES.txt* && -n "\${FAKE_RECENT_CHANGES:-}" ]]; then
+        printf '%s\\n' "\${FAKE_RECENT_CHANGES}"
+    fi
     if [[ -n "\${FAKE_RUN_OBSERVE:-}" ]]; then
         if [[ -d "\${FAKE_RUN_OBSERVE}" ]]; then
             printf 'present:%s:%s\\n' "$(stat -c %u "\${FAKE_RUN_OBSERVE}")" "$(ls -A "\${FAKE_RUN_OBSERVE}" | wc -l)" >> "${observePath}"
@@ -699,6 +702,36 @@ test("forwards no base env when the caller names none", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.doesNotMatch(run!, /DEFINED_BASE_REF/u);
+    });
+});
+
+test("forwards DEFINED_CONCURRENCY to the engine when the caller names one", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { DEFINED_CONCURRENCY: "8" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e DEFINED_CONCURRENCY=8( |$)/u);
+    });
+});
+
+test("forwards no concurrency env when the caller names none", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { DEFINED_CONCURRENCY: "" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.doesNotMatch(run!, /DEFINED_CONCURRENCY/u);
     });
 });
 
@@ -1441,6 +1474,55 @@ test("update resolves latest and moves pin, launcher and image together", async 
     });
 });
 
+test("update prints the new image's recent changes offline", async () => {
+    // Arrange
+    await withFixture("olddeadbeef0", async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                FAKE_RECENT_CHANGES: "abc1234 adds one\nbeef567 adds two",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.match(r.stdout, /update: recent changes in /u);
+        assert.ok(r.stdout.includes("abc1234 adds one"));
+        assert.ok(r.stdout.includes("beef567 adds two"));
+        assert.ok(
+            r.log.some((line) =>
+                /run --rm --entrypoint cat .*RECENT_CHANGES\.txt/u.test(line),
+            ),
+            "the changelog comes from the pulled image, not the network",
+        );
+    });
+});
+
+test("update stays quiet when the new image carries no recent changes", async () => {
+    // Arrange
+    await withFixture("olddeadbeef0", async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["update", PIN],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "https://github.com/me/app.git",
+                DEFINED_BIN_DIR: fixture.install,
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.doesNotMatch(r.stdout, /recent changes/u);
+    });
+});
+
 test("update accepts an explicit short SHA and replaces the pin", async () => {
     // Arrange
     await withFixture("olddeadbeef0", async (fixture) => {
@@ -2139,6 +2221,27 @@ test("DEFINED_ESTATE_ROOTS reaches the checkout when its real root is named", as
         // Act
         const out = sourceCall("estate_hashes", [], {
             DEFINED_ESTATE_ROOTS: `${join(root, "home")}:${join(root, "data")}`,
+        });
+
+        // Assert
+        assert.equal(out, `${estateHash(checkout)}\t${checkout}`);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("estate_hashes stops at a checkout's .git instead of walking its internals", async () => {
+    // Arrange — a nested .git under .git/objects must never be hashed.
+    const root = await mkdtemp(join(tmpdir(), "quality-estate-git-"));
+    try {
+        const checkout = join(root, "checkout");
+        await mkdir(join(checkout, ".git", "objects", "nested", ".git"), {
+            recursive: true,
+        });
+
+        // Act
+        const out = sourceCall("estate_hashes", [], {
+            DEFINED_ESTATE_ROOTS: root,
         });
 
         // Assert

@@ -14,11 +14,14 @@
 //
 // The policy, in one table (the Phase 0.5 effective-config table):
 //   coverage minimums           higher wins; an absent value is the house 80
-//   coverage fileMinimums       higher wins; an absent value is the low default
+//   coverage fileMinimums       higher wins; an absent value is the house
+//                               default (100/100/100 node, capped line .NET)
+//   coverage adapterMinimums    higher wins per metric; absent = fileMinimums
 //   coverage source/exclude/root  base-governed once a population exists:
 //                               `source` unions, `exclude` keeps base entries
 //                               the branch also lists, a branch `root` is
 //                               ignored
+//   coverage reports           union; base reports kept, a branch may add
 //   coverage command            the working command governs once the base
 //                               declares `source`; otherwise the base command
 //                               governs while it exists
@@ -31,9 +34,12 @@
 //   tofu.dirs                   union; an absent side keeps auto-discovery
 //   node checks                 union by name; the base definition governs
 //   dotnet.workspaces           union; a present list adds to discovery
+//   dotnet.testProjects         union; base entries kept, a list adds to the
+//                               judged test projects
 //   purity.pureModules          union
 //   purity.effects.scope        union
 //   purity.boundaries           union, deduped
+//   purity.layers               union by rank, selectors deduped
 //   purity.commands/queries     union, deduped
 //   purity.effects.allow        base entries only; a narrowed capability and a
 //                               removed adapter apply, a new exemption does not
@@ -65,6 +71,7 @@ import type {
     NodePackageConfig,
     PurityBoundaryRule,
     PurityConfig,
+    PurityLayerRule,
     PurityEffect,
     PurityTarget,
     ScopeConfig,
@@ -150,21 +157,37 @@ function maxDefined(
     return Math.max(left ?? 0, right ?? 0);
 }
 
+/** A per-file floor with its line metric always stated. */
+type FileFloor = CoverageMinimums & { line: number };
+
 /**
- * The low per-file line floor when `fileMinimums` declares none:
- * `min(80, the aggregate line)`, so a repo below the house line keeps its own
- * aggregate as the floor and a strong repo gets the house 80. The upgrade path
- * is a dated `legacyCodebase` migration toward the repo aggregate.
+ * The house per-file floor when `.defined.json` declares no `fileMinimums`:
+ * 100/100/100 for every file the per-file check judges. A repo that cannot
+ * meet it stages the raise with a dated `legacyCodebase` migration. The
+ * aggregate minimums never cap it.
+ *
+ * @returns The strict per-file floor for node coverage.
+ */
+export function defaultFileMinimums(): FileFloor {
+    return { line: 100, branch: 100, function: 100 };
+}
+
+/**
+ * The per-file floor for a report format with no per-file function metric
+ * (Cobertura, so .NET coverage): the line only, capped at the house 80 so a
+ * repo below the house line keeps its own aggregate as the floor. .NET has no
+ * impure-edge declaration mechanism, so it keeps this floor rather than the
+ * node 100/100/100 default.
  *
  * @param input The coverage entry whose aggregate sets the cap.
  * @param input.minimums The entry's whole-report minimums, if declared.
  * @returns A line-only floor, never above the aggregate line.
  */
-export function defaultFileMinimums({
+export function cappedLineFileMinimums({
     minimums,
 }: {
     minimums?: CoverageMinimums;
-}): { line: number } {
+}): FileFloor {
     return {
         line: Math.min(
             HOUSE_COVERAGE_LINE,
@@ -173,22 +196,31 @@ export function defaultFileMinimums({
     };
 }
 
-/** One side's effective file line floor: declared, else the strict default. */
-function fileFloorLine(entry: CoverageConfig): number {
-    const declared = entry.fileMinimums?.line;
-    return declared ?? defaultFileMinimums({ minimums: entry.minimums }).line;
-}
-
-/** Merge one side's declared file floor with the strict low default. */
+/**
+ * Merge the two sides' declared file floors. A declaration is the repo's
+ * floor, not a weakening of a previous one: an undeclared side has no opinion,
+ * so a declared lower floor applies as written and is reviewed in the config
+ * diff. The house default applies only when neither side declares
+ * `fileMinimums` at all.
+ */
 function mergeFileMinimums({
     base,
     working,
+    defaultFloor,
 }: {
     base: CoverageConfig;
     working: CoverageConfig;
+    defaultFloor: FileFloor;
 }): CoverageMinimums {
+    if (base.fileMinimums === undefined && working.fileMinimums === undefined) {
+        return defaultFloor;
+    }
+    const declaredLine = maxDefined(
+        base.fileMinimums?.line,
+        working.fileMinimums?.line,
+    );
     const merged: CoverageMinimums = {
-        line: Math.max(fileFloorLine(base), fileFloorLine(working)),
+        line: declaredLine ?? defaultFloor.line,
     };
     for (const metric of ["branch", "function"] as const) {
         const value = maxDefined(
@@ -229,26 +261,77 @@ function mergeMinimums({
     return merged;
 }
 
-/** One entry with its absent floors materialised: the house line and low file cap. */
-function normaliseCoverageEntry(entry: CoverageConfig): CoverageConfig {
+/**
+ * Merge the two sides' declared adapter floors. Higher wins per metric, an
+ * undeclared side has no opinion, and a floor absent on both sides stays absent
+ * so adapters face `fileMinimums`.
+ */
+function mergeAdapterMinimums({
+    base,
+    working,
+}: {
+    base: CoverageConfig;
+    working: CoverageConfig;
+}): CoverageMinimums | undefined {
+    if (
+        base.adapterMinimums === undefined &&
+        working.adapterMinimums === undefined
+    ) {
+        return undefined;
+    }
+    const merged: CoverageMinimums = {};
+    for (const metric of ["line", "branch", "function"] as const) {
+        const value = maxDefined(
+            base.adapterMinimums?.[metric],
+            working.adapterMinimums?.[metric],
+        );
+        if (value !== undefined) {
+            merged[metric] = value;
+        }
+    }
+    return merged;
+}
+
+/**
+ * One entry with its absent floors materialised: the house aggregate and the
+ * ecosystem's per-file default.
+ *
+ * @param entry The lone coverage entry to normalise.
+ * @param defaultFloorFor The per-file default, derived from the entry's
+ *   effective aggregate (the .NET cap depends on it).
+ * @returns The entry with `minimums` and `fileMinimums` always stated.
+ */
+function normaliseCoverageEntry(
+    entry: CoverageConfig,
+    defaultFloorFor: (aggregate: CoverageMinimums) => FileFloor,
+): CoverageConfig {
+    const minimums = mergeMinimums({ base: entry, working: entry });
     return {
         command: entry.command,
-        minimums: mergeMinimums({ base: entry, working: entry }),
-        fileMinimums: mergeFileMinimums({ base: entry, working: entry }),
+        minimums,
+        fileMinimums: mergeFileMinimums({
+            base: entry,
+            working: entry,
+            defaultFloor: defaultFloorFor(minimums),
+        }),
+        ...(entry.adapterMinimums === undefined
+            ? {}
+            : { adapterMinimums: entry.adapterMinimums }),
         ...(entry.satisfies === undefined
             ? {}
             : { satisfies: entry.satisfies }),
         ...(entry.source === undefined ? {} : { source: entry.source }),
         ...(entry.exclude === undefined ? {} : { exclude: entry.exclude }),
         ...(entry.root === undefined ? {} : { root: entry.root }),
+        ...(entry.reports === undefined ? {} : { reports: entry.reports }),
     };
 }
 
 /**
- * Source selectors merge upward: a branch may add a file to the population,
- * never remove one, so the denominator cannot be narrowed in the same PR.
+ * Selector lists merge upward: a branch may add an item, never remove a base
+ * one, so a population or report set cannot be narrowed in the same PR.
  */
-function mergeSource(
+function mergeSelectorUnion(
     base: string[] | undefined,
     working: string[] | undefined,
 ): string[] | undefined {
@@ -305,7 +388,7 @@ function mergePopulation({
     } else if (working.root !== undefined) {
         merged.root = working.root;
     }
-    const source = mergeSource(base.source, working.source);
+    const source = mergeSelectorUnion(base.source, working.source);
     if (source !== undefined) {
         merged.source = source;
     }
@@ -326,19 +409,28 @@ function mergePopulation({
  * base command otherwise), the population and `satisfies` wiring stay
  * base-governed, and the floors merge upward. A removed entry is ignored, and
  * a lone entry still declares its effective floors.
+ *
+ * @param base The base-revision entry, if any.
+ * @param working The branch's entry, if any.
+ * @param defaultFloorFor The ecosystem's per-file default, from an aggregate.
+ * @returns The merged entry, or undefined when both sides are absent.
  */
 function mergeCoverageEntry(
     base: CoverageConfig | undefined,
     working: CoverageConfig | undefined,
+    defaultFloorFor: (aggregate: CoverageMinimums) => FileFloor,
 ): CoverageConfig | undefined {
     if (base === undefined) {
         return working === undefined
             ? undefined
-            : normaliseCoverageEntry(working);
+            : normaliseCoverageEntry(working, defaultFloorFor);
     }
     if (working === undefined) {
-        return normaliseCoverageEntry(base);
+        return normaliseCoverageEntry(base, defaultFloorFor);
     }
+    const minimums = mergeMinimums({ base, working });
+    const adapterMinimums = mergeAdapterMinimums({ base, working });
+    const reports = mergeSelectorUnion(base.reports, working.reports);
     const merged: CoverageConfig = {
         // A command cannot be ordered by strictness. Once the base pins the
         // population with `source`, a branch may widen what its command runs
@@ -346,8 +438,14 @@ function mergeCoverageEntry(
         // command governs. Without a base population the command *is* the
         // population, so the base governs and a branch change is ignored.
         command: base.source === undefined ? base.command : working.command,
-        minimums: mergeMinimums({ base, working }),
-        fileMinimums: mergeFileMinimums({ base, working }),
+        minimums,
+        fileMinimums: mergeFileMinimums({
+            base,
+            working,
+            defaultFloor: defaultFloorFor(minimums),
+        }),
+        ...(adapterMinimums === undefined ? {} : { adapterMinimums }),
+        ...(reports === undefined ? {} : { reports }),
         ...mergePopulation({ base, working }),
     };
     if (base.satisfies !== undefined) {
@@ -360,8 +458,14 @@ function mergeCoverage(
     base: DefinedConfig["coverage"],
     working: DefinedConfig["coverage"],
 ): DefinedConfig["coverage"] {
-    const node = mergeCoverageEntry(base?.node, working?.node);
-    const dotnet = mergeCoverageEntry(base?.dotnet, working?.dotnet);
+    const node = mergeCoverageEntry(base?.node, working?.node, () =>
+        defaultFileMinimums(),
+    );
+    const dotnet = mergeCoverageEntry(
+        base?.dotnet,
+        working?.dotnet,
+        (aggregate) => cappedLineFileMinimums({ minimums: aggregate }),
+    );
     if (node === undefined && dotnet === undefined) {
         return undefined;
     }
@@ -462,11 +566,13 @@ function mergeDotnet(
     const left = base ?? {};
     const right = working ?? {};
     const workspaces = unionLists(left.workspaces, right.workspaces);
+    const testProjects = unionLists(left.testProjects, right.testProjects);
     const merged: DotnetConfig = {
         ...(left.disable === true && right.disable === true
             ? { disable: true }
             : {}),
         ...(workspaces.length > 0 ? { workspaces } : {}),
+        ...(testProjects.length > 0 ? { testProjects } : {}),
     };
     return Object.keys(merged).length === 0 ? undefined : merged;
 }
@@ -511,6 +617,21 @@ function unionTargets(
         }
     }
     return result;
+}
+
+/** Union ranked layers by rank, unioning each rank's selectors. */
+function unionLayers(
+    left: PurityLayerRule[] | undefined,
+    right: PurityLayerRule[] | undefined,
+): PurityLayerRule[] {
+    const byRank = new Map<number, string[]>();
+    for (const layer of [...(left ?? []), ...(right ?? [])]) {
+        byRank.set(
+            layer.rank,
+            unionLists(byRank.get(layer.rank) ?? [], layer.selectors),
+        );
+    }
+    return [...byRank].map(([rank, selectors]) => ({ rank, selectors }));
 }
 
 /** Dedupe boundary rules by their selectors, first-seen order. */
@@ -586,6 +707,7 @@ function mergePurityLists(
         ["commands", unionTargets(left.commands, right.commands)],
         ["queries", unionTargets(left.queries, right.queries)],
         ["boundaries", unionBoundaries(left.boundaries, right.boundaries)],
+        ["layers", unionLayers(left.layers, right.layers)],
     ] as const;
     for (const [key, value] of fields) {
         if (value.length > 0) {

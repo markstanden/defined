@@ -1,37 +1,45 @@
 ---
 Area: issues
-Keywords: dotnet, mutation testing, stryker.net, fscheck, d365i, pilot, survivor classes, gate evidence, work machine
-Summary: The .NET mutation pilot brief: the four Node scans leave the work estate unmeasured; this is the d365i run, the measurements to take, the shape rules to test for transfer, and the decision the count must support. No C# rule ships before it.
+Keywords: dotnet, mutation testing, stryker.net, fscheck, .NET integrations, pilot, survivor classes, gate evidence, integration corpus, measured 2026-12-12
+Summary: The .NET mutation pilot brief and its measured result: the 2026-12-12 integration-corpus run (Stryker.NET 5.2.0, 831 mutants tested, 69.92% after the gap pass; discovery parity 1 reached of 27 test projects). No C# shape rule gates: boolean flags, duplicate conditionals and temp cleanup are recorded as non-binding guidance, and a follow-up run supplies the measures the first run did not record.
 ---
 
-# .NET mutation pilot: d365i
+# .NET mutation pilot
 
-The mutation evidence is four Node/TypeScript scans (`defined`, `system-config`,
-`opencode-docs-plugin`, `opencode-test-container`). The gate's .NET surface —
-`dotnet` and `dotnet-coverage` steps, C# property rules, Cobertura floors — has
-no mutation evidence at all. The pilot measures whether the Node survivor
-classes and shape rules transfer; it is not a score gate.
+**Status:** measured 2026-12-12 — no C# shape rule gates; a follow-up run is
+briefed in the lake
+`projects/defined/2026-12-12_dotnet-corpus-gate-evidence-work-brief.md`.
+
+The mutation evidence is four Node/TypeScript scans — this repo and three
+consumer repos. The gate's .NET surface — `dotnet` and `dotnet-coverage` steps,
+C# property rules, Cobertura floors — had no mutation evidence until this pilot.
+The pilot measures whether the Node survivor classes and shape rules transfer;
+it is not a score gate.
 
 ## Questions the run must answer
 
-1. **Survivor classes.** Which Stryker.NET mutators dominate, and do they match
-   the Node mix (`StringLiteral`, `ConditionalExpression`, `Regex`)?
-2. **Harness reach.** How many mutants are no-coverage because a test spawns a
-   process, needs a database, or lives outside the selected test project?
-3. **Timeout share.** How many mutants time out rather than being killed? A
-   score that counts timeouts as kills hides assertion weakness.
-4. **Shape-rule transfer.** Do the shipped Node rules have a C# analogue:
-   boolean flag parameters, duplicate conditionals, temp cleanup, test discovery
-   parity, property canaries?
-5. **Cost.** Mutants, wall time, concurrency and the disk/inode footprint on the
-   work machine.
+1. **Survivor classes.** Answered: string literal 296 (27.7%) and block removal
+   213 (19.9%) lead; there is no regex in the scope. The profile is message-led
+   integration glue, so it matches the Node mix on string literals and not on
+   `Regex`/`ConditionalExpression`.
+2. **Harness reach.** Answered: 30 mutants had no coverage, concentrated in one
+   integration's catch handlers and dead-letter helpers.
+3. **Timeout share.** Answered: 2 of 831 tested (0.24%), excluded from the score
+   rather than counted as kills.
+4. **Shape-rule transfer.** Answered as guidance, not a gate: discovery parity
+   and the property canaries were already gated; the message-led profile is
+   confirmed but an exact-assertion rule would be brittle; boolean flags,
+   duplicate conditionals and temp cleanup were not counted in this run and stay
+   non-binding shapes.
+5. **Cost.** Answered: 1,401 mutants created, 831 tested, 48–49 s at concurrency
+   8 over 2,266 lines (0.47 mutants per line).
 
 ## Method
 
-Run on the work machine; the agent cannot reach the checkout or push it.
+Run on a separate machine; the agent cannot reach the checkout or push it.
 
-1. **Baseline.** Clean d365i checkout, current gate pin, `defined verify`
-   compliant. Record the test count and coverage command.
+1. **Baseline.** Clean .NET integration checkout, current gate pin,
+   `defined verify` compliant. Record the test count and coverage command.
 2. **Harness.** Add an isolated `tools/mutation/` package (its own lockfile) with
    `dotnet-stryker` pinned, a config that mutates the main project and selects
    the test project(s), and `.mutation-testing/` artefacts. Do not add the tool
@@ -70,43 +78,46 @@ its docs before running):
 | Wall time and concurrency                       | Whether a changed-module PR job is affordable |
 | Excluded tests and reason                       | Makes the harness limit visible               |
 
+The last three rows and the survivor ledger were briefed for the follow-up run
+rather than recorded in the first (Part A of the follow-up brief).
+
 ## Shape-rule transfer to test
 
-| Node rule                      | C# question                                                                              |
-| ------------------------------ | ---------------------------------------------------------------------------------------- |
-| `house/no-boolean-flag`        | A `bool` parameter read in a condition; Roslyn analyser candidate                        |
-| `house/duplicate-conditionals` | Composite conditions repeated in one file                                                |
-| `test-hygiene/temp-cleanup-*`  | Temp directories in xUnit fixtures with `IDisposable`/`IAsyncLifetime`                   |
-| `test-discovery-parity`        | Every test project reached by `coverage.dotnet.command`; the calibration is already open |
-| `property-canary-*`            | FsCheck canary, clause coverage and control row already gated                            |
-| `StringLiteral`/message tables | Are user-facing messages asserted, or is the C# profile message-led too?                 |
+| Node rule                      | C# question                                                                             |
+| ------------------------------ | --------------------------------------------------------------------------------------- |
+| `house/no-boolean-flag`        | A `bool` parameter read in a condition; Roslyn analyser candidate — guidance, not gated |
+| `house/duplicate-conditionals` | Composite conditions repeated in one file — guidance, not gated                         |
+| `test-hygiene/temp-cleanup-*`  | Temp directories in xUnit fixtures cleaned outside the test — guidance, not gated       |
+| `test-discovery-parity`        | Every test project reached by `coverage.dotnet.command`; calibrated 2026-12-12          |
+| `property-canary-*`            | FsCheck canary, clause coverage and control row already gated                           |
+| `StringLiteral`/message tables | Confirmed message-led (27.7% of mutants); no exact-assertion rule                       |
 
 ## Acceptance
 
 - A report with totals, per-module table, survivor classes and the excluded-test
   cost.
 - A decision on which shape rules transfer, and which are Node-only.
-- The dotnet discovery-parity calibration result recorded.
-- **No C# rule ships before the count.** A rule that would red d365i is swept
-  first, under the old pin, like every other rule.
+- The discovery-parity calibration result recorded.
+- **No C# rule ships before the count.** A rule that would red the integration
+  corpus is swept first, under the old pin, like every other rule.
 
 ## Constraints
 
-- d365i lives on the work machine; the agent cannot run, push or bump it.
+- The integrations live on a separate machine; the agent cannot run, push or
+  bump them.
 - Do not infer .NET operator families from the Node scans: Stryker.NET's
   mutators and FsCheck's harness differ.
-- The work solution may need a database or vendor SDK; a bounded project is the
+- The integration may need a database or vendor SDK; a bounded project is the
   first target, not the whole solution.
 
 ## Facts
 
-- Four Node/TypeScript mutation scans exist (`defined`, `system-config`,
-  `opencode-docs-plugin`, `opencode-test-container`), ~54,800 mutants; every
-  survivor line was covered.
-- The .NET surface — the `dotnet` and `dotnet-coverage` steps and the C# property
-  rules — has no mutation evidence.
-- d365i is the work corpus; the dotnet discovery-parity calibration is pending
-  on the work machine.
+- Four Node/TypeScript mutation scans exist — this repo and three consumer
+  repos — ~54,800 mutants; every survivor line was covered.
+- The .NET surface was measured on 2026-12-12: Stryker.NET 5.2.0 on the
+  integration corpus, 831 mutants tested, 69.92% after the gap pass, 49 s at
+  concurrency 8. The report is in the knowledge lake.
+- The corpus's discovery-parity calibration is recorded in the knowledge lake.
 
 ## Inferred
 
@@ -118,16 +129,18 @@ its docs before running):
 
 ## Open questions
 
-- Which mutator classes dominate, and how much is no-coverage or timeout?
-- Do the shipped Node shape rules have a C# analogue worth gating?
-- Is a changed-module PR job affordable on the work machine?
+- The five measures the first run did not record (follow-up brief, Part A).
+- The three shape counts that would turn the guidance into evidence (Part B).
+- Is a changed-module PR job affordable on a separate machine?
+- Does the integration's test project move to Microsoft.Testing.Platform
+  permanently, so the harness stops patching a tracked file?
 
 ## Related
 
 - `standards/testing/mutation-friendly.md` — the code and test rules the pilot
   tests for transfer.
-- `testing/d365i-dotnet-discovery-parity-calibration.md` (lake) — the pending
-  discovery-parity measurement.
+- `projects/defined/2026-12-12_dotnet-corpus-gate-evidence-work-brief.md` (lake) — the
+  follow-up run and its return block.
 - `projects/defined/2026-12-09_mutation-full-run-6.md` (lake) — the Node
   baseline and the measurement shape to copy.
 - `tools/mutation/` — the Node harness and the changed-module job this pilot

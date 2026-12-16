@@ -7,8 +7,8 @@
 //
 // The cache is a pure optimisation: a verdict is always rebuilt from per-file
 // facts, any read/parse failure degrades to a miss, and a failed cache write is
-// swallowed (it must never fail the gate). Consumer configs bypass it entirely
-// until their invalidation inputs are defined (see the steps).
+// swallowed (it must never fail the gate). Configs whose invalidation inputs
+// cannot be keyed by bytes alone bypass it (see the steps).
 //
 // A read-only `verify` mounts the repo `:ro`, so the cache lives outside the
 // checkout: on the writable `DEFINED_CACHE_DIR` volume (default
@@ -57,6 +57,32 @@ export function hashFile({
 }): string | undefined {
     try {
         return sha256Hex({ data: readFileSyncFn(path) });
+    } catch {
+        return undefined;
+    }
+}
+
+/** Byte hash of a file, or `fallback` when it cannot be read. */
+export function hashFileOr({
+    path,
+    fallback,
+}: {
+    path: string;
+    fallback: string;
+}): string {
+    return hashFile({ path }) ?? fallback;
+}
+
+/** Text of a file, or undefined when it cannot be read (a cache bypass). */
+export function readTextFile({
+    path,
+    readFileSyncFn = readFileSync,
+}: {
+    path: string;
+    readFileSyncFn?: typeof readFileSync;
+}): string | undefined {
+    try {
+        return readFileSyncFn(path, "utf8");
     } catch {
         return undefined;
     }

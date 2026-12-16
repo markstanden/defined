@@ -13,14 +13,6 @@ import { dirname, join } from "node:path";
 
 import { ESLINT_EXAMPLE_NAME } from "./eslint-config.mts";
 
-function examplePath({ workingRoot }: { workingRoot: string }): string {
-    return join(workingRoot, ESLINT_EXAMPLE_NAME);
-}
-
-function excludeFilePath({ repoRoot }: { repoRoot: string }): string {
-    return join(repoRoot, ".git", "info", "exclude");
-}
-
 /**
  * Add the sidecar to `.git/info/exclude`; false when git or the entry is
  * absent, true when a new line was written.
@@ -30,7 +22,7 @@ export async function excludeExample({
 }: {
     repoRoot: string;
 }): Promise<boolean> {
-    const excludePath = excludeFilePath({ repoRoot });
+    const excludePath = join(repoRoot, ".git", "info", "exclude");
     if (!existsSync(dirname(excludePath))) {
         return false;
     }
@@ -54,7 +46,7 @@ export async function pruneExampleExclusion({
 }: {
     repoRoot: string;
 }): Promise<void> {
-    const excludePath = excludeFilePath({ repoRoot });
+    const excludePath = join(repoRoot, ".git", "info", "exclude");
     if (!existsSync(excludePath)) {
         return;
     }
@@ -78,7 +70,7 @@ export async function removeExample({
 }: {
     workingRoot: string;
 }): Promise<void> {
-    const path = examplePath({ workingRoot });
+    const path = join(workingRoot, ESLINT_EXAMPLE_NAME);
     if (existsSync(path)) {
         await rm(path, { force: true });
     }
@@ -96,7 +88,7 @@ export async function writeExample({
     desired: string;
     notify: (line: string) => void;
 }): Promise<void> {
-    const path = examplePath({ workingRoot });
+    const path = join(workingRoot, ESLINT_EXAMPLE_NAME);
     const current = existsSync(path) ? await readFile(path, "utf8") : "";
     if (current !== desired) {
         await writeFile(path, desired);

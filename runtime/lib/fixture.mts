@@ -22,7 +22,7 @@ import { brokenFixtureFiles } from "./fixture-files.mts";
  * Write a fixture repo from a file map into root, git-init it, and commit so
  * every file the map names is tracked. A file the map's `.gitignore` matches
  * stays present on disk but outside the git scope — exactly the shape a
- * locally ignored `.defined.json` has in a work repo.
+ * locally ignored `.defined.json` has in a consumer repo.
  */
 export async function createFixture({
     root,

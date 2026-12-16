@@ -1,7 +1,7 @@
 ---
 Area: runtime
-Keywords: warm reuse, node_modules, scratch, verify, scan, comply, race, cpSync, stat bracket, node-coverage, no output, #67
-Summary: A read-only verify/scan warm copy of live repo state could race a concurrent comply rebuild and silently copy a torn tree, then report the resulting failure as a compliance finding; a stat bracket now discards (and removes) a drifting copy, ensureScratch retries and then errors as a raced pass, and the coverage step names empty output as possibly consumed by its reporter.
+Keywords: warm reuse, node_modules, scratch, verify, scan, comply, race, cpSync, stat bracket, lockfile validation, npm hidden lockfile, pnpm lock, node-coverage, no output, #67
+Summary: A read-only verify/scan warm copy of live repo state could race a concurrent comply rebuild and silently copy a torn tree, then report the resulting failure as a compliance finding; a stat bracket now discards (and removes) a drifting copy, ensureScratch retries and then errors as a raced pass, a lockfile check rejects stale or partial warm trees, and the coverage step names empty output as possibly consumed by its reporter.
 ---
 
 # Warm copies are stability-bracketed, not just copy-if-no-throw
@@ -12,10 +12,12 @@ Summary: A read-only verify/scan warm copy of live repo state could race a concu
   `node-coverage: coverage command failed: exit 1: no output` while a `comply`
   ran on the same checkout (quoted step notice from the review record).
 - Read-only `verify`/`scan` take no lock — #75 is comply-only by design — while
-  a comply fix pass reinstalls with `npm ci` in the repo; no-fix `node-deps`
+  a comply fix pass can reinstall with `npm ci` in the repo; no-fix `node-deps`
   copies the repo's `node_modules` into the scratch
-  (`runtime/steps/node-deps.mts:133`). A copy that starts mid-rebuild succeeds
-  silently with a torn tree.
+  (`runtime/steps/node-deps.mts`). A copy that starts mid-rebuild succeeds
+  silently with a torn tree. Since 2026-12-16 fix mode also reuses a current
+  warm tree (manifest, lockfile and installed metadata match), so it only
+  reinstalls when stale or absent.
 - `coverage.node.satisfies` skips the tests check in `node-checks`
   (`runtime/steps/node-checks.mts:102`), so this repo's tests run only inside
   `node-coverage`'s scratch; the lcov-only reporter swallowed the import
@@ -36,6 +38,15 @@ Summary: A read-only verify/scan warm copy of live repo state could race a concu
   that `comply` had never warmed. `snapshotTree` always records the root, so
   the guard is `before.size > 1`; the regression test is
   "restoreNodePackages reinstalls when the warm tree is empty".
+- A warm tree must be current with its lockfile (2026-12-16):
+  `warmTreeIsCurrent` compares npm's package versions and integrities in
+  `node_modules/.package-lock.json` with `package-lock.json` (a skipped
+  optional lockfile entry may be absent), compares pnpm's
+  `node_modules/.pnpm/lock.yaml` byte-for-byte with `pnpm-lock.yaml`, and treats
+  yarn or anything else as unverifiable. A stale or partial tree now installs
+  instead of being copied; regression tests cover a missing lockfile package,
+  version/integrity drift, an extra installed package, malformed metadata and
+  pnpm mismatch/missing lock.
 - `ensureScratch` brackets its tracked-file copy with `snapshotFiles`
   (`runtime/lib/scratch.mts:84`, used in `ensureScratch` at `:140`), retries a
   torn copy — three attempts in total (`SCRATCH_ATTEMPTS`,
@@ -66,8 +77,9 @@ repair) is mutating <repo>` (`:164`). `runStep` turns that into an errored
 
 - Red-first regression tests at all three seams: a mutating warm copy becomes
   `restored` and leaves no destination behind, an entry that appears mid-copy
-  is drift, a symlinked warm tree is never reused, a scratch copy that races is
-  re-copied, and a source that never stabilises throws the raced-pass error
+  is drift, a symlinked warm tree is never reused, a warm tree whose lockfile
+  packages are missing or changed is not reused, and a scratch copy that races
+  is re-copied, and a source that never stabilises throws the raced-pass error
   (`runtime/lib/node-packages.test.mts`, `runtime/lib/scratch.test.mts`).
 - A self-referential directory symlink is recorded without recursion
   (`runtime/lib/scratch.test.mts`).
@@ -82,5 +94,6 @@ repair) is mutating <repo>` (`:164`). `runStep` turns that into an errored
   raced-pass message after three attempts; the message names the likely writer,
   which would be wrong there. Accepted ceiling; split the error kinds if it
   bites.
-- Fix-mode manifest-match install skipping (the adjacent perf win that narrows
-  but does not close the window) is noted, not applied.
+- Fix-mode manifest-match install skipping landed with the Phase 3 content
+  cache work (2026-12-16); a stale tree still reinstalls, so the race window is
+  unchanged for that case.

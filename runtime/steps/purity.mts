@@ -19,13 +19,30 @@
 // because a review selection is not a content scope. Findings carry the stable
 // rule id, file, line, column and an actionable message.
 
-import { readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 
-import { baseFileInventory, baseTreeDir } from "../lib/base-session.mts";
-import { gateConfigPath } from "../lib/config-path.mts";
+import {
+    baseCommit,
+    baseFileInventory,
+    baseTreeDir,
+} from "../lib/base-session.mts";
+import {
+    createFileCache,
+    hashFileOr,
+    partitionByHash,
+    type FileCache,
+} from "../lib/cache.mts";
+import {
+    identityHash,
+    reportCacheMetric,
+    sha256Hex,
+} from "../lib/cache-metrics.mts";
+import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
 import {
     loadConfig,
+    loadWorkingConfig,
     type DefinedConfig,
     type PurityConfig,
 } from "../lib/config.mts";
@@ -36,10 +53,15 @@ import {
     type LocatedFinding,
 } from "../lib/finding-migrations.mts";
 import { hasJsTsExtension } from "../lib/js-files.mts";
-import { purityMigrations } from "../lib/purity-migration.mts";
+import { migrationsForRun } from "../lib/migrations.mts";
+import {
+    purityMigrations,
+    isPurityMigration,
+} from "../lib/purity-migration.mts";
 import {
     compareStrings,
-    purityPolicyEnv,
+    hasPurityPolicy,
+    purityPolicyJson,
     selectPurityPolicy,
     type PurityPolicy,
 } from "../lib/purity.mts";
@@ -49,6 +71,7 @@ import {
     passed,
     skipped,
     type StepDiagnostic,
+    type StepNotice,
     type StepResult,
 } from "../lib/step-result.mts";
 import { resolveScope } from "../lib/scope.mts";
@@ -59,6 +82,10 @@ export interface PurityRunContext {
     mode: "fix" | "no-fix";
     /** Repo root the checkout was mounted at. */
     repoRoot: string;
+    /** Content-cache root (#68); caching is off when absent. */
+    cacheDir?: string;
+    /** Opt-in metric sink (`--timings`); metrics are silent without it. */
+    notify?: (line: string) => void;
 }
 
 type Runner = typeof run;
@@ -73,13 +100,6 @@ export const PURITY_RULES = new Set([
     "defined/adapter-surface",
     "defined/import-boundary",
 ]);
-
-/**
- * Linux caps one environment string at 128 KiB (`MAX_ARG_STRLEN`), and the
- * resolved policy travels in one. Leave headroom and name the fix rather than
- * letting the spawn fail with an opaque `E2BIG`.
- */
-const POLICY_ENV_LIMIT = 112 * 1024;
 
 interface PurityMessage {
     ruleId?: unknown;
@@ -393,18 +413,25 @@ function verdict({
     findings,
     selected,
     result,
+    notices = [],
 }: {
     findings: PurityFinding[];
     selected: string[];
     result: CommandResult;
+    /** Retired-migration notices to lift beside the verdict. */
+    notices?: readonly StepNotice[];
 }): StepResult {
+    const withNotices = notices.length > 0 ? { notices } : {};
     if (findings.length === 0) {
         if (result.status !== 0) {
             return errored({
                 message: `purity: eslint failed without findings: ${firstLine({ result })}`,
             });
         }
-        return passed({ notice: `purity: ${selected.length} file(s) clean` });
+        return passed({
+            notice: `purity: ${selected.length} file(s) clean`,
+            ...withNotices,
+        });
     }
     const errors: StepDiagnostic[] = findings.map((finding) => ({
         kind: "finding",
@@ -417,63 +444,85 @@ function verdict({
     }));
     return failed({
         notice: `purity: ${findings.length} finding(s)`,
+        ...withNotices,
         errors,
     });
 }
 
-/** Invoke the baked purity ESLint config over `files`, rooted at `root`. */
+/**
+ * Invoke the baked purity ESLint config over `files`, rooted at `root`. The
+ * policy travels through a temporary JSON file: Linux caps one environment
+ * string at 128 KiB, and an `allow` boundary compiles to the deny set of every
+ * gated file outside its set, which overruns that cap on a large repository.
+ * The staged directory is removed after the ESLint run.
+ */
 async function lintRun({
     root,
     files,
-    policyEnv,
+    policyJson,
     runner,
 }: {
     root: string;
     files: string[];
-    policyEnv: string;
+    policyJson: string;
     runner: Runner;
 }): Promise<
     | { findings: PurityFinding[]; result: CommandResult }
     | { failure: StepResult }
 > {
-    let result: CommandResult;
+    let policyDir: string;
     try {
-        result = await runner({
-            cmd: "eslint",
-            args: [
-                "--no-config-lookup",
-                "--config",
-                gateConfigPath({ name: "purity.config.mjs" }),
-                "--format",
-                "json",
-                "--no-inline-config",
-                ...files,
-            ],
-            cwd: root,
-            env: {
-                ...process.env,
-                DEFINED_PURITY_POLICY: policyEnv,
-            },
-        });
+        policyDir = mkdtempSync(join(tmpdir(), "defined-purity-"));
+        writeFileSync(join(policyDir, "policy.json"), policyJson);
     } catch (err) {
         return {
             failure: errored({
-                message: `purity: eslint could not run: ${errorMessage(err)}`,
+                message: `purity: could not stage the policy file: ${errorMessage(err)}`,
             }),
         };
     }
-    const parsed = runFindings({ result, selected: files, repoRoot: root });
-    if ("failure" in parsed) {
-        return parsed;
+    try {
+        let result: CommandResult;
+        try {
+            result = await runner({
+                cmd: "eslint",
+                args: [
+                    "--no-config-lookup",
+                    "--config",
+                    gateConfigPath({ name: "purity.config.mjs" }),
+                    "--format",
+                    "json",
+                    "--no-inline-config",
+                    ...files,
+                ],
+                cwd: root,
+                env: {
+                    ...process.env,
+                    DEFINED_PURITY_POLICY_FILE: join(policyDir, "policy.json"),
+                },
+            });
+        } catch (err) {
+            return {
+                failure: errored({
+                    message: `purity: eslint could not run: ${errorMessage(err)}`,
+                }),
+            };
+        }
+        const parsed = runFindings({ result, selected: files, repoRoot: root });
+        if ("failure" in parsed) {
+            return parsed;
+        }
+        if (result.status === 1 && parsed.findings.length === 0) {
+            return {
+                failure: errored({
+                    message: `purity: eslint failed without findings: ${firstLine({ result })}`,
+                }),
+            };
+        }
+        return { findings: parsed.findings, result };
+    } finally {
+        rmSync(policyDir, { recursive: true, force: true });
     }
-    if (result.status === 1 && parsed.findings.length === 0) {
-        return {
-            failure: errored({
-                message: `purity: eslint failed without findings: ${firstLine({ result })}`,
-            }),
-        };
-    }
-    return { findings: parsed.findings, result };
 }
 
 /**
@@ -505,6 +554,111 @@ function baseJudgeFiles({
         .sort(compareStrings);
 }
 
+/** The pinned tool, baked config and rule-module hashes purity depends on. */
+function purityContentHashes(): {
+    toolHash: string;
+    configHash: string;
+    rulesHash: string;
+} {
+    return {
+        toolHash: hashFileOr({
+            path: toolVersionsPath(),
+            fallback: "unknown",
+        }),
+        configHash: hashFileOr({
+            path: gateConfigPath({ name: "purity.config.mjs" }),
+            fallback: "unknown",
+        }),
+        rulesHash: hashFileOr({
+            path: gateConfigPath({ name: "purity-rules.mjs" }),
+            fallback: "unknown",
+        }),
+    };
+}
+
+/** The per-file purity cache identity: tool pin, config, rules, policy and inventory. */
+export function purityCacheIdentity({
+    toolHash,
+    configHash,
+    rulesHash,
+    policyHash,
+    inventoryHash,
+}: {
+    toolHash: string;
+    configHash: string;
+    rulesHash: string;
+    policyHash: string;
+    inventoryHash: string;
+}): string {
+    return identityHash({
+        parts: {
+            step: "purity",
+            tool: toolHash,
+            config: configHash,
+            rules: rulesHash,
+            policy: policyHash,
+            inventory: inventoryHash,
+        },
+    });
+}
+
+/** The per-file purity cache, or undefined when no cache dir is available. */
+function purityFileCache({
+    ctx,
+    policyJson,
+    inventoryHash,
+}: {
+    ctx: PurityRunContext;
+    policyJson: string;
+    inventoryHash: string;
+}): FileCache<PurityFinding[]> | undefined {
+    if (ctx.mode !== "no-fix" || ctx.cacheDir === undefined) {
+        return undefined;
+    }
+    return createFileCache<PurityFinding[]>({
+        dir: ctx.cacheDir,
+        step: "purity",
+        identity: purityCacheIdentity({
+            ...purityContentHashes(),
+            policyHash: sha256Hex({ data: policyJson }),
+            inventoryHash,
+        }),
+    });
+}
+
+const BASE_TREE_ENTRY = { path: ".", hash: "base-tree" };
+
+/** The purity base-tree verdict cache, keyed by commit, tool pin, rules and policy. */
+function baseTreeCache({
+    cacheDir,
+    config,
+    policyJson,
+}: {
+    cacheDir: string | undefined;
+    config: DefinedConfig;
+    policyJson: string;
+}): FileCache<PurityFinding[]> | undefined {
+    const commit = baseCommit();
+    if (cacheDir === undefined || commit === null) {
+        return undefined;
+    }
+    return createFileCache<PurityFinding[]>({
+        dir: cacheDir,
+        step: "purity-base",
+        identity: identityHash({
+            parts: {
+                step: "purity-base",
+                base: commit,
+                ...purityContentHashes(),
+                policy: sha256Hex({ data: policyJson }),
+                scope: sha256Hex({
+                    data: JSON.stringify(config.scope?.include ?? []),
+                }),
+            },
+        }),
+    });
+}
+
 /**
  * Derive the base finding set under the same resolved policy. With no base tree
  * registered nothing is grandfathered — a migration cannot exempt code it has
@@ -513,12 +667,14 @@ function baseJudgeFiles({
 async function baseFindings({
     policy,
     config,
-    policyEnv,
+    policyJson,
+    cacheDir,
     runner,
 }: {
     policy: PurityPolicy;
     config: DefinedConfig;
-    policyEnv: string;
+    policyJson: string;
+    cacheDir?: string;
     runner: Runner;
 }): Promise<{ findings: PurityFinding[] } | { failure: StepResult }> {
     const dir = baseTreeDir();
@@ -529,7 +685,12 @@ async function baseFindings({
     if (files.length === 0) {
         return { findings: [] };
     }
-    const run = await lintRun({ root: dir, files, policyEnv, runner });
+    const cache = baseTreeCache({ cacheDir, config, policyJson });
+    const cached = cache?.lookup(BASE_TREE_ENTRY);
+    if (cached !== undefined) {
+        return { findings: cached };
+    }
+    const run = await lintRun({ root: dir, files, policyJson, runner });
     if ("failure" in run) {
         return {
             failure: errored({
@@ -539,6 +700,8 @@ async function baseFindings({
             }),
         };
     }
+    cache?.record(BASE_TREE_ENTRY, run.findings);
+    cache?.flush();
     return { findings: run.findings };
 }
 
@@ -563,6 +726,7 @@ function stagedVerdict({
     working,
     base,
     migrations,
+    retirement,
     today,
     scope,
     selected,
@@ -570,6 +734,8 @@ function stagedVerdict({
     working: readonly PurityFinding[];
     base: readonly PurityFinding[];
     migrations: ReturnType<typeof purityMigrations>;
+    /** Retired-migration notices to lift beside the verdict. */
+    retirement: readonly StepNotice[];
     today: string;
     scope: "whole" | "narrowed";
     selected: string[];
@@ -599,7 +765,7 @@ function stagedVerdict({
     ];
     const suffix = migrationStatusSuffix(outcome.statuses);
     const joined = suffix === "" ? "" : `; ${suffix}`;
-    const notices = migrationNotices(outcome.statuses);
+    const notices = [...retirement, ...migrationNotices(outcome.statuses)];
     const withNotices = notices.length > 0 ? { notices } : {};
     if (errors.length > 0) {
         return failed({
@@ -614,10 +780,25 @@ function stagedVerdict({
     });
 }
 
+/** The purity policy to run, or the skip notice when there is none to judge. */
+function declaredPurityPolicy(
+    purity: PurityConfig | undefined,
+): { purity: PurityConfig } | { notice: string } {
+    if (purity === undefined) {
+        return { notice: "purity: not declared in .defined.json" };
+    }
+    if (!hasPurityPolicy(purity)) {
+        return {
+            notice: "purity: only ranked layers declared; judged by architecture",
+        };
+    }
+    return { purity };
+}
+
 /**
  * Run the opt-in purity/CQS policy. Skips in fix mode and when `.defined.json`
  * declares nothing; otherwise selects the gated files, runs one baked ESLint
- * pass with the policy in the environment, and classifies the result. A purity
+ * pass with the policy in a staged file, and classifies the result. A purity
  * migration adds a second pass over the base tree and grandfathers its findings
  * by source line.
  */
@@ -654,11 +835,12 @@ export async function runPurityStep({
         });
     }
     const config = await loadConfig({ repoRoot: ctx.repoRoot });
-    if (config.purity === undefined) {
-        return skipped({ notice: "purity: not declared in .defined.json" });
+    const policy = declaredPurityPolicy(config.purity);
+    if ("notice" in policy) {
+        return skipped({ notice: policy.notice });
     }
     const prepared = preparedRun({
-        purity: config.purity,
+        purity: policy.purity,
         trackedFiles,
         scratchFiles,
         reviewFiles,
@@ -666,40 +848,56 @@ export async function runPurityStep({
     if ("failure" in prepared) {
         return prepared.failure;
     }
-    const working = await lintRun({
+    const working = await lintCached({
         root: ctx.repoRoot,
         files: prepared.selected,
-        policyEnv: prepared.policyEnv,
+        policyJson: prepared.policyJson,
         runner,
+        cache: purityFileCache({
+            ctx,
+            policyJson: prepared.policyJson,
+            inventoryHash: prepared.inventoryHash,
+        }),
+        notify: ctx.notify,
     });
     if ("failure" in working) {
         return working.failure;
     }
-    const migrations = purityMigrations(config.legacyCodebase?.migrations);
+    // A migration the working config no longer declares is a retirement, not a
+    // stale migration. An absent working file is not a retirement signal.
+    const workingConfig = await loadWorkingConfig({ repoRoot: ctx.repoRoot });
+    const { migrations: declared, notices: retirement } = migrationsForRun({
+        effective: config.legacyCodebase?.migrations,
+        workingConfig,
+        owned: isPurityMigration,
+    });
+    const migrations = purityMigrations(declared);
     if (migrations.length === 0) {
         return verdict({
             findings: working.findings,
             selected: prepared.selected,
             result: working.result,
+            notices: retirement,
         });
     }
     return stagedResult({
         policy: prepared.policy,
         config,
-        policyEnv: prepared.policyEnv,
+        policyJson: prepared.policyJson,
         reviewFiles,
         selected: prepared.selected,
         working: working.findings,
         migrations,
+        retirement,
         today,
+        cacheDir: ctx.cacheDir,
         runner,
     });
 }
 
 /**
- * Resolve the policy, judge list and environment string, or the step result
- * that stops the run: a stale selector, an empty judge list, or a policy too
- * large for one environment string.
+ * Resolve the policy and judge list, or the step result that stops the run: a
+ * stale selector or an empty judge list.
  */
 function preparedRun({
     purity,
@@ -712,13 +910,19 @@ function preparedRun({
     scratchFiles: string[];
     reviewFiles?: readonly string[];
 }):
-    | { policy: PurityPolicy; selected: string[]; policyEnv: string }
+    | {
+          policy: PurityPolicy;
+          selected: string[];
+          policyJson: string;
+          inventoryHash: string;
+      }
     | { failure: StepResult } {
+    const gatedFiles = reviewFiles === undefined ? trackedFiles : scratchFiles;
     let policy: PurityPolicy;
     try {
         policy = selectPurityPolicy({
             config: purity,
-            files: reviewFiles === undefined ? trackedFiles : scratchFiles,
+            files: gatedFiles,
             allFiles: scratchFiles,
         });
     } catch (err) {
@@ -728,40 +932,155 @@ function preparedRun({
     if (selected.length === 0) {
         return { failure: emptyJudgeResult({ reviewFiles }) };
     }
-    const policyEnv = purityPolicyEnv({ policy });
-    if (policyEnv.length > POLICY_ENV_LIMIT) {
-        return {
-            failure: errored({
-                message: `purity: the resolved policy is ${Math.ceil(policyEnv.length / 1024)} KB, over the ${POLICY_ENV_LIMIT / 1024} KB the step can pass through the environment — narrow purity.boundaries or purity.effects.scope so it resolves to fewer files`,
-            }),
-        };
+    const inventory = [
+        ...new Set(gatedFiles.filter((file) => hasJsTsExtension({ file }))),
+    ].sort(compareStrings);
+    return {
+        policy,
+        selected,
+        policyJson: purityPolicyJson({ policy }),
+        inventoryHash: sha256Hex({ data: JSON.stringify(inventory) }),
+    };
+}
+
+const CLEAN_RESULT: CommandResult = {
+    status: 0,
+    stdout: "[]",
+    stderr: "",
+    signal: null,
+    timedOut: false,
+    cancelled: false,
+    truncated: false,
+};
+
+/** Group findings by repo-relative file path. */
+function groupFindings({
+    findings,
+}: {
+    findings: readonly PurityFinding[];
+}): Map<string, PurityFinding[]> {
+    const byFile = new Map<string, PurityFinding[]>();
+    for (const finding of findings) {
+        const list = byFile.get(finding.file) ?? [];
+        list.push(finding);
+        byFile.set(finding.file, list);
     }
-    return { policy, selected, policyEnv };
+    return byFile;
+}
+
+/** Record the misses' verdicts and merge them beside the cached ones. */
+function recordMisses({
+    missing,
+    hashes,
+    byFile,
+    cache,
+    merged,
+}: {
+    missing: readonly string[];
+    hashes: ReadonlyMap<string, string>;
+    byFile: ReadonlyMap<string, PurityFinding[]>;
+    cache: FileCache<PurityFinding[]>;
+    merged: Map<string, PurityFinding[]>;
+}): void {
+    for (const file of missing) {
+        const findings = byFile.get(file) ?? [];
+        const hash = hashes.get(file);
+        if (hash !== undefined) {
+            cache.record({ path: file, hash }, findings);
+        }
+        merged.set(file, findings);
+    }
+}
+
+/** Lint files through the per-file cache, invoking ESLint only for misses. */
+async function lintCached({
+    root,
+    files,
+    policyJson,
+    runner,
+    cache,
+    notify,
+}: {
+    root: string;
+    files: string[];
+    policyJson: string;
+    runner: Runner;
+    cache: FileCache<PurityFinding[]> | undefined;
+    notify?: (line: string) => void;
+}): Promise<
+    | { findings: PurityFinding[]; result: CommandResult }
+    | { failure: StepResult }
+> {
+    if (cache === undefined) {
+        return lintRun({ root, files, policyJson, runner });
+    }
+    const { cached, missing, hashes } = partitionByHash<PurityFinding[]>({
+        paths: files,
+        workingRoot: root,
+        cache,
+    });
+    const merged = new Map(cached);
+    let result = CLEAN_RESULT;
+    if (missing.length > 0) {
+        const run = await lintRun({
+            root,
+            files: missing,
+            policyJson,
+            runner,
+        });
+        if ("failure" in run) {
+            return run;
+        }
+        result = run.result;
+        recordMisses({
+            missing,
+            hashes,
+            byFile: groupFindings({ findings: run.findings }),
+            cache,
+            merged,
+        });
+    }
+    cache.flush();
+    reportCacheMetric({ notify, step: "purity", cache });
+    return {
+        findings: files.flatMap((file) => merged.get(file) ?? []),
+        result,
+    };
 }
 
 /** Apply a staged migration set: base pass, per-finding filter, verdict. */
 async function stagedResult({
     policy,
     config,
-    policyEnv,
+    policyJson,
     reviewFiles,
     selected,
     working,
     migrations,
+    retirement,
     today,
+    cacheDir,
     runner,
 }: {
     policy: PurityPolicy;
     config: DefinedConfig;
-    policyEnv: string;
+    policyJson: string;
     reviewFiles?: readonly string[];
     selected: string[];
     working: readonly PurityFinding[];
     migrations: ReturnType<typeof purityMigrations>;
+    retirement: readonly StepNotice[];
     today: string;
+    cacheDir?: string;
     runner: Runner;
 }): Promise<StepResult> {
-    const base = await baseFindings({ policy, config, policyEnv, runner });
+    const base = await baseFindings({
+        policy,
+        config,
+        policyJson,
+        cacheDir,
+        runner,
+    });
     if ("failure" in base) {
         return base.failure;
     }
@@ -769,6 +1088,7 @@ async function stagedResult({
         working,
         base: base.findings,
         migrations,
+        retirement,
         today,
         scope: reviewFiles === undefined ? "whole" : "narrowed",
         selected,

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { scanTestDeclarations } from "./declarations.mts";
+import { lineAt, scanTestDeclarations } from "./declarations.mts";
 
 const NODE_IMPORT = 'import { it } from "node:test";\n';
 
@@ -1413,4 +1413,12 @@ test("an arrow body keeps a nested call's commas", () => {
 
     // Assert
     assert.equal(declaration?.body, "fn(a, b)");
+});
+
+test("lineAt maps an offset in multiline content to its 1-based line", () => {
+    // Arrange
+    const content = "one\ntwo\nthree";
+
+    // Act & Assert
+    assert.equal(lineAt({ content, index: 6 }), 2);
 });

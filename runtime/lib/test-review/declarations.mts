@@ -31,6 +31,7 @@
 // styles ever earn the dependency.
 
 import { escapeRegex } from "../regex-escape.mts";
+import { createLineIndex, type LineIndex } from "./line-index.mts";
 import { maskTestSource } from "./mask.mts";
 
 /** The test frameworks the scanner recognises. */
@@ -114,13 +115,7 @@ export function lineAt({
     content: string;
     index: number;
 }): number {
-    let line = 1;
-    for (let i = 0; i < index && i < content.length; i++) {
-        if (content[i] === "\n") {
-            line++;
-        }
-    }
-    return line;
+    return createLineIndex({ content }).lineAt(index);
 }
 
 /**
@@ -277,6 +272,7 @@ function bodySlice(
     masked: string,
     span: [number, number] | null,
     declarationLine: number,
+    lines: LineIndex,
 ): {
     readonly body: string | null;
     readonly maskedBody: string | null;
@@ -288,7 +284,7 @@ function bodySlice(
     return {
         body: content.slice(span[0], span[1]),
         maskedBody: masked.slice(span[0], span[1]),
-        bodyLine: lineAt({ content, index: span[0] }),
+        bodyLine: lines.lineAt(span[0]),
     };
 }
 
@@ -694,22 +690,22 @@ function loopTable(masked: string, index: number): LoopTable | null {
 
 /** The data-row fields for one JavaScript declaration. */
 function dataRowFields({
-    content,
     masked,
     index,
     table,
+    lines,
 }: {
-    content: string;
     masked: string;
     index: number;
     table: string | null;
+    lines: LineIndex;
 }): Pick<TestDeclaration, "dataRowCount" | "dataRowLine"> {
     const eachRows = tableRowCount(table);
     const loop = loopTable(masked, index);
     const dataRowCount = eachRows ?? loop?.rows;
     const dataRowLine =
         eachRows === undefined && loop !== null
-            ? lineAt({ content, index: loop.start })
+            ? lines.lineAt(loop.start)
             : undefined;
     return {
         ...(dataRowCount === undefined ? {} : { dataRowCount }),
@@ -727,12 +723,14 @@ function declarationAtHead({
     masked,
     framework,
     match,
+    lines,
 }: {
     path: string;
     content: string;
     masked: string;
     framework: TestFramework;
     match: RegExpExecArray;
+    lines: LineIndex;
 }): TestDeclaration | null {
     const index = match.index!;
     if (!inCode(content, masked, index)) {
@@ -750,13 +748,14 @@ function declarationAtHead({
     if (title === null) {
         return null;
     }
-    const line = lineAt({ content, index });
+    const line = lines.lineAt(index);
     const span = javaScriptBodySpan(masked, list.open);
     const { body, maskedBody, bodyLine } = bodySlice(
         content,
         masked,
         span,
         line,
+        lines,
     );
     return {
         path,
@@ -767,7 +766,7 @@ function declarationAtHead({
         ...(list.table !== null && EMPTY_TABLE.test(list.table)
             ? { dataSourceMissing: true }
             : {}),
-        ...dataRowFields({ content, masked, index, table: list.table }),
+        ...dataRowFields({ masked, index, table: list.table, lines }),
         ...fastCheckPropertyFlag(maskedBody),
         body,
         maskedBody,
@@ -796,6 +795,7 @@ function scanJavaScriptDeclarations({
         return [];
     }
     const masked = maskTestSource(content);
+    const lines = createLineIndex({ content });
     const tests: TestDeclaration[] = [];
 
     for (const match of content.matchAll(DECLARATION_HEAD)) {
@@ -805,6 +805,7 @@ function scanJavaScriptDeclarations({
             masked,
             framework,
             match,
+            lines,
         });
         if (declaration !== null) {
             tests.push(declaration);
@@ -1085,9 +1086,11 @@ interface DotNetContainer extends TestContainer {
 function dotNetContainers({
     content,
     masked,
+    lines,
 }: {
     content: string;
     masked: string;
+    lines: LineIndex;
 }): DotNetContainer[] {
     const containers: DotNetContainer[] = [];
     for (const match of masked.matchAll(DOTNET_CLASS)) {
@@ -1101,7 +1104,7 @@ function dotNetContainers({
             attributes: precedingAttributes({
                 content,
                 masked,
-                declarationLine: lineAt({ content, index }),
+                declarationLine: lines.lineAt(index),
             }).text,
             start: span[0],
             end: span[1],
@@ -1322,18 +1325,20 @@ function dotNetDeclaration({
     masked,
     containers,
     match,
+    lines,
 }: {
     path: string;
     content: string;
     masked: string;
     containers: readonly DotNetContainer[];
     match: RegExpExecArray;
+    lines: LineIndex;
 }): TestDeclaration | null {
     const index = match.index!;
     if (!inCode(content, masked, index)) {
         return null;
     }
-    const line = lineAt({ content, index });
+    const line = lines.lineAt(index);
     const attributes = precedingAttributes({
         content,
         masked,
@@ -1351,6 +1356,7 @@ function dotNetDeclaration({
         masked,
         bodySpan(masked, index),
         line,
+        lines,
     );
     return {
         path,
@@ -1398,7 +1404,8 @@ function scanDotNetDeclarations({
         return [];
     }
     const masked = maskTestSource(content);
-    const containers = dotNetContainers({ content, masked });
+    const lines = createLineIndex({ content });
+    const containers = dotNetContainers({ content, masked, lines });
     const declarations: TestDeclaration[] = [];
     for (const match of content.matchAll(DOTNET_METHOD)) {
         const declaration = dotNetDeclaration({
@@ -1407,6 +1414,7 @@ function scanDotNetDeclarations({
             masked,
             containers,
             match,
+            lines,
         });
         if (declaration !== null) {
             declarations.push(declaration);

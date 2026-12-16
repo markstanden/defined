@@ -41,6 +41,8 @@ export interface NamingRunContext {
     repoRoot: string;
     /** Shared scratch box (no-fix): one copy serves the write-capable steps. */
     scratch?: Scratch;
+    /** True for `scan`: run the filename grammar but skip the consumer rules command. */
+    staticTier?: boolean;
 }
 
 type Runner = typeof run;
@@ -183,10 +185,12 @@ export async function runNamingStep({
 
     const violations = workflowNameViolations({ files: trackedFiles });
     const checked = filterWorkflowFiles({ files: trackedFiles }).length;
+    const consumerCommand =
+        ctx.staticTier === true ? undefined : naming?.command;
     if (
         violations.length === 0 &&
         checked === 0 &&
-        naming?.command === undefined
+        consumerCommand === undefined
     ) {
         return skipped({
             notice: "naming: no workflow files and no rules declared",
@@ -197,10 +201,10 @@ export async function runNamingStep({
         (file) =>
             `${file}: filename must match <namespace>--<verb>[--<target>].yml`,
     );
-    if (naming?.command !== undefined) {
+    if (consumerCommand !== undefined) {
         await runConsumerRules({
             ctx,
-            command: naming.command,
+            command: consumerCommand,
             trackedFiles,
             runner,
             failures,
@@ -208,7 +212,7 @@ export async function runNamingStep({
     }
     return namingVerdict({
         checked,
-        hasRules: naming?.command !== undefined,
+        hasRules: consumerCommand !== undefined,
         failures,
     });
 }

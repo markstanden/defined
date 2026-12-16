@@ -99,6 +99,13 @@ function isUnsuccessful(result: GateResult, check: string): boolean {
     return ["fail", "error", "blocked"].includes(result.results[check] ?? "");
 }
 
+/** The selection notice message a scan must carry, or fail loudly. */
+function scanSelectionMessage(result: GateResult): string {
+    const notice = result.notices?.find((entry) => entry.kind === "selection");
+    assert.ok(notice, "scan must carry a selection notice");
+    return notice.message;
+}
+
 // Deterministic, engine-free regression guard for #89: the tofu fixture must
 // stay provider-free. A provider declaration, a `provider` block or any
 // resource other than the core-only `terraform_data` makes `tofu init` fetch a
@@ -122,6 +129,8 @@ test("the tofu fixture declares no provider and fetches nothing over the network
 // Why use assertion-in-loop here: the ecosystem rows are one behaviour — the
 // broken fixture must be picked up in full — and each row's message names the
 // failing ecosystem.
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "check-only fails read-only on broken code; comply repairs safe findings and stays red for check-only ones",
     { skip: !hasContainerEngine() },
@@ -162,7 +171,6 @@ test(
             for (const step of [
                 "node",
                 "eslint",
-                "typecheck",
                 "shell",
                 "yaml",
                 "workflow",
@@ -254,6 +262,8 @@ test(
 // Why use assertion-in-loop here: the ecosystem rows are one behaviour — scan
 // must pick up the whole broken fixture — and each row's message names the
 // failing ecosystem.
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "scan reports broken code, skips the bootstrap check, and neither writes nor adopts",
     { skip: !hasContainerEngine() },
@@ -282,7 +292,6 @@ test(
             for (const step of [
                 "node",
                 "eslint",
-                "typecheck",
                 "shell",
                 "yaml",
                 "workflow",
@@ -302,9 +311,17 @@ test(
                 false,
                 "scan must not report bootstrap drift",
             );
-            // Consumer tests are never guessed: no config declares any.
+            // The static tier skips every dynamic step, including typecheck
+            // and the systems the fixture declares no consumer command for.
             assert.equal(gate.results["node-checks"], "skip");
             assert.equal(gate.results["node-coverage"], "skip");
+            assert.equal(gate.results.typecheck, "skip");
+            assert.equal(gate.results.dotnet, "skip");
+            assert.equal(gate.results["dotnet-coverage"], "skip");
+            assert.match(
+                scanSelectionMessage(gate),
+                /typecheck.*run comply for the full verdict/u,
+            );
             // Never adopts: every gate-owned artefact stays absent, and the
             // whole tree (including .git) is byte-identical afterwards. The
             // fixture ships its own .defined.json; the tree hash covers it.
@@ -328,6 +345,8 @@ test(
     },
 );
 
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "scan is green on a clean, unadopted repository without touching it",
     { skip: !hasContainerEngine() },
@@ -367,8 +386,10 @@ test(
     },
 );
 
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
-    "scan passes a clean repo whose root tsconfig type-checks",
+    "scan skips typecheck on a clean repo with a root tsconfig and says so",
     { skip: !hasContainerEngine() },
     async () => {
         // Arrange — the clean fixture plus a repo-owned strict project.
@@ -398,7 +419,11 @@ test(
             );
             const gate = parseGate(scan.stdout);
             assert.equal(gate.status, "compliant");
-            assert.equal(gate.results.typecheck, "pass");
+            assert.equal(gate.results.typecheck, "skip");
+            assert.match(
+                scanSelectionMessage(gate),
+                /typecheck.*run comply for the full verdict/u,
+            );
             assertTreeUntouched(root, before);
         } finally {
             await removeFixtureRepo(root);
@@ -406,8 +431,10 @@ test(
     },
 );
 
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
-    "scan honours a locally ignored .defined.json (work-repo use)",
+    "scan honours a locally ignored .defined.json (consumer-repo use)",
     { skip: !hasContainerEngine() },
     async () => {
         // Arrange — a clean repo whose config is present on disk but gitignored,
@@ -425,23 +452,7 @@ test(
             });
             await writeFile(
                 join(root, ".defined.json"),
-                `${JSON.stringify(
-                    {
-                        node: {
-                            packages: [
-                                {
-                                    dir: "",
-                                    install: false,
-                                    checks: [
-                                        { name: "probe", command: "true" },
-                                    ],
-                                },
-                            ],
-                        },
-                    },
-                    null,
-                    2,
-                )}\n`,
+                `${JSON.stringify({ eslint: { disable: true } }, null, 2)}\n`,
             );
             const listed = await run({
                 cmd: "git",
@@ -462,7 +473,8 @@ test(
                 cwd: root,
             });
 
-            // Assert — the declared check ran, from config read off the mount.
+            // Assert — the declared ESLint disable took effect, proving the
+            // config was read off the mount even though git ignores it.
             assert.equal(
                 scan.status,
                 0,
@@ -470,7 +482,8 @@ test(
             );
             const gate = parseGate(scan.stdout);
             assert.equal(gate.status, "compliant");
-            assert.equal(gate.results["node-checks"], "pass");
+            assert.equal(gate.results.eslint, "skip");
+            assert.equal(gate.results["node-checks"], "skip");
             assert.equal(gate.results.bootstrap, "skip");
             assertTreeUntouched(root, before);
         } finally {
@@ -482,6 +495,8 @@ test(
 // Why use assertion-in-loop here: both argument variants are one behaviour —
 // the repaired fixture is green either way — and the failure message names the
 // failing variant.
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "check-only and comply are both green after semantic repair",
     { skip: !hasContainerEngine() },
@@ -526,8 +541,8 @@ test(
             ].join("\n");
             await writeFile(workflowPath, repaired);
 
-            // Repair the ESLint findings: the post-fix regex from
-            // system-config PR #62 (exclude `[` from the class, written
+            // Repair the ESLint findings: the post-fix regex from the dotfiles
+            // consumer's PR #62 (exclude `[` from the class, written
             // `[^[\]]` — the spelling the core no-useless-escape rule
             // accepts), and the documentation floor's real prose — written by
             // hand, never autofilled, matching the house style (4-space
@@ -636,6 +651,8 @@ test(
     },
 );
 
+// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+// removes the root through an imported cleanup helper.
 test(
     "a piped report larger than the 64 KiB pipe buffer parses whole",
     { skip: !hasContainerEngine() },

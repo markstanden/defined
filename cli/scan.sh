@@ -13,17 +13,20 @@
 # Every other argument is forwarded untouched — `--min`/`--full`/`--timings`
 # belong to the gate, which validates them itself.
 #
-# `scan` never installs and never adopts: it runs the gate's lint/scan steps
-# read-only and reports one JSON line. A `.defined.json` (committed or
-# locally ignored) is honoured when present. Needs bash, curl or wget, and the
-# usual coreutils; no git and no global installation.
+# `scan` runs the gate's static tier read-only and never adopts: node, eslint,
+# purity, architecture, test-hygiene, shell, yaml, workflow, tofu fmt and the
+# workflow-filename grammar, restoring only a config-triggered repo root. It
+# skips dynamic steps, names them in one selection notice and says to run
+# comply for the full verdict, reporting one JSON line. A `.defined.json`
+# (committed or locally ignored) is honoured when present. Needs bash, curl or
+# wget, and the usual coreutils; no git and no global installation.
 
 set -euo pipefail
 
 # The sha256 of cli/defined as committed alongside this file. A launcher edit
 # must update this constant in the same commit; cli/scan.test.mts fails the
 # gate if the two drift apart.
-LAUNCHER_SHA256="64672e08269cbacd9e16d473b976cd13d9b1e41b77dab7d7be11b6c9767a3707"
+LAUNCHER_SHA256="e89784d5719b6db5236a9e7928c26267bc7a8ad9b40f5226c8df233fbfd020c7"
 
 # The public repository, used for the launcher download.
 LAUNCHER_URL="https://raw.githubusercontent.com/markstanden/defined/main/cli/defined"

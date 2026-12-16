@@ -21,6 +21,7 @@ import type {
     PurityBoundaryRule,
     PurityConfig,
     PurityEffect,
+    PurityLayerRule,
     PurityTarget,
     PurityEffectsConfig,
     ScopeConfig,
@@ -75,12 +76,13 @@ function validateVersion(version: unknown): string {
 
 const MINIMUM_METRICS = ["line", "branch", "function"] as const;
 
-/** One metric entry: known name, integer percentage 0–100. */
+/** One metric entry: known name, integer percentage 0–100, or `minimum`–100. */
 function validateMinimumEntry(
     key: string,
     field: string,
     metric: string,
     value: unknown,
+    floor = 0,
 ): void {
     if (!(MINIMUM_METRICS as readonly string[]).includes(metric)) {
         throw new Error(
@@ -93,11 +95,13 @@ function validateMinimumEntry(
     if (
         typeof value !== "number" ||
         !Number.isInteger(value) ||
-        value < 0 ||
+        value < floor ||
         value > 100
     ) {
         throw new Error(
-            `.defined.json: "coverage.${key}.${field}.${metric}" must be an integer 0–100`,
+            floor === 0
+                ? `.defined.json: "coverage.${key}.${field}.${metric}" must be an integer 0–100`
+                : `.defined.json: "coverage.${key}.${field}.${metric}" must be an integer at least ${floor} and at most 100`,
         );
     }
 }
@@ -106,6 +110,7 @@ function validateMinimums(
     key: string,
     raw: unknown,
     field = "minimums",
+    floor = 0,
 ): CoverageMinimums | undefined {
     if (isAbsent(raw)) {
         return undefined;
@@ -113,10 +118,35 @@ function validateMinimums(
     const entry = expectObject(`coverage.${key}.${field}`, raw);
     const result: CoverageMinimums = {};
     for (const [metric, value] of Object.entries(entry)) {
-        validateMinimumEntry(key, field, metric, value);
+        validateMinimumEntry(key, field, metric, value, floor);
         result[metric as keyof CoverageMinimums] = value as number;
     }
     return result;
+}
+
+/**
+ * The adapter floor: a declared lowering for `purity.effects.allow` files. It
+ * must state the line metric so the floor is never silently narrower than the
+ * file floor, and every declared metric respects the house per-file minimum.
+ *
+ * @param key The ecosystem key, always `node`.
+ * @param raw The raw `adapterMinimums` value from `.defined.json`.
+ * @returns The validated floor, or undefined when absent.
+ */
+function validateAdapterMinimums(
+    key: string,
+    raw: unknown,
+): CoverageMinimums | undefined {
+    if (isAbsent(raw)) {
+        return undefined;
+    }
+    const minimums = validateMinimums(key, raw, "adapterMinimums", 80);
+    if (minimums?.line === undefined) {
+        throw new Error(
+            `.defined.json: "coverage.${key}.adapterMinimums" must state a line floor`,
+        );
+    }
+    return minimums;
 }
 
 function validateSatisfies(
@@ -146,25 +176,54 @@ function validateSatisfies(
     return { package: pkg, check };
 }
 
+const COVERAGE_KEYS = new Set([
+    "command",
+    "minimums",
+    "fileMinimums",
+    "source",
+    "exclude",
+    "root",
+]);
+
+/**
+ * `satisfies` names a `node.checks` entry the coverage command also runs, and
+ * `adapterMinimums` lowers the floor for declared effect adapters. .NET has
+ * neither concept, so both keys are rejected under `coverage.dotnet` rather
+ * than accepted and ignored.
+ */
+const NODE_COVERAGE_KEYS = new Set([
+    ...COVERAGE_KEYS,
+    "satisfies",
+    "adapterMinimums",
+]);
+
+/** `reports` merges Cobertura files and has no node analogue. */
+const DOTNET_COVERAGE_KEYS = new Set([...COVERAGE_KEYS, "reports"]);
+
 function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
     const entry = expectObject(`coverage.${key}`, raw);
     rejectUnknownKeys(
         entry,
-        new Set([
-            "command",
-            "minimums",
-            "fileMinimums",
-            "satisfies",
-            "source",
-            "exclude",
-            "root",
-        ]),
+        key === "node" ? NODE_COVERAGE_KEYS : DOTNET_COVERAGE_KEYS,
         `coverage.${key}`,
     );
     return {
         command: expectNonEmptyString(`coverage.${key}.command`, entry.command),
         minimums: validateMinimums(key, entry.minimums),
-        fileMinimums: validateMinimums(key, entry.fileMinimums, "fileMinimums"),
+        fileMinimums: validateMinimums(
+            key,
+            entry.fileMinimums,
+            "fileMinimums",
+            80,
+        ),
+        ...(key === "node"
+            ? {
+                  adapterMinimums: validateAdapterMinimums(
+                      key,
+                      entry.adapterMinimums,
+                  ),
+              }
+            : {}),
         satisfies: validateSatisfies(key, entry.satisfies),
         ...(entry.source === undefined
             ? {}
@@ -190,6 +249,14 @@ function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
                       entry.root,
                   ),
               }),
+        ...(key === "dotnet" && entry.reports !== undefined
+            ? {
+                  reports: validateSelectorList(
+                      "coverage.dotnet.reports",
+                      entry.reports,
+                  ),
+              }
+            : {}),
     };
 }
 
@@ -576,30 +643,68 @@ function validateSeed(raw: unknown): SeedToken[] | undefined {
     );
 }
 
-const DOTNET_KEYS = new Set(["disable", "workspaces"]);
+const DOTNET_KEYS = new Set(["disable", "workspaces", "testProjects"]);
 
 const DOTNET_WORKSPACE_SUFFIXES = [".sln", ".slnx", ".csproj"] as const;
+const DOTNET_TEST_PROJECT_SUFFIXES = [".csproj"] as const;
 
 /** A repo-relative solution or project path: no glob, no escape, no absolute. */
-function validateDotnetWorkspace(where: string, raw: unknown): string {
+function validateDotnetPath({
+    where,
+    raw,
+    suffixes,
+    label,
+}: {
+    where: string;
+    raw: unknown;
+    suffixes: readonly string[];
+    label: string;
+}): string {
     const path = withoutDotSlash(expectNonEmptyString(where, raw));
     if (
         !isRepoRelativePath(path) ||
         path.includes("*") ||
         path.includes("?") ||
-        !DOTNET_WORKSPACE_SUFFIXES.some((suffix) => path.endsWith(suffix))
+        !suffixes.some((suffix) => path.endsWith(suffix))
     ) {
         throw new Error(
-            `.defined.json: "${where}" must be a repo-relative *.sln, *.slnx or *.csproj path`,
+            `.defined.json: "${where}" must be a repo-relative ${label} path`,
         );
     }
     return path;
+}
+
+function validateDotnetWorkspace(where: string, raw: unknown): string {
+    return validateDotnetPath({
+        where,
+        raw,
+        suffixes: DOTNET_WORKSPACE_SUFFIXES,
+        label: "*.sln, *.slnx or *.csproj",
+    });
 }
 
 function validateDotnetWorkspaces(raw: unknown): string[] {
     return dedupeBy(
         expectNonEmptyArray("dotnet.workspaces", raw).map((path, index) =>
             validateDotnetWorkspace(`dotnet.workspaces[${index}]`, path),
+        ),
+        (path) => path,
+    );
+}
+
+function validateDotnetTestProject(where: string, raw: unknown): string {
+    return validateDotnetPath({
+        where,
+        raw,
+        suffixes: DOTNET_TEST_PROJECT_SUFFIXES,
+        label: "*.csproj",
+    });
+}
+
+function validateDotnetTestProjects(raw: unknown): string[] {
+    return dedupeBy(
+        expectNonEmptyArray("dotnet.testProjects", raw).map((path, index) =>
+            validateDotnetTestProject(`dotnet.testProjects[${index}]`, path),
         ),
         (path) => path,
     );
@@ -627,6 +732,9 @@ function validateDotnet(raw: unknown): DotnetConfig | undefined {
         ...(entry.workspaces === undefined
             ? {}
             : { workspaces: validateDotnetWorkspaces(entry.workspaces) }),
+        ...(entry.testProjects === undefined
+            ? {}
+            : { testProjects: validateDotnetTestProjects(entry.testProjects) }),
     };
     if (Object.keys(result).length === 0) {
         // `dotnet` present but nothing declared: detection applies.
@@ -635,6 +743,11 @@ function validateDotnet(raw: unknown): DotnetConfig | undefined {
     if (result.disable === true && result.workspaces !== undefined) {
         throw new Error(
             `.defined.json: "dotnet.disable" cannot be combined with "dotnet.workspaces"`,
+        );
+    }
+    if (result.disable === true && result.testProjects !== undefined) {
+        throw new Error(
+            `.defined.json: "dotnet.disable" cannot be combined with "dotnet.testProjects"`,
         );
     }
     return result;
@@ -687,6 +800,7 @@ const PURITY_KEYS = new Set([
     "queries",
     "effects",
     "boundaries",
+    "layers",
 ]);
 const PURITY_TARGET_KEYS = new Set(["file", "name"]);
 
@@ -898,6 +1012,40 @@ function validateBoundaries(raw: unknown): PurityBoundaryRule[] {
     );
 }
 
+const LAYER_KEYS = new Set(["rank", "selectors"]);
+
+/** A declared rank: a non-negative integer, unique across the list. */
+function validateNonNegativeInteger(where: string, raw: unknown): number {
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0) {
+        throw new Error(
+            `.defined.json: "${where}" must be a non-negative integer`,
+        );
+    }
+    return raw;
+}
+
+/** One ranked layer: its rank and the selectors naming its files. */
+function validateLayerRule(where: string, raw: unknown): PurityLayerRule {
+    const entry = expectObject(where, raw);
+    rejectUnknownKeys(entry, LAYER_KEYS, where);
+    return {
+        rank: validateNonNegativeInteger(`${where}.rank`, entry.rank),
+        selectors: validateSelectorList(`${where}.selectors`, entry.selectors),
+    };
+}
+
+function validateLayers(raw: unknown): PurityLayerRule[] {
+    const layers = expectNonEmptyArray("purity.layers", raw).map(
+        (entry, index) => validateLayerRule(`purity.layers[${index}]`, entry),
+    );
+    if (new Set(layers.map((layer) => layer.rank)).size !== layers.length) {
+        throw new Error(
+            `.defined.json: "purity.layers" must declare each rank once`,
+        );
+    }
+    return layers;
+}
+
 /** Reject the same symbol declared in both roles. */
 function rejectPurityConflict(result: PurityConfig): void {
     const commands = new Set((result.commands ?? []).map(targetKey));
@@ -934,6 +1082,9 @@ function validatePurity(raw: unknown): PurityConfig | undefined {
     }
     if (entry.boundaries !== undefined) {
         result.boundaries = validateBoundaries(entry.boundaries);
+    }
+    if (entry.layers !== undefined) {
+        result.layers = validateLayers(entry.layers);
     }
     // `purity` present but nothing declared opts out, like every other key.
     if (Object.keys(result).length === 0) {

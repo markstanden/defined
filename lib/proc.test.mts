@@ -10,12 +10,9 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
-import {
-    run,
-    TRUNCATION_MARKER,
-    type CommandResult,
-    type SpawnFn,
-} from "./proc.mts";
+import { TRUNCATION_MARKER } from "./capture.mts";
+import { startError } from "./proc-errors.mts";
+import { run, type CommandResult, type SpawnFn } from "./proc.mts";
 import { failureDetail } from "./proc-result.mts";
 
 /** A shared baseline so each failureDetail case names only what it varies. */
@@ -104,6 +101,14 @@ test("run reports a synchronous spawn failure with its message", async () => {
     );
 });
 
+test("startError keeps the text of a failure that is not an Error", () => {
+    // Act
+    const error = startError("tool", "EACCES");
+
+    // Assert
+    assert.equal(error.message, "cannot run 'tool': EACCES");
+});
+
 test("run honours cwd for the invoked command", async () => {
     // Act
     const result = await run({ cmd: "pwd", cwd: "/tmp" });
@@ -190,6 +195,38 @@ test("run cancels at once when the signal is already aborted", async () => {
     // Assert
     assert.equal(result.cancelled, true);
     assert.deepEqual(child.signals, ["SIGKILL"]);
+});
+
+test("run falls back to killing the child when its process group is gone", async () => {
+    // Arrange — a fake child with a pid whose process group does not exist.
+    const child = new FakeChild();
+    child.pid = 2_147_483_647;
+    const controller = new AbortController();
+    controller.abort();
+
+    // Act
+    const result = await run(
+        { cmd: "tool", signal: controller.signal },
+        spawnThat(child),
+    );
+
+    // Assert
+    assert.equal(result.cancelled, true);
+    assert.deepEqual(child.signals, ["SIGKILL"]);
+});
+
+test("run ignores a spawn error that arrives after the child closed", async () => {
+    // Arrange
+    const child = new FakeChild();
+    const promise = run({ cmd: "tool" }, spawnThat(child));
+    child.emit("close", 0, null);
+
+    // Act
+    const result = await promise;
+
+    // Assert
+    child.emit("error", new Error("late spawn error"));
+    assert.equal(result.status, 0);
 });
 
 test("run bounds captured output and flags truncation", async () => {

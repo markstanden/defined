@@ -13,14 +13,68 @@ export interface Mutant {
     replacement: string;
     /** `Killed`, `Survived`, `Timeout`, `NoCoverage` or a runtime status. */
     status: string;
+    /** Test ids Stryker reports as reaching this mutant, when present. */
+    coveredBy?: readonly string[];
     /** The mutant's source location. */
     location: { start: { line: number; column: number } };
+}
+
+/** One test Stryker reports inside a test file. */
+export interface MutationTest {
+    /** Stable test id referenced by `coveredBy`. */
+    readonly id?: string;
+    /** Test name for display. */
+    readonly name?: string;
+}
+
+/** One test file in a Stryker JSON report. */
+export interface MutationTestFile {
+    /** Tests Stryker executed from this file. */
+    readonly tests?: readonly MutationTest[];
 }
 
 /** A Stryker JSON report, narrowed to the files and mutants the audit reads. */
 export interface MutationReport {
     /** One entry per mutated source file. */
     files: Record<string, { mutants: Mutant[] }>;
+    /** Test files Stryker executed, keyed by repo-relative path. */
+    testFiles?: Record<string, MutationTestFile>;
+}
+
+/** Timeout-mutant `coveredBy` fan-out statistics. */
+export interface FanOut {
+    /** Number of timeout mutants measured. */
+    count: number;
+    /** Median number of covering test files. */
+    median: number;
+    /** Nearest-rank 90th percentile of covering test files. */
+    p90: number;
+    /** Largest covering test-file count. */
+    max: number;
+}
+
+/** One mutant that changed between a survivor and a timeout. */
+export interface MutantConversion {
+    /** Repo-relative source file. */
+    file: string;
+    /** 1-based source line. */
+    line: number;
+    /** 1-based source column. */
+    column: number;
+    /** Stryker mutator name. */
+    mutator: string;
+    /** The replacement text, unescaped. */
+    replacement: string;
+    /** Status before the change. */
+    from: string;
+    /** Status after the change. */
+    to: string;
+}
+
+/** A report comparison: survivor churn plus timeout conversions. */
+export interface ReportDiff extends SurvivorDiff {
+    /** Survivor/timeout status conversions, not removals or additions. */
+    conversions: MutantConversion[];
 }
 
 /** One module's share of the audit. */
@@ -63,6 +117,10 @@ export interface MutationSummary {
     mutantsByStatus: Record<string, number>;
     /** Survived-mutant counts by mutator name, descending. */
     survivorsByMutator: Record<string, number>;
+    /** Test files that passed but cover no mutant. */
+    notCoveringTests: string[];
+    /** Timeout mutants' `coveredBy` fan-out, or null when none timed out. */
+    timeoutFanOut: FanOut | null;
     /** The survivor/no-coverage ledger, header included, as CSV. */
     ledger: string;
     /** The module table as markdown. */
@@ -192,10 +250,62 @@ function moduleRow(
     };
 }
 
+/** Median and nearest-rank p90/max for a list of fan-out counts. */
+function fanOutOf(values: readonly number[]): FanOut | null {
+    if (values.length === 0) {
+        return null;
+    }
+    const sorted = [...values].sort((left, right) => left - right);
+    const middle = Math.floor(sorted.length / 2);
+    const median =
+        sorted.length % 2 === 0
+            ? ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
+            : (sorted[middle] ?? 0);
+    const p90Index = Math.max(0, Math.ceil(sorted.length * 0.9) - 1);
+    return {
+        count: sorted.length,
+        median,
+        p90: sorted[p90Index] ?? 0,
+        max: sorted.at(-1) ?? 0,
+    };
+}
+
+/** Every test id Stryker reports as covering at least one mutant. */
+function coveredTestIds(report: MutationReport): Set<string> {
+    const covered = new Set<string>();
+    for (const data of Object.values(report.files)) {
+        for (const mutant of data.mutants) {
+            for (const id of mutant.coveredBy ?? []) {
+                covered.add(id);
+            }
+        }
+    }
+    return covered;
+}
+
+/** Test files Stryker executed that cover no mutated file. */
+function findNotCoveringTests(report: MutationReport): string[] {
+    const covered = coveredTestIds(report);
+    return Object.entries(report.testFiles ?? {})
+        .filter(([, data]) => {
+            const tests = data.tests ?? [];
+            return (
+                tests.length > 0 &&
+                tests.every(
+                    (test) => test.id === undefined || !covered.has(test.id),
+                )
+            );
+        })
+        .map(([file]) => file)
+        .sort(codepointOrder);
+}
+
 /** The module table as markdown. */
 function summaryMarkdown(
     rows: readonly ModuleRow[],
     dryRunNetMs: number | null,
+    notCoveringTests: readonly string[],
+    timeoutFanOut: FanOut | null,
 ): string {
     const sum = (key: keyof ModuleRow) =>
         rows.reduce((acc, row) => acc + Number(row[key]), 0);
@@ -229,6 +339,17 @@ function summaryMarkdown(
         "",
         `Strict kills (timeouts excluded): **${strictScore.toFixed(2)}%** (killed/total).`,
     );
+    if (timeoutFanOut !== null) {
+        lines.push(
+            `Timeout coveredBy fan-out: median **${timeoutFanOut.median}**, p90 **${timeoutFanOut.p90}**, max ${timeoutFanOut.max} (n=${timeoutFanOut.count}).`,
+        );
+    }
+    if (notCoveringTests.length > 0) {
+        const files = notCoveringTests.map((file) => `\`${file}\``).join(", ");
+        lines.push(
+            `Tests covering no mutants (NotCovering): **${notCoveringTests.length}** — ${files}.`,
+        );
+    }
     return lines.join("\n") + "\n";
 }
 
@@ -239,12 +360,16 @@ function summaryConsole({
     dryRunNetMs,
     mutantsByStatus,
     survivorsByMutator,
+    notCoveringTests,
+    timeoutFanOut,
 }: {
     rows: readonly ModuleRow[];
     totals: MutationSummary["totals"];
     dryRunNetMs: number | null;
     mutantsByStatus: Readonly<Record<string, number>>;
     survivorsByMutator: Readonly<Record<string, number>>;
+    notCoveringTests: readonly string[];
+    timeoutFanOut: FanOut | null;
 }): string[] {
     const mutators = Object.entries(survivorsByMutator).sort(
         (left, right) =>
@@ -258,6 +383,14 @@ function summaryConsole({
     ];
     if (dryRunNetMs !== null) {
         lines.push(`dryRunNetMs=${dryRunNetMs.toFixed(0)}`);
+    }
+    if (timeoutFanOut !== null) {
+        lines.push(
+            `timeoutFanOut=median=${timeoutFanOut.median} p90=${timeoutFanOut.p90} max=${timeoutFanOut.max} n=${timeoutFanOut.count}`,
+        );
+    }
+    if (notCoveringTests.length > 0) {
+        lines.push(`notCoveringTests=${notCoveringTests.join(",")}`);
     }
     lines.push(
         `statuses: ${JSON.stringify(mutantsByStatus)}`,
@@ -337,9 +470,13 @@ export function summariseMutation({
     ];
     const mutantsByStatus: Record<string, number> = {};
     const survivorsByMutator: Record<string, number> = {};
+    const timeoutCoveredBy: number[] = [];
 
     for (const [file, data] of Object.entries(report.files)) {
         for (const mutant of data.mutants) {
+            if (mutant.status === "Timeout") {
+                timeoutCoveredBy.push(mutant.coveredBy?.length ?? 0);
+            }
             recordMutant({
                 file,
                 mutant,
@@ -366,19 +503,30 @@ export function summariseMutation({
         noCoverage: sum("noCoverage"),
     };
 
+    const notCoveringTests = findNotCoveringTests(report);
+    const timeoutFanOut = fanOutOf(timeoutCoveredBy);
     return {
         rows,
         totals,
         mutantsByStatus,
         survivorsByMutator,
+        notCoveringTests,
+        timeoutFanOut,
         ledger: ledgerRows.join("\n") + "\n",
-        markdown: summaryMarkdown(rows, dryRunNetMs),
+        markdown: summaryMarkdown(
+            rows,
+            dryRunNetMs,
+            notCoveringTests,
+            timeoutFanOut,
+        ),
         console: summaryConsole({
             rows,
             totals,
             dryRunNetMs,
             mutantsByStatus,
             survivorsByMutator,
+            notCoveringTests,
+            timeoutFanOut,
         }),
     };
 }
@@ -503,6 +651,142 @@ export function compareSurvivors(
     return { added, removed, unchanged };
 }
 
+/** The survivor ledger rows carried by one Stryker report. */
+function reportSurvivors(report: MutationReport): Survivor[] {
+    const rows: Survivor[] = [];
+    for (const [file, data] of Object.entries(report.files)) {
+        for (const mutant of data.mutants) {
+            if (
+                mutant.status === "Survived" ||
+                mutant.status === "NoCoverage"
+            ) {
+                rows.push({
+                    file,
+                    line: mutant.location.start.line,
+                    column: mutant.location.start.column,
+                    status: mutant.status,
+                    mutator: mutant.mutatorName,
+                    replacement: mutant.replacement,
+                });
+            }
+        }
+    }
+    return rows;
+}
+
+/** Timeout mutants grouped by their survivor identity. */
+function timeoutsByKey(report: MutationReport): Map<string, Mutant[]> {
+    const groups = new Map<string, Mutant[]>();
+    for (const [file, data] of Object.entries(report.files)) {
+        for (const mutant of data.mutants) {
+            if (mutant.status !== "Timeout") {
+                continue;
+            }
+            const key = survivorKey({
+                file,
+                line: mutant.location.start.line,
+                column: mutant.location.start.column,
+                status: mutant.status,
+                mutator: mutant.mutatorName,
+                replacement: mutant.replacement,
+            });
+            const group = groups.get(key);
+            if (group === undefined) {
+                groups.set(key, [mutant]);
+            } else {
+                group.push(mutant);
+            }
+        }
+    }
+    return groups;
+}
+
+/** Build one conversion row from a survivor identity and a timeout mutant. */
+function conversionRow({
+    file,
+    line,
+    column,
+    survivor,
+    from,
+    to,
+}: {
+    file: string;
+    line: number;
+    column: number;
+    survivor: Survivor;
+    from: string;
+    to: string;
+}): MutantConversion {
+    return {
+        file,
+        line,
+        column,
+        mutator: survivor.mutator,
+        replacement: survivor.replacement,
+        from,
+        to,
+    };
+}
+
+/**
+ * Compare two Stryker JSON reports. A survivor that became a timeout (or a
+ * timeout that finished as a survivor) is a conversion, not a removal or new
+ * survivor, because the ledger format cannot express the timeout status.
+ *
+ * @param before The earlier Stryker report.
+ * @param after The later Stryker report.
+ * @returns The survivor churn plus status conversions.
+ */
+export function compareMutationReports(
+    before: MutationReport,
+    after: MutationReport,
+): ReportDiff {
+    const diff = compareSurvivors(
+        reportSurvivors(before),
+        reportSurvivors(after),
+    );
+    const afterTimeouts = timeoutsByKey(after);
+    const beforeTimeouts = timeoutsByKey(before);
+    const conversions: MutantConversion[] = [];
+    const removed = diff.removed.filter((survivor) => {
+        const queue = afterTimeouts.get(survivorKey(survivor));
+        const timeout = queue?.shift();
+        if (timeout === undefined) {
+            return true;
+        }
+        conversions.push(
+            conversionRow({
+                file: survivor.file,
+                line: timeout.location.start.line,
+                column: timeout.location.start.column,
+                survivor,
+                from: survivor.status,
+                to: timeout.status,
+            }),
+        );
+        return false;
+    });
+    const added = diff.added.filter((survivor) => {
+        const queue = beforeTimeouts.get(survivorKey(survivor));
+        const timeout = queue?.shift();
+        if (timeout === undefined) {
+            return true;
+        }
+        conversions.push(
+            conversionRow({
+                file: survivor.file,
+                line: survivor.line,
+                column: survivor.column,
+                survivor,
+                from: timeout.status,
+                to: survivor.status,
+            }),
+        );
+        return false;
+    });
+    return { added, removed, unchanged: diff.unchanged, conversions };
+}
+
 /**
  * The dry run's net time in milliseconds, from a teed Stryker log.
  *
@@ -522,6 +806,8 @@ export interface CompareRow {
     added: number;
     /** Survivors in the before ledger, absent from the after ledger. */
     removed: number;
+    /** Survivor/timeout conversions in this module. */
+    converted: number;
 }
 
 /** The compare report, grouped by module and ready to print. */
@@ -529,7 +815,12 @@ export interface CompareReport {
     /** Per-module churn, largest total churn first. */
     rows: CompareRow[];
     /** The whole-diff totals. */
-    totals: { added: number; removed: number; unchanged: number };
+    totals: {
+        added: number;
+        removed: number;
+        unchanged: number;
+        converted: number;
+    };
     /** The comparison as markdown. */
     markdown: string;
     /** The comparison as console lines. */
@@ -543,14 +834,17 @@ export interface CompareReport {
  * @param diff The compared ledgers.
  * @returns The grouped rows, totals and rendered reports.
  */
-export function compareReport(diff: SurvivorDiff): CompareReport {
+export function compareReport(
+    diff: SurvivorDiff & { conversions?: readonly MutantConversion[] },
+): CompareReport {
+    const conversions = diff.conversions ?? [];
     const rows = new Map<string, CompareRow>();
     const row = (file: string): CompareRow => {
         const existing = rows.get(file);
         if (existing !== undefined) {
             return existing;
         }
-        const created = { file, added: 0, removed: 0 };
+        const created = { file, added: 0, removed: 0, converted: 0 };
         rows.set(file, created);
         return created;
     };
@@ -560,22 +854,35 @@ export function compareReport(diff: SurvivorDiff): CompareReport {
     for (const survivor of diff.removed) {
         row(survivor.file).removed += 1;
     }
+    for (const conversion of conversions) {
+        row(conversion.file).converted += 1;
+    }
     const ordered = [...rows.values()].sort(
         (left, right) =>
-            right.added + right.removed - (left.added + left.removed) ||
+            right.added +
+                right.removed +
+                right.converted -
+                (left.added + left.removed + left.converted) ||
             codepointOrder(left.file, right.file),
     );
+    const conversionLines = conversions.map((entry) => {
+        const replacement = entry.replacement.replaceAll("\n", "\\n");
+        return `- \`${entry.file}:${entry.line}\` ${entry.from} → ${entry.to} \`${entry.mutator}\` → \`${replacement}\``;
+    });
     const markdown =
         [
-            "| Module | Added | Removed |",
-            "| --- | ---: | ---: |",
+            "| Module | Added | Removed | Converted |",
+            "| --- | ---: | ---: | ---: |",
             ...ordered.map(
                 (entry) =>
-                    `| \`${entry.file}\` | ${entry.added} | ${entry.removed} |`,
+                    `| \`${entry.file}\` | ${entry.added} | ${entry.removed} | ${entry.converted} |`,
             ),
-            `| **All** | **${diff.added.length}** | **${diff.removed.length}** |`,
+            `| **All** | **${diff.added.length}** | **${diff.removed.length}** | **${conversions.length}** |`,
             "",
             `Unchanged survivors: **${diff.unchanged}**.`,
+            ...(conversionLines.length > 0
+                ? ["", "## Conversions", "", ...conversionLines]
+                : []),
         ].join("\n") + "\n";
     return {
         rows: ordered,
@@ -583,12 +890,14 @@ export function compareReport(diff: SurvivorDiff): CompareReport {
             added: diff.added.length,
             removed: diff.removed.length,
             unchanged: diff.unchanged,
+            converted: conversions.length,
         },
         markdown,
         console: [
-            `added=${diff.added.length} removed=${diff.removed.length} unchanged=${diff.unchanged}`,
+            `added=${diff.added.length} removed=${diff.removed.length} unchanged=${diff.unchanged} converted=${conversions.length}`,
             ...ordered.map(
-                (entry) => `  +${entry.added} -${entry.removed} ${entry.file}`,
+                (entry) =>
+                    `  +${entry.added} -${entry.removed}${entry.converted > 0 ? ` ~${entry.converted}` : ""} ${entry.file}`,
             ),
         ],
     };

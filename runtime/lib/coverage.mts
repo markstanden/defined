@@ -15,6 +15,8 @@ import { resolveWorkingRoot, type Scratch } from "./scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 
+import { isAbsolute, relative } from "node:path";
+
 type Runner = typeof run;
 
 export interface ScopedCommandOutcome {
@@ -91,8 +93,47 @@ function coverageFailure({
     const detail = failureDetail({ result });
     const where = `working root ${workingRoot}`;
     return empty
-        ? `${detail} (${where}) — no diagnostics captured; a coverage reporter may have consumed them`
+        ? `${detail} (${where}) — no diagnostics captured; a coverage reporter may have consumed them — re-run with a visible reporter (Node: add --test-reporter=spec)`
         : `${detail} (${where})`;
+}
+
+/**
+ * A report path as a repo-relative path. A reporter may write `file://`, an
+ * absolute path, or a `./`-prefixed one; the source selectors and purity
+ * adapter declarations are repo-relative, so every shape is normalised before
+ * matching. `coverageRoot` is the package root the report's relative paths are
+ * written against.
+ */
+export function normaliseCoveragePath({
+    path: rawPath,
+    root,
+    coverageRoot = "",
+}: {
+    path: string;
+    root: string;
+    /** Repo-relative package root the report's relative paths are against. */
+    coverageRoot?: string;
+}): string {
+    const withoutScheme = rawPath.startsWith("file://")
+        ? rawPath.slice("file://".length)
+        : rawPath;
+    if (isAbsolute(withoutScheme)) {
+        const relativePath = relative(root, withoutScheme);
+        return relativePath.startsWith("./")
+            ? relativePath.slice(2)
+            : relativePath;
+    }
+    const relativePath = withoutScheme.startsWith("./")
+        ? withoutScheme.slice(2)
+        : withoutScheme;
+    if (
+        coverageRoot === "" ||
+        relativePath === coverageRoot ||
+        relativePath.startsWith(`${coverageRoot}/`)
+    ) {
+        return relativePath;
+    }
+    return `${coverageRoot}/${relativePath}`;
 }
 
 /**

@@ -4,7 +4,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createTimings, measure, now, type Timings } from "./timings.mts";
+import { reportCacheMetric } from "./cache-metrics.mts";
+import {
+    createTimings,
+    measure,
+    now,
+    parseTimingLines,
+    type ParsedTimingLine,
+    type Timings,
+} from "./timings.mts";
 
 function collector(): { lines: string[]; timings: Timings } {
     const lines: string[] = [];
@@ -63,10 +71,120 @@ test("measure_withoutTimings_runsTheWorkAndReportsNothing", async () => {
     assert.equal(value, 7);
 });
 
+test("record_withDefaultSink_writesToStderr", () => {
+    // Arrange
+    const lines: string[] = [];
+    const original = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+        lines.push(String(chunk));
+        return true;
+    }) as typeof process.stderr.write;
+    try {
+        // Act
+        createTimings().record("comply", 5.2);
+    } finally {
+        process.stderr.write = original;
+    }
+
+    // Assert
+    assert.deepEqual(lines, ["defined: timing comply 5ms\n"]);
+});
+
 test("now_isMonotonicNonDecreasing", () => {
     // Act
     const first = now();
 
     // Assert
     assert.ok(now() >= first, "now() must never go backwards");
+});
+
+const PARSED_LINE_CASES: readonly {
+    readonly name: string;
+    readonly text: string;
+    readonly expected: readonly ParsedTimingLine[];
+}[] = [
+    {
+        name: "SpacedLabel",
+        text: "defined: timing fix pass 13ms",
+        expected: [{ kind: "timing", label: "fix pass", ms: 13 }],
+    },
+    {
+        name: "SlashedLabel",
+        text: "defined: timing no-fix/node-coverage 1234ms",
+        expected: [{ kind: "timing", label: "no-fix/node-coverage", ms: 1234 }],
+    },
+    {
+        name: "CacheLine",
+        text: "defined: cache node hit=3 miss=1",
+        expected: [{ kind: "cache", step: "node", hits: 3, misses: 1 }],
+    },
+    {
+        name: "ZeroValues",
+        text: "defined: timing comply 0ms\ndefined: cache node hit=0 miss=0",
+        expected: [
+            { kind: "timing", label: "comply", ms: 0 },
+            { kind: "cache", step: "node", hits: 0, misses: 0 },
+        ],
+    },
+    {
+        name: "MultipleLinesInOrder",
+        text: "defined: timing setup 412ms\ndefined: cache eslint hit=41 miss=3\ndefined: timing comply total 14630ms",
+        expected: [
+            { kind: "timing", label: "setup", ms: 412 },
+            { kind: "cache", step: "eslint", hits: 41, misses: 3 },
+            { kind: "timing", label: "comply total", ms: 14630 },
+        ],
+    },
+    {
+        name: "CarriageReturnLineEndings",
+        text: "defined: timing fix pass 13ms\r\n",
+        expected: [{ kind: "timing", label: "fix pass", ms: 13 }],
+    },
+    {
+        name: "UnrecognisedLinesIgnored",
+        text: "launcher notice\ndefined: other x 1ms\ndefined: timing fix pass 13ms\n",
+        expected: [{ kind: "timing", label: "fix pass", ms: 13 }],
+    },
+];
+
+for (const row of PARSED_LINE_CASES) {
+    test(`parseTimingLines_${row.name}_ParsesRecognisedLines`, () => {
+        // Act
+        const parsed = parseTimingLines({ text: row.text });
+
+        // Assert
+        assert.deepEqual(parsed, row.expected);
+    });
+}
+
+test("parseTimingLines_RoundTripsCreateTimingsOutput", () => {
+    // Arrange
+    const { lines, timings } = collector();
+    timings.record("no-fix/pass 2", 42.4);
+
+    // Act
+    const parsed = parseTimingLines({ text: lines.join("\n") });
+
+    // Assert
+    assert.deepEqual(parsed, [
+        { kind: "timing", label: "no-fix/pass 2", ms: 42 },
+    ]);
+});
+
+test("parseTimingLines_RoundTripsReportCacheMetricOutput", () => {
+    // Arrange
+    const lines: string[] = [];
+    reportCacheMetric({
+        notify: (line) => lines.push(line),
+        step: "eslint",
+        cache: { hits: 41, misses: 3 },
+    });
+
+    // Act
+    const parsed = parseTimingLines({ text: lines.join("\n") });
+
+    // Assert
+    assert.deepEqual(parsed, [
+        { kind: "cache", step: "eslint", hits: 41, misses: 3 },
+    ]);
 });
