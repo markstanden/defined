@@ -10,6 +10,7 @@ import {
     existsSync,
     readdirSync,
     readFileSync,
+    readlinkSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -379,6 +380,63 @@ test("restoreNodePackages warms an empty warm volume after a scratch install", a
     assert.equal(
         readFileSync(join(repo, "node_modules/.package-lock.json"), "utf8"),
         LOCKFILE,
+    );
+});
+
+test("restoreNodePackages preserves relative symlinks when warming an empty volume", async () => {
+    // Arrange — npm links .bin entries relatively; a scratch install's links
+    // must stay relative when copied into the reusable volume.
+    const { repo, scratch } = await warmFixture({ repoTree: "empty" });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, {
+            "node_modules/.package-lock.json": LOCKFILE,
+            "node_modules/tool/bin.js": "#!/usr/bin/env node\n",
+        });
+        await mkdir(join(scratch, "node_modules/.bin"), { recursive: true });
+        symlinkSync("../tool/bin.js", join(scratch, "node_modules/.bin/tool"));
+        return fake.runner(input);
+    };
+
+    // Act
+    await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.equal(
+        readlinkSync(join(repo, "node_modules/.bin/tool")),
+        "../tool/bin.js",
+    );
+});
+
+test("restoreNodePackages preserves relative symlinks when reusing a warm tree", async () => {
+    // Arrange
+    const { repo, scratch } = await warmFixture();
+    await writeTree(repo, {
+        "node_modules/tool/bin.js": "#!/usr/bin/env node\n",
+    });
+    await mkdir(join(repo, "node_modules/.bin"), { recursive: true });
+    symlinkSync("../tool/bin.js", join(repo, "node_modules/.bin/tool"));
+    const { runner } = fakeRunner({}, true);
+
+    // Act
+    await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.equal(
+        readlinkSync(join(scratch, "node_modules/.bin/tool")),
+        "../tool/bin.js",
     );
 });
 
