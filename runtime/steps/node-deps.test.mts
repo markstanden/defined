@@ -316,6 +316,7 @@ test("runNodeDepsStep reuses the repo's warm tree in no-fix instead of reinstall
         "package.json": manifest,
         "package-lock.json": lockfile,
         "node_modules/.warm": "warm tree\n",
+        "node_modules/.package-lock.json": lockfile,
     });
     await writeConfig(root, {
         node: {
@@ -356,6 +357,7 @@ test("runNodeDepsStep reinstalls when the warm copy changes mid-copy", async () 
         "package.json": manifest,
         "package-lock.json": lockfile,
         "node_modules/.warm": "warm tree\n",
+        "node_modules/.package-lock.json": lockfile,
     });
     await writeConfig(root, {
         node: {
