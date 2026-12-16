@@ -235,6 +235,8 @@ defined comply --timings 2>timings.log
 ```
 
 ```
+defined: timing ratchet 60ms
+defined: timing inventory 40ms
 defined: timing setup 412ms
 defined: timing fix pass 9120ms
 defined: timing fix/node 8110ms
@@ -244,12 +246,20 @@ defined: cache eslint hit=41 miss=3
 defined: timing comply total 14630ms
 ```
 
-Durations use a monotonic clock, so cold and warm runs compare consistently.
-Labels are gate-owned step and phase names only — never command text or
-environment — so no command credential can reach the log. The numbers are
-indicative, not a benchmark contract: image pull, a cold named-volume cache and
-a busy host all land in them. The cache `hit`/`miss` lines are the content-cache
-metrics described below.
+The channel grammar (`parseTimingLines` in `runtime/lib/timings.mts` owns it):
+
+- `defined: timing <label> <ms>ms` — `<label>` is a gate-owned phase/step name
+  and may contain spaces and slashes; `<ms>` is a non-negative integer.
+- `defined: cache <step> hit=<n> miss=<m>` — `<step>` is a gate-owned step id;
+  `<n>` and `<m>` are non-negative integers.
+
+Lines matching neither grammar are ignored by the parser. Durations use a
+monotonic clock, so cold and warm runs compare consistently. Labels are
+gate-owned step and phase names only — never command text or environment — so
+no command credential can reach the log. The numbers are indicative, not a
+benchmark contract: image pull, a cold named-volume cache and a busy host all
+land in them. The cache `hit`/`miss` lines are the content-cache metrics
+described below.
 
 ### Content caches
 

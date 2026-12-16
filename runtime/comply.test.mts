@@ -15,6 +15,7 @@ import {
     CONSUMER_RESOURCE,
     DEFAULT_CONCURRENCY,
     printUsage,
+    prepareRun,
     resolveConcurrency,
     guardFailure,
     reviewFilesInput,
@@ -31,9 +32,14 @@ import {
 } from "./comply.mts";
 import { STEP_IDS as EXPLAIN_STEP_IDS } from "./lib/explain-topics.mts";
 import type { AcquireLockResult, LockInfo } from "./lib/lock.mts";
+import type { RatchetSession } from "./lib/ratchet-run.mts";
 import { failed, passed, type StepResult } from "./lib/step-result.mts";
 import type { GateResult } from "./lib/report.mts";
-import type { Timings } from "./lib/timings.mts";
+import {
+    createTimings,
+    parseTimingLines,
+    type Timings,
+} from "./lib/timings.mts";
 import type { SetupCheck } from "./setup.mts";
 import type { CommandResult } from "../lib/proc.mts";
 
@@ -917,6 +923,156 @@ test("runGate_timings_writesDurationsToStderrAndLeavesStdoutAlone", async () => 
         line.replace(/^defined: timing /u, "").replace(/ \d+ms$/u, ""),
     );
     assert.deepEqual(labels, ["setup check", "no-fix pass", "verify total"]);
+});
+
+test("prepareRun_timesRatchetThenInventory", async () => {
+    // Arrange
+    const lines: string[] = [];
+    const session: RatchetSession = {
+        notices: [],
+        dispose: async () => {},
+    };
+    const sink = createTimings({ sink: (line) => lines.push(line) });
+
+    // Act
+    const prepared = await prepareRun({
+        repoRoot: "/repo",
+        env: {},
+        timings: sink,
+        deps: {
+            openRatchetFn: async () => session,
+            trackedFilesFn: async () => ["a.ts", "b.ts"],
+        },
+    });
+
+    // Assert
+    assert.deepEqual(prepared, {
+        kind: "ready",
+        session,
+        files: ["a.ts", "b.ts"],
+    });
+    assert.deepEqual(
+        parseTimingLines({ text: lines.join("\n") }).map((entry) =>
+            entry.kind === "timing" ? entry.label : entry.kind,
+        ),
+        ["ratchet", "inventory"],
+    );
+});
+
+test("prepareRun_withSelection_returnsNarrowedReviewFiles", async () => {
+    // Arrange
+    const session: RatchetSession = {
+        notices: [],
+        dispose: async () => {},
+    };
+
+    // Act
+    const prepared = await prepareRun({
+        repoRoot: "/repo",
+        env: {},
+        selection: ["b.ts"],
+        deps: {
+            openRatchetFn: async () => session,
+            trackedFilesFn: async () => ["a.ts", "b.ts"],
+        },
+    });
+
+    // Assert
+    assert.deepEqual(prepared, {
+        kind: "ready",
+        session,
+        files: ["a.ts", "b.ts"],
+        reviewFiles: ["b.ts"],
+    });
+});
+
+test("prepareRun_whenRatchetFails_returnsTheFailureAndRecordsTheTiming", async () => {
+    // Arrange
+    const lines: string[] = [];
+    const sink = createTimings({ sink: (line) => lines.push(line) });
+    const failure = new Error("no base revision");
+
+    // Act
+    const prepared = await prepareRun({
+        repoRoot: "/repo",
+        env: {},
+        timings: sink,
+        deps: {
+            openRatchetFn: async () => {
+                throw failure;
+            },
+            trackedFilesFn: async () => [],
+        },
+    });
+
+    // Assert
+    assert.deepEqual(prepared, { kind: "ratchet-failed", error: failure });
+    assert.deepEqual(
+        parseTimingLines({ text: lines.join("\n") }).map((entry) =>
+            entry.kind === "timing" ? entry.label : entry.kind,
+        ),
+        ["ratchet"],
+    );
+});
+
+test("prepareRun_whenSelectionFails_disposesTheSession", async () => {
+    // Arrange
+    const disposed: string[] = [];
+    const session: RatchetSession = {
+        notices: [],
+        dispose: async () => {
+            disposed.push("session");
+        },
+    };
+
+    // Act
+    const prepared = await prepareRun({
+        repoRoot: "/repo",
+        env: {},
+        selection: ["missing.ts"],
+        deps: {
+            openRatchetFn: async () => session,
+            trackedFilesFn: async () => ["a.ts"],
+        },
+    });
+
+    // Assert
+    assert.deepEqual(prepared, {
+        kind: "selection-error",
+        message: "Error: --files: not in the git scope: missing.ts",
+    });
+    assert.deepEqual(disposed, ["session"]);
+});
+
+test("runGate_withSharedTimingsSink_keepsSingleJsonStdoutLine", async () => {
+    // Arrange
+    const printed: string[] = [];
+    const notified: string[] = [];
+    const sink = createTimings({ sink: (line) => notified.push(line) });
+
+    // Act
+    await runGate({
+        verb: "verify",
+        repoRoot: "/repo",
+        files: [],
+        diagnostics: (line) => notified.push(line),
+        timings: sink,
+        deps: {
+            checkSetupFn: async () => cleanSetup(),
+            runPassFn: async () => allGreen(),
+            printFn: (line) => printed.push(line),
+            exitFn: () => undefined,
+        },
+    });
+
+    // Assert
+    assert.deepEqual(printed, ['{"status":"compliant"}']);
+    assert.deepEqual(
+        parseTimingLines({ text: notified.join("\n") }).map((entry) =>
+            entry.kind === "timing" ? entry.label : entry.kind,
+        ),
+        ["setup check", "no-fix pass", "verify total"],
+    );
 });
 
 test("runGate_withoutTimings_writesNoTimingLines", async () => {
