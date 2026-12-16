@@ -10,11 +10,14 @@ import { afterEach, test } from "node:test";
 import {
     createFileCache,
     hashFile,
+    hashFileOr,
     partitionByHash,
+    readTextFile,
     resolveCacheDir,
 } from "./cache.mts";
 import {
     identityHash,
+    relativeImportSpecifiers,
     reportCacheMetric,
     sha256Hex,
 } from "./cache-metrics.mts";
@@ -98,6 +101,106 @@ test("hashFile returns undefined for a missing file", async () => {
 
     // Assert
     assert.equal(hash, undefined);
+});
+
+test("hashFileOr returns the file hash when present", async () => {
+    // Arrange
+    const root = await makeTempDir();
+    const file = join(root, "a.md");
+    writeFileSync(file, "# hi\n");
+
+    // Act & Assert
+    assert.equal(
+        hashFileOr({ path: file, fallback: "missing" }),
+        createHash("sha256").update("# hi\n").digest("hex"),
+    );
+});
+
+test("hashFileOr returns the fallback for a missing file", async () => {
+    // Arrange
+    const root = await makeTempDir();
+
+    // Act & Assert
+    assert.equal(
+        hashFileOr({ path: join(root, "nope.md"), fallback: "missing" }),
+        "missing",
+    );
+});
+
+test("readTextFile reads UTF-8 content", async () => {
+    // Arrange
+    const root = await makeTempDir();
+    const file = join(root, "a.md");
+    writeFileSync(file, "# hi\n");
+
+    // Act & Assert
+    assert.equal(readTextFile({ path: file }), "# hi\n");
+});
+
+test("readTextFile returns undefined for a missing file", async () => {
+    // Arrange
+    const root = await makeTempDir();
+
+    // Act & Assert
+    assert.equal(readTextFile({ path: join(root, "nope.md") }), undefined);
+});
+
+const RELATIVE_IMPORT_CASES = [
+    {
+        name: "a side-effect import",
+        source: 'import "./a.mjs";',
+        expected: ["./a.mjs"],
+    },
+    {
+        name: "a named import's from clause",
+        source: 'import { x } from "../b.mjs";',
+        expected: ["../b.mjs"],
+    },
+    {
+        name: "a require call",
+        source: "const c = require('./c.cjs');",
+        expected: ["./c.cjs"],
+    },
+    {
+        name: "a dynamic import",
+        source: 'await import("./d.mjs");',
+        expected: ["./d.mjs"],
+    },
+    {
+        name: "an export from clause",
+        source: 'export { x } from "./e.mjs";',
+        expected: ["./e.mjs"],
+    },
+    {
+        name: "a bare package specifier",
+        source: 'import prettierPlugin from "prettier-plugin-x";',
+        expected: [],
+    },
+    {
+        name: "a relative string that is not an import",
+        source: 'const path = "./local.mjs";',
+        expected: [],
+    },
+];
+
+for (const row of RELATIVE_IMPORT_CASES) {
+    test(`relativeImportSpecifiers reads ${row.name}`, () => {
+        // Act & Assert
+        assert.deepEqual(
+            relativeImportSpecifiers({ content: row.source }),
+            row.expected,
+        );
+    });
+}
+
+test("relativeImportSpecifiers deduplicates repeated specifiers", () => {
+    // Act & Assert
+    assert.deepEqual(
+        relativeImportSpecifiers({
+            content: 'import "./a.mjs";\nimport x from "./a.mjs";\n',
+        }),
+        ["./a.mjs"],
+    );
 });
 
 test("a lookup miss is recorded", async () => {

@@ -12,6 +12,29 @@ export function sha256Hex({ data }: { data: string | Buffer }): string {
 }
 
 /**
+ * Relative module specifiers a config imports, deduplicated in source order.
+ * A config that reaches a file outside the hashed set cannot be keyed by its
+ * own bytes alone, so the cache bypasses it.
+ *
+ * @param input the config source text
+ * @param input.content full config source
+ * @returns the relative specifiers found
+ */
+export function relativeImportSpecifiers({
+    content,
+}: {
+    content: string;
+}): string[] {
+    const pattern =
+        /\b(?:from|import|require)\b\s*(?:\(\s*)?["'](\.\.?\/[^"']*)["']/gu;
+    const specifiers = new Set<string>();
+    for (const match of content.matchAll(pattern)) {
+        specifiers.add(match[1]!);
+    }
+    return [...specifiers];
+}
+
+/**
  * A stable identity hash from labelled parts. Keys are sorted, so part order
  * never changes the digest; the values must carry every input that can change a
  * result (tool/plugin versions, effective config, ignore policy, env).

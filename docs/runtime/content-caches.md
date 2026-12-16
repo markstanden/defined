@@ -1,13 +1,14 @@
 ---
 Area: runtime
-Keywords: content cache, per-file cache, FileCache, partitionByHash, identityHash, hashFile, prettier, eslint, node step, verifyEslint, DEFINED_CACHE_DIR, named volume, read-only verify, timings, cache metrics, issue 68
-Summary: How the gate reuses per-file prettier/eslint verdicts across iterations (#68) — identity is tool versions + house config + ignore/editorconfig + `.defined.json` overrides; the cache lives on a pin+repo named volume outside the read-only checkout, and hits report under `--timings`.
+Keywords: content cache, per-file cache, FileCache, partitionByHash, identityHash, hashFile, prettier, eslint, purity, node step, verifyEslint, DEFINED_CACHE_DIR, named volume, read-only verify, timings, cache metrics, issue 68, base-tree, migration, repair pass, seeded config, consumer config
+Summary: How the gate reuses per-file prettier/eslint/purity verdicts and base-tree migration verdicts across iterations (#68) — identity is tool versions + effective config + ignore/editorconfig + `.defined.json` overrides, consumer config inputs or seeded gate-owned files; the cache lives on a pin+repo named volume outside the read-only checkout, and hits report under `--timings`.
 ---
 
 # Content-based format/lint caches (`runtime/lib/cache.mts`, #68)
 
-Issue #68 memoises the prettier (node) and eslint no-fix verdicts per file, so a
-repeated gate iteration over a large checkout re-runs only what changed. Claim
+Issue #68 memoises the prettier (node), eslint and purity no-fix verdicts per
+file, so a repeated gate iteration over a large checkout re-runs only what
+changed; base-tree migration lints are cached as one verdict per identity. Claim
 sections follow [`standards/documentation.md`](../../standards/documentation.md).
 
 ## What changed
@@ -20,36 +21,51 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   `runtime/lib/cache.mts:216`), and the identity is the `sha256` of the sorted
   labelled parts (`identityHash`, `runtime/lib/cache.mts:59`).
 - The node (prettier) no-fix pass routes through `verifyNode`
-  (`runtime/steps/node.mts:309`); eslint through `verifyEslint`
-  (`runtime/steps/eslint.mts:481`). Both call `partitionByHash`
-  (`runtime/lib/cache.mts:106`) to split the scope into cached verdicts and the
+  (`runtime/steps/node.mts`); eslint through `verifyEslint`
+  (`runtime/steps/eslint.mts`); purity through `lintCached`
+  (`runtime/steps/purity.mts`). They call `partitionByHash`
+  (`runtime/lib/cache.mts`) to split the scope into cached verdicts and the
   files that must be re-run, then merge in file order so a cached and an uncached
   run produce the same diagnostics.
-- Caching is bypassed for the repair (`fix`) pass, and for a
-  consumer-owned prettier or eslint config — `nodeFileCache`
-  (`runtime/steps/node.mts:463`) and `eslintFileCache` (`runtime/steps/eslint.mts:809`)
-  return `undefined` in those cases, which is the whole-scope fallback (one tool
-  invocation, exactly the pre-#68 behaviour). A seeded gate-owned ESLint config
-  bypasses it too: its verdict belongs to the repo's restored toolchain and
-  plugin versions, not the pinned ones the identity hashes.
+- The repair (`fix`) pass reads the same cache for `node` and `eslint` and runs
+  the tool only over files without a cached clean verdict; it never writes the
+  cache. With every file cached clean, repair spawns neither prettier nor eslint.
+- Caching is bypassed for a repo-owned ESLint config (its invalidation inputs
+  are not defined), and for a consumer Prettier config or a seeded ESLint config
+  that reaches a relative import outside the hashed files. A consumer Prettier
+  config is otherwise cached from its bytes plus `package.json`, every root
+  lockfile, `.editorconfig` files and ignore files; a seeded ESLint config is
+  cached from the seeded gate-owned files, `package.json`, root lockfiles and
+  the `.defined.json` overrides already hashed.
+- The migration base-tree lint is cached as a single verdict per identity
+  (`eslint-base`, `purity-base`): base commit, tool pin, rule code/config and
+  policy. A focused `scan --files` with an active migration no longer relints the
+  whole base tree once the verdict is cached.
 
 ## Identity — what invalidates
 
 ### Facts
 
-- Both steps include the pinned tool/plugin versions (the sha256 of
+- Every identity includes the pinned tool/plugin versions (the sha256 of
   `runtime/tool-versions.env`, via `toolVersionsPath`) and the byte hash of the
   effective house config (`prettier.config.mjs` / `eslint.config.mjs`). ESLint
-  also hashes the rule module that config imports
-  (`standards/cognitive-complexity.mjs`), because a rule edit changes verdicts
-  while the config file stays byte-identical.
+  also hashes the in-house rule modules that config imports, because a rule edit
+  changes verdicts while the config file stays byte-identical.
 - Prettier additionally hashes its ignore policy — the house
-  `prettierignore`, a tracked `.prettierignore`, and **every tracked
-  `.editorconfig`** read from the working root. ESLint additionally hashes the
-  `.defined.json` values its house config reads: the effective
+  `prettierignore`, the root `.prettierignore`, and **every tracked
+  `.editorconfig`** read from the working root — and, for a consumer config, the
+  config bytes, `package.json`, and every root lockfile
+  (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`). ESLint additionally
+  hashes the `.defined.json` values its house config reads: the effective
   `DEFINED_ESLINT_COMPLEXITY_MAX` (`default` / `off` / N), the effective
-  `DEFINED_ESLINT_COGNITIVE_MAX` (`default` / `off` / N), and
-  `DEFINED_ESLINT_REQUIRE_JSDOC` (`default` / `on` / `off`).
+  `DEFINED_ESLINT_COGNITIVE_MAX` (`default` / `off` / N),
+  `DEFINED_ESLINT_REQUIRE_JSDOC` (`default` / `on` / `off`), and
+  `DEFINED_ESLINT_RECOMMENDED` (`default` / `on` / `off`).
+- Purity hashes the tool pin, `purity.config.mjs`, `purity-rules.mjs`, the
+  resolved policy JSON and the gated JS/TS inventory (an `allow` boundary is a
+  closed set over that inventory). A changed policy is a new identity, so the
+  pinned "re-reads the policy and never replays a stale verdict" test still
+  holds.
 
 ### Inferred
 
@@ -124,7 +140,9 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
 
 New tests cover: hit/miss reuse, content edit invalidates one file, effective
 config change invalidates all, added/deleted scope, cached-vs-uncached agreement
-(both steps), consumer-config bypass, corrupt manifest tolerated, unwritable
+(all caching steps), consumer and seeded config identities plus relative-import
+bypass, repair-pass cache reads, purity cache identity and inventory
+invalidation, base-tree cache reuse, corrupt manifest tolerated, unwritable
 flush swallowed, `partitionByHash`, metric gating, and the launcher volume.
 
 ## Traps for the next agent
@@ -150,6 +168,7 @@ flush swallowed, `partitionByHash`, metric gating, and the launcher volume.
 
 ### Inferred
 
-- A consumer-owned config bypasses the cache entirely — correct by
-  construction until that config's own invalidation inputs (its plugins, its
-  imported shared config) are defined.
+- A consumer Prettier config is keyed by its own bytes and the root manifest
+  and lockfiles; a relative import reaches files outside that set and so
+  bypasses the cache. A repo-owned ESLint config still bypasses the cache
+  entirely until its own invalidation inputs are defined.

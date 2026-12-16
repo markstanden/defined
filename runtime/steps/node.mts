@@ -59,17 +59,20 @@ import { run } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
 import { filterPackageJsons } from "../lib/node-package-plan.mts";
-import {
-    CONSUMER_PRETTIER_CONFIGS,
-    hasConsumerPrettierConfig,
-} from "../lib/prettier-config.mts";
+import { CONSUMER_PRETTIER_CONFIGS } from "../lib/prettier-config.mts";
 import {
     createFileCache,
-    hashFile,
+    hashFileOr,
     partitionByHash,
+    readTextFile,
     type FileCache,
 } from "../lib/cache.mts";
-import { identityHash, reportCacheMetric } from "../lib/cache-metrics.mts";
+import {
+    identityHash,
+    relativeImportSpecifiers,
+    reportCacheMetric,
+    sha256Hex,
+} from "../lib/cache-metrics.mts";
 
 export interface NodeRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */
@@ -182,13 +185,26 @@ export async function prettierConfigArgs({
 }: {
     repoRoot: string;
 }): Promise<string[]> {
+    const consumer = consumerPrettierConfigPath({ workingRoot: repoRoot });
+    return [
+        "--config",
+        consumer ?? gateConfigPath({ name: "prettier.config.mjs" }),
+    ];
+}
+
+/** The consumer prettier config prettier will load from `workingRoot`, if any. */
+function consumerPrettierConfigPath({
+    workingRoot,
+}: {
+    workingRoot: string;
+}): string | undefined {
     for (const name of CONSUMER_PRETTIER_CONFIGS) {
-        const candidate = join(repoRoot, name);
+        const candidate = join(workingRoot, name);
         if (existsSync(candidate)) {
-            return ["--config", candidate];
+            return candidate;
         }
     }
-    return ["--config", gateConfigPath({ name: "prettier.config.mjs" })];
+    return undefined;
 }
 
 // prettier --check writes `[warn] <file>` per unformatted file to stderr, then
@@ -281,22 +297,16 @@ export async function runNodeStep({
     ];
 
     // Repair (#65): mutate only. prettier --write rewrites the tree; the check
-    // belongs to the single authoritative no-fix pass, never here.
+    // belongs to the single authoritative no-fix pass, never here. A cached
+    // clean verdict skips the file under the verification pass's identity.
     if (ctx.mode === "fix") {
-        const write = await runner({
-            cmd: "prettier",
-            args: ["--write", ...sharedArgs, ...prettierFiles],
-            cwd: workingRoot,
-        });
-        if (write.status !== 0) {
-            return errored({
-                message: `node: prettier --write failed: ${failureDetail({
-                    result: write,
-                })}`,
-            });
-        }
-        return passed({
-            notice: `node: formatted ${prettierFiles.length} file(s)`,
+        return repairNode({
+            ctx,
+            prettierFiles,
+            sharedArgs,
+            workingRoot,
+            trackedFiles: scratchFiles,
+            runner,
         });
     }
 
@@ -310,6 +320,52 @@ export async function runNodeStep({
         trackedFiles: scratchFiles,
         runner,
         summary: `${manifests.length} package(s), ${markdownFiles.length} md, ${prettierFiles.length} parseable`,
+    });
+}
+
+/** Repair only files without a cached clean verdict; the cache is read, never written. */
+async function repairNode({
+    ctx,
+    prettierFiles,
+    sharedArgs,
+    workingRoot,
+    trackedFiles,
+    runner,
+}: {
+    ctx: NodeRunContext;
+    prettierFiles: string[];
+    sharedArgs: string[];
+    workingRoot: string;
+    trackedFiles: string[];
+    runner: Runner;
+}): Promise<StepResult> {
+    const cache = nodeFileCache({ ctx, trackedFiles, workingRoot });
+    let repairFiles = prettierFiles;
+    if (cache !== undefined) {
+        const { cached } = partitionByHash<boolean>({
+            paths: prettierFiles,
+            workingRoot,
+            cache,
+        });
+        repairFiles = prettierFiles.filter((file) => cached.get(file) !== true);
+    }
+    if (repairFiles.length === 0) {
+        return passed({ notice: "node: formatted 0 file(s)" });
+    }
+    const write = await runner({
+        cmd: "prettier",
+        args: ["--write", ...sharedArgs, ...repairFiles],
+        cwd: workingRoot,
+    });
+    if (write.status !== 0) {
+        return errored({
+            message: `node: prettier --write failed: ${failureDetail({
+                result: write,
+            })}`,
+        });
+    }
+    return passed({
+        notice: `node: formatted ${repairFiles.length} file(s)`,
     });
 }
 
@@ -468,10 +524,9 @@ async function checkPrettier({
 }
 
 /**
- * The house-config content cache for this pass, or undefined when caching is
- * off (fix pass, or no cache dir) or a consumer-owned prettier config makes the
- * tool's identity arbitrary — consumer configs bypass until their invalidation
- * inputs are defined (#68).
+ * The content cache for this pass, or undefined when caching is off (no cache
+ * dir) or a consumer config reaches a relative import outside the hashed
+ * files. The fix pass reads the same cache and never writes it.
  */
 function nodeFileCache({
     ctx,
@@ -482,26 +537,34 @@ function nodeFileCache({
     trackedFiles: string[];
     workingRoot: string;
 }): FileCache<boolean> | undefined {
-    if (ctx.mode !== "no-fix" || ctx.cacheDir === undefined) {
+    if (ctx.cacheDir === undefined) {
         return undefined;
     }
-    if (hasConsumerPrettierConfig({ files: trackedFiles })) {
+    const parts = prettierIdentityParts({ trackedFiles, workingRoot });
+    if (parts === undefined) {
         return undefined;
     }
     return createFileCache<boolean>({
         dir: ctx.cacheDir,
         step: "node",
-        identity: identityHash({
-            parts: prettierIdentityParts({ trackedFiles, workingRoot }),
-        }),
+        identity: identityHash({ parts }),
     });
 }
+
+/** Root lockfile names that pin a consumer toolchain. */
+const ROOT_LOCKFILES = [
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+] as const;
 
 /**
  * Every input that can change prettier's per-file verdict: the pinned tool and
  * house config, the ignore policy (travelling plus a consumer .prettierignore),
- * and every tracked .editorconfig (prettier reads them natively and they
- * override --config).
+ * every tracked .editorconfig (prettier reads them natively and they override
+ * --config), and for a consumer config its bytes plus the root manifest and
+ * lockfiles that pin its toolchain. Undefined when a consumer config reaches a
+ * relative import the identity cannot cover — that config bypasses the cache.
  */
 function prettierIdentityParts({
     trackedFiles,
@@ -509,27 +572,53 @@ function prettierIdentityParts({
 }: {
     trackedFiles: string[];
     workingRoot: string;
-}): Record<string, string> {
+}): Record<string, string> | undefined {
     const parts: Record<string, string> = {
         step: "prettier",
-        tool: hashFile({ path: toolVersionsPath() }) ?? "unknown",
-        config:
-            hashFile({
-                path: gateConfigPath({ name: "prettier.config.mjs" }),
-            }) ?? "unknown",
-        ignore:
-            hashFile({ path: gateConfigPath({ name: "prettierignore" }) }) ??
-            "unknown",
+        tool: hashFileOr({
+            path: toolVersionsPath(),
+            fallback: "unknown",
+        }),
+        config: hashFileOr({
+            path: gateConfigPath({ name: "prettier.config.mjs" }),
+            fallback: "unknown",
+        }),
+        ignore: hashFileOr({
+            path: gateConfigPath({ name: "prettierignore" }),
+            fallback: "unknown",
+        }),
+        "ignore-repo": hashFileOr({
+            path: join(workingRoot, ".prettierignore"),
+            fallback: "missing",
+        }),
     };
-    if (trackedFiles.includes(".prettierignore")) {
-        parts["ignore-repo"] =
-            hashFile({ path: join(workingRoot, ".prettierignore") }) ??
-            "missing";
+    const consumer = consumerPrettierConfigPath({ workingRoot });
+    if (consumer !== undefined) {
+        const content = readTextFile({ path: consumer });
+        if (
+            content === undefined ||
+            relativeImportSpecifiers({ content }).length > 0
+        ) {
+            return undefined;
+        }
+        parts["consumer-config"] = sha256Hex({ data: content });
+        parts["package-json"] = hashFileOr({
+            path: join(workingRoot, "package.json"),
+            fallback: "missing",
+        });
+        for (const lock of ROOT_LOCKFILES) {
+            parts[`lockfile:${lock}`] = hashFileOr({
+                path: join(workingRoot, lock),
+                fallback: "missing",
+            });
+        }
     }
     for (const file of trackedFiles) {
         if (file.split("/").pop() === ".editorconfig") {
-            parts[`editorconfig:${file}`] =
-                hashFile({ path: join(workingRoot, file) }) ?? "missing";
+            parts[`editorconfig:${file}`] = hashFileOr({
+                path: join(workingRoot, file),
+                fallback: "missing",
+            });
         }
     }
     return parts;

@@ -198,16 +198,16 @@
 
 import {
     isEmptyTheoryData,
-    lineAt,
     memberDataBody,
     precedingAttributes,
     scanTestDeclarations,
 } from "./declarations.mts";
 import { escapeRegex, identifierPattern } from "../regex-escape.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
+import { createLineIndex, type LineIndex } from "./line-index.mts";
 import { maskTestSource } from "./mask.mts";
 import {
-    commentBlockAbove,
+    commentBlockAboveIndex,
     isVacuous,
     readNote,
     resolveRule,
@@ -325,6 +325,20 @@ interface ReviewedDeclaration {
     readonly suppressed: ReadonlySet<string>;
 }
 
+/** Per-source line tables, built once per source object and reused by every rule. */
+const SOURCE_LINE_INDEX = new WeakMap<TestReviewSource, LineIndex>();
+
+/** The source's line index, created on first use and shared for the pass. */
+function linesOf(source: TestReviewSource): LineIndex {
+    const cached = SOURCE_LINE_INDEX.get(source);
+    if (cached !== undefined) {
+        return cached;
+    }
+    const created = createLineIndex({ content: source.content });
+    SOURCE_LINE_INDEX.set(source, created);
+    return created;
+}
+
 /** Rule class membership as exact-case sets, so a wrong-case id is not a rule. */
 const DEFECT_IDS: ReadonlySet<string> = new Set(DEFECT_RULES);
 const SUPPRESSIBLE_IDS: ReadonlySet<string> = new Set(SUPPRESSIBLE_RULES);
@@ -384,17 +398,18 @@ function classifyNote({
  * is accepted and inert.
  */
 function readSuppressions({
-    file,
-    content,
+    source,
     line,
 }: {
-    file: string;
-    content: string;
+    source: TestReviewSource;
     line: number;
 }): { suppressed: ReadonlySet<string>; faults: TestHygieneFinding[] } {
     const suppressed = new Set<string>();
     const faults: TestHygieneFinding[] = [];
-    for (const entry of commentBlockAbove({ content, line })) {
+    for (const entry of commentBlockAboveIndex({
+        lines: linesOf(source),
+        line,
+    })) {
         const note = readNote(entry.text);
         if (note === null) {
             continue;
@@ -403,7 +418,13 @@ function readSuppressions({
         const kind = classifyNote({ rule, reason: note.reason });
         const fault = NOTE_FAULTS[kind]?.(note.rule);
         if (fault !== undefined) {
-            faults.push(noteFault({ file, line: entry.line, message: fault }));
+            faults.push(
+                noteFault({
+                    file: source.path,
+                    line: entry.line,
+                    message: fault,
+                }),
+            );
         }
         if (kind === "suppress") {
             suppressed.add(rule);
@@ -450,7 +471,7 @@ function matchFindings({
     return [...masked.matchAll(pattern)].map((match) => ({
         rule,
         file: source.path,
-        line: lineAt({ content: source.content, index: match.index! }),
+        line: linesOf(source).lineAt(match.index!),
         message: message(match[0].trim()),
     }));
 }
@@ -468,14 +489,15 @@ const TICKET = /(?:#\d+\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/\S+)/;
  * immediately above it carries a ticket reference.
  */
 function parkedSkip({
-    content,
+    source,
     line,
 }: {
-    content: string;
+    source: TestReviewSource;
     line: number;
 }): boolean {
-    const own = content.split("\n")[line - 1] ?? "";
-    const block = commentBlockAbove({ content, line }).map(
+    const lines = linesOf(source);
+    const own = lines.line(line);
+    const block = commentBlockAboveIndex({ lines, line }).map(
         (entry) => entry.text,
     );
     return TICKET.test([own, ...block].join("\n"));
@@ -494,7 +516,7 @@ function skippedFindings({
             !declaration.skipped ||
             (declaration.skipReason ?? "").trim() !== "" ||
             parkedSkip({
-                content: source.content,
+                source,
                 line: commentAnchor(declaration),
             })
         ) {
@@ -1040,7 +1062,7 @@ function propertySeedFindings({
         ...(source.path.endsWith(".cs") ? replayMatches({ masked, raw }) : []),
     ];
     return matches.flatMap((match): TestHygieneFinding[] => {
-        const line = lineAt({ content: raw, index: match.index });
+        const line = linesOf(source).lineAt(match.index);
         const owner = entries.find(({ declaration }) =>
             bodyCovers(declaration, line),
         );
@@ -1049,11 +1071,7 @@ function propertySeedFindings({
         }
         const suppressed =
             owner?.suppressed.has(rule) === true ||
-            readSuppressions({
-                file: source.path,
-                content: raw,
-                line,
-            }).suppressed.has(rule);
+            readSuppressions({ source, line }).suppressed.has(rule);
         if (suppressed) {
             return [];
         }
@@ -1603,12 +1621,8 @@ function assemblyArbitraryFinding({
     match: RegExpExecArray;
     rule: SuppressibleRule;
 }): TestHygieneFinding[] {
-    const line = lineAt({ content: source.content, index: match.index! });
-    const suppressed = readSuppressions({
-        file: source.path,
-        content: source.content,
-        line,
-    }).suppressed;
+    const line = linesOf(source).lineAt(match.index!);
+    const suppressed = readSuppressions({ source, line }).suppressed;
     return suppressed.has(rule)
         ? []
         : [
@@ -1698,11 +1712,7 @@ function inlineGeneratorFinding({
         bodyLine: declaration.bodyLine,
         index: call.index!,
     });
-    const direct = readSuppressions({
-        file: source.path,
-        content: source.content,
-        line,
-    }).suppressed;
+    const direct = readSuppressions({ source, line }).suppressed;
     return direct.has(rule)
         ? []
         : [
@@ -1917,18 +1927,11 @@ function generatorDocblockFindings({
         if (declaration === null) {
             continue;
         }
-        const line = lineAt({
-            content: source.content,
-            index: declaration.index,
-        });
+        const line = linesOf(source).lineAt(declaration.index);
         if (hasDocblockAbove(source.content, line)) {
             continue;
         }
-        const { suppressed, faults } = readSuppressions({
-            file: source.path,
-            content: source.content,
-            line,
-        });
+        const { suppressed, faults } = readSuppressions({ source, line });
         findings.push(...faults);
         if (suppressed.has(rule)) {
             continue;
@@ -2048,12 +2051,8 @@ function filteredGeneratorFindings({
         if (memberChainRoot(masked, match.index) !== "fc") {
             continue;
         }
-        const line = lineAt({ content: source.content, index: match.index });
-        const { suppressed, faults } = readSuppressions({
-            file: source.path,
-            content: source.content,
-            line,
-        });
+        const line = linesOf(source).lineAt(match.index);
+        const { suppressed, faults } = readSuppressions({ source, line });
         findings.push(...faults);
         if (suppressed.has(rule)) {
             continue;
@@ -2166,11 +2165,7 @@ function triggerFindingsFor({
             ? []
             : [triggerFinding({ source, rule, line, rows })];
     }
-    const loop = readSuppressions({
-        file: source.path,
-        content: source.content,
-        line,
-    });
+    const loop = readSuppressions({ source, line });
     return loop.suppressed.has(rule)
         ? [...loop.faults]
         : [...loop.faults, triggerFinding({ source, rule, line, rows })];
@@ -2240,15 +2235,8 @@ function clauseNameFindings({
         if (!fromALaw) {
             continue;
         }
-        const line = lineAt({
-            content: source.content,
-            index: match.index!,
-        });
-        const { suppressed, faults } = readSuppressions({
-            file: source.path,
-            content: source.content,
-            line,
-        });
+        const line = linesOf(source).lineAt(match.index!);
+        const { suppressed, faults } = readSuppressions({ source, line });
         findings.push(...faults);
         if (suppressed.has(rule)) {
             continue;
@@ -2423,10 +2411,7 @@ function clauseDeclarations({
             : [
                   {
                       name,
-                      line: lineAt({
-                          content: source.content,
-                          index: match.index!,
-                      }),
+                      line: linesOf(source).lineAt(match.index!),
                   },
               ];
     });
@@ -2445,8 +2430,7 @@ function coverageFindings({
     law: TestDeclaration;
 }): TestHygieneFinding[] {
     const { suppressed, faults } = readSuppressions({
-        file: source.path,
-        content: source.content,
+        source,
         line: clause.line,
     });
     if (suppressed.has(rule)) {
@@ -2581,10 +2565,7 @@ function typeScriptClauseDeclarations({
             : [
                   {
                       name,
-                      line: lineAt({
-                          content: source.content,
-                          index: match.index!,
-                      }),
+                      line: linesOf(source).lineAt(match.index!),
                   },
               ];
     });
@@ -2627,8 +2608,7 @@ function typeScriptClauseNameFindings({
             continue;
         }
         const { suppressed, faults } = readSuppressions({
-            file: source.path,
-            content: source.content,
+            source,
             line: clause.line,
         });
         findings.push(...faults);
@@ -4120,11 +4100,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
         content: source.content,
     });
     const suppressions = declarations.map((declaration) =>
-        readSuppressions({
-            file: source.path,
-            content: source.content,
-            line: commentAnchor(declaration),
-        }),
+        readSuppressions({ source, line: commentAnchor(declaration) }),
     );
     const entries: ReviewedDeclaration[] = declarations.map(
         (declaration, index) => ({

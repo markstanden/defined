@@ -35,7 +35,10 @@ import {
 import { gateConfigPath, standardsDir } from "./lib/config-path.mts";
 import { loadConfig, type DefinedConfig } from "./lib/config.mts";
 import { SEED_TOKENS, type SeedToken } from "./lib/config-parse.mts";
-import { hasConsumerEslintConfig } from "./lib/eslint-config.mts";
+import {
+    hasConsumerEslintConfig,
+    SEEDED_ESLINT_FILES,
+} from "./lib/eslint-config.mts";
 import { removeExample } from "./lib/eslint-example.mts";
 import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";
 import { trackedFiles } from "../lib/git.mts";
@@ -50,17 +53,10 @@ import { deriveRepoRoot } from "../lib/paths.mts";
 const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile[]> = {
     editorconfig: [{ source: ".editorconfig", target: ".editorconfig" }],
     gitattributes: [{ source: ".gitattributes", target: ".gitattributes" }],
-    eslintConfig: [
-        { source: "eslint.config.mjs", target: "eslint.config.mjs" },
-        {
-            source: "cognitive-complexity.mjs",
-            target: "cognitive-complexity.mjs",
-        },
-        { source: "no-boolean-flag.mjs", target: "no-boolean-flag.mjs" },
-        { source: "duplicate-shapes.mjs", target: "duplicate-shapes.mjs" },
-        { source: "regex-density.mjs", target: "regex-density.mjs" },
-        { source: "ast-walk.mjs", target: "ast-walk.mjs" },
-    ],
+    eslintConfig: SEEDED_ESLINT_FILES.map((target) => ({
+        source: target,
+        target,
+    })),
     dotnetProps: [
         {
             source: "Directory.Build.props",

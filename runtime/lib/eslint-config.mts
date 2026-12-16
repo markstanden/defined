@@ -14,6 +14,16 @@
 // The gate only ever looks at the repo root (a nested config is not the gate's
 // business), so matching is by basename at depth 0.
 
+/** The gate-owned files the `eslintConfig` seed token installs, in plan order. */
+export const SEEDED_ESLINT_FILES = [
+    "eslint.config.mjs",
+    "cognitive-complexity.mjs",
+    "no-boolean-flag.mjs",
+    "duplicate-shapes.mjs",
+    "regex-density.mjs",
+    "ast-walk.mjs",
+] as const;
+
 export const CONSUMER_ESLINT_CONFIGS = [
     "eslint.config.js",
     "eslint.config.mjs",

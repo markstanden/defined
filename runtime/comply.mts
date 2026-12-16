@@ -294,9 +294,18 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         id: "purity",
         tier: "static",
         scoped: true,
-        run: ({ mode, repoRoot, files, checkFiles, reviewFiles, runner }) =>
+        run: ({
+            mode,
+            repoRoot,
+            files,
+            checkFiles,
+            reviewFiles,
+            runner,
+            cacheDir,
+            notify,
+        }) =>
             runPurityStep({
-                ctx: { mode, repoRoot },
+                ctx: { mode, repoRoot, cacheDir, notify },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
                 ...reviewFilesInput(reviewFiles),
@@ -1296,6 +1305,7 @@ async function runComply({
             timings,
             repoWritable: true,
             signal,
+            cacheDir,
         }),
     );
     // Repairs mutate the tree: a fixer or a consumer command can create,

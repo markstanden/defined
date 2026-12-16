@@ -27,9 +27,12 @@ choice (own and refresh it). This closes the exception.
   (`runtime/Containerfile:55-63,168`).
 - The step classifies a seeded config as its own kind: the repo's restored
   ESLint runs it, the three `DEFINED_ESLINT_*` doors are forwarded, no example
-  sidecar is written, and the content cache is bypassed
+  sidecar is written, and at the time the content cache was bypassed
   (`runtime/steps/eslint.mts`). `defined explain eslint` reports house
-  ownership with the `standards/` detail (`runtime/lib/explain.mts`).
+  ownership with the `standards/` detail (`runtime/lib/explain.mts`). Since
+  2026-12-16 the seeded run uses the content cache keyed by the seeded
+  gate-owned files, root `package.json` and lockfiles, and the `.defined.json`
+  overrides; a relative import outside the seeded files still bypasses it.
 - A second root config beside the seeded one is a policy error. ESLint loads the
   first name in a fixed order, so `eslint.config.js` would win and leave the
   drift-gated copy inert (probe 2026-12-07, ESLint 10.16.0: exit 1, severity 2
@@ -55,9 +58,10 @@ choice (own and refresh it). This closes the exception.
   `Directory.Build.props`). It is also the only variant where a green gate
   proves the consumer's own `npm run lint` is green.
 - The cost is deliberate and opt-in: the consumer carries the config's imports,
-  so the gate's verdict depends on their ESLint and plugin versions, and that
-  repo loses the per-file content cache. A repo that does not want the cost
-  leaves the token out and keeps the baked verdict.
+  so the gate's verdict depends on their ESLint and plugin versions. That
+  dependency is now part of the per-file cache identity (seeded files, root
+  manifest and lockfiles), rather than a reason to bypass the cache. A repo that
+  does not want the cost leaves the token out and keeps the baked verdict.
 - The sidecar stays for a repo-owned config without the token: it is the
   example of the floor for a repo that declined ownership. Deleting it is a
   separate simplification, not part of this decision.
@@ -67,10 +71,10 @@ choice (own and refresh it). This closes the exception.
 - `node --test 'cli/*.test.mts' 'lib/*.test.mts' 'runtime/**/*.test.mts'` —
   1220 pass, 0 fail on branch `eslint-config-seed` (2026-12-07).
 - Seeded behaviour: `runtime/steps/eslint.test.mts` covers repo-toolchain
-  execution, the env doors, no sidecar, the cache bypass, the shadowing policy
-  error and the missing-import message; `runtime/setup.test.mts` covers install,
-  byte-identical restore and drift; `runtime/lib/explain.test.mts` covers the
-  owner.
+  execution, the env doors, no sidecar, the seeded cache identity and its
+  relative-import bypass, the shadowing policy error and the missing-import
+  message; `runtime/setup.test.mts` covers install, byte-identical restore and
+  drift; `runtime/lib/explain.test.mts` covers the owner.
 - Red-before-fix proof: the shadowing-error and missing-import tests were
   re-run against the pre-fix code and both failed (2 red), then passed.
 
