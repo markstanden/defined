@@ -1769,6 +1769,41 @@ test("runPass_noFix_serialisesStepsSharingAResource", async () => {
     assert.equal(peak, 1, "resource holders never overlap");
 });
 
+test("runPass_noFix_serialisesConsumerStepsBehindTheArbitraryNamingCommand", async () => {
+    // Arrange — naming reserves every ecosystem resource.
+    const active = new Set<string>();
+    const overlaps: string[][] = [];
+    const step = (id: string, uses: readonly string[]) => ({
+        id,
+        uses,
+        run: async () => {
+            active.add(id);
+            if (id === "naming" && active.size > 1) {
+                overlaps.push([...active]);
+            }
+            await flushMicrotasks();
+            active.delete(id);
+            return passed({});
+        },
+    });
+
+    // Act
+    await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        steps: [
+            step("naming", ALL_CONSUMER_COMMAND_RESOURCES),
+            step("node-coverage", [CONSUMER_COMMAND_RESOURCES.node]),
+            step("dotnet", [CONSUMER_COMMAND_RESOURCES.dotnet]),
+        ],
+        concurrency: 3,
+    });
+
+    // Assert
+    assert.deepEqual(overlaps, []);
+});
+
 test("runPass_noFix_overlapsConsumerStepsFromDifferentEcosystems", async () => {
     // Arrange — the node and dotnet consumer resources are independent.
     let active = 0;
