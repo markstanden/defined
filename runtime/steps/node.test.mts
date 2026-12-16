@@ -348,7 +348,7 @@ test("skips when the content scope holds no prettier-parseable file", async () =
 test("parsePrettierFindings names each unformatted file and skips the summary", () => {
     // Act
     const errors = parsePrettierFindings({
-        stdout: [
+        stderr: [
             "Checking formatting...",
             "[warn] src/a.ts",
             "[warn] docs/b.md",
@@ -380,7 +380,7 @@ test("check mode failure reports each unformatted file as a diagnostic", async (
     const { runner } = recordingRunner({
         prettier: {
             status: 1,
-            stdout: "[warn] a.md\n[warn] b.md\n[warn] Code style issues found in 2 files.\n",
+            stderr: "[warn] a.md\n[warn] b.md\n[warn] Code style issues found in 2 files.\n",
         },
     });
     try {
@@ -485,8 +485,8 @@ function checkedRunner(dirty: Set<string>): {
         const flagged = files.filter((file) => dirty.has(file));
         return {
             status: flagged.length > 0 ? 1 : 0,
-            stdout: flagged.map((file) => `[warn] ${file}`).join("\n"),
-            stderr: "",
+            stdout: "",
+            stderr: flagged.map((file) => `[warn] ${file}`).join("\n"),
             signal: null,
             timedOut: false,
             cancelled: false,
