@@ -14,6 +14,15 @@ export interface Timings {
     record(label: string, ms: number): void;
 }
 
+// The channel grammar lives in a pure sibling module; re-exported here so
+// `runtime/lib/timings.mts` stays the one home for the timing channel API.
+export {
+    parseTimingLines,
+    type CacheEntry,
+    type ParsedTimingLine,
+    type TimingEntry,
+} from "./timing-grammar.mts";
+
 /** Monotonic milliseconds since process start; never a wall clock. */
 export function now(): number {
     return performance.now();

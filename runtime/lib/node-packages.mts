@@ -22,6 +22,7 @@ import { join } from "node:path";
 
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
+import { npmLockfileIsCurrent } from "./node-lockfile.mts";
 import {
     packageLabel,
     resolvePackageDir,
@@ -101,6 +102,35 @@ export async function runWithLocalBin({
 }
 
 /**
+ * Is the warm package tree's node_modules current with its tracked lockfile?
+ * npm's hidden lockfile (`node_modules/.package-lock.json`) must name every
+ * lockfile package with the same version and integrity; pnpm's installed lock
+ * (`node_modules/.pnpm/lock.yaml`) must equal `pnpm-lock.yaml` byte for byte.
+ * Anything else (yarn, or an unreadable/malformed lock) cannot be verified and
+ * is not current, so the caller installs.
+ */
+export function warmTreeIsCurrent({
+    warmDir,
+    lockfile,
+}: {
+    /** Package root holding the warm node_modules and the tracked lockfile. */
+    warmDir: string;
+    /** The tracked lockfile's filename. */
+    lockfile: string;
+}): boolean {
+    if (lockfile === "package-lock.json") {
+        return npmWarmTreeIsCurrent({ warmDir, lockfile });
+    }
+    if (lockfile === "pnpm-lock.yaml") {
+        return filesEqual({
+            first: join(warmDir, "node_modules", ".pnpm", "lock.yaml"),
+            second: join(warmDir, lockfile),
+        });
+    }
+    return false;
+}
+
+/**
  * Do the manifest and lockfile bytes match between the warm tree's root and
  * the working root? A frozen-lockfile install is deterministic, so byte-equal
  * inputs mean the warm tree is what an install would produce (#67).
@@ -130,16 +160,89 @@ function manifestsMatch({
     return true;
 }
 
+/** Compare two files' bytes, treating any read failure as unequal. */
+function filesEqual({
+    first,
+    second,
+}: {
+    first: string;
+    second: string;
+}): boolean {
+    try {
+        return readFileSync(first).equals(readFileSync(second));
+    } catch {
+        return false;
+    }
+}
+
+/** Is an npm tree's hidden lockfile current with its package-lock.json? */
+function npmWarmTreeIsCurrent({
+    warmDir,
+    lockfile,
+}: {
+    warmDir: string;
+    lockfile: string;
+}): boolean {
+    try {
+        return npmLockfileIsCurrent({
+            tracked: readFileSync(join(warmDir, lockfile), "utf8"),
+            installed: readFileSync(
+                join(warmDir, "node_modules", ".package-lock.json"),
+                "utf8",
+            ),
+        });
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Does a frozen-lockfile warm tree qualify for reuse of one package? The warm
+ * tree must have an auto-detected lockfile, matching manifest and lockfile
+ * bytes against the working root, and installed metadata current with that
+ * lockfile.
+ */
+function warmTreeQualifies({
+    warmRoot,
+    workingRoot,
+    dir,
+    install,
+    existsSyncFn,
+}: {
+    warmRoot: string;
+    workingRoot: string;
+    dir: string;
+    install: string | false | undefined;
+    existsSyncFn: Exists;
+}): boolean {
+    if (install !== undefined) {
+        return false;
+    }
+    const warmDir = join(warmRoot, dir);
+    const lock = detectedLockfile({
+        packageDir: warmDir,
+        exists: existsSyncFn,
+    });
+    return (
+        lock !== undefined &&
+        manifestsMatch({
+            warmDir,
+            workDir: join(workingRoot, dir),
+            lockfile: lock[0],
+        }) &&
+        warmTreeIsCurrent({ warmDir, lockfile: lock[0] })
+    );
+}
+
 /**
  * Try to satisfy one package from the warm tree instead of reinstalling it:
  * only an auto-detected frozen-lockfile install qualifies (a declared install
- * command and the no-lockfile npm fallback are nondeterministic), and the
- * manifest + lockfile bytes must match between the two roots. Reuse is a copy
- * into the working root — or nothing at all when the working root *is* the
- * warm root. The copy is bracketed by the source tree's stat identity: a copy
- * that raced a concurrent rebuild (a comply fix pass reinstalls in place) is
- * discarded (#67). A discarded copy is removed before the caller reinstalls —
- * yarn/pnpm frozen installs trust state files inside node_modules, so a torn
+ * command and the no-lockfile npm fallback are nondeterministic). Reuse is a
+ * copy into the working root — or nothing at all when the working root *is*
+ * the warm root. The copy is bracketed by the source tree's stat identity: a
+ * copy that raced a concurrent rebuild (a comply fix pass reinstalls in place)
+ * is discarded (#67). A discarded copy is removed before the caller reinstalls
+ * — yarn/pnpm frozen installs trust state files inside node_modules, so a torn
  * tree left in place could make the "fresh" install a no-op. A symlinked warm
  * tree is never reused: lstat records the link, not the content behind it, so
  * the bracket cannot see it. An *empty* tree is never reused either: a cold
@@ -161,19 +264,16 @@ function reuseWarmTree({
     existsSyncFn: Exists;
     copyFn: typeof cpSync;
 }): boolean {
-    if (warmRoot === undefined || install !== undefined) {
+    if (warmRoot === undefined) {
         return false;
     }
-    const lock = detectedLockfile({
-        packageDir: join(warmRoot, dir),
-        exists: existsSyncFn,
-    });
     if (
-        lock === undefined ||
-        !manifestsMatch({
-            warmDir: join(warmRoot, dir),
-            workDir: join(workingRoot, dir),
-            lockfile: lock[0],
+        !warmTreeQualifies({
+            warmRoot,
+            workingRoot,
+            dir,
+            install,
+            existsSyncFn,
         })
     ) {
         return false;

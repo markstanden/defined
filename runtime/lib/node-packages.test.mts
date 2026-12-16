@@ -21,6 +21,7 @@ import {
     defaultInstall,
     restoreNodePackages,
     runWithLocalBin,
+    warmTreeIsCurrent,
 } from "./node-packages.mts";
 import {
     cleanupTempDirs,
@@ -172,6 +173,25 @@ test("restoreNodePackages reports a missing manifest and installs nothing", asyn
 
 const MANIFEST = '{"name":"bench","private":true}\n';
 const LOCKFILE = '{"lockfileVersion":3,"packages":{}}\n';
+const NPM_LOCKFILE = JSON.stringify({
+    name: "app",
+    version: "1.0.0",
+    lockfileVersion: 3,
+    packages: {
+        "": { name: "app", version: "1.0.0" },
+        "node_modules/a": { version: "1.2.3", integrity: "sha512-a" },
+        "node_modules/b": { version: "2.0.0" },
+    },
+});
+const NPM_INSTALLED = JSON.stringify({
+    name: "app",
+    version: "1.0.0",
+    lockfileVersion: 3,
+    packages: {
+        "node_modules/a": { version: "1.2.3", integrity: "sha512-a" },
+        "node_modules/b": { version: "2.0.0" },
+    },
+});
 
 async function warmFixture({
     repoTree = true,
@@ -190,6 +210,7 @@ async function warmFixture({
         await mkdir(join(repo, "node_modules"), { recursive: true });
     } else if (repoTree) {
         repoFiles["node_modules/.warm"] = "warm tree\n";
+        repoFiles["node_modules/.package-lock.json"] = lockfile;
     }
     await writeTree(repo, repoFiles);
     await writeTree(scratch, {
@@ -411,7 +432,10 @@ test("restoreNodePackages never reuses a symlinked warm tree", async () => {
     // Arrange
     const { repo, scratch } = await warmFixture({ repoTree: false });
     const store = await makeTempDir("quality-node-packages-store-");
-    await writeTree(store, { ".warm": "warm tree\n" });
+    await writeTree(store, {
+        ".warm": "warm tree\n",
+        ".package-lock.json": LOCKFILE,
+    });
     symlinkSync(store, join(repo, "node_modules"), "dir");
     const { runner, calls } = fakeRunner({}, true);
 
@@ -480,6 +504,7 @@ test("restoreNodePackages skips the install when the working root is the warm ro
         "package.json": MANIFEST,
         "package-lock.json": LOCKFILE,
         "node_modules/.warm": "warm tree\n",
+        "node_modules/.package-lock.json": LOCKFILE,
     });
     const { runner, calls } = fakeRunner({}, true);
 
@@ -514,4 +539,270 @@ test("restoreNodePackages counts install:false as neither restored nor reused", 
     // Assert
     assert.deepEqual(result, { failures: [], restored: 0, reused: 0 });
     assert.equal(calls.length, 0);
+});
+
+test("restoreNodePackages reinstalls when the warm tree misses a lockfile package", async () => {
+    // Arrange — the installed tree's hidden lockfile omits package b.
+    const repo = await makeTempDir("quality-node-packages-");
+    const scratch = await makeTempDir("quality-node-packages-");
+    await writeTree(repo, {
+        "package.json": MANIFEST,
+        "package-lock.json": NPM_LOCKFILE,
+        "node_modules/.package-lock.json": JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+                "node_modules/a": {
+                    version: "1.2.3",
+                    integrity: "sha512-a",
+                },
+            },
+        }),
+    });
+    await writeTree(scratch, {
+        "package.json": MANIFEST,
+        "package-lock.json": NPM_LOCKFILE,
+    });
+    const { runner, calls } = fakeRunner({}, true);
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.equal(calls.length, 1);
+});
+
+test("warmTreeIsCurrent accepts an npm tree with matching versions and integrities", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-warm-current-");
+    await writeTree(root, {
+        "package-lock.json": NPM_LOCKFILE,
+        "node_modules/.package-lock.json": NPM_INSTALLED,
+    });
+
+    // Act & Assert
+    assert.equal(
+        warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }),
+        true,
+    );
+});
+
+test("warmTreeIsCurrent accepts an npm tree that omits a skipped optional package", async () => {
+    // Arrange — platform-specific optional dependencies stay in the tracked
+    // lockfile but are absent from the installed tree on this host.
+    const root = await makeTempDir("quality-warm-optional-");
+    await writeTree(root, {
+        "package-lock.json": JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+                "": { name: "app", version: "1.0.0" },
+                "node_modules/a": {
+                    version: "1.2.3",
+                    integrity: "sha512-a",
+                },
+                "node_modules/mac-only": {
+                    version: "1.0.0",
+                    integrity: "sha512-m",
+                    optional: true,
+                },
+            },
+        }),
+        "node_modules/.package-lock.json": JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+                "node_modules/a": {
+                    version: "1.2.3",
+                    integrity: "sha512-a",
+                },
+            },
+        }),
+    });
+
+    // Act & Assert
+    assert.equal(
+        warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }),
+        true,
+    );
+});
+
+const NPM_MISMATCHES = [
+    {
+        name: "a missing lockfile package",
+        packages: {
+            "node_modules/a": {
+                version: "1.2.3",
+                integrity: "sha512-a",
+            },
+        },
+    },
+    {
+        name: "a differing version",
+        packages: {
+            "node_modules/a": {
+                version: "9.9.9",
+                integrity: "sha512-a",
+            },
+            "node_modules/b": { version: "2.0.0" },
+        },
+    },
+    {
+        name: "a differing integrity",
+        packages: {
+            "node_modules/a": {
+                version: "1.2.3",
+                integrity: "sha512-other",
+            },
+            "node_modules/b": { version: "2.0.0" },
+        },
+    },
+    {
+        name: "an extra installed package",
+        packages: {
+            "node_modules/a": {
+                version: "1.2.3",
+                integrity: "sha512-a",
+            },
+            "node_modules/b": { version: "2.0.0" },
+            "node_modules/c": { version: "3.0.0" },
+        },
+    },
+];
+
+for (const row of NPM_MISMATCHES) {
+    test(`warmTreeIsCurrent rejects an npm tree with ${row.name}`, async () => {
+        // Arrange
+        const root = await makeTempDir("quality-warm-mismatch-");
+        await writeTree(root, {
+            "package-lock.json": NPM_LOCKFILE,
+            "node_modules/.package-lock.json": JSON.stringify({
+                lockfileVersion: 3,
+                packages: row.packages,
+            }),
+        });
+
+        // Act & Assert
+        assert.equal(
+            warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }),
+            false,
+        );
+    });
+}
+
+const INVALID_NPM_TREES: Array<{
+    name: string;
+    files: Record<string, string>;
+}> = [
+    {
+        name: "no hidden lockfile",
+        files: { "package-lock.json": NPM_LOCKFILE },
+    },
+    {
+        name: "malformed hidden lockfile",
+        files: {
+            "package-lock.json": NPM_LOCKFILE,
+            "node_modules/.package-lock.json": "not json",
+        },
+    },
+    {
+        name: "a malformed tracked lockfile",
+        files: {
+            "package-lock.json": "not json",
+            "node_modules/.package-lock.json": NPM_INSTALLED,
+        },
+    },
+    {
+        name: "a non-object packages field",
+        files: {
+            "package-lock.json": NPM_LOCKFILE,
+            "node_modules/.package-lock.json": JSON.stringify({
+                lockfileVersion: 3,
+                packages: [],
+            }),
+        },
+    },
+    {
+        name: "a malformed package record",
+        files: {
+            "package-lock.json": NPM_LOCKFILE,
+            "node_modules/.package-lock.json": JSON.stringify({
+                lockfileVersion: 3,
+                packages: { "node_modules/a": "broken" },
+            }),
+        },
+    },
+];
+
+for (const row of INVALID_NPM_TREES) {
+    test(`warmTreeIsCurrent rejects an npm tree with ${row.name}`, async () => {
+        // Arrange
+        const root = await makeTempDir("quality-warm-invalid-");
+        await writeTree(root, row.files);
+
+        // Act & Assert
+        assert.equal(
+            warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }),
+            false,
+        );
+    });
+}
+
+test("warmTreeIsCurrent accepts a pnpm tree whose installed lock matches", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-warm-pnpm-");
+    const lock = "lockfileVersion: '9.0'\nimporters: {}\n";
+    await writeTree(root, {
+        "pnpm-lock.yaml": lock,
+        "node_modules/.pnpm/lock.yaml": lock,
+    });
+
+    // Act & Assert
+    assert.equal(
+        warmTreeIsCurrent({ warmDir: root, lockfile: "pnpm-lock.yaml" }),
+        true,
+    );
+});
+
+test("warmTreeIsCurrent rejects a pnpm tree whose installed lock differs", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-warm-pnpm-");
+    await writeTree(root, {
+        "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+        "node_modules/.pnpm/lock.yaml": "lockfileVersion: '8.0'\n",
+    });
+
+    // Act & Assert
+    assert.equal(
+        warmTreeIsCurrent({ warmDir: root, lockfile: "pnpm-lock.yaml" }),
+        false,
+    );
+});
+
+test("warmTreeIsCurrent rejects a pnpm tree with no installed lock", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-warm-pnpm-");
+    await writeTree(root, { "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" });
+
+    // Act & Assert
+    assert.equal(
+        warmTreeIsCurrent({ warmDir: root, lockfile: "pnpm-lock.yaml" }),
+        false,
+    );
+});
+
+test("warmTreeIsCurrent rejects a yarn tree as unverifiable", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-warm-yarn-");
+    await writeTree(root, { "yarn.lock": "yarn lockfile v1\n" });
+
+    // Act & Assert
+    assert.equal(
+        warmTreeIsCurrent({ warmDir: root, lockfile: "yarn.lock" }),
+        false,
+    );
 });

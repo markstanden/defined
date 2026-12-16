@@ -518,6 +518,8 @@ repo_hash_of() {
 }
 
 # Print `<hash>\t<path>` for every git checkout and worktree in the estate.
+# Stop at `.git` once printed: descending a checkout's object store is enormous
+# and can surface nested fixtures as phantom checkouts.
 estate_hashes() {
     local -a roots
     if [[ -n "${DEFINED_ESTATE_ROOTS:-}" ]]; then
@@ -541,7 +543,7 @@ estate_hashes() {
     local entries
     entries="$(find "${roots[@]}" -maxdepth 9 \
         \( "${prune[@]}" \) -prune -o \
-        -name .git -print 2>/dev/null || true)"
+        -name .git -print -prune 2>/dev/null || true)"
     local entry root
     {
         while IFS= read -r entry; do
@@ -1157,6 +1159,13 @@ main() {
         base_args=(-e "DEFINED_BASE_REF=${DEFINED_BASE_REF}")
     fi
 
+    # The verification concurrency bound: forwarded when the caller names one,
+    # so the container runs with the same bound the host asked for.
+    local -a concurrency_args=()
+    if [[ -n "${DEFINED_CONCURRENCY:-}" ]]; then
+        concurrency_args=(-e "DEFINED_CONCURRENCY=${DEFINED_CONCURRENCY}")
+    fi
+
     # Not exec: the mount point is cleaned up whichever way the run ends, and
     # the engine's status is the launcher's status.
     local status=0
@@ -1167,6 +1176,7 @@ main() {
         ${mount_arg} \
         "${cache_args[@]}" \
         "${base_args[@]}" \
+        "${concurrency_args[@]}" \
         --workdir /repo \
         "${image}" "${verb}" "${forward[@]}" || status=$?
 

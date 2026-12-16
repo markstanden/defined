@@ -1410,6 +1410,7 @@ export async function runGate({
     reviewFiles,
     presentation = "min",
     diagnostics,
+    timings,
     signal,
     deps = {},
 }: {
@@ -1425,15 +1426,18 @@ export async function runGate({
      * and supplies the sink, so this function has no mode flag.
      */
     diagnostics?: (line: string) => void;
+    /**
+     * Shared timings sink owned by the caller when pre-run phases (ratchet,
+     * inventory) are timed on the same channel; absent builds one from
+     * `diagnostics`.
+     */
+    timings?: Timings;
     /** Cancels the run: pending steps stop, running children are killed (#70). */
     signal?: AbortSignal;
     deps?: RunGateDeps;
 }): Promise<void> {
     const resolved = resolveDeps(deps);
-    const sink =
-        diagnostics === undefined
-            ? undefined
-            : createTimings({ sink: diagnostics });
+    const sink = timings ?? timingsSinkFor({ diagnostics });
     const notify = diagnostics;
     const result = await measure(sink, `${verb} total`, () =>
         gatePass({
@@ -1608,44 +1612,135 @@ export function guardFailure(error: unknown): GateResult {
     };
 }
 
+/** The outcome of resolving the base revision and git inventory pre-run. */
+export type RunPreparation =
+    | {
+          kind: "ready";
+          session: RatchetSession;
+          files: string[];
+          reviewFiles?: readonly string[];
+      }
+    | { kind: "ratchet-failed"; error: unknown }
+    | { kind: "selection-error"; message: string };
+
+/** Injectable effects for the pre-run resolution. */
+export interface PrepareRunDeps {
+    /** Open the ratchet session; injected so tests need no git checkout. */
+    openRatchetFn?: typeof openRatchet;
+    /** List tracked files; injected so tests need no git checkout. */
+    trackedFilesFn?: typeof trackedFiles;
+}
+
+function timingsSinkFor({
+    diagnostics,
+}: {
+    diagnostics?: (line: string) => void;
+}): Timings | undefined {
+    return diagnostics === undefined
+        ? undefined
+        : createTimings({ sink: diagnostics });
+}
+
+interface CliIo {
+    print: (line: string) => void;
+    error: (line: string) => void;
+}
+
+function cliIo(): CliIo {
+    const { printFn, notifyFn } = resolveDeps({});
+    return { print: printFn, error: notifyFn };
+}
+
+function failPreparation({
+    prepared,
+    presentation,
+    io,
+}: {
+    prepared: Exclude<RunPreparation, { kind: "ready" }>;
+    presentation: Presentation;
+    io: CliIo;
+}): void {
+    if (prepared.kind === "ratchet-failed") {
+        io.print(
+            renderResult({
+                result: guardFailure(prepared.error),
+                presentation,
+            }),
+        );
+        settleExit(1);
+        return;
+    }
+    io.error(prepared.message);
+    settleExit(2);
+}
+
 /**
- * The git inventory, plus the validated `scan --files` selection. A path
- * outside the inventory (ignored, or generated since the inventory was taken)
- * is a usage error, reported before any step runs so it never silently
- * narrows or widens the run.
+ * Resolve the base revision and the git inventory before the gate runs,
+ * timing each phase under `ratchet` and `inventory`. A failed ratchet leaves
+ * no session; a failed selection disposes the session it opened. The caller
+ * renders the failure in its canonical stdout/stderr form.
+ *
+ * @param input The checkout, environment, optional `--files` selection, timings sink and injectable effects.
+ * @param input.repoRoot The checkout to gate.
+ * @param input.env The environment naming `DEFINED_BASE_REF`.
+ * @param input.selection `scan --files` paths to validate against the inventory.
+ * @param input.timings The shared `--timings` sink, if enabled.
+ * @param input.deps Injected pre-run effects.
+ * @returns The ready session and inventory, or the typed failure.
  */
-async function inventorySelection(ctx: RunContext): Promise<{
-    files: string[];
-    reviewFiles?: readonly string[];
-}> {
-    const files = await trackedFiles({ repoRoot: ctx.repoRoot });
-    if (ctx.files === undefined) {
-        return { files };
+export async function prepareRun({
+    repoRoot,
+    env,
+    selection,
+    timings,
+    deps = {},
+}: {
+    repoRoot: string;
+    env: NodeJS.ProcessEnv;
+    selection?: readonly string[];
+    timings?: Timings;
+    deps?: PrepareRunDeps;
+}): Promise<RunPreparation> {
+    const { openRatchetFn = openRatchet, trackedFilesFn = trackedFiles } = deps;
+    let session: RatchetSession;
+    try {
+        session = await measure(timings, "ratchet", () =>
+            openRatchetFn({ repoRoot, env }),
+        );
+    } catch (error) {
+        return { kind: "ratchet-failed", error };
     }
     try {
-        return {
-            files,
-            reviewFiles: selectReviewFiles({
+        return await measure(timings, "inventory", async () => {
+            const files = await trackedFilesFn({ repoRoot });
+            if (selection === undefined) {
+                return { kind: "ready" as const, session, files };
+            }
+            return {
+                kind: "ready" as const,
+                session,
                 files,
-                selection: ctx.files,
-            }),
-        };
-    } catch (err) {
-        console.error(String(err));
-        process.exit(2);
+                reviewFiles: selectReviewFiles({ files, selection }),
+            };
+        });
+    } catch (error) {
+        await session.dispose();
+        return { kind: "selection-error", message: String(error) };
     }
 }
 
 async function main(): Promise<void> {
     const positional = process.argv.slice(2);
+    const io = cliIo();
 
     let parsed;
     try {
         parsed = parseCommand({ argv: positional });
     } catch (err) {
-        console.error(String(err));
+        io.error(String(err));
         printUsage();
-        process.exit(2);
+        settleExit(2);
+        return;
     }
     if (parsed!.help) {
         printUsage();
@@ -1657,27 +1752,25 @@ async function main(): Promise<void> {
         await runExplain({ topic: parsed!.topic!, repoRoot: ctx.repoRoot });
         return;
     }
+    // `main` owns the timings sink so the work before `runGate` (the ratchet
+    // and the inventory) is accounted for on the same channel as the passes.
+    const diagnostics = ctx.timings ? io.error : undefined;
+    const sink = timingsSinkFor({ diagnostics });
     // The ratchet compares the base revision's config with the working tree,
     // so every result verb opens it before any step runs. A missing base is a
     // blocked run, never a silent skip: otherwise a shallow checkout would
     // disable the anti-weakening guard without saying so.
-    let session: RatchetSession;
-    try {
-        session = await openRatchet({
-            repoRoot: ctx.repoRoot,
-            env: process.env,
-        });
-    } catch (err) {
-        console.log(
-            renderResult({
-                result: guardFailure(err),
-                presentation: ctx.presentation,
-            }),
-        );
-        settleExit(1);
+    const prepared = await prepareRun({
+        repoRoot: ctx.repoRoot,
+        env: process.env,
+        ...(ctx.files === undefined ? {} : { selection: ctx.files }),
+        timings: sink,
+    });
+    if (prepared.kind !== "ready") {
+        failPreparation({ prepared, presentation: ctx.presentation, io });
         return;
     }
-    const { files, reviewFiles } = await inventorySelection(ctx);
+    const { session, files, reviewFiles } = prepared;
     // A cancellation (Ctrl-C / SIGTERM) stops pending steps and kills running
     // children through the runner's AbortSignal (#70); the gate then reports and
     // exits non-zero rather than dying mid-run.
@@ -1705,9 +1798,8 @@ async function main(): Promise<void> {
             files,
             ...reviewFilesInput(reviewFiles),
             presentation: ctx.presentation,
-            diagnostics: ctx.timings
-                ? (line) => process.stderr.write(`${line}\n`)
-                : undefined,
+            diagnostics,
+            timings: sink,
             signal: controller.signal,
             // Capture the exit code rather than letting runGate call
             // process.exit: that would skip this finally and strand the lock

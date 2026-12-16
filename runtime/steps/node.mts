@@ -191,18 +191,19 @@ export async function prettierConfigArgs({
     return ["--config", gateConfigPath({ name: "prettier.config.mjs" })];
 }
 
-// prettier --check prints `[warn] <file>` per unformatted file, then a summary
-// line ("[warn] Code style issues found in N files...") which is not a file.
+// prettier --check writes `[warn] <file>` per unformatted file to stderr, then
+// a summary line ("[warn] Code style issues found in N files...") which is not
+// a file.
 const PRETTIER_WARN = /^\[warn\] (.+)$/u;
 
 /** Every unformatted file prettier named, as a structured diagnostic. */
 export function parsePrettierFindings({
-    stdout,
+    stderr,
 }: {
-    stdout: string;
+    stderr: string;
 }): StepDiagnostic[] {
     const errors: StepDiagnostic[] = [];
-    for (const raw of stdout.split("\n")) {
+    for (const raw of stderr.split("\n")) {
         const match = PRETTIER_WARN.exec(raw.trim());
         if (match === null) {
             continue;
@@ -455,7 +456,7 @@ async function checkPrettier({
     if (check.status === 0) {
         return { findings: [] };
     }
-    const findings = parsePrettierFindings({ stdout: check.stdout });
+    const findings = parsePrettierFindings({ stderr: check.stderr });
     if (findings.length === 0) {
         return {
             error: `node: prettier --check failed: ${failureDetail({
