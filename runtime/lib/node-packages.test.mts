@@ -593,6 +593,44 @@ test("warmTreeIsCurrent accepts an npm tree with matching versions and integriti
     );
 });
 
+test("warmTreeIsCurrent accepts an npm tree that omits a skipped optional package", async () => {
+    // Arrange — platform-specific optional dependencies stay in the tracked
+    // lockfile but are absent from the installed tree on this host.
+    const root = await makeTempDir("quality-warm-optional-");
+    await writeTree(root, {
+        "package-lock.json": JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+                "": { name: "app", version: "1.0.0" },
+                "node_modules/a": {
+                    version: "1.2.3",
+                    integrity: "sha512-a",
+                },
+                "node_modules/mac-only": {
+                    version: "1.0.0",
+                    integrity: "sha512-m",
+                    optional: true,
+                },
+            },
+        }),
+        "node_modules/.package-lock.json": JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+                "node_modules/a": {
+                    version: "1.2.3",
+                    integrity: "sha512-a",
+                },
+            },
+        }),
+    });
+
+    // Act & Assert
+    assert.equal(
+        warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }),
+        true,
+    );
+});
+
 const NPM_MISMATCHES = [
     {
         name: "a missing lockfile package",

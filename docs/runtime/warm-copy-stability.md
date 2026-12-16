@@ -38,7 +38,8 @@ Summary: A read-only verify/scan warm copy of live repo state could race a concu
   "restoreNodePackages reinstalls when the warm tree is empty".
 - A warm tree must be current with its lockfile (2026-12-16):
   `warmTreeIsCurrent` compares npm's package versions and integrities in
-  `node_modules/.package-lock.json` with `package-lock.json`, compares pnpm's
+  `node_modules/.package-lock.json` with `package-lock.json` (a skipped
+  optional lockfile entry may be absent), compares pnpm's
   `node_modules/.pnpm/lock.yaml` byte-for-byte with `pnpm-lock.yaml`, and treats
   yarn or anything else as unverifiable. A stale or partial tree now installs
   instead of being copied; regression tests cover a missing lockfile package,

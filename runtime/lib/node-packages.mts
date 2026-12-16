@@ -175,7 +175,11 @@ function filesEqual({
 }
 
 /** The identity fields an npm lockfile records for one installed package. */
-type NpmPackageIdentity = { version: unknown; integrity: unknown };
+type NpmPackageIdentity = {
+    version: unknown;
+    integrity: unknown;
+    optional: boolean;
+};
 
 /**
  * Parse an npm lockfile's `packages` map into path → version/integrity,
@@ -207,11 +211,16 @@ function parseNpmPackages(
         ) {
             return undefined;
         }
-        const { version, integrity } = entry as {
+        const { version, integrity, optional } = entry as {
             version?: unknown;
             integrity?: unknown;
+            optional?: unknown;
         };
-        identities.set(packagePath, { version, integrity });
+        identities.set(packagePath, {
+            version,
+            integrity,
+            optional: optional === true,
+        });
     }
     return identities;
 }
@@ -230,6 +239,40 @@ function readNpmPackageIdentities(
     }
 }
 
+/**
+ * Do the installed npm package identities agree with the tracked lockfile?
+ * Every installed package must match its tracked version/integrity, and every
+ * non-optional tracked package must be installed; a skipped optional package
+ * may be absent.
+ *
+ * Why use adapter-surface here: single-use comparison for this adapter's
+ * freshness check; keeping it beside the reader avoids a separate module.
+ */
+function npmPackagesMatch({
+    tracked,
+    installed,
+}: {
+    tracked: Map<string, NpmPackageIdentity>;
+    installed: Map<string, NpmPackageIdentity>;
+}): boolean {
+    for (const [packagePath, identity] of installed) {
+        const expected = tracked.get(packagePath);
+        if (
+            expected === undefined ||
+            expected.version !== identity.version ||
+            expected.integrity !== identity.integrity
+        ) {
+            return false;
+        }
+    }
+    for (const [packagePath, identity] of tracked) {
+        if (!identity.optional && !installed.has(packagePath)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /** Is an npm tree's hidden lockfile current with its package-lock.json? */
 function npmWarmTreeIsCurrent({
     warmDir,
@@ -245,20 +288,7 @@ function npmWarmTreeIsCurrent({
     if (tracked === undefined || installed === undefined) {
         return false;
     }
-    if (tracked.size !== installed.size) {
-        return false;
-    }
-    for (const [packagePath, identity] of tracked) {
-        const other = installed.get(packagePath);
-        if (
-            other === undefined ||
-            other.version !== identity.version ||
-            other.integrity !== identity.integrity
-        ) {
-            return false;
-        }
-    }
-    return true;
+    return npmPackagesMatch({ tracked, installed });
 }
 
 /**
