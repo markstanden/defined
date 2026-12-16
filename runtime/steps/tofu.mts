@@ -40,6 +40,8 @@ export interface TofuRunContext {
     repoRoot: string;
     /** Shared scratch box (no-fix): init must write, so a ro verify needs a copy. */
     scratch?: Scratch;
+    /** True for `scan`: run the fmt check only, never tflint/init/validate. */
+    staticTier?: boolean;
 }
 
 type Runner = typeof run;
@@ -308,6 +310,11 @@ async function runTofuVerify({
     const fmtFailure = await runFmtCheck({ runner, workingRoot, tfFiles });
     if (fmtFailure !== null) {
         return fmtFailure;
+    }
+    if (ctx.staticTier === true) {
+        return passed({
+            notice: `tofu: fmt clean (${tfFiles.length} file(s))`,
+        });
     }
 
     const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });

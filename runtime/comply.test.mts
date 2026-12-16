@@ -4,7 +4,7 @@
 // Run: node --test runtime/comply.test.mts
 
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,6 +14,7 @@ import {
     cancellableRunner,
     CONSUMER_RESOURCE,
     DEFAULT_CONCURRENCY,
+    DYNAMIC_STEP_IDS,
     printUsage,
     prepareRun,
     resolveConcurrency,
@@ -26,6 +27,7 @@ import {
     SCOPED_STEP_IDS,
     selectReviewFiles,
     settleExit,
+    STATIC_STEP_IDS,
     STEP_IDS,
     STEP_PLAN,
     WHOLE_REPO_STEP_IDS,
@@ -821,6 +823,432 @@ test("runGate_scanFailingStep_exitsOne", async () => {
     assert.deepEqual(exits, [1]);
 });
 
+test("the run plan assigns every step to the static or dynamic tier", () => {
+    // Act & Assert — scan runs the static tier; every other step is skipped.
+    assert.deepEqual(
+        STEP_PLAN.map(({ id, tier }) => [id, tier]),
+        [
+            ["naming", "static"],
+            ["node-deps", "static"],
+            ["node", "static"],
+            ["eslint", "static"],
+            ["purity", "static"],
+            ["architecture", "static"],
+            ["test-hygiene", "static"],
+            ["node-checks", "dynamic"],
+            ["typecheck", "dynamic"],
+            ["node-coverage", "dynamic"],
+            ["dotnet", "dynamic"],
+            ["dotnet-coverage", "dynamic"],
+            ["shell", "static"],
+            ["smoke", "static"],
+            ["yaml", "static"],
+            ["workflow", "static"],
+            ["tofu", "static"],
+        ],
+    );
+});
+
+test("the static and dynamic step id lists partition the plan", () => {
+    // Act & Assert — scan runs every static id; the rest are skipped.
+    assert.deepEqual(
+        { static: [...STATIC_STEP_IDS], dynamic: [...DYNAMIC_STEP_IDS] },
+        {
+            static: [
+                "naming",
+                "node-deps",
+                "node",
+                "eslint",
+                "purity",
+                "architecture",
+                "test-hygiene",
+                "shell",
+                "smoke",
+                "yaml",
+                "workflow",
+                "tofu",
+            ],
+            dynamic: [
+                "node-checks",
+                "typecheck",
+                "node-coverage",
+                "dotnet",
+                "dotnet-coverage",
+            ],
+        },
+    );
+});
+
+test("runGate_scan runs the static tier and names every skipped step", async () => {
+    // Arrange
+    const printed: string[] = [];
+    const exits: number[] = [];
+    const staticTiers: Array<boolean | undefined> = [];
+
+    // Act
+    await runGate({
+        verb: "scan",
+        repoRoot: "/repo",
+        files: ["a.ts"],
+        presentation: "full",
+        deps: {
+            runPassFn: async ({ staticTier }) => {
+                staticTiers.push(staticTier);
+                return allGreen();
+            },
+            printFn: (line) => printed.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    const result = parsePrinted(printed);
+    assert.deepEqual(staticTiers, [true]);
+    assert.equal(result.status, "compliant");
+    assert.deepEqual(result.notices, [
+        {
+            kind: "selection",
+            message:
+                "scan: static tier — skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; run comply for the full verdict",
+        },
+    ]);
+    assert.deepEqual(exits, [], "a green scan exits zero");
+});
+
+for (const verb of ["verify", "comply"] as const) {
+    test(`runGate_${verb} keeps the full pass`, async () => {
+        // Arrange
+        const staticTiers: Array<boolean | undefined> = [];
+
+        // Act
+        await runGate({
+            verb,
+            repoRoot: "/repo",
+            files: [],
+            deps: {
+                runSetupFn: async () => undefined,
+                checkSetupFn: async () => cleanSetup(),
+                trackedFilesFn: async () => [],
+                runPassFn: async ({ staticTier }) => {
+                    staticTiers.push(staticTier);
+                    return allGreen();
+                },
+                printFn: () => undefined,
+                exitFn: () => undefined,
+            },
+        });
+
+        // Assert
+        assert.deepEqual(
+            staticTiers,
+            verb === "comply" ? [undefined, undefined] : [undefined],
+        );
+    });
+}
+
+test("runPass_staticTier_skipsDynamicStepsAndKeepsTheirResults", async () => {
+    // Arrange
+    const ran: string[] = [];
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        staticTier: true,
+        steps: [
+            {
+                id: "static-step",
+                tier: "static",
+                run: async () => {
+                    ran.push("static-step");
+                    return passed({});
+                },
+            },
+            {
+                id: "dynamic-step",
+                tier: "dynamic",
+                run: async () => {
+                    ran.push("dynamic-step");
+                    return passed({});
+                },
+            },
+        ],
+    });
+
+    // Assert
+    assert.deepEqual(ran, ["static-step"]);
+    assert.deepEqual(
+        [...results].map(([id, result]) => [id, result.status]),
+        [
+            ["static-step", "pass"],
+            ["dynamic-step", "skip"],
+        ],
+    );
+});
+
+test("runPass_staticTier skips a dynamic step even when its prerequisite fails", async () => {
+    // Arrange — a static prerequisite that fails, and a dynamic dependent.
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        staticTier: true,
+        steps: [
+            {
+                id: "static-fail",
+                tier: "static",
+                run: async () => failed({ notice: "install failed" }),
+            },
+            {
+                id: "dynamic-dependent",
+                tier: "dynamic",
+                needs: ["static-fail"],
+                run: async () => passed({}),
+            },
+        ],
+    });
+
+    // Assert
+    assert.deepEqual(
+        [...results].map(([id, result]) => [id, result.status]),
+        [
+            ["static-fail", "fail"],
+            ["dynamic-dependent", "skip"],
+        ],
+    );
+});
+
+test("runPass_staticTier restores only a config-triggered root, never declared packages", async () => {
+    // Arrange — a declared nested package and a consumer Prettier config.
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-scan-root-"));
+    const calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
+    const runner = (async (input: {
+        cmd: string;
+        args: string[];
+        cwd?: string;
+    }): Promise<CommandResult> => {
+        calls.push(input);
+        return {
+            status: 0,
+            stdout: "",
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as unknown as typeof import("../lib/proc.mts").run;
+    const files = [
+        ".defined.json",
+        "package.json",
+        "package-lock.json",
+        "prettier.config.mjs",
+        "lib/package.json",
+    ];
+    try {
+        await mkdir(join(repoRoot, "lib"));
+        await writeFile(
+            join(repoRoot, ".defined.json"),
+            JSON.stringify({
+                node: {
+                    packages: [
+                        {
+                            dir: "lib",
+                            checks: [
+                                { name: "probe", command: "probe-check.sh" },
+                            ],
+                        },
+                    ],
+                },
+            }),
+        );
+        await writeFile(
+            join(repoRoot, "package.json"),
+            '{"name":"consumer","private":true}\n',
+        );
+        await writeFile(
+            join(repoRoot, "package-lock.json"),
+            '{"lockfileVersion":3,"packages":{}}\n',
+        );
+        await writeFile(
+            join(repoRoot, "prettier.config.mjs"),
+            "export default {};\n",
+        );
+        await writeFile(join(repoRoot, "lib/package.json"), '{"name":"lib"}\n');
+
+        // Act
+        const results = await runPass({
+            mode: "no-fix",
+            repoRoot,
+            files,
+            staticTier: true,
+            runner,
+            concurrency: 1,
+        });
+
+        // Assert — only the config-triggered root restores, in scratch.
+        const installs = calls.filter(
+            (call) => call.cmd === "sh" && call.args[1] === "npm ci",
+        );
+        assert.equal(results.get("node-deps")?.status, "pass");
+        assert.equal(installs.length, 1);
+        assert.notEqual(installs[0]?.cwd, join(repoRoot, "lib"));
+        assert.equal(
+            calls.some((call) =>
+                call.args.join(" ").includes("probe-check.sh"),
+            ),
+            false,
+        );
+        assert.equal(results.get("node-checks")?.status, "skip");
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+});
+
+test("runGate_scan_withFiles_runsNoDynamicStep", async () => {
+    // Arrange — a repo declaring every dynamic command and ecosystem.
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-scan-static-"));
+    const cacheDir = await mkdtemp(
+        join(tmpdir(), "quality-scan-static-cache-"),
+    );
+    const calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
+    const runner = (async (input: {
+        cmd: string;
+        args: string[];
+        cwd?: string;
+    }): Promise<CommandResult> => {
+        calls.push(input);
+        return {
+            status: 0,
+            stdout: "",
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as unknown as typeof import("../lib/proc.mts").run;
+    const files = [
+        ".defined.json",
+        "package.json",
+        "a.mts",
+        "tsconfig.json",
+        "App.csproj",
+        "main.tf",
+    ];
+    const printed: string[] = [];
+    try {
+        await writeFile(
+            join(repoRoot, ".defined.json"),
+            JSON.stringify({
+                node: {
+                    packages: [
+                        {
+                            dir: "",
+                            checks: [
+                                {
+                                    name: "tests",
+                                    command: "consumer-tests.sh",
+                                },
+                            ],
+                        },
+                    ],
+                },
+                coverage: { node: { command: "consumer-coverage.sh" } },
+                naming: { command: "consumer-naming.sh" },
+            }),
+        );
+        await writeFile(
+            join(repoRoot, "package.json"),
+            '{"name":"consumer","private":true}\n',
+        );
+        await writeFile(join(repoRoot, "a.mts"), "export const a = 1;\n");
+        await writeFile(join(repoRoot, "tsconfig.json"), "{}\n");
+        await writeFile(
+            join(repoRoot, "App.csproj"),
+            '<Project Sdk="Microsoft.NET.Sdk" />\n',
+        );
+        await writeFile(
+            join(repoRoot, "main.tf"),
+            'terraform {\n  required_version = ">= 1.0"\n}\n',
+        );
+
+        // Act
+        await runGate({
+            verb: "scan",
+            repoRoot,
+            files,
+            reviewFiles: ["a.mts", "main.tf"],
+            presentation: "full",
+            deps: {
+                cacheDir,
+                runPassFn: (input) =>
+                    runPass({ ...input, runner, concurrency: 1 }),
+                printFn: (line) => printed.push(line),
+                exitFn: () => undefined,
+            },
+        });
+
+        // Assert — every dynamic step is a skip and no dynamic command ran.
+        const result = parsePrinted(printed);
+        assert.equal(result.status, "compliant");
+        assert.deepEqual(
+            [
+                "node-checks",
+                "typecheck",
+                "node-coverage",
+                "dotnet",
+                "dotnet-coverage",
+            ].map((id) => result.results[id]),
+            ["skip", "skip", "skip", "skip", "skip"],
+        );
+        assert.equal(result.results.node, "pass");
+        assert.equal(result.results.eslint, "pass");
+        assert.equal(result.results.tofu, "pass");
+        assert.equal(
+            calls.some(
+                (call) =>
+                    call.cmd === "sh" && call.args[1]?.includes("consumer-"),
+            ),
+            false,
+        );
+        assert.equal(
+            calls.some(
+                (call) =>
+                    call.cmd === "tsc" ||
+                    call.cmd === "dotnet" ||
+                    call.cmd === "tflint",
+            ),
+            false,
+        );
+        assert.deepEqual(
+            calls
+                .filter((call) => call.cmd === "tofu")
+                .map((call) => call.args.join(" ")),
+            ["fmt -check main.tf"],
+        );
+        assert.equal(
+            calls.some(
+                (call) => call.cmd === "sh" && call.args[1]?.includes("npm"),
+            ),
+            false,
+            "declared packages are never restored by the static tier",
+        );
+        assert.equal(result.notices?.length, 1);
+        assert.equal(result.notices?.[0]?.kind, "selection");
+        assert.match(
+            result.notices?.[0]?.message ?? "",
+            /^scan --files: narrowed node, eslint, purity, architecture, test-hygiene, shell, yaml, tofu to 2 file\(s\); repo-wide checks: naming, workflow; skipped dynamic steps: .*; run comply for the full verdict$/u,
+        );
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+        await rm(cacheDir, { recursive: true, force: true });
+    }
+});
+
 test("runGate_defaultsToMinPresentation", async () => {
     // Arrange
     const printed: string[] = [];
@@ -1238,7 +1666,7 @@ test("printUsage prints the result-verb usage line with flags", () => {
         [
             "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule>",
             "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone",
-            "  verify: read-only CI pipeline check; scan: read-only install-less try-out that never adopts",
+            "  verify: read-only CI pipeline check; scan: read-only static-tier try-out that never adopts (run comply for the full verdict)",
             "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal.",
             "  defined explain comply | verify | scan explains the run modes in full.",
         ].join("\n"),
@@ -1964,11 +2392,12 @@ test("runGate_scan_surfacesTheConsumerConfigDriftWithoutBootstrap", async () => 
     // Assert
     const result = parsePrinted(printed);
     assert.equal(result.status, "compliant");
-    assert.equal(result.notices?.length, 1);
+    assert.equal(result.notices?.length, 2);
     assert.match(
         result.notices?.[0]?.message ?? "",
         /scope\.include: narrows the content checks to 1 selector\(s\)/u,
     );
+    assert.equal(result.notices?.[1]?.kind, "selection");
 });
 
 test("runPass narrows every scoped step to the review files", async () => {
@@ -2121,15 +2550,16 @@ test("runGate_scan discloses the steps a file selection leaves whole", async () 
 
     // Assert
     const result = parsePrinted(printed);
-    assert.equal(result.notices?.length, 1);
-    assert.equal(result.notices?.[0]?.kind, "selection");
-    assert.match(
-        result.notices?.[0]?.message ?? "",
-        /repo-wide checks: dotnet, dotnet-coverage, naming, node-checks, node-coverage, typecheck, workflow$/u,
-    );
+    assert.deepEqual(result.notices, [
+        {
+            kind: "selection",
+            message:
+                "scan --files: narrowed node, eslint, purity, architecture, test-hygiene, shell, yaml, tofu to 1 file(s); repo-wide checks: naming, workflow; skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; run comply for the full verdict",
+        },
+    ]);
 });
 
-test("runGate_scan has no selection notice without a file list", async () => {
+test("runGate_scan names the skipped steps without a file list", async () => {
     // Arrange
     const printed: string[] = [];
 
@@ -2146,7 +2576,13 @@ test("runGate_scan has no selection notice without a file list", async () => {
     });
 
     // Assert
-    assert.equal(parsePrinted(printed).notices, undefined);
+    assert.deepEqual(parsePrinted(printed).notices, [
+        {
+            kind: "selection",
+            message:
+                "scan: static tier — skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; run comply for the full verdict",
+        },
+    ]);
 });
 
 // Why use assertion-in-loop here: settleExit mirrors its argument, and the

@@ -264,6 +264,8 @@ export interface GateResult {
     results: Record<string, string>;
     /** Diagnostics, present when a step found or failed something. */
     errors?: GateError[];
+    /** Advisory notices, present when a check raised one. */
+    notices?: Array<{ kind: string; message: string; file?: string }>;
 }
 
 /** Parse the last non-empty stdout line as the gate result. */

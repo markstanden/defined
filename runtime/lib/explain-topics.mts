@@ -332,7 +332,7 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
     scan: {
         kind: "guide",
         docRel: "run-modes.md",
-        notice: "the read-only install-less try-out that never adopts; use it instead of comply on an unadopted repo, never after comply",
+        notice: "the read-only install-less static tier that never adopts: skips dynamic steps and names them in one selection notice — run comply for the full verdict; use scan --files as the inner loop, never after comply",
         owner: house("standards/run-modes.md"),
     },
     "mutation-friendly": {

@@ -13,10 +13,13 @@
 # Every other argument is forwarded untouched — `--min`/`--full`/`--timings`
 # belong to the gate, which validates them itself.
 #
-# `scan` never installs and never adopts: it runs the gate's lint/scan steps
-# read-only and reports one JSON line. A `.defined.json` (committed or
-# locally ignored) is honoured when present. Needs bash, curl or wget, and the
-# usual coreutils; no git and no global installation.
+# `scan` runs the gate's static tier read-only and never adopts: node, eslint,
+# purity, architecture, test-hygiene, shell, yaml, workflow, tofu fmt and the
+# workflow-filename grammar, restoring only a config-triggered repo root. It
+# skips dynamic steps, names them in one selection notice and says to run
+# comply for the full verdict, reporting one JSON line. A `.defined.json`
+# (committed or locally ignored) is honoured when present. Needs bash, curl or
+# wget, and the usual coreutils; no git and no global installation.
 
 set -euo pipefail
 

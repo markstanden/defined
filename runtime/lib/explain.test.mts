@@ -561,6 +561,7 @@ test("explainTopic_runModeGuides_routeToTheRunModesDoc", async () => {
         explanations[1]!.notice ?? "",
         /do not chain it after comply/u,
     );
+    assert.match(explanations[2]!.notice ?? "", /static tier/u);
     assert.match(explanations[2]!.notice ?? "", /never after comply/u);
 });
 
