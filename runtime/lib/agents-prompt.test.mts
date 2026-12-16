@@ -43,6 +43,17 @@ test("the block tells agents to run comply alone rather than chain a read-only v
     assert.match(text, /doubles the CPU time/u);
 });
 
+test("the block names defined scan --files as the inner loop with its selection notice", async () => {
+    // Act
+    const text = await block();
+
+    // Assert
+    assert.match(text, /`defined scan --files`/u);
+    assert.match(text, /inner\s+loop/u);
+    assert.match(text, /selection.? notice/u);
+    assert.match(text, /run `comply` for the full\s+verdict/u);
+});
+
 test("the block states run timing: after edits, before commit or handoff", async () => {
     // Act
     const text = await block();

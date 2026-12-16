@@ -24,7 +24,15 @@ Summary: A third result verb, `scan`, runs the gate's lint/scan steps read-only 
   (scratch copies for write-capable steps). The single JSON result line,
   `--min`/`--full`/`--timings` and the exit contract are unchanged. (Amended by
   [scope-and-workspaces](scope-and-workspaces.md): `scan` now reports `config`
-  notices, so a narrowed content scope is visible where a consumer repo runs it.)
+  notices, so a narrowed content scope is visible where a consumer repo runs it.
+  Amended by gate performance Phase 2, 2026-12-16: `scan` runs the static tier
+  only — `node`, `eslint`, `purity`, `architecture`, `test-hygiene`, `shell`,
+  `yaml`, `workflow`, `tofu` format and the workflow-filename grammar, with
+  config-triggered root restore only. `node-checks`, `node-coverage`,
+  `typecheck`, `dotnet`/`dotnet-coverage`, consumer `naming.command` and `tofu`
+  init/validate skip under one `selection` notice saying to run `comply` for
+  the full verdict; `verify` keeps the full read-only pass and `scan` keeps
+  status `compliant`.)
 - `scan` also accepts `--files <paths…>`: the named files replace
   `scope.include` for the seven content steps, a path outside the git inventory
   is a usage error, and the report names the steps that still judge the whole
@@ -77,11 +85,12 @@ Summary: A third result verb, `scan`, runs the gate's lint/scan steps read-only 
   `--refresh`, checksum-mismatch refusal (nothing cached, no engine run), help,
   `XDG_CACHE_HOME` fallback, and the embedded-checksum pair guard.
 - E2E (real gate in-container): the broken fixture scanned — every broken
-  ecosystem reported, `bootstrap` skipped, no bootstrap errors,
-  `node-checks`/`node-coverage` skipped, **no artefact created** and the tree
-  byte-identical; the clean fixture scanned — `compliant`, untouched; a clean
-  fixture with a gitignored `.defined.json` declaring one check — the check
-  runs (`node-checks: pass`), tree untouched.
+  static ecosystem reported, `bootstrap` skipped, no bootstrap errors,
+  `node-checks`/`node-coverage`/`typecheck`/`dotnet`/`dotnet-coverage` skipped
+  with a selection notice, **no artefact created** and the tree byte-identical;
+  the clean fixture scanned — `compliant`, untouched; a clean fixture with a
+  gitignored `.defined.json` disabling ESLint — the static `eslint` step
+  reports `skip`, proving the config was read off the mount, tree untouched.
 
 ## Open questions
 
@@ -90,6 +99,6 @@ Summary: A third result verb, `scan`, runs the gate's lint/scan steps read-only 
   install-less path; it needs its own decision and a launcher-revision story.
 - **Cached-launcher freshness.** Content-keyed cache entries make staleness
   harmless and `--refresh` covers a deliberate bump; no TTL is imposed.
-- **Scan on adopted repos.** `scan` equals an adopted repo's `verify` minus the
-  bootstrap check; whether teams want scan in CI (where `verify` is the
+- **Scan on adopted repos.** `scan` is the static tier and `verify` is the
+  full read-only verdict; whether teams want scan in CI (where `verify` is the
   contract) is left to the consumer.

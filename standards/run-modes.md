@@ -6,17 +6,25 @@ holds the per-checkout lock and exits 0 only when the checkout is green.
 
 `defined verify` is the read-only pipeline check the installed
 `defined--verify.yml` runs in CI. It never writes; it does report bootstrap
-drift.
+drift and runs the full no-fix pass.
 
-`defined scan` is the install-less read-only try-out: the same no-fix check
-steps as `verify` with the bootstrap check skipped, so it never adopts or
-demands a gate-owned artefact. Use it instead of `comply` on a repo you are
-not adopting, or with `--files <paths…>` to narrow the content checks.
+`defined scan` is the install-less read-only static tier and the fast inner
+loop: it never adopts or demands a gate-owned artefact. It runs only checks
+that need file bytes and the image's tools — `node`, `eslint`, `purity`,
+`architecture`, `test-hygiene`, `shell`, `yaml`, `workflow`, the `tofu` format
+check and the workflow-filename grammar — restoring the repo root only when a
+consumer Prettier or ESLint config needs it. It skips `node-checks`,
+`node-coverage`, `typecheck`, the dotnet family, a consumer `naming.command`,
+and `tofu init`/`validate`; those report `skip` under one `selection` notice
+that names them and says to run `comply` for the full verdict. Use
+`defined scan --files <paths>` to narrow the static content checks to the files
+you changed.
 
 ## Never chain comply with a read-only verb
 
-Run `defined comply` alone. `comply` already ends with the same no-fix
-verification pass that `verify` and `scan` run, so `defined comply && defined
-scan` (or `&& defined verify`) repeats every check and doubles the CPU time for
-no new signal. If you need a read-only run, use `verify` or `scan` _instead of_
+Run `defined comply` alone. `comply` already runs the full verification pass
+that `verify` runs (and a superset of `scan`'s static tier), so
+`defined comply && defined scan` (or `&& defined verify`) repeats checks and
+doubles the CPU time for no new signal. If you need a read-only verdict, use
+`verify` (full) or `scan --files` (static inner loop) `_instead of_
 `comply` — not after it.

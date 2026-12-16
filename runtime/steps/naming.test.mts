@@ -236,3 +236,46 @@ test("no-fix runs the consumer rules in a scratch copy, never the repo", async (
         cleanupScratch(scratch);
     }
 });
+
+test("staticTier runs the workflow grammar but skips the consumer naming.command", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-naming-static-");
+    await writeFile(
+        `${root}/.defined.json`,
+        `${JSON.stringify({ naming: { command: "check-names.sh" } })}\n`,
+    );
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNamingStep({
+        ctx: { ...baseCtx, repoRoot: root, staticTier: true },
+        trackedFiles: [".github/workflows/defined--verify.yml"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls.length, 0);
+});
+
+test("staticTier still fails a workflow filename that breaks the grammar", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-naming-static-bad-");
+    await writeFile(
+        `${root}/.defined.json`,
+        `${JSON.stringify({ naming: { command: "check-names.sh" } })}\n`,
+    );
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNamingStep({
+        ctx: { ...baseCtx, repoRoot: root, staticTier: true },
+        trackedFiles: [".github/workflows/ci.yml"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /\.github\/workflows\/ci\.yml/u);
+    assert.equal(calls.length, 0);
+});

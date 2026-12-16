@@ -80,13 +80,16 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
   disk.
 - A selection matching nothing after the intersection fails every scoped step
   with `files: --files selection matches no file in the git scope (N path(s))`,
-  and the report carries one `selection` notice naming the six steps that still
-  judge the whole repository (`dotnet`, `dotnet-coverage`, `naming`,
-  `node-checks`, `node-coverage`, `workflow`). A `tofu` selection narrows `fmt`
-  to the named `.tf` files, but `tflint` and `validate` still run per module
-  directory, so those phases can name an unnamed sibling `.tf` file. `files` and
-  `scratchFiles` stay whole, so the scratch copy, dependency restore, manifest
-  probes and purity's policy view keep the full inventory.
+  and the report carries one `selection` notice naming the static steps that
+  still judge the whole repository (`naming`, `workflow`) and the skipped
+  dynamic steps (`node-checks`, `typecheck`, `node-coverage`, `dotnet`,
+  `dotnet-coverage`, plus consumer `naming.command` and `tofu`
+  init/validate; gate performance Phase 2). A `tofu` selection narrows `fmt`
+  to the named `.tf` files, but `verify`/`comply` still run `tflint` and
+  `validate` per module directory, so those phases can name an unnamed sibling
+  `.tf` file; `scan` runs `fmt` only. `files` and `scratchFiles` stay whole, so
+  the scratch copy, dependency restore, manifest probes and purity's policy
+  view keep the full inventory.
 
 ## Inferred
 

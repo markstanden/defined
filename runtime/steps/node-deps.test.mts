@@ -392,3 +392,48 @@ test("runNodeDepsStep reinstalls when the warm copy changes mid-copy", async () 
         cleanupScratch(scratch);
     }
 });
+
+test("staticTier restores only a config-triggered root, never a declared package", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-static-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "package-lock.json": "{}\n",
+        "prettier.config.mjs": "export default {};\n",
+        "lib/package.json": "{}\n",
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                {
+                    dir: "lib",
+                    checks: [{ name: "probe", command: "probe-check.sh" }],
+                },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+    const scratch = { dir: null };
+    const trackedFiles = [
+        "package.json",
+        "package-lock.json",
+        "prettier.config.mjs",
+        "lib/package.json",
+    ];
+    try {
+        // Act
+        const result = await runNodeDepsStep({
+            ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
+            trackedFiles,
+            runner,
+        });
+
+        // Assert — the root restores once; the declared nested package does not.
+        assert.equal(result.status, "pass");
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0]?.args[1], "npm ci");
+        assert.equal(calls[0]?.cwd, scratch.dir);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});

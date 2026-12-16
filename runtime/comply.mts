@@ -6,9 +6,10 @@
 //                                   → fresh verify (no-fix) pass → JSON result.
 //   defined verify [--min|--full] [--timings]   opted-in artefact check (never
 //                                   writes) → complete no-fix pass → JSON result.
-//   defined scan [--min|--full] [--timings]     complete no-fix pass with the
-//                                   bootstrap check skipped: never adopts, so
-//                                   no gate artefact is written or demanded.
+//   defined scan [--min|--full] [--timings]     static tier only: the checks
+//                                   needing only file bytes and image tools;
+//                                   read-only, never adopts, dynamic steps
+//                                   report skip under one selection notice.
 // `comply` holds a per-checkout lock for the whole flow, so a second invocation
 // on the same checkout reports `busy` instead of racing the same files (#75);
 // read-only `verify` and `scan` take no lock.
@@ -154,10 +155,17 @@ interface StepInput {
      * copy, so the ESLint step previews with the baked house config.
      */
     eslintSeedDriftFiles?: readonly string[];
+    /** True for `scan`: run the static tier and skip every dynamic step. */
+    staticTier?: boolean;
 }
+
+/** Static steps run under `scan`; dynamic steps are skipped there. */
+export type StepTier = "static" | "dynamic";
 
 interface Step {
     id: string;
+    /** Static steps run under `scan`; dynamic steps are skipped there. */
+    tier?: StepTier;
     run: (input: StepInput) => Promise<StepResult>;
     /**
      * Prerequisite step ids. A prerequisite that did not pass (or was skipped
@@ -203,10 +211,11 @@ export async function runSmoke({
 const STEPS: Step[] = [
     {
         id: "naming",
+        tier: "static",
         uses: [CONSUMER_RESOURCE],
-        run: ({ mode, repoRoot, files, scratch, runner }) =>
+        run: ({ mode, repoRoot, files, scratch, runner, staticTier }) =>
             runNamingStep({
-                ctx: { mode, repoRoot, scratch },
+                ctx: { mode, repoRoot, scratch, staticTier },
                 trackedFiles: files,
                 runner,
             }),
@@ -218,15 +227,17 @@ const STEPS: Step[] = [
         // dependencies is machinery, not a finding: it sees the whole inventory
         // whatever `scope.include` says (a config-declared plugin must resolve).
         id: "node-deps",
-        run: ({ mode, repoRoot, files, scratch, runner }) =>
+        tier: "static",
+        run: ({ mode, repoRoot, files, scratch, runner, staticTier }) =>
             runNodeDepsStep({
-                ctx: { mode, repoRoot, scratch },
+                ctx: { mode, repoRoot, scratch, staticTier },
                 trackedFiles: files,
                 runner,
             }),
     },
     {
         id: "node",
+        tier: "static",
         needs: ["node-deps"],
         scoped: true,
         run: ({
@@ -248,6 +259,7 @@ const STEPS: Step[] = [
     },
     {
         id: "eslint",
+        tier: "static",
         needs: ["node-deps"],
         scoped: true,
         run: ({
@@ -280,6 +292,7 @@ const STEPS: Step[] = [
         // ESLint config, no cache. Fix mode skips it (a policy check is not a
         // repair), so comply's verification pass is the only judge.
         id: "purity",
+        tier: "static",
         scoped: true,
         run: ({ mode, repoRoot, files, checkFiles, reviewFiles, runner }) =>
             runPurityStep({
@@ -297,6 +310,7 @@ const STEPS: Step[] = [
         // `scope.include` or a `scan --files` selection to narrow it. Fix mode
         // skips it, so comply's verification pass is the only judge.
         id: "architecture",
+        tier: "static",
         scoped: true,
         run: ({ mode, repoRoot, files, checkFiles }) =>
             runArchitectureStep({
@@ -311,6 +325,7 @@ const STEPS: Step[] = [
         // skips it (there is nothing to repair), so comply's verification pass
         // is the only judge.
         id: "test-hygiene",
+        tier: "static",
         scoped: true,
         run: ({ mode, repoRoot, files, checkFiles }) =>
             runTestHygieneStep({
@@ -321,6 +336,7 @@ const STEPS: Step[] = [
     },
     {
         id: "node-checks",
+        tier: "dynamic",
         needs: ["node-deps"],
         uses: [CONSUMER_RESOURCE],
         run: ({ mode, repoRoot, files, scratch, runner }) =>
@@ -337,6 +353,7 @@ const STEPS: Step[] = [
         // shared resource. It waits on node-deps because the restored
         // dependencies supply the types the program resolves.
         id: "typecheck",
+        tier: "dynamic",
         needs: ["node-deps"],
         run: ({ mode, repoRoot, files, scratch, runner }) =>
             runTypecheckStep({
@@ -347,6 +364,7 @@ const STEPS: Step[] = [
     },
     {
         id: "node-coverage",
+        tier: "dynamic",
         needs: ["node-deps"],
         uses: [CONSUMER_RESOURCE],
         run: ({ mode, repoRoot, files, scratch, runner, repoWritable }) =>
@@ -358,6 +376,7 @@ const STEPS: Step[] = [
     },
     {
         id: "dotnet",
+        tier: "dynamic",
         uses: [CONSUMER_RESOURCE],
         run: ({ mode, repoRoot, files, scratch, runner }) =>
             runDotNetStep({
@@ -368,6 +387,7 @@ const STEPS: Step[] = [
     },
     {
         id: "dotnet-coverage",
+        tier: "dynamic",
         needs: ["dotnet"],
         uses: [CONSUMER_RESOURCE],
         run: ({ mode, repoRoot, files, scratch, runner, repoWritable }) =>
@@ -379,6 +399,7 @@ const STEPS: Step[] = [
     },
     {
         id: "shell",
+        tier: "static",
         scoped: true,
         run: ({ mode, checkFiles, runner }) =>
             runShellStep({
@@ -387,9 +408,10 @@ const STEPS: Step[] = [
                 runner,
             }),
     },
-    { id: "smoke", run: runSmoke },
+    { id: "smoke", tier: "static", run: runSmoke },
     {
         id: "yaml",
+        tier: "static",
         scoped: true,
         run: ({ mode, checkFiles, runner }) =>
             runYamlStep({
@@ -400,6 +422,7 @@ const STEPS: Step[] = [
     },
     {
         id: "workflow",
+        tier: "static",
         run: ({ mode, repoRoot, files, runner }) =>
             runWorkflowStep({
                 ctx: { mode, repoRoot },
@@ -409,11 +432,20 @@ const STEPS: Step[] = [
     },
     {
         id: "tofu",
+        tier: "static",
         uses: [CONSUMER_RESOURCE],
         scoped: true,
-        run: ({ mode, repoRoot, files, checkFiles, scratch, runner }) =>
+        run: ({
+            mode,
+            repoRoot,
+            files,
+            checkFiles,
+            scratch,
+            runner,
+            staticTier,
+        }) =>
             runTofuStep({
-                ctx: { mode, repoRoot, scratch },
+                ctx: { mode, repoRoot, scratch, staticTier },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
                 runner,
@@ -431,6 +463,8 @@ export interface StepPlanEntry {
     readonly uses: readonly string[];
     /** Whether `.defined.json` scope narrows this step's content. */
     readonly scoped: boolean;
+    /** Whether `scan` runs the step (`static`) or skips it (`dynamic`). */
+    readonly tier: StepTier;
 }
 
 /** The declared plan metadata a successor or a test can assert without running. */
@@ -439,10 +473,21 @@ export const STEP_PLAN: readonly StepPlanEntry[] = STEPS.map((step) => ({
     needs: step.needs ?? [],
     uses: step.uses ?? [],
     scoped: step.scoped === true,
+    tier: step.tier ?? "static",
 }));
 
 /** The run-plan step ids, in order (the guide for `defined explain` coverage). */
 export const STEP_IDS: readonly string[] = STEPS.map((step) => step.id);
+
+/** The step ids `scan` runs: the static tier, in plan order. */
+export const STATIC_STEP_IDS: readonly string[] = STEPS.filter(
+    (step) => (step.tier ?? "static") === "static",
+).map((step) => step.id);
+
+/** The step ids `scan` skips: dynamic work that needs installed or built state. */
+export const DYNAMIC_STEP_IDS: readonly string[] = STEPS.filter(
+    (step) => step.tier === "dynamic",
+).map((step) => step.id);
 
 /**
  * Steps whose findings `.defined.json` `scope.include` narrows, taken from the
@@ -568,20 +613,36 @@ function resolveContentSelection({
     return { checkFiles: narrowed ?? scoped, failure: null };
 }
 
+/** Whole-repository steps that still run in the static tier. */
+const STATIC_WHOLE_REPO_STEP_IDS = WHOLE_REPO_STEP_IDS.filter((id) =>
+    STATIC_STEP_IDS.includes(id),
+);
+
+/** Dynamic phases inside otherwise-static steps that `scan` leaves out. */
+const STATIC_TIER_SKIPPED_PHASES = [
+    "naming.command",
+    "tofu init/validate",
+] as const;
+
 /**
- * The `scan --files` disclosure: which content steps honoured the named files
- * and which steps still judge the whole repository. The exit code keeps its
- * whole-repository meaning, so the notice is what tells a caller how much of
- * the verdict came from outside their selection.
+ * The `scan` disclosure: which dynamic steps the static tier skipped, and on
+ * a `--files` run which content steps honoured the named files and which
+ * steps still judge the whole repository. One `selection` notice names every
+ * omission and tells the caller to run `comply` for the full verdict; the
+ * exit code keeps its whole-repository meaning.
  */
-export function fileSelectionNotice({
+export function scanSelectionNotice({
     files,
 }: {
-    files: readonly string[];
-}): DriftNotice {
+    files?: readonly string[];
+} = {}): DriftNotice {
+    const prefix =
+        files === undefined
+            ? "scan: static tier — "
+            : `scan --files: narrowed ${[...SCOPED_STEP_IDS].join(", ")} to ${files.length} file(s); repo-wide checks: ${STATIC_WHOLE_REPO_STEP_IDS.join(", ")}; `;
     return {
         kind: "selection",
-        message: `scan --files: narrowed ${[...SCOPED_STEP_IDS].join(", ")} to ${files.length} file(s); repo-wide checks: ${WHOLE_REPO_STEP_IDS.join(", ")}`,
+        message: `${prefix}skipped dynamic steps: ${[...DYNAMIC_STEP_IDS, ...STATIC_TIER_SKIPPED_PHASES].join(", ")}; run comply for the full verdict`,
     };
 }
 
@@ -1003,6 +1064,35 @@ async function configContext({
 }
 
 /**
+ * Replace every dynamic step with a clean skip for a static-tier (`scan`)
+ * pass, keeping the step ids and order so the results map is complete.
+ */
+function tieredSteps({
+    steps,
+    staticTier,
+}: {
+    steps: readonly Step[];
+    staticTier?: boolean;
+}): readonly Step[] {
+    if (staticTier !== true) {
+        return steps;
+    }
+    return steps.map((step) =>
+        step.tier === "dynamic"
+            ? {
+                  ...step,
+                  run: () =>
+                      Promise.resolve(
+                          skipped({
+                              notice: `scan: static tier — ${step.id} skipped (run comply for the full verdict)`,
+                          }),
+                      ),
+              }
+            : step,
+    );
+}
+
+/**
  * Run a pass of steps. Repair (`fix`) runs strictly sequentially; verification
  * (`no-fix`) runs with bounded concurrency respecting each step's `needs` and
  * `uses` (#70). Either way results are keyed in `steps` order, so the report is
@@ -1024,6 +1114,7 @@ export async function runPass({
     cacheDir,
     notify,
     eslintSeedDriftFiles = [],
+    staticTier,
     runner,
 }: {
     mode: StepMode;
@@ -1058,6 +1149,8 @@ export async function runPass({
      * copy, so the ESLint step previews with the baked house config.
      */
     eslintSeedDriftFiles?: readonly string[];
+    /** True for `scan`: replace every dynamic step with a clean skip. */
+    staticTier?: boolean;
     /**
      * Command runner for tests: an injected runner lets a composition test run
      * the real plan without host binaries. Production passes none, so the
@@ -1070,10 +1163,11 @@ export async function runPass({
         scope,
         reviewFiles,
     });
+    const scheduledSteps = tieredSteps({ steps, staticTier });
     const activeSteps: readonly Step[] =
         failure === null
-            ? steps
-            : steps.map((step) =>
+            ? scheduledSteps
+            : scheduledSteps.map((step) =>
                   step.scoped === true
                       ? {
                             ...step,
@@ -1096,6 +1190,7 @@ export async function runPass({
         cacheDir,
         notify,
         eslintSeedDriftFiles,
+        ...(staticTier === true ? { staticTier: true } : {}),
     };
     try {
         if (mode === "fix") {
@@ -1130,7 +1225,7 @@ export function printUsage(): void {
         [
             "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule>",
             "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone",
-            "  verify: read-only CI pipeline check; scan: read-only install-less try-out that never adopts",
+            "  verify: read-only CI pipeline check; scan: read-only static-tier try-out that never adopts (run comply for the full verdict)",
             "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal.",
             "  defined explain comply | verify | scan explains the run modes in full.",
         ].join("\n"),
@@ -1234,14 +1329,43 @@ async function runComply({
 }
 
 /**
+ * The advisory notices a verify flow reports: `scan` adds the consumer config
+ * drift (no bootstrap phase to carry it) and its single static-tier selection
+ * notice; `verify` keeps only the pre-resolved ratchet notices.
+ */
+function verifyNotices({
+    ratchetNotices,
+    contextNotices,
+    staticTier,
+    reviewFiles,
+}: {
+    ratchetNotices: DriftNotice[];
+    contextNotices: DriftNotice[];
+    staticTier?: boolean;
+    reviewFiles?: readonly string[];
+}): DriftNotice[] {
+    if (staticTier !== true) {
+        return ratchetNotices;
+    }
+    return [
+        ...ratchetNotices,
+        ...contextNotices,
+        scanSelectionNotice(
+            reviewFiles === undefined ? {} : { files: reviewFiles },
+        ),
+    ];
+}
+
+/**
  * The verify flow: read-only bootstrap check → complete no-fix pass → result.
- * `scan` is the same pass with the bootstrap check reported as a skip.
+ * `scan` runs the static tier with the bootstrap check reported as a skip.
  */
 async function runVerify({
     repoRoot,
     files,
     reviewFiles,
     setupCheck,
+    staticTier,
     runPassFn,
     timings,
     signal,
@@ -1255,6 +1379,8 @@ async function runVerify({
     reviewFiles?: readonly string[];
     /** The read-only bootstrap check; absent for `scan`, which never adopts. */
     setupCheck?: typeof checkSetup;
+    /** True for `scan`: run only the static tier. */
+    staticTier?: boolean;
     runPassFn: typeof runPass;
     timings?: Timings;
     signal?: AbortSignal;
@@ -1287,24 +1413,17 @@ async function runVerify({
             cacheDir,
             notify,
             eslintSeedDriftFiles,
+            ...(staticTier === true ? { staticTier: true } : {}),
         }),
     );
     // `scan` never adopts, so the bootstrap check belongs to the run plan as a
     // clean skip: nothing is compared against gate copies it never installed.
-    // The consumer's own config drift still surfaces, and so do the steps a
-    // `--files` selection left whole: a narrowed scope is the operator's
-    // decision and must be visible where they run the gate.
-    const notices = [
-        ...ratchetNotices,
-        ...(setup === undefined
-            ? [
-                  ...context.notices,
-                  ...(reviewFiles === undefined
-                      ? []
-                      : [fileSelectionNotice({ files: reviewFiles })]),
-              ]
-            : []),
-    ];
+    const notices = verifyNotices({
+        ratchetNotices,
+        contextNotices: context.notices,
+        staticTier,
+        reviewFiles,
+    });
     const steps: ReportedStep[] = [
         ...(setup === undefined
             ? [
@@ -1386,6 +1505,7 @@ async function gatePass({
         files,
         ...reviewFilesInput(reviewFiles),
         setupCheck: verb === "verify" ? resolved.checkSetupFn : undefined,
+        staticTier: verb === "scan",
         runPassFn: resolved.runPassFn,
         timings: sink,
         signal,
@@ -1399,9 +1519,10 @@ async function gatePass({
  * Run the full result-verb flow against a repo and print one JSON result line.
  * `comply` bootstraps → repair (fix) pass → fresh verify (no-fix) pass, then
  * reports bootstrap state alongside the step findings; `verify` checks
- * bootstrap state then a complete no-fix pass; `scan` runs the same no-fix pass
- * without the bootstrap check, so it never adopts and never writes. Exit 1
- * unless the result is `compliant`. All deps are injectable for tests.
+ * bootstrap state then a complete no-fix pass; `scan` runs only the static tier
+ * without the bootstrap check, so it never adopts and never writes, and names
+ * the skipped dynamic steps in one selection notice. Exit 1 unless the result
+ * is `compliant`. All deps are injectable for tests.
  */
 export async function runGate({
     verb,

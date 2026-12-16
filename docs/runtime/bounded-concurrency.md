@@ -1,7 +1,7 @@
 ---
 Area: runtime
-Keywords: comply.mts, runPass, scheduler, bounded concurrency, needs, uses, shared resources, consumer-command, deterministic reports, blocked, cancellation, AbortSignal, SIGINT, DEFINED_CONCURRENCY, issue 70
-Summary: How the gate's verification pass fans out (#70) — repair stays sequential, verification runs a bounded scheduler (`needs`/`uses`), reports stay deterministic in step order, and SIGINT/SIGTERM cancel via the runner's `AbortSignal`.
+Keywords: comply.mts, runPass, scheduler, bounded concurrency, needs, uses, shared resources, consumer-command, deterministic reports, blocked, cancellation, AbortSignal, SIGINT, DEFINED_CONCURRENCY, static tier, scan, issue 70
+Summary: How the gate's verification pass fans out (#70) — repair stays sequential, verification runs a bounded scheduler (`needs`/`uses`), scan runs only the static tier with dynamic steps skipped, reports stay deterministic in step order, and SIGINT/SIGTERM cancel via the runner's `AbortSignal`.
 ---
 
 # Bounded concurrency and deterministic reports (`runtime/comply.mts`)
@@ -68,6 +68,36 @@ dependent or conflicting work race. Claim sections follow
   then awaits the first completion and repeats. A dependency cycle or otherwise
   unsatisfiable schedule is detected (no progress with nothing in flight) and the
   remaining steps are marked `error` rather than spinning.
+
+## Static tier (`scan`)
+
+### Facts
+
+- Every run-plan step declares a `tier`: `static` or `dynamic`. `scan` passes
+  `staticTier` to `runPass`, which replaces every dynamic step with a clean
+  `skip` before scheduling; the results map still has every step id in plan
+  order.
+- The static tier is `naming` (workflow-filename grammar only),
+  `node-deps` (config-triggered root restore only, never declared packages),
+  `node`, `eslint`, `purity`, `architecture`, `test-hygiene`, `shell`,
+  `smoke`, `yaml`, `workflow` and `tofu` (`fmt -check` only). The skipped
+  dynamic steps are `node-checks`, `typecheck`, `node-coverage`, `dotnet` and
+  `dotnet-coverage`.
+- `runVerify` emits one `selection` notice on a `scan` run naming every skipped
+  dynamic step (including the consumer `naming.command` and `tofu`
+  `init`/`validate` phases inside static steps) and telling the caller to run
+  `comply` for the full verdict. A green `scan` keeps status `compliant`.
+  `verify` and `comply` keep the full plan.
+- `scan --files` narrows the static scoped steps exactly as before; its notice
+  also names the narrowed steps and the static whole-repository checks
+  (`naming`, `workflow`).
+
+### Inferred
+
+- A step belongs in the static tier only when it needs just file bytes and the
+  image's tools. Anything that restores declared packages, runs a consumer
+  command, type-checks against restored dependencies, builds or runs tests is
+  dynamic and stays out.
 
 ## Deterministic reports
 

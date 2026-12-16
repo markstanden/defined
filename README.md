@@ -57,29 +57,42 @@ last release rather than the change in hand. Both verbs delegate to
 read-only `--check-only` pass. A one-line note on stderr says so, keeping stdout
 to the gate's single JSON result line (see **Output** below).
 
-**Always use `comply` for local and agent work.** It installs the artefacts
-`.defined.json` names, repairs safe findings, then re-verifies — one command, exit 0 only when
-the checkout is green. `verify` exists solely for the pipeline: it is the
-read-only check the installed `defined--verify.yml` runs in CI (never writes),
-and is not the command for a developer to reach for.
+**Always use `comply` for the full local and agent verdict.** It installs the
+artefacts `.defined.json` names, repairs safe findings, then re-verifies — one
+command, exit 0 only when the checkout is green. `verify` exists solely for the
+pipeline: it is the full read-only check the installed `defined--verify.yml`
+runs in CI (never writes), and is not the command for a developer to reach for.
 
 **Run `comply` alone — never chain `defined comply && defined scan` (or
 `&& defined verify`).** `comply` already ends with the same no-fix verification
-pass that `verify` and `scan` run, so the second read-only verb repeats every
-check and doubles the CPU time for no new signal. Use `scan` _instead of_
-`comply` only when you need an install-less read-only pass on a repo you are
-not adopting; use `verify` only in CI. `defined explain comply` (or `verify`,
+pass that `verify` runs and a superset of `scan`'s static tier, so the second
+read-only verb repeats checks and doubles the CPU time for no new signal. Use
+`scan --files` as the fast inner loop on the files you changed, `scan` to try
+the static tier on a repo you are not adopting, and `verify` only in CI —
+_instead of_ `comply`, never after it. `defined explain comply` (or `verify`,
 `scan`) serves the same run-mode guidance offline.
 
-### Try the gate without adopting it: `defined scan`
+### Fast inner loop and try-out: `defined scan`
 
-`scan` runs the same lint/scan steps as `verify` with the bootstrap check
-skipped. It never creates `.editorconfig`, `.gitattributes`,
-`Directory.Build.props`, `tsconfig.json`, the gate workflow, an AGENTS block or
-a `.defined.json`, and it never writes to the checkout. After opt-in seeding
-`verify` also passes on an unadopted repo; `scan` still differs by skipping
-bootstrap and accepting `--files`. Use it to try the gate on a repo you have
-not adopted — or one you do not own.
+`scan` runs the **static tier** only: the checks that need only file bytes and
+the image's tools — `node`, `eslint`, `purity`, `architecture`,
+`test-hygiene`, `shell`, `yaml`, `workflow`, the `tofu` format check and the
+workflow-filename grammar. It restores dependencies only for a config-triggered
+repo root when a consumer Prettier or ESLint config needs them, never the
+packages a consumer command declares. It never creates `.editorconfig`,
+`.gitattributes`, `Directory.Build.props`, `tsconfig.json`, the gate workflow,
+an AGENTS block or a `.defined.json`, and it never writes to the checkout.
+
+The static tier skips dynamic work: `node-checks`, `node-coverage`,
+`typecheck`, the dotnet family (`dotnet`, `dotnet-coverage`), a consumer
+`naming.command`, and `tofu init`/`validate`. Those report `skip` in the
+results map under one `selection` notice that names every skipped step and says
+to run `comply` for the full verdict. A green scan stays `compliant`; there is
+no distinct status. Use `verify` for the full read-only verdict and `comply`
+for the full local gate. After opt-in seeding `verify` also passes on an
+unadopted repo; `scan` still differs by running only the static tier and
+accepting `--files`. Use it to try the gate on a repo you have not adopted —
+or one you do not own.
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/markstanden/defined/main/cli/scan.sh)
@@ -96,40 +109,43 @@ Nothing is installed and nothing is added to `PATH`; `--min`/`--full`/
 A `.defined.json` is honoured when present — including a **gitignored** one:
 config is read from the mounted repo, never from the git scope, so a
 consumer-repo config can stay uncommitted. Put `.defined.json` in
-`.git/info/exclude` and `scan` runs your declared checks and coverage
-thresholds locally. Three caveats: CI never sees an ignored config (a fresh
-clone has no file), so a `scope.include` kept out of the commit narrows local
-runs only and `scan` says so in its `notices`; declared commands run against a
-copy of the git scope, so gitignored fixtures or `.env` files are absent there —
-the same rule `verify` follows; and a repo-owned `.prettierignore` must itself
-be in the git scope to travel, so a gitignored one has no effect on `scan`.
+`.git/info/exclude` and `scan` honours its static-tier settings (scope, ESLint
+tuning, purity rules, tofu layout) locally. Three caveats: CI never sees an
+ignored config (a fresh clone has no file), so a `scope.include` kept out of
+the commit narrows local runs only and `scan` says so in its `notices`;
+declared commands run against a copy of the git scope, so gitignored fixtures
+or `.env` files are absent there — the same rule `verify` follows; and a
+repo-owned `.prettierignore` must itself be in the git scope to travel, so a
+gitignored one has no effect on `scan`.
 
 Consumer commands are never guessed and never taken from argv: `node.checks`,
 `coverage.*.command` and `naming.command` run only when `.defined.json`
-declares them. With no config those steps report `skip`; `scan` runs the
-gate's own lint/scan checks only.
+declares them, and `scan`'s static tier never runs them (it names them in its
+selection notice). With no config those steps report `skip`; `verify` and
+`comply` run declared commands, while `scan` runs the gate's own static checks
+only.
 
-`scan` accepts `--files <paths…>` to narrow the content checks to the named
-files, for a focused pass over what you just changed:
+`scan` accepts `--files <paths…>` to narrow the static content checks to the
+named files, for a focused pass over what you just changed:
 
 ```bash
 defined scan --files src/order.ts tests/order.test.ts
 ```
 
 The named files replace `scope.include` for that run and are handed to the
-eight content steps (`node`, `eslint`, `purity`, `architecture`,
-`test-hygiene`, `shell`, `yaml`, `tofu`); every step reports the same rule set as `verify`, so a
-narrowed pass is the full gate over fewer files. `tofu` format-checks the named
-`.tf` files but runs `tflint` and `validate` per module directory, so those
-phases can name an unnamed sibling `.tf` file. Every other step still judges the
-whole repository: `dotnet`, `dotnet-coverage`, `naming`, `node-checks`,
-`node-coverage`, `typecheck` and `workflow` (actionlint, zizmor, gitleaks). The
-report
-carries a `selection` notice naming those steps, because the exit code keeps
-its whole-repository meaning: a narrowed run can still fail, or pass, on files
-you did not name. A path must be in the git scope (tracked, or untracked and
-not ignored); one that is not is a usage error, so a typo or an ignored file
-never silently narrows the run.
+eight static content steps (`node`, `eslint`, `purity`, `architecture`,
+`test-hygiene`, `shell`, `yaml`, `tofu`); they report the same static rule set
+as `verify`, so a narrowed pass checks fewer files without paying for the
+dynamic steps. `tofu` format-checks the named `.tf` files only — `scan` never
+runs `tflint`, `init` or `validate`, even when `.tf` files are named. The
+static repo-wide steps still judge the whole repository: `naming`'s
+workflow-filename grammar and `workflow` (actionlint, zizmor, gitleaks). The
+report carries one `selection` notice naming the skipped dynamic steps and, on
+a `--files` run, the narrowed steps and repo-wide checks, because the exit code
+keeps its whole-repository meaning: a narrowed run can still fail, or pass, on
+files you did not name. A path must be in the git scope (tracked, or untracked
+and not ignored); one that is not is a usage error, so a typo or an ignored
+file never silently narrows the run.
 
 `scan` needs an image that knows the verb: an unpinned repo rides `latest`
 (always current), while a repo pinned to an older gate image reports that
@@ -177,15 +193,17 @@ the plan and noise on every run after that:
   `scope.include` that narrows what the content checks judge), `migration`
   means a `legacyCodebase` migration still grandfathers findings and names the
   count per file and the deadline, and `selection`
-  means a `scan --files` run narrowed the content checks, with the message
-  naming the steps that still judge the whole repository. Opted-in artefact
-  drift is not a notice — that stays a bootstrap failure. `scan` has no
-  bootstrap check, so it emits no bootstrap errors, but it does report `config`
-  notices: a narrowed scope must be visible on the verb a consumer repo
-  actually runs.
+  means `scan` skipped its dynamic steps (naming them and pointing at `comply`
+  for the full verdict), and on a `--files` run also names the narrowed steps
+  and the static steps that still judge the whole repository. Opted-in
+  artefact drift is not a notice — that stays a bootstrap failure. `scan` has
+  no bootstrap check, so it emits no bootstrap errors, but it does report
+  `config` notices: a narrowed scope must be visible on the verb a consumer
+  repo actually runs.
 - **`results`** — every check in the run plan, including skipped ones, keyed by
   stable id (`pass`, `fail`, `skip`, `error`, `blocked`). Present with `--full`
-  only. On `scan`, `bootstrap` is `skip`.
+  only. On `scan`, `bootstrap` is `skip` and the dynamic steps (`node-checks`,
+  `node-coverage`, `typecheck`, `dotnet`, `dotnet-coverage`) are `skip`.
 
 When another `comply` already holds this checkout, a run does not wait. It
 prints a third status — `busy` — carrying the running invocation's identity and
