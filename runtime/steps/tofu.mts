@@ -32,6 +32,7 @@ import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { loadConfig } from "../lib/config.mts";
+import { tofuPluginEnv } from "../lib/cache.mts";
 
 export interface TofuRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */
@@ -42,6 +43,10 @@ export interface TofuRunContext {
     scratch?: Scratch;
     /** True for `scan`: run the fmt check only, never tflint/init/validate. */
     staticTier?: boolean;
+    /** Write-capable invocation: no-fix initialises in the repo (comply). */
+    repoWritable?: boolean;
+    /** Shared cache root: OpenTofu's provider plugin cache lives under it. */
+    cacheDir?: string;
 }
 
 type Runner = typeof run;
@@ -336,6 +341,24 @@ async function runTofuVerify({
 }
 
 /**
+ * Give only the `tofu` child the plugin-cache environment; tflint keeps its
+ * own environment. Absent cache config returns the runner unchanged.
+ */
+function tofuScopedRunner({
+    runner,
+    env,
+}: {
+    runner: Runner;
+    env?: NodeJS.ProcessEnv;
+}): Runner {
+    if (env === undefined) {
+        return runner;
+    }
+    return (options, spawnFn) =>
+        runner(options.cmd === "tofu" ? { ...options, env } : options, spawnFn);
+}
+
+/**
  * Run the tofu step over the tracked .tf files: repair mutations only in fix
  * mode, the full checks in no-fix mode (#65). `fmt` is file-scoped; `tflint`
  * and `validate` run per module directory derived from those files. Returns
@@ -366,11 +389,15 @@ export async function runTofuStep({
         repoRoot: ctx.repoRoot,
         scratch: ctx.scratch,
         files: scratchFiles,
+        target: ctx.repoWritable === true ? "repo" : undefined,
     });
 
     const args = {
         ctx,
-        runner,
+        runner: tofuScopedRunner({
+            runner,
+            env: tofuPluginEnv({ cacheDir: ctx.cacheDir }),
+        }),
         readFileFn,
         trackedFiles,
         workingRoot,

@@ -1091,7 +1091,9 @@ test("runPass_staticTier restores only a config-triggered root, never declared p
 
         // Assert — only the config-triggered root restores, in scratch.
         const installs = calls.filter(
-            (call) => call.cmd === "sh" && call.args[1] === "npm ci",
+            (call) =>
+                call.cmd === "sh" &&
+                call.args[1] === "npm ci --no-audit --no-fund",
         );
         assert.equal(results.get("node-deps")?.status, "pass");
         assert.equal(installs.length, 1);

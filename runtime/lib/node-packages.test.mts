@@ -8,6 +8,7 @@ import {
     appendFileSync,
     cpSync,
     existsSync,
+    readFileSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -101,7 +102,10 @@ test("defaultInstall picks the lockfile's package manager, npm as fallback", () 
     const existsIn = (present: string[]) => (path: PathLike) =>
         present.some((p) => String(path).endsWith(p));
     const cases = [
-        { present: ["package-lock.json"], expected: "npm ci" },
+        {
+            present: ["package-lock.json"],
+            expected: "npm ci --no-audit --no-fund",
+        },
         {
             present: ["yarn.lock"],
             expected: "yarn install --frozen-lockfile",
@@ -321,6 +325,7 @@ test("restoreNodePackages reinstalls when no warm tree exists", async () => {
     // Assert
     assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
     assert.equal(calls.length, 1);
+    assert.equal(existsSync(join(repo, "node_modules")), false);
 });
 
 test("restoreNodePackages reinstalls when the warm tree is empty", async () => {
@@ -341,6 +346,141 @@ test("restoreNodePackages reinstalls when the warm tree is empty", async () => {
     // Assert
     assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
     assert.equal(calls.length, 1);
+});
+
+test("restoreNodePackages warms an empty warm volume after a scratch install", async () => {
+    // Arrange — the cold volume mounts an empty node_modules.
+    const { repo, scratch } = await warmFixture({ repoTree: "empty" });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, {
+            "node_modules/.warm": "fresh install\n",
+            "node_modules/.package-lock.json": LOCKFILE,
+        });
+        return fake.runner(input);
+    };
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert — the next read-only run can reuse the warmed volume.
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.equal(
+        readFileSync(join(repo, "node_modules/.warm"), "utf8"),
+        "fresh install\n",
+    );
+    assert.equal(
+        readFileSync(join(repo, "node_modules/.package-lock.json"), "utf8"),
+        LOCKFILE,
+    );
+});
+
+test("restoreNodePackages leaves a non-empty warm volume untouched after a scratch install", async () => {
+    // Arrange — a stale non-empty volume is not overwritten by a cold run.
+    const { repo, scratch } = await warmFixture({
+        lockfile: '{"lockfileVersion":3,"packages":{"stale":{}}}\n',
+    });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, {
+            "node_modules/.warm": "fresh install\n",
+            "node_modules/.package-lock.json": LOCKFILE,
+        });
+        return fake.runner(input);
+    };
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.equal(
+        readFileSync(join(repo, "node_modules/.warm"), "utf8"),
+        "warm tree\n",
+    );
+});
+
+test("restoreNodePackages leaves a nested package's install out of the warm volume", async () => {
+    // Arrange
+    const repo = await makeTempDir("quality-node-packages-");
+    const scratch = await makeTempDir("quality-node-packages-");
+    await writeTree(repo, {
+        "lib/package.json": MANIFEST,
+        "lib/package-lock.json": LOCKFILE,
+    });
+    await writeTree(scratch, {
+        "lib/package.json": MANIFEST,
+        "lib/package-lock.json": LOCKFILE,
+    });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, {
+            "lib/node_modules/.warm": "fresh install\n",
+        });
+        return fake.runner(input);
+    };
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["lib/package.json", "lib/package-lock.json"],
+        packages: [{ dir: "lib" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.equal(existsSync(join(repo, "lib/node_modules")), false);
+});
+
+test("restoreNodePackages tolerates a failed warm copy after a scratch install", async () => {
+    // Arrange
+    const { repo, scratch } = await warmFixture({ repoTree: "empty" });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, {
+            "node_modules/.warm": "fresh install\n",
+            "node_modules/.package-lock.json": LOCKFILE,
+        });
+        return fake.runner(input);
+    };
+    const attempts: Array<{ from: string; to: string }> = [];
+    const copyFn: typeof cpSync = (from, to) => {
+        attempts.push({ from: String(from), to: String(to) });
+        throw new Error("read-only volume");
+    };
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+        copyFn,
+    });
+
+    // Assert — a warming failure is never a restore failure.
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.equal(attempts.length, 1);
+    assert.equal(
+        attempts[0]!.from.startsWith(join(scratch, "node_modules")),
+        true,
+    );
+    assert.equal(attempts[0]!.to.startsWith(join(repo, "node_modules")), true);
 });
 
 test("restoreNodePackages falls back to an install when the copy fails", async () => {

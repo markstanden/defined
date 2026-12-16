@@ -307,7 +307,10 @@ manifest is rebuilt each run so deleted files drop out. Hit/miss counts print
 under `--timings` (above); the merged report is identical whether or not the
 cache is warm. Ceiling: house v1 rules are file-local, which is what makes
 per-file reuse sound — a future rule that lints one file in the context of
-others would need the unit (or the identity) widened.
+others would need the unit (or the identity) widened. The same volume holds
+two tool caches: Node's module compile cache (`NODE_COMPILE_CACHE`, under
+`/home/node/.cache/defined/node-compile`) and OpenTofu's provider plugin cache
+(`tofu-plugins`, set as `TF_PLUGIN_CACHE_DIR` for `tofu` commands).
 
 ### Dependency caches
 
@@ -323,6 +326,12 @@ repo) keeps every pin-keyed volume.
 
 Both passes reuse a warm tree whose manifest, lockfile and installed metadata
 are current, so a repeated `comply` no longer reinstalls dependencies in place.
+The default npm restore is `npm ci --no-audit --no-fund`: no audit request to
+the registry and no funding banner. A cold read-only `verify` or `scan` copies
+its scratch install into the empty pin-keyed dependency volume when it is
+writable, so later read-only runs copy instead of installing (root packages
+only; a nested package keeps its tree in the scratch copy). The volume is the
+gate's own cache, never the checkout.
 
 Nothing is migrated from the per-repo caches, so each checkout's first restore
 on a launcher carrying the global stores is cold. An online host needs no
@@ -369,12 +378,21 @@ tofu`; in the no-fix pass
 independent steps may run concurrently), skips cleanly when an ecosystem is
 absent, and fails loudly when a pinned tool is missing. `verify` and `scan`
 never write to the repo, so their write-capable steps — `node-deps`, `node`,
-`node-checks`, `node-coverage`, the `dotnet` family and `tofu` — work in a
-scratch copy of the git scope under the container's `/tmp` (a read-only mount
-cannot host `node_modules/`, `obj/`/`bin/` or `.terraform/`), and the repo
-checkout is never touched. `comply` is write-capable, so its coverage step
-instead generates the report in the repo (`coverage/lcov.info`), where a
-scanner such as SonarQube reads it. Tool versions are pinned in
+`eslint`, `node-checks`, `typecheck`, `node-coverage`, the `dotnet` family and
+`tofu` — work in a scratch copy of the git scope under the container's `/tmp`
+(a read-only mount cannot host `node_modules/`, `obj/`/`bin/` or
+`.terraform/`), and the repo checkout is never touched. A cold read-only run
+may still warm the gate's own dependency volume from that scratch install (see
+above), never the checkout. `comply` is write-capable, so its no-fix
+verification pass runs in the repo too: coverage reports, dependency reuse and
+the build output (`obj/`) stay in the checkout, the scratch copy and dependency
+copy are skipped, and any build output the consumer does not gitignore enters
+the git scope on the next run. The coverage report lands at `coverage/lcov.info`, where a scanner such as
+SonarQube reads it. The house
+ESLint run passes `--concurrency auto` and shellcheck runs in bounded parallel
+chunks merged in file-list order; repo-owned and seeded ESLint configs do not
+get the flag, because they run the consumer's own ESLint version. Tool
+versions are pinned in
 [`runtime/tool-versions.env`](runtime/tool-versions.env) — a pin change rebuilds
 the image.
 
@@ -821,6 +839,12 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     entry outside the scope fails the step naming itself. `dotnet-coverage`
     still waits on the `dotnet` step, so a passing scoped workspace is also what
     unblocks a scoped `coverage.dotnet` command.
+
+    Both `dotnet format` calls pass `--no-restore` after the step's own restore,
+    and the image sets `DOTNET_CLI_USE_MSBUILD_SERVER=0` and
+    `MSBUILDDISABLENODEREUSE=1` so short-lived format/build/test runs leave no
+    resident MSBuild server or worker nodes behind; a large solution that wants
+    its build servers would need those defaults changed.
 
     The `tofu` step runs `fmt`, `tflint`, `init` and `validate` — `fmt` over the
     tracked `.tf` files, and the rest once per module directory (the top-most

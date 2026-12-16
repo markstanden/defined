@@ -49,6 +49,8 @@ export interface TypecheckRunContext {
     repoRoot: string;
     /** Shared scratch box (no-fix): one copy serves the write-capable steps. */
     scratch?: Scratch;
+    /** Write-capable invocation: no-fix typechecks in the repo (comply). */
+    repoWritable?: boolean;
 }
 
 type Runner = typeof run;
@@ -164,6 +166,7 @@ export async function runTypecheckStep({
         repoRoot: ctx.repoRoot,
         scratch: ctx.scratch,
         files: trackedFiles,
+        target: ctx.repoWritable === true ? "repo" : undefined,
     });
     const result = await runner({
         cmd: "tsc",

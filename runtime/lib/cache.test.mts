@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
@@ -14,6 +14,7 @@ import {
     partitionByHash,
     readTextFile,
     resolveCacheDir,
+    tofuPluginEnv,
 } from "./cache.mts";
 import {
     identityHash,
@@ -460,6 +461,40 @@ test("sha256Hex matches node's crypto for strings", () => {
 
     // Assert
     assert.equal(hash, createHash("sha256").update("abc").digest("hex"));
+});
+
+test("tofuPluginEnv returns undefined when no cache directory is configured", () => {
+    // Act
+    const env = tofuPluginEnv({ cacheDir: undefined, env: { KEEP: "yes" } });
+
+    // Assert
+    assert.equal(env, undefined);
+});
+
+test("tofuPluginEnv creates and points at the tofu plugin cache under the cache directory", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-tofu-cache-");
+    const expected = join(root, "tofu-plugins");
+
+    // Act
+    const env = tofuPluginEnv({ cacheDir: root, env: { KEEP: "yes" } });
+
+    // Assert
+    assert.deepEqual(env, { KEEP: "yes", TF_PLUGIN_CACHE_DIR: expected });
+    assert.equal(existsSync(expected), true);
+});
+
+test("tofuPluginEnv returns undefined when the plugin cache directory cannot be created", async () => {
+    // Arrange — a file in the cache-directory slot makes mkdir fail.
+    const root = await makeTempDir("quality-tofu-cache-bad-");
+    const blocker = join(root, "blocked");
+    writeFileSync(blocker, "not a directory\n");
+
+    // Act
+    const env = tofuPluginEnv({ cacheDir: blocker, env: { KEEP: "yes" } });
+
+    // Assert
+    assert.equal(env, undefined);
 });
 
 test("sha256Hex matches node's crypto for buffers", () => {

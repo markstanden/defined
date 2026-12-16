@@ -85,6 +85,8 @@ export interface NodeRunContext {
     cacheDir?: string;
     /** Opt-in metric sink (`--timings`); metrics are silent without it. */
     notify?: (line: string) => void;
+    /** Write-capable invocation: no-fix formats in the repo (comply). */
+    repoWritable?: boolean;
 }
 
 type Runner = typeof run;
@@ -290,6 +292,7 @@ export async function runNodeStep({
         repoRoot: ctx.repoRoot,
         scratch: ctx.scratch,
         files: scratchFiles,
+        target: ctx.repoWritable === true ? "repo" : undefined,
     });
     const sharedArgs = [
         ...(await prettierConfigArgs({ repoRoot: workingRoot })),

@@ -39,6 +39,8 @@ export interface DotNetRunContext {
     repoRoot: string;
     /** Shared scratch box (no-fix): one copy serves the dotnet + coverage steps. */
     scratch?: Scratch;
+    /** Write-capable invocation: no-fix verifies in the repo (comply). */
+    repoWritable?: boolean;
 }
 
 type Runner = typeof run;
@@ -169,7 +171,7 @@ async function runRestoreAndFormat({
     if (mode === "fix") {
         const formatWrite = await runDotNetCommand(
             runner,
-            ["format", workspace],
+            ["format", workspace, "--no-restore"],
             workspaceRoot,
         );
         if (formatWrite.status !== 0) {
@@ -202,7 +204,7 @@ async function runVerifyPhase({
 }): Promise<StepResult | null> {
     const formatCheck = await runDotNetCommand(
         runner,
-        ["format", "--verify-no-changes", workspace],
+        ["format", "--verify-no-changes", workspace, "--no-restore"],
         workspaceRoot,
     );
     if (formatCheck.status !== 0) {
@@ -389,7 +391,7 @@ function resolveWorkspaceRoot({
     ctx: DotNetRunContext;
     scratchFiles: string[];
 }): string {
-    if (ctx.mode !== "no-fix") {
+    if (ctx.mode !== "no-fix" || ctx.repoWritable === true) {
         return ctx.repoRoot;
     }
     return ensureScratch({

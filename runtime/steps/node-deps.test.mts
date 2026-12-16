@@ -81,7 +81,7 @@ test("runNodeDepsStep restores the root package for a consumer Prettier config w
     assert.equal(result.status, "pass");
     assert.deepEqual(
         calls.map((c) => c.args[1]),
-        ["npm ci"],
+        ["npm ci --no-audit --no-fund"],
     );
     assert.equal(calls[0]!.cwd, root);
 });
@@ -285,7 +285,9 @@ test("no-fix restore and formatting share one scratch working root, so a config 
         assert.equal(node.status, "pass");
         assert.ok(scratch.dir !== null);
 
-        const install = calls.find((c) => c.args[1] === "npm ci");
+        const install = calls.find(
+            (c) => c.args[1] === "npm ci --no-audit --no-fund",
+        );
         const prettier = calls.find((c) => c.cmd === "prettier");
         assert.ok(install, "dependencies must be restored");
         assert.ok(prettier, "prettier must run");
@@ -415,7 +417,7 @@ test("fix mode reinstalls when the warm tree is stale against the lockfile", asy
 
     // Assert
     assert.equal(calls.length, 1);
-    assert.equal(calls[0]?.args[1], "npm ci");
+    assert.equal(calls[0]?.args[1], "npm ci --no-audit --no-fund");
     assert.equal(result.notice, "node-deps: restored 1 package(s)");
 });
 
@@ -502,8 +504,49 @@ test("staticTier restores only a config-triggered root, never a declared package
         // Assert — the root restores once; the declared nested package does not.
         assert.equal(result.status, "pass");
         assert.equal(calls.length, 1);
-        assert.equal(calls[0]?.args[1], "npm ci");
+        assert.equal(calls[0]?.args[1], "npm ci --no-audit --no-fund");
         assert.equal(calls[0]?.cwd, scratch.dir);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("no-fix with repoWritable restores in the repo, not a scratch copy", async () => {
+    // Arrange — comply is write-capable, so the restore writes the repo tree.
+    const root = await makeTempDir("quality-node-deps-repo-writable-");
+    await writeTree(root, {
+        "package.json": '{"name":"consumer"}\n',
+        "package-lock.json": '{"lockfileVersion":3,"packages":{}}\n',
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    checks: [{ name: "lint", command: "eslint ." }],
+                },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+    const scratch = { dir: null as string | null };
+    try {
+        // Act
+        const result = await runNodeDepsStep({
+            ctx: {
+                mode: "no-fix",
+                repoRoot: root,
+                scratch,
+                repoWritable: true,
+            },
+            trackedFiles: ["package.json", "package-lock.json"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        assert.equal(calls[0]!.cwd, root);
+        assert.equal(scratch.dir, null);
     } finally {
         cleanupScratch(scratch);
     }

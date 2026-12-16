@@ -11,6 +11,7 @@ import {
     parseShfmtFiles,
     runShellStep,
     SHELLCHECK_DEFAULT_FLOOR,
+    splitShellcheckChunks,
 } from "./shell.mts";
 import { baseCtx, fakeRunner } from "../test-helpers.mts";
 
@@ -197,4 +198,138 @@ test("a raised project floor reaches shellcheck as -S", async () => {
     assert.equal(result.status, "pass");
     const args = calls.find((c) => c[0] === "shellcheck")!;
     assert.equal(args[args.indexOf("-S") + 1], "warning");
+});
+
+test("splitShellcheckChunks keeps contiguous order across the requested chunks", () => {
+    // Act
+    const chunks = splitShellcheckChunks({
+        scripts: ["a.sh", "b.sh", "c.sh", "d.sh", "e.sh"],
+        chunks: 2,
+    });
+
+    // Assert
+    assert.deepEqual(chunks, [
+        ["a.sh", "b.sh", "c.sh"],
+        ["d.sh", "e.sh"],
+    ]);
+});
+
+test("splitShellcheckChunks caps the chunk count at the script count", () => {
+    // Act
+    const chunks = splitShellcheckChunks({
+        scripts: ["a.sh", "b.sh"],
+        chunks: 8,
+    });
+
+    // Assert
+    assert.deepEqual(chunks, [["a.sh"], ["b.sh"]]);
+});
+
+test("splitShellcheckChunks clamps a non-positive chunk count to one chunk", () => {
+    // Act
+    const chunks = splitShellcheckChunks({
+        scripts: ["a.sh", "b.sh", "c.sh"],
+        chunks: 0,
+    });
+
+    // Assert
+    assert.deepEqual(chunks, [["a.sh", "b.sh", "c.sh"]]);
+});
+
+test("splitShellcheckChunks returns no chunks for no scripts", () => {
+    // Act
+    const chunks = splitShellcheckChunks({ scripts: [], chunks: 4 });
+
+    // Assert
+    assert.deepEqual(chunks, []);
+});
+
+test("shellcheck runs in parallel chunks and merges findings in file-list order", async () => {
+    // Arrange — each chunk reports its files in reverse so only a merge in
+    // script order produces the baseline ordering.
+    const calls: string[][] = [];
+    const runner = (async ({ cmd, args }: { cmd: string; args: string[] }) => {
+        calls.push([cmd, ...args]);
+        if (cmd === "shfmt") {
+            return {
+                status: 0,
+                stdout: "",
+                stderr: "",
+                signal: null,
+                timedOut: false,
+                cancelled: false,
+                truncated: false,
+            };
+        }
+        const files = args.slice(5);
+        return {
+            status: 1,
+            stdout: files.includes("c.sh")
+                ? `extra.sh:1:1: warning: outside [SC1234]\n${files
+                      .slice()
+                      .reverse()
+                      .map((file) => `${file}:1:1: warning: issue [SC1234]\n`)
+                      .join("")}`
+                : files
+                      .slice()
+                      .reverse()
+                      .map((file) => `${file}:1:1: warning: issue [SC1234]\n`)
+                      .join(""),
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const result = await runShellStep({
+        ctx: { ...baseCtx, concurrency: 2 },
+        trackedFiles: ["a.sh", "b.sh", "c.sh", "d.sh"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        calls
+            .filter((call) => call[0] === "shellcheck")
+            .map((call) => call.slice(6)),
+        [
+            ["a.sh", "b.sh"],
+            ["c.sh", "d.sh"],
+        ],
+    );
+    assert.deepEqual(
+        result.errors?.map((error) => error.file),
+        ["a.sh", "b.sh", "c.sh", "d.sh", "extra.sh"],
+    );
+    assert.equal(
+        result.notice,
+        "shell: 5 shellcheck finding(s) at or above 'style'",
+    );
+});
+
+test("a failing shellcheck chunk with no parsable findings fails without diagnostics", async () => {
+    // Arrange
+    const { runner } = fakeRunner({
+        shfmt: { status: 0 },
+        shellcheck: { status: 1, stdout: "boom\n" },
+    });
+
+    // Act
+    const result = await runShellStep({
+        ctx: { ...baseCtx, concurrency: 2 },
+        trackedFiles: ["a.sh", "b.sh"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(
+        result.notice,
+        "shell: shellcheck violations at or above 'style'",
+    );
+    assert.equal(result.errors, undefined);
 });

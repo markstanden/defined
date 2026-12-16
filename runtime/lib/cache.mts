@@ -47,6 +47,34 @@ export function resolveCacheDir({
     return join(home, ".cache", "defined");
 }
 
+/** The cache subdirectory OpenTofu keeps downloaded providers in. */
+export const TOFU_PLUGIN_CACHE_SUBDIR = "tofu-plugins";
+
+/**
+ * The child environment for OpenTofu with its provider plugin cache rooted
+ * under the shared cache volume, creating the directory if needed. Undefined
+ * when no cache directory is configured or the directory cannot be created
+ * (OpenTofu then fetches per run instead of failing the gate).
+ */
+export function tofuPluginEnv({
+    cacheDir,
+    env = process.env,
+}: {
+    cacheDir?: string;
+    env?: NodeJS.ProcessEnv;
+} = {}): NodeJS.ProcessEnv | undefined {
+    if (cacheDir === undefined) {
+        return undefined;
+    }
+    const dir = join(cacheDir, TOFU_PLUGIN_CACHE_SUBDIR);
+    try {
+        mkdirSync(dir, { recursive: true });
+    } catch {
+        return undefined;
+    }
+    return { ...env, TF_PLUGIN_CACHE_DIR: dir };
+}
+
 /** Byte hash of a file, or undefined when it cannot be read (a cache miss). */
 export function hashFile({
     path,

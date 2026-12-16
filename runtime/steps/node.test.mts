@@ -230,6 +230,37 @@ test("check mode runs prettier --check in the scratch working root with the git-
     }
 });
 
+test("no-fix with repoWritable runs prettier in the repo, not a scratch copy", async () => {
+    // Arrange — comply is write-capable, so prettier runs in the checkout.
+    const root = await makeTempDir("quality-node-repo-writable-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "README.md": "# title\n",
+    });
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = recordingRunner();
+    try {
+        // Act
+        const result = await runNodeStep({
+            ctx: {
+                ...baseCtx,
+                repoRoot: root,
+                scratch,
+                repoWritable: true,
+            },
+            trackedFiles: ["package.json", "README.md"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        assert.equal(calls[0]!.cwd, root);
+        assert.equal(scratch.dir, null);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
 test("fix mode runs the write only and never re-checks (repair-only, #65)", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-");

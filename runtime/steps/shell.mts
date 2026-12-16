@@ -18,7 +18,7 @@ import {
     type StepDiagnostic,
     type StepResult,
 } from "../lib/step-result.mts";
-import { run } from "../../lib/proc.mts";
+import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import type { Severity } from "../lib/severities.mts";
 
@@ -30,7 +30,12 @@ export const SHELLCHECK_DEFAULT_FLOOR: Severity = "style";
 export interface ShellRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */
     mode: "fix" | "no-fix";
+    /** Parallel shellcheck chunks; absent uses the gate's default bound (4). */
+    concurrency?: number;
 }
+
+/** Default shellcheck chunk count when the pass supplies no concurrency bound. */
+const DEFAULT_SHELLCHECK_CHUNKS = 4;
 
 type Runner = typeof run;
 
@@ -60,8 +65,12 @@ export function parseShfmtFiles({
 const SHELLCHECK_LINE = /^(.+?):(\d+):(\d+): ([a-z]+): (.*?) \[(SC\d+)\]$/u;
 
 /** Every shellcheck finding as a structured diagnostic. */
-export function parseShellcheck({ text }: { text: string }): StepDiagnostic[] {
-    const errors: StepDiagnostic[] = [];
+export function parseShellcheck({
+    text,
+}: {
+    text: string;
+}): Array<StepDiagnostic & { file: string }> {
+    const errors: Array<StepDiagnostic & { file: string }> = [];
     for (const raw of text.split("\n")) {
         const match = SHELLCHECK_LINE.exec(raw.trim());
         if (match === null) {
@@ -77,6 +86,93 @@ export function parseShellcheck({ text }: { text: string }): StepDiagnostic[] {
         });
     }
     return errors;
+}
+
+/**
+ * Split the scripts into at most `chunks` contiguous slices, preserving order.
+ * A non-positive bound clamps to one chunk; an empty list has no chunks.
+ */
+export function splitShellcheckChunks({
+    scripts,
+    chunks,
+}: {
+    scripts: string[];
+    chunks: number;
+}): string[][] {
+    const lanes = Math.max(1, Math.min(scripts.length, Math.floor(chunks)));
+    const size = Math.ceil(scripts.length / lanes);
+    const result: string[][] = [];
+    for (let start = 0; start < scripts.length; start += size) {
+        result.push(scripts.slice(start, start + size));
+    }
+    return result;
+}
+
+/** One chunk's findings, parsed only from the chunks that exited non-zero. */
+function shellcheckFailure({
+    results,
+    scripts,
+    floor,
+}: {
+    results: CommandResult[];
+    scripts: string[];
+    floor: Severity;
+}): StepResult | null {
+    const failedResults = results.filter((result) => result.status !== 0);
+    if (failedResults.length === 0) {
+        return null;
+    }
+    const position = new Map(
+        scripts.map((file, index) => [file, index] as const),
+    );
+    const errors = parseShellcheck({
+        text: failedResults
+            .map((result) => `${result.stdout}\n${result.stderr}`)
+            .join("\n"),
+    }).sort(
+        (left, right) =>
+            (position.get(left.file) ?? scripts.length) -
+            (position.get(right.file) ?? scripts.length),
+    );
+    return errors.length === 0
+        ? failed({
+              notice: `shell: shellcheck violations at or above '${floor}'`,
+          })
+        : failed({
+              notice: `shell: ${errors.length} shellcheck finding(s) at or above '${floor}'`,
+              errors,
+          });
+}
+
+/** Run shellcheck over contiguous chunks concurrently, preserving chunk order. */
+async function runShellcheck({
+    scripts,
+    runner,
+    floor,
+    concurrency,
+}: {
+    scripts: string[];
+    runner: Runner;
+    floor: Severity;
+    concurrency: number | undefined;
+}): Promise<StepResult> {
+    const chunks = splitShellcheckChunks({
+        scripts,
+        chunks: concurrency ?? DEFAULT_SHELLCHECK_CHUNKS,
+    });
+    const results = await Promise.all(
+        chunks.map((chunk) =>
+            runner({
+                cmd: "shellcheck",
+                args: ["-x", "-S", floor, "-f", "gcc", ...chunk],
+            }),
+        ),
+    );
+    const failure = shellcheckFailure({ results, scripts, floor });
+    if (failure !== null) {
+        return failure;
+    }
+    return passed({ notice: `shell: ${scripts.length} file(s) clean` });
 }
 
 /**
@@ -127,24 +223,10 @@ export async function runShellStep({
         });
     }
 
-    const lint = await runner({
-        cmd: "shellcheck",
-        args: ["-x", "-S", floor, "-f", "gcc", ...scripts],
+    return runShellcheck({
+        scripts,
+        runner,
+        floor,
+        concurrency: ctx.concurrency,
     });
-    if (lint.status !== 0) {
-        const errors = parseShellcheck({
-            text: `${lint.stdout}\n${lint.stderr}`,
-        });
-        if (errors.length === 0) {
-            return failed({
-                notice: `shell: shellcheck violations at or above '${floor}'`,
-            });
-        }
-        return failed({
-            notice: `shell: ${errors.length} shellcheck finding(s) at or above '${floor}'`,
-            errors,
-        });
-    }
-
-    return passed({ notice: `shell: ${scripts.length} file(s) clean` });
 }

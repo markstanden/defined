@@ -47,7 +47,10 @@ is in the image at `/opt/defined/runtime/tool-versions.env`; the
 installs the file, never a dependency.
 
 The step runs after `node` and before `node-checks`; `comply` runs `--fix` then
-always re-checks, `verify` never writes.
+always re-checks, `verify` never writes. The baked house config runs ESLint
+with `--concurrency auto` (ESLint 10.15; JSON output was verified
+byte-identical with and without it); repo-owned and seeded configs run the
+consumer's own ESLint version and do not pass the flag.
 
 ## The floor
 

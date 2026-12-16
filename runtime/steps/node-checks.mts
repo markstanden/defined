@@ -48,6 +48,8 @@ export interface NodeChecksRunContext {
     repoRoot: string;
     /** Shared scratch box (no-fix): one copy serves the write-capable steps. */
     scratch?: Scratch;
+    /** Write-capable invocation: no-fix runs checks in the repo (comply). */
+    repoWritable?: boolean;
 }
 
 type Runner = typeof run;
@@ -107,6 +109,23 @@ function satisfiedCheck({
         return undefined;
     }
     return { dir: satisfies.package, check: satisfies.check };
+}
+
+/** The repo or scratch working root for one node-checks pass. */
+function resolveChecksRoot({
+    ctx,
+    trackedFiles,
+}: {
+    ctx: NodeChecksRunContext;
+    trackedFiles: string[];
+}): string {
+    return resolveWorkingRoot({
+        mode: ctx.mode,
+        repoRoot: ctx.repoRoot,
+        scratch: ctx.scratch,
+        files: trackedFiles,
+        target: ctx.repoWritable === true ? "repo" : undefined,
+    });
 }
 
 /** Resolve and check one package; returns its failures and pass count. */
@@ -196,12 +215,7 @@ export async function runNodeChecksStep({
     const satisfied = satisfiedCheck({ config });
 
     // Same working root as node-deps: repo for fix, shared scratch for no-fix.
-    const workingRoot = resolveWorkingRoot({
-        mode: ctx.mode,
-        repoRoot: ctx.repoRoot,
-        scratch: ctx.scratch,
-        files: trackedFiles,
-    });
+    const workingRoot = resolveChecksRoot({ ctx, trackedFiles });
 
     const failures: string[] = [];
     let ran = 0;

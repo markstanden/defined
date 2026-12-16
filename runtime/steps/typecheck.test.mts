@@ -111,6 +111,28 @@ test("runTypecheckStep runs tsc with the house arguments in the working root", a
     );
 });
 
+test("no-fix with repoWritable typechecks in the repo, not a scratch copy", async () => {
+    // Arrange
+    const repoRoot = await repoWithConfig();
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runTypecheckStep({
+        ctx: {
+            mode: "no-fix",
+            repoRoot,
+            scratch: { dir: null },
+            repoWritable: true,
+        },
+        trackedFiles: ["tsconfig.json", "src/a.mts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls[0]?.cwd, repoRoot);
+});
+
 test("runTypecheckStep reports a diagnostic as a structured finding", async () => {
     // Arrange
     const repoRoot = await repoWithConfig();
