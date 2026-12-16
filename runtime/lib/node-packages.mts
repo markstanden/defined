@@ -301,7 +301,12 @@ function reuseWarmTree({
         // `before` always holds the source itself, so one entry is an empty
         // tree: a cold volume mount, not a warm restore.
         if (!lstatSync(source).isSymbolicLink() && before.size > 1) {
-            copyFn(source, destination, { recursive: true });
+            // Keep relative bin links relative: resolving them would bake the
+            // source tree's absolute path into the copy (#67).
+            copyFn(source, destination, {
+                recursive: true,
+                verbatimSymlinks: true,
+            });
             if (!treeChanged(before, snapshotTree(source))) {
                 return true;
             }
@@ -377,8 +382,11 @@ function warmVolumeAfterScratchInstall({
             return;
         }
         for (const entry of readdirSync(source)) {
+            // The scratch that made these links is deleted after the run;
+            // verbatim keeps `.bin` symlinks relative so the volume moves.
             copyFn(join(source, entry), join(destination, entry), {
                 recursive: true,
+                verbatimSymlinks: true,
             });
         }
     } catch {
