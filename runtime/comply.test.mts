@@ -987,6 +987,40 @@ test("runPass_staticTier_skipsDynamicStepsAndKeepsTheirResults", async () => {
     );
 });
 
+test("runPass_staticTier skips a dynamic step even when its prerequisite fails", async () => {
+    // Arrange — a static prerequisite that fails, and a dynamic dependent.
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        staticTier: true,
+        steps: [
+            {
+                id: "static-fail",
+                tier: "static",
+                run: async () => failed({ notice: "install failed" }),
+            },
+            {
+                id: "dynamic-dependent",
+                tier: "dynamic",
+                needs: ["static-fail"],
+                run: async () => passed({}),
+            },
+        ],
+    });
+
+    // Assert
+    assert.deepEqual(
+        [...results].map(([id, result]) => [id, result.status]),
+        [
+            ["static-fail", "fail"],
+            ["dynamic-dependent", "skip"],
+        ],
+    );
+});
+
 test("runPass_staticTier restores only a config-triggered root, never declared packages", async () => {
     // Arrange — a declared nested package and a consumer Prettier config.
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-scan-root-"));

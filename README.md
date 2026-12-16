@@ -110,7 +110,7 @@ A `.defined.json` is honoured when present — including a **gitignored** one:
 config is read from the mounted repo, never from the git scope, so a
 consumer-repo config can stay uncommitted. Put `.defined.json` in
 `.git/info/exclude` and `scan` honours its static-tier settings (scope, ESLint
-tuning, purity rules, tofu layout) locally. Three caveats: CI never sees an
+tuning, purity rules) locally. Three caveats: CI never sees an
 ignored config (a fresh clone has no file), so a `scope.include` kept out of
 the commit narrows local runs only and `scan` says so in its `notices`;
 declared commands run against a copy of the git scope, so gitignored fixtures

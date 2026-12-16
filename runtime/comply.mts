@@ -208,7 +208,7 @@ export async function runSmoke({
     return passed({ notice: `container exec ok (${probe.stdout.trim()})` });
 }
 
-const STEPS: Step[] = [
+const STEPS: readonly (Step & { tier: StepTier })[] = [
     {
         id: "naming",
         tier: "static",
@@ -473,7 +473,7 @@ export const STEP_PLAN: readonly StepPlanEntry[] = STEPS.map((step) => ({
     needs: step.needs ?? [],
     uses: step.uses ?? [],
     scoped: step.scoped === true,
-    tier: step.tier ?? "static",
+    tier: step.tier,
 }));
 
 /** The run-plan step ids, in order (the guide for `defined explain` coverage). */
@@ -481,7 +481,7 @@ export const STEP_IDS: readonly string[] = STEPS.map((step) => step.id);
 
 /** The step ids `scan` runs: the static tier, in plan order. */
 export const STATIC_STEP_IDS: readonly string[] = STEPS.filter(
-    (step) => (step.tier ?? "static") === "static",
+    (step) => step.tier === "static",
 ).map((step) => step.id);
 
 /** The step ids `scan` skips: dynamic work that needs installed or built state. */
@@ -1081,6 +1081,8 @@ function tieredSteps({
         step.tier === "dynamic"
             ? {
                   ...step,
+                  needs: [],
+                  uses: [],
                   run: () =>
                       Promise.resolve(
                           skipped({
