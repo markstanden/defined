@@ -311,6 +311,33 @@ function reuseWarmTree({
 /** What became of one restore target. */
 type RestoreVerdict = "restored" | "reused" | "skipped";
 
+/** Best-effort empty of a warm volume that failed mid-copy. */
+function clearWarmDestination(destination: string): void {
+    try {
+        for (const entry of readdirSync(destination)) {
+            rmSync(join(destination, entry), { recursive: true, force: true });
+        }
+    } catch {
+        // A volume that vanished or cannot be cleaned stays unused.
+    }
+}
+
+/** Only an auto-detected frozen-lockfile install is eligible for warm reuse. */
+function warmsVolume({
+    pkg,
+    packageDir,
+    existsSyncFn,
+}: {
+    pkg: RestoreTarget;
+    packageDir: string;
+    existsSyncFn: Exists;
+}): boolean {
+    return (
+        pkg.install === undefined &&
+        detectedLockfile({ packageDir, exists: existsSyncFn }) !== undefined
+    );
+}
+
 /**
  * A cold read-only run warms the empty dependency volume for later reads: copy
  * the freshly installed root `node_modules` into the warm checkout's mounted
@@ -349,6 +376,7 @@ function warmVolumeAfterScratchInstall({
         }
     } catch {
         // A missing or unwritable volume is a lost optimisation only.
+        clearWarmDestination(destination);
     }
 }
 
@@ -408,7 +436,9 @@ async function restoreOnePackage({
             failure: `${label}: install failed: ${failureDetail({ result })}`,
         };
     }
-    warmVolumeAfterScratchInstall({ warmRoot, workingRoot, dir, copyFn });
+    if (warmsVolume({ pkg, packageDir, existsSyncFn })) {
+        warmVolumeAfterScratchInstall({ warmRoot, workingRoot, dir, copyFn });
+    }
     return { verdict: "restored" };
 }
 

@@ -8,6 +8,7 @@ import {
     appendFileSync,
     cpSync,
     existsSync,
+    readdirSync,
     readFileSync,
     rmSync,
     symlinkSync,
@@ -379,6 +380,121 @@ test("restoreNodePackages warms an empty warm volume after a scratch install", a
         readFileSync(join(repo, "node_modules/.package-lock.json"), "utf8"),
         LOCKFILE,
     );
+});
+
+test("restoreNodePackages removes a partial warm copy after a scratch install fails mid-copy", async () => {
+    // Arrange
+    const { repo, scratch } = await warmFixture({ repoTree: "empty" });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, {
+            "node_modules/.warm": "fresh install\n",
+            "node_modules/.package-lock.json": LOCKFILE,
+        });
+        return fake.runner(input);
+    };
+    const copyFn: typeof cpSync = (from, to) => {
+        cpSync(from, to, { recursive: true });
+        throw new Error("disk full");
+    };
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+        copyFn,
+    });
+
+    // Assert — a half-filled volume must not look like a warm tree.
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.deepEqual(readdirSync(join(repo, "node_modules")), []);
+});
+
+test("restoreNodePackages tolerates a warm volume vanishing during cleanup", async () => {
+    // Arrange
+    const { repo, scratch } = await warmFixture({ repoTree: "empty" });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, {
+            "node_modules/.warm": "fresh install\n",
+            "node_modules/.package-lock.json": LOCKFILE,
+        });
+        return fake.runner(input);
+    };
+    const copyFn: typeof cpSync = (_from, to) => {
+        rmSync(dirname(String(to)), { recursive: true, force: true });
+        throw new Error("volume gone");
+    };
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+        copyFn,
+    });
+
+    // Assert
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.equal(existsSync(join(repo, "node_modules")), false);
+});
+
+test("restoreNodePackages does not warm an empty warm volume for a declared install command", async () => {
+    // Arrange — only an auto-detected frozen-lockfile install is reusable.
+    const { repo, scratch } = await warmFixture({ repoTree: "empty" });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, {
+            "node_modules/.warm": "custom install\n",
+            "node_modules/.package-lock.json": LOCKFILE,
+        });
+        return fake.runner(input);
+    };
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "package-lock.json"],
+        packages: [{ dir: "", install: "npm ci --ignore-scripts" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.deepEqual(readdirSync(join(repo, "node_modules")), []);
+});
+
+test("restoreNodePackages does not warm an empty warm volume for the no-lockfile fallback", async () => {
+    // Arrange
+    const repo = await makeTempDir("quality-node-packages-");
+    const scratch = await makeTempDir("quality-node-packages-");
+    await writeTree(repo, { "package.json": MANIFEST });
+    await mkdir(join(repo, "node_modules"), { recursive: true });
+    await writeTree(scratch, { "package.json": MANIFEST });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, { "node_modules/.warm": "npm install\n" });
+        return fake.runner(input);
+    };
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.deepEqual(readdirSync(join(repo, "node_modules")), []);
 });
 
 test("restoreNodePackages leaves a non-empty warm volume untouched after a scratch install", async () => {

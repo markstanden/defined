@@ -330,8 +330,10 @@ The default npm restore is `npm ci --no-audit --no-fund`: no audit request to
 the registry and no funding banner. A cold read-only `verify` or `scan` copies
 its scratch install into the empty pin-keyed dependency volume when it is
 writable, so later read-only runs copy instead of installing (root packages
-only; a nested package keeps its tree in the scratch copy). The volume is the
-gate's own cache, never the checkout.
+only; a nested package keeps its tree in the scratch copy). Only an
+auto-detected frozen-lockfile install is warmed, and a failed copy is cleaned
+up rather than left as a partial tree. The volume is the gate's own cache,
+never the checkout.
 
 Nothing is migrated from the per-repo caches, so each checkout's first restore
 on a launcher carrying the global stores is cold. An online host needs no
