@@ -85,6 +85,13 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   `defined-cache-<pin>-<repo_hash>:/home/node/.cache/defined` (`cli/defined`,
   `runtime/comply.sh`). The image creates the directory and sets
   `DEFINED_CACHE_DIR` (`runtime/Containerfile`).
+- The cache lives on the pin+repo volume (`DEFINED_CACHE_DIR`, default
+  `/home/node/.cache/defined`). That volume also holds Node's module compile
+  cache (`NODE_COMPILE_CACHE=/home/node/.cache/defined/node-compile`, set in
+  `runtime/Containerfile`) and OpenTofu's provider plugin cache
+  (`<DEFINED_CACHE_DIR>/tofu-plugins`, passed as `TF_PLUGIN_CACHE_DIR` to `tofu`
+  commands only by `tofuPluginEnv`, `runtime/lib/cache.mts`; a directory that
+  cannot be created degrades to no override rather than failing the step).
 - The npm and nuget package stores are machine-global (`defined-npm`,
   `defined-nuget`) since 2026-12-06: content-addressed, concurrency-safe, and
   shared by every checkout and pin, so a new worktree starts warm. The launcher

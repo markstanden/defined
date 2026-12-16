@@ -52,6 +52,8 @@ export interface NodeDepsRunContext {
     scratch?: Scratch;
     /** True for `scan`: restore only a config-triggered root, never declared packages. */
     staticTier?: boolean;
+    /** Write-capable invocation: no-fix restores in the repo (comply). */
+    repoWritable?: boolean;
 }
 
 type Runner = typeof run;
@@ -146,6 +148,7 @@ export async function runNodeDepsStep({
         repoRoot: ctx.repoRoot,
         scratch: ctx.scratch,
         files: trackedFiles,
+        target: ctx.repoWritable === true ? "repo" : undefined,
     });
     return toStepResult(
         await restoreNodePackages({

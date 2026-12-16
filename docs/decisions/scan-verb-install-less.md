@@ -32,7 +32,14 @@ Summary: A third result verb, `scan`, runs the gate's lint/scan steps read-only 
   `typecheck`, `dotnet`/`dotnet-coverage`, consumer `naming.command` and `tofu`
   init/validate skip under one `selection` notice saying to run `comply` for
   the full verdict; `verify` keeps the full read-only pass and `scan` keeps
-  status `compliant`.)
+  status `compliant`. Amended by gate performance Phase 4, 2026-12-16 (D5/D6):
+  `verify`/`scan` still mount the repo read-only and never write the checkout,
+  but a cold read-only run may copy its scratch dependency install into the
+  gate's own pin-keyed dependency volume; `comply`'s no-fix pass now works in
+  the repo for every write-capable step (`node-deps`, `node`, `eslint`,
+  `node-checks`, `typecheck`, coverage, `dotnet`, `tofu`), removing the scratch
+  and dependency copies and letting .NET reuse `obj`. Build outputs not
+  gitignored enter the git scope on the next run.)
 - `scan` also accepts `--files <paths…>`: the named files replace
   `scope.include` for the seven content steps, a path outside the git inventory
   is a usage error, and the report names the steps that still judge the whole

@@ -228,8 +228,39 @@ test("no-fix mode runs restore, format --verify-no-changes, build, test in a scr
         assert.equal(calls[0]![2], join(scratchDir, "MyProj.csproj"));
         assert.equal(calls[1]![1], "format");
         assert.equal(calls[1]![2], "--verify-no-changes");
+        assert.equal(calls[1]!.includes("--no-restore"), true);
         assert.equal(calls[2]![1], "build");
         assert.equal(calls[3]![1], "test");
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("no-fix with repoWritable runs restore, format, build and test in the repo", async () => {
+    // Arrange — comply is write-capable, so the build reuses the repo's obj.
+    const repoRoot = await makeDotnetRepo();
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: {
+                mode: "no-fix",
+                repoRoot,
+                scratch,
+                repoWritable: true,
+            },
+            trackedFiles: ["MyProj.csproj"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        assert.deepEqual(
+            calls.map((call) => call.at(-1)),
+            [repoRoot, repoRoot, repoRoot, repoRoot],
+        );
+        assert.equal(scratch.dir, null);
     } finally {
         cleanupScratch(scratch);
     }
@@ -255,6 +286,7 @@ test("fix mode runs restore and format (write) only, mutating", async () => {
     assert.equal(calls[0]![1], "restore");
     assert.equal(calls[1]![1], "format");
     assert.equal(calls[1]![2], join(baseCtx.repoRoot, "src/MyProj.csproj"));
+    assert.equal(calls[1]!.includes("--no-restore"), true);
 });
 
 test("restore failure fails the step before any build", async () => {

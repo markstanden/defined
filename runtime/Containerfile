@@ -155,9 +155,13 @@ RUN set -eux; \
 # Suppress the .NET first-run experience (welcome banner, ASP.NET dev-cert
 # install) and telemetry: a fresh container would otherwise print the banner to
 # stderr on the first triggering dotnet call, polluting step failure output.
+# Gate-spawned builds do not keep a resident MSBuild server or worker nodes:
+# the short-lived processes cost more to hand off than to start.
 ENV DOTNET_NOLOGO=1 \
     DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 \
-    DOTNET_CLI_TELEMETRY_OPTOUT=1
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+    MSBUILDDISABLENODEREUSE=1
 
 # Bake the runtime, shared lib and standards in so the published image is
 # self-contained. Local runs still bind-mount runtime/ + lib/ ro over these
@@ -191,7 +195,8 @@ RUN install -d -m 0777 \
     && printf '%s' "${RECENT_CHANGES_B64}" | base64 -d > /opt/defined/RECENT_CHANGES.txt
 ENV HOME=/home/node \
     NUGET_PACKAGES=/home/node/.nuget/packages \
-    DEFINED_CACHE_DIR=/home/node/.cache/defined
+    DEFINED_CACHE_DIR=/home/node/.cache/defined \
+    NODE_COMPILE_CACHE=/home/node/.cache/defined/node-compile
 USER node
 
 # Prove the cache mount points are writable by the run user. `install -d` only

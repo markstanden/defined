@@ -3,11 +3,18 @@
 // Run: node --test runtime/steps/tofu.test.mts
 
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { filterTofuFiles, runTofuStep, tfDirectories } from "./tofu.mts";
-import { cleanupTempDirs, fakeRunner, makeTempDir } from "../test-helpers.mts";
+import {
+    cleanupTempDirs,
+    fakeRunner,
+    makeTempDir,
+    recordingRunner,
+} from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -337,4 +344,59 @@ test("staticTier checks fmt only and never runs tflint, init or validate", async
         calls.map((c) => c.join(" ")),
         ["tofu fmt -check main.tf /scratch"],
     );
+});
+
+test("no-fix with repoWritable runs tofu in the repo, not the scratch copy", async () => {
+    // Arrange — comply is write-capable, so tofu init writes in the repo.
+    const repoRoot = await makeTempDir("quality-tofu-repo-writable-");
+    const { runner, calls } = fakeRunner({}, true);
+
+    // Act
+    const result = await runTofuStep({
+        ctx: {
+            mode: "no-fix",
+            repoRoot,
+            scratch: { dir: "/scratch" },
+            repoWritable: true,
+        },
+        trackedFiles: ["main.tf"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(
+        calls.every((call) => call.at(-1) === repoRoot),
+        true,
+    );
+});
+
+test("no-fix passes TF_PLUGIN_CACHE_DIR under the cache volume to tofu", async () => {
+    // Arrange
+    const cacheDir = await makeTempDir("quality-tofu-cache-");
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runTofuStep({
+        ctx: {
+            mode: "no-fix",
+            repoRoot: REPO,
+            scratch: { dir: "/scratch" },
+            cacheDir,
+        },
+        trackedFiles: ["main.tf"],
+        runner,
+    });
+
+    // Assert
+    const expected = join(cacheDir, "tofu-plugins");
+    assert.equal(result.status, "pass");
+    assert.equal(existsSync(expected), true);
+    const tofuCalls = calls.filter((call) => call.cmd === "tofu");
+    assert.ok(tofuCalls.length > 0);
+    assert.deepEqual(
+        new Set(tofuCalls.map((call) => call.env?.TF_PLUGIN_CACHE_DIR)),
+        new Set([expected]),
+    );
+    assert.equal(calls.find((call) => call.cmd === "tflint")?.env, undefined);
 });

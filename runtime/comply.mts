@@ -228,9 +228,17 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         // whatever `scope.include` says (a config-declared plugin must resolve).
         id: "node-deps",
         tier: "static",
-        run: ({ mode, repoRoot, files, scratch, runner, staticTier }) =>
+        run: ({
+            mode,
+            repoRoot,
+            files,
+            scratch,
+            runner,
+            staticTier,
+            repoWritable,
+        }) =>
             runNodeDepsStep({
-                ctx: { mode, repoRoot, scratch, staticTier },
+                ctx: { mode, repoRoot, scratch, staticTier, repoWritable },
                 trackedFiles: files,
                 runner,
             }),
@@ -249,9 +257,17 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
             runner,
             cacheDir,
             notify,
+            repoWritable,
         }) =>
             runNodeStep({
-                ctx: { mode, repoRoot, scratch, cacheDir, notify },
+                ctx: {
+                    mode,
+                    repoRoot,
+                    scratch,
+                    cacheDir,
+                    notify,
+                    repoWritable,
+                },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
                 runner,
@@ -272,6 +288,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
             cacheDir,
             notify,
             eslintSeedDriftFiles,
+            repoWritable,
         }) =>
             runEslintStep({
                 ctx: {
@@ -281,6 +298,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
                     cacheDir,
                     notify,
                     eslintSeedDriftFiles,
+                    repoWritable,
                 },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
@@ -348,9 +366,9 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         tier: "dynamic",
         needs: ["node-deps"],
         uses: [CONSUMER_RESOURCE],
-        run: ({ mode, repoRoot, files, scratch, runner }) =>
+        run: ({ mode, repoRoot, files, scratch, runner, repoWritable }) =>
             runNodeChecksStep({
-                ctx: { mode, repoRoot, scratch },
+                ctx: { mode, repoRoot, scratch, repoWritable },
                 trackedFiles: files,
                 runner,
             }),
@@ -364,9 +382,9 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         id: "typecheck",
         tier: "dynamic",
         needs: ["node-deps"],
-        run: ({ mode, repoRoot, files, scratch, runner }) =>
+        run: ({ mode, repoRoot, files, scratch, runner, repoWritable }) =>
             runTypecheckStep({
-                ctx: { mode, repoRoot, scratch },
+                ctx: { mode, repoRoot, scratch, repoWritable },
                 trackedFiles: files,
                 runner,
             }),
@@ -387,9 +405,9 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         id: "dotnet",
         tier: "dynamic",
         uses: [CONSUMER_RESOURCE],
-        run: ({ mode, repoRoot, files, scratch, runner }) =>
+        run: ({ mode, repoRoot, files, scratch, runner, repoWritable }) =>
             runDotNetStep({
-                ctx: { mode, repoRoot, scratch },
+                ctx: { mode, repoRoot, scratch, repoWritable },
                 trackedFiles: files,
                 runner,
             }),
@@ -412,7 +430,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         scoped: true,
         run: ({ mode, checkFiles, runner }) =>
             runShellStep({
-                ctx: { mode },
+                ctx: { mode, concurrency: resolveConcurrency() },
                 trackedFiles: checkFiles,
                 runner,
             }),
@@ -452,9 +470,18 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
             scratch,
             runner,
             staticTier,
+            repoWritable,
+            cacheDir,
         }) =>
             runTofuStep({
-                ctx: { mode, repoRoot, scratch, staticTier },
+                ctx: {
+                    mode,
+                    repoRoot,
+                    scratch,
+                    staticTier,
+                    repoWritable,
+                    cacheDir,
+                },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
                 runner,

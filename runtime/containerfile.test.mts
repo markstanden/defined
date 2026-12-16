@@ -182,6 +182,33 @@ test("the publish workflow fetches enough history for the 20-commit changelog", 
     assert.match(workflow, /fetch-depth:\s*(?:0|[2-9]\d|\d{3,})\b/u);
 });
 
+test("the Containerfile enables the Node compile cache under the cache directory", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert — the compile cache lives on the per-checkout cache volume.
+    assert.match(
+        text,
+        /^ENV[\s\S]*\bNODE_COMPILE_CACHE=\/home\/node\/\.cache\/defined\/node-compile\b/mu,
+    );
+});
+
+test("the Containerfile disables the dotnet MSBuild server", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.match(text, /\bDOTNET_CLI_USE_MSBUILD_SERVER=0\b/u);
+});
+
+test("the Containerfile disables dotnet MSBuild node reuse", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.match(text, /\bMSBUILDDISABLENODEREUSE=1\b/u);
+});
+
 test("the publish workflow passes RECENT_CHANGES_B64 to the image build", async () => {
     // Arrange
     const workflow = await readFile(

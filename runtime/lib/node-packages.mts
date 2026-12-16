@@ -17,7 +17,14 @@
 // monorepo packages are discovered without a filesystem walk. With exactly one
 // tracked package.json, a flat config needs no `dir`. Several manifests
 // without an explicit `dir` fail loudly rather than guessing.
-import { cpSync, existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
+import {
+    cpSync,
+    existsSync,
+    lstatSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { run, type CommandResult } from "../../lib/proc.mts";
@@ -36,10 +43,16 @@ type Exists = typeof existsSync;
 
 /** Lockfile → default dependency-restore command. */
 export const LOCKFILE_INSTALLS = [
-    ["package-lock.json", "npm ci"],
+    ["package-lock.json", "npm ci --no-audit --no-fund"],
     ["yarn.lock", "yarn install --frozen-lockfile"],
     ["pnpm-lock.yaml", "pnpm install --frozen-lockfile"],
 ] as const;
+
+/** Lockfiles whose warm tree `warmTreeIsCurrent` can verify for reuse. */
+const WARMABLE_LOCKFILES: ReadonlySet<string> = new Set([
+    "package-lock.json",
+    "pnpm-lock.yaml",
+]);
 
 /** The tracked lockfile a package's default install freezes, if any. */
 export type DetectedLockfile = (typeof LOCKFILE_INSTALLS)[number];
@@ -304,6 +317,76 @@ function reuseWarmTree({
 /** What became of one restore target. */
 type RestoreVerdict = "restored" | "reused" | "skipped";
 
+/** Best-effort empty of a warm volume that failed mid-copy. */
+function clearWarmDestination(destination: string): void {
+    try {
+        for (const entry of readdirSync(destination)) {
+            rmSync(join(destination, entry), { recursive: true, force: true });
+        }
+    } catch {
+        // A volume that vanished or cannot be cleaned stays unused.
+    }
+}
+
+/** Only an auto-detected reusable frozen-lockfile install may warm the volume. */
+function warmsVolume({
+    pkg,
+    packageDir,
+    existsSyncFn,
+}: {
+    pkg: RestoreTarget;
+    packageDir: string;
+    existsSyncFn: Exists;
+}): boolean {
+    if (pkg.install !== undefined) {
+        return false;
+    }
+    const lock = detectedLockfile({ packageDir, exists: existsSyncFn });
+    return lock !== undefined && WARMABLE_LOCKFILES.has(lock[0]);
+}
+
+/**
+ * A cold read-only run warms the empty dependency volume for later reads: copy
+ * the freshly installed root `node_modules` into the warm checkout's mounted
+ * volume. Root packages only — a nested package's tree stays in the scratch,
+ * because only the root is mounted from the pin-keyed volume. A non-empty or
+ * missing volume is left untouched, and a failed copy is a lost optimisation,
+ * never a restore failure (decision D6).
+ */
+function warmVolumeAfterScratchInstall({
+    warmRoot,
+    workingRoot,
+    dir,
+    copyFn,
+}: {
+    warmRoot: string | undefined;
+    workingRoot: string;
+    dir: string;
+    copyFn: typeof cpSync;
+}): void {
+    if (dir !== "" || warmRoot === undefined || workingRoot === warmRoot) {
+        return;
+    }
+    const source = join(workingRoot, "node_modules");
+    const destination = join(warmRoot, "node_modules");
+    try {
+        if (
+            !lstatSync(destination).isDirectory() ||
+            readdirSync(destination).length > 0
+        ) {
+            return;
+        }
+        for (const entry of readdirSync(source)) {
+            copyFn(join(source, entry), join(destination, entry), {
+                recursive: true,
+            });
+        }
+    } catch {
+        // A missing or unwritable volume is a lost optimisation only.
+        clearWarmDestination(destination);
+    }
+}
+
 /**
  * Restore one resolved package: warm reuse first (see reuseWarmTree), then the
  * install command with local binaries ahead of PATH. A `failure` string is a
@@ -359,6 +442,9 @@ async function restoreOnePackage({
             verdict: "skipped",
             failure: `${label}: install failed: ${failureDetail({ result })}`,
         };
+    }
+    if (warmsVolume({ pkg, packageDir, existsSyncFn })) {
+        warmVolumeAfterScratchInstall({ warmRoot, workingRoot, dir, copyFn });
     }
     return { verdict: "restored" };
 }

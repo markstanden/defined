@@ -19,6 +19,8 @@ so these are enforced, not advisory.
 
 shellcheck gates at floor `style` (every finding fails) using the image's own
 config; shfmt owns formatting, and `comply` rewrites in fix mode before
-re-checking. File and function names follow the naming doctrine
+re-checking. Shellcheck runs in bounded contiguous chunks in parallel (the
+pass concurrency) and merges findings in file-list order, so its findings match
+a single-call run. File and function names follow the naming doctrine
 ([`naming/shell.md`](naming/shell.md)), enforced by the project's `.defined.json`
 `naming` command.

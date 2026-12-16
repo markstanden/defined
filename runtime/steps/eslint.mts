@@ -108,6 +108,8 @@ export interface EslintRunContext {
     notify?: (line: string) => void;
     /** Read-only verify only: the seeded eslintConfig files that differ from the gate copy. */
     eslintSeedDriftFiles?: readonly string[];
+    /** Write-capable invocation: no-fix lints in the repo (comply). */
+    repoWritable?: boolean;
 }
 
 type Runner = typeof run;
@@ -188,6 +190,8 @@ function houseArgs({
         "--format",
         "json",
         "--no-warn-ignored",
+        "--concurrency",
+        "auto",
         ...files,
     ];
 }
@@ -763,6 +767,7 @@ async function prepareEslint({
         repoRoot: ctx.repoRoot,
         scratch: ctx.scratch,
         files: scratchFiles,
+        target: ctx.repoWritable === true ? "repo" : undefined,
     });
     await manageExample({
         mode: ctx.mode,

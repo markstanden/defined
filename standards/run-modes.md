@@ -5,8 +5,16 @@
 holds the per-checkout lock and exits 0 only when the checkout is green.
 
 `defined verify` is the read-only pipeline check the installed
-`defined--verify.yml` runs in CI. It never writes; it does report bootstrap
-drift and runs the full no-fix pass.
+`defined--verify.yml` runs in CI. It never writes to the checkout; it does
+report bootstrap drift and runs the full no-fix pass. `verify` and `scan` may
+still warm the gate's own pin-keyed cache and dependency volumes (compile
+cache, provider plugins, content caches, and a cold scratch install copied into
+an empty dependency volume), never the checkout.
+
+`comply` runs its repair and verification passes in the checkout itself, so
+the .NET build reuses restored `obj` state and any report stays where a scanner
+reads it; build outputs the consumer does not gitignore enter the git scope on
+the next run.
 
 `defined scan` is the install-less read-only static tier and the fast inner
 loop: it never adopts or demands a gate-owned artefact. It runs only checks

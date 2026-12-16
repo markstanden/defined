@@ -152,13 +152,43 @@ test("house config runs the baked config from the scratch root", async () => {
         assert.equal(call.args[2], "--format");
         assert.equal(call.args[3], "json");
         assert.equal(call.args[4], "--no-warn-ignored");
-        assert.deepEqual(call.args.slice(5), ["src/a.ts"]);
+        assert.equal(call.args[5], "--concurrency");
+        assert.equal(call.args[6], "auto");
+        assert.deepEqual(call.args.slice(7), ["src/a.ts"]);
         // No-fix lints the scratch copy, never the read-only checkout.
         assert.equal(call.cwd, scratch.dir);
         assert.notEqual(call.cwd, root);
         // No override declared: the house config keeps its own default.
         assert.equal(call.env?.DEFINED_ESLINT_COMPLEXITY_MAX, undefined);
         assert.equal(call.env?.DEFINED_ESLINT_COGNITIVE_MAX, undefined);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("no-fix with repoWritable lints in the repo, not a scratch copy", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-repo-writable-");
+    await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = recordingRunner();
+    try {
+        // Act
+        const result = await runEslintStep({
+            ctx: {
+                ...baseCtx,
+                repoRoot: root,
+                scratch,
+                repoWritable: true,
+            },
+            trackedFiles: ["src/a.ts"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        assert.equal(calls[0]!.cwd, root);
+        assert.equal(scratch.dir, null);
     } finally {
         cleanupScratch(scratch);
     }
@@ -1585,8 +1615,8 @@ function lintRunner(findings: Map<string, number>): {
 } {
     const calls: string[][] = [];
     const runner = (async (options: { args: string[]; cwd?: string }) => {
-        // args: --config <cfg> --format json --no-warn-ignored <files...>
-        const files = options.args.slice(5);
+        // args: --config <cfg> --format json --no-warn-ignored --concurrency auto <files...>
+        const files = options.args.slice(7);
         calls.push(files);
         const report = files
             .filter((file) => findings.has(file))
@@ -2108,6 +2138,7 @@ test("a repo config check command asks for JSON and quiet ignores", async () => 
     assert.match(command, /'--format' 'json'/u);
     assert.match(command, /'--no-warn-ignored'/u);
     assert.doesNotMatch(command, /--fix/u);
+    assert.doesNotMatch(command, /--concurrency/u);
 });
 
 test("findings default missing message fields and ignore warnings", async () => {

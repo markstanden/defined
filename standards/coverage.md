@@ -115,9 +115,11 @@ Runnable examples live in the [README coverage section](../README.md).
 ## Verify vs comply
 
 - A read-only `verify` runs the command against a scratch copy of the git scope
-  under `/tmp`, so it never writes into the repo.
-- A write-capable `comply` runs it in the repo so the report survives at the
-  fixed path, where a scanner such as SonarQube reads it.
+  under `/tmp`, so it never writes into the repo. A cold install may copy into
+  the gate's own pin-keyed dependency volume, never the checkout.
+- A write-capable `comply` runs the whole no-fix verification in the repo (all
+  write-capable steps, not just coverage), so the report survives at the fixed
+  path where a scanner such as SonarQube reads it and .NET builds reuse `obj`.
 
 Generation is verification, so both steps run once in the no-fix pass; repair
 never regenerates coverage.

@@ -12,8 +12,8 @@ Summary: A read-only verify/scan warm copy of live repo state could race a concu
   `node-coverage: coverage command failed: exit 1: no output` while a `comply`
   ran on the same checkout (quoted step notice from the review record).
 - Read-only `verify`/`scan` take no lock — #75 is comply-only by design — while
-  a comply fix pass can reinstall with `npm ci` in the repo; no-fix `node-deps`
-  copies the repo's `node_modules` into the scratch
+  a comply fix pass can reinstall with `npm ci --no-audit --no-fund` in the
+  repo; no-fix `node-deps` copies the repo's `node_modules` into the scratch
   (`runtime/steps/node-deps.mts`). A copy that starts mid-rebuild succeeds
   silently with a torn tree. Since 2026-12-16 fix mode also reuses a current
   warm tree (manifest, lockfile and installed metadata match), so it only
@@ -62,6 +62,25 @@ repair) is mutating <repo>` (`:164`). `runStep` turns that into an errored
   filesystem's timestamp granularity is undetectable. npm's rm+create mutation
   and whole-file repairs change an entry, an mtime or a size, so they are
   always seen. Over-discard degrades to a fresh install — the correct trade.
+- Cold read-only runs warm the empty pin-keyed dependency volume (decision D6):
+  after a scratch install of the root package, `restoreNodePackages` copies the
+  fresh root `node_modules` entries into the warm checkout's empty mounted
+  volume when it is writable. Only an auto-detected npm or pnpm lockfile
+  install is eligible (a declared install command, the no-lockfile fallback or
+  a yarn lockfile never warms), and a failed copy removes its partial entries
+  and is swallowed — a lost optimisation, never a restore failure. The scratch
+  source is this run's own stable install; a missing, symlinked or non-empty
+  volume is left alone. A nested package is never warmed because only the root
+  is mounted from the volume; later read-only runs copy the warmed tree through
+  the bracketed reuse above.
+- Write-capable `comply` verifies in the repo too (decision D5): every
+  write-capable step (`node-deps`, `node`, `eslint`, `node-checks`,
+  `typecheck`, `node-coverage`, `dotnet`, `dotnet-coverage`, `tofu`) takes
+  `repoWritable` and works in the checkout for the no-fix pass, so no scratch
+  copy or dependency copy is made and the .NET build reuses the `obj` the
+  repair pass restored. Read-only `verify`/`scan` keep the scratch and its
+  stability bracket. Build outputs that a consumer does not gitignore enter
+  the git scope on the next run.
 - Cost: two recursive stat walks of the warm tree per reuse (tens of ms warm),
   negligible against the `npm ci` it replaces.
 - The no-lock design is unchanged: this closes scan/verify **versus a

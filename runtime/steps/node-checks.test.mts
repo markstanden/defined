@@ -332,3 +332,39 @@ test("no-fix runs checks in a scratch copy, never the repo mount", async () => {
         cleanupScratch(scratch);
     }
 });
+
+test("no-fix with repoWritable runs checks in the repo, not a scratch copy", async () => {
+    // Arrange — comply is write-capable, so consumer commands run in place.
+    const root = await makeTempDir("quality-node-checks-repo-writable-");
+    await writeConfig(root, {
+        node: {
+            install: false,
+            checks: [{ name: "test", command: "vitest run" }],
+        },
+    });
+    await writeFile(`${root}/package.json`, "{}\n");
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = recordingRunner();
+    try {
+        // Act
+        const result = await runNodeChecksStep({
+            ctx: {
+                ...baseCtx,
+                repoRoot: root,
+                mode: "no-fix",
+                scratch,
+                repoWritable: true,
+            },
+            trackedFiles: ["package.json"],
+            runner,
+            existsSyncFn: () => true,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        assert.equal(calls[0]!.cwd, root);
+        assert.equal(scratch.dir, null);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
