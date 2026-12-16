@@ -22,6 +22,7 @@ import { join } from "node:path";
 
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
+import { npmLockfileIsCurrent } from "./node-lockfile.mts";
 import {
     packageLabel,
     resolvePackageDir,
@@ -174,105 +175,6 @@ function filesEqual({
     }
 }
 
-/** The identity fields an npm lockfile records for one installed package. */
-type NpmPackageIdentity = {
-    version: unknown;
-    integrity: unknown;
-    optional: boolean;
-};
-
-/**
- * Parse an npm lockfile's `packages` map into path → version/integrity,
- * skipping the root package entry.
- *
- * Why use adapter-surface here: private parsing for this adapter's freshness
- * check; a single-use lockfile-shape parser stays beside the reader rather
- * than becoming a separate module surface.
- */
-function parseNpmPackages(
-    packages: unknown,
-): Map<string, NpmPackageIdentity> | undefined {
-    if (
-        packages === null ||
-        typeof packages !== "object" ||
-        Array.isArray(packages)
-    ) {
-        return undefined;
-    }
-    const identities = new Map<string, NpmPackageIdentity>();
-    for (const [packagePath, entry] of Object.entries(packages)) {
-        if (packagePath === "") {
-            continue;
-        }
-        if (
-            entry === null ||
-            typeof entry !== "object" ||
-            Array.isArray(entry)
-        ) {
-            return undefined;
-        }
-        const { version, integrity, optional } = entry as {
-            version?: unknown;
-            integrity?: unknown;
-            optional?: unknown;
-        };
-        identities.set(packagePath, {
-            version,
-            integrity,
-            optional: optional === true,
-        });
-    }
-    return identities;
-}
-
-/** Read one npm lockfile's package identities; malformed input is undefined. */
-function readNpmPackageIdentities(
-    path: string,
-): Map<string, NpmPackageIdentity> | undefined {
-    try {
-        const lock = JSON.parse(readFileSync(path, "utf8")) as {
-            packages?: unknown;
-        } | null;
-        return parseNpmPackages(lock?.packages);
-    } catch {
-        return undefined;
-    }
-}
-
-/**
- * Do the installed npm package identities agree with the tracked lockfile?
- * Every installed package must match its tracked version/integrity, and every
- * non-optional tracked package must be installed; a skipped optional package
- * may be absent.
- *
- * Why use adapter-surface here: single-use comparison for this adapter's
- * freshness check; keeping it beside the reader avoids a separate module.
- */
-function npmPackagesMatch({
-    tracked,
-    installed,
-}: {
-    tracked: Map<string, NpmPackageIdentity>;
-    installed: Map<string, NpmPackageIdentity>;
-}): boolean {
-    for (const [packagePath, identity] of installed) {
-        const expected = tracked.get(packagePath);
-        if (
-            expected === undefined ||
-            expected.version !== identity.version ||
-            expected.integrity !== identity.integrity
-        ) {
-            return false;
-        }
-    }
-    for (const [packagePath, identity] of tracked) {
-        if (!identity.optional && !installed.has(packagePath)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /** Is an npm tree's hidden lockfile current with its package-lock.json? */
 function npmWarmTreeIsCurrent({
     warmDir,
@@ -281,14 +183,17 @@ function npmWarmTreeIsCurrent({
     warmDir: string;
     lockfile: string;
 }): boolean {
-    const tracked = readNpmPackageIdentities(join(warmDir, lockfile));
-    const installed = readNpmPackageIdentities(
-        join(warmDir, "node_modules", ".package-lock.json"),
-    );
-    if (tracked === undefined || installed === undefined) {
+    try {
+        return npmLockfileIsCurrent({
+            tracked: readFileSync(join(warmDir, lockfile), "utf8"),
+            installed: readFileSync(
+                join(warmDir, "node_modules", ".package-lock.json"),
+                "utf8",
+            ),
+        });
+    } catch {
         return false;
     }
-    return npmPackagesMatch({ tracked, installed });
 }
 
 /**
