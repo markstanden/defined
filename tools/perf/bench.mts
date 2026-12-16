@@ -249,13 +249,13 @@ export function runBenchCli(): number {
     }
     const options = invocation.options;
     try {
-        const document = collect(options);
         const baseline =
             options.compare === undefined
                 ? undefined
                 : (JSON.parse(
                       readFileSync(options.compare, "utf8"),
                   ) as BenchDocument);
+        const document = collect(options);
         if (options.json !== undefined) {
             writeFileSync(
                 options.json,

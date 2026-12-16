@@ -246,7 +246,7 @@ defined: cache eslint hit=41 miss=3
 defined: timing comply total 14630ms
 ```
 
-The channel grammar (`parseTimingLines` in `runtime/lib/timings.mts` owns it):
+The channel grammar (`parseTimingLines`, exported from `runtime/lib/timings.mts`):
 
 - `defined: timing <label> <ms>ms` — `<label>` is a gate-owned phase/step name
   and may contain spaces and slashes; `<ms>` is a non-negative integer.

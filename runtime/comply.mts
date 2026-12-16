@@ -1641,27 +1641,27 @@ function timingsSinkFor({
         : createTimings({ sink: diagnostics });
 }
 
-function reportCliError({
-    error,
-    code,
-}: {
-    error: unknown;
-    code: number;
-}): void {
-    const err = error;
-    console.error(String(err));
-    settleExit(code);
+interface CliIo {
+    print: (line: string) => void;
+    error: (line: string) => void;
+}
+
+function cliIo(): CliIo {
+    const { printFn, notifyFn } = resolveDeps({});
+    return { print: printFn, error: notifyFn };
 }
 
 function failPreparation({
     prepared,
     presentation,
+    io,
 }: {
     prepared: Exclude<RunPreparation, { kind: "ready" }>;
     presentation: Presentation;
+    io: CliIo;
 }): void {
     if (prepared.kind === "ratchet-failed") {
-        console.log(
+        io.print(
             renderResult({
                 result: guardFailure(prepared.error),
                 presentation,
@@ -1670,7 +1670,8 @@ function failPreparation({
         settleExit(1);
         return;
     }
-    reportCliError({ error: prepared.message, code: 2 });
+    io.error(prepared.message);
+    settleExit(2);
 }
 
 /**
@@ -1730,13 +1731,15 @@ export async function prepareRun({
 
 async function main(): Promise<void> {
     const positional = process.argv.slice(2);
+    const io = cliIo();
 
     let parsed;
     try {
         parsed = parseCommand({ argv: positional });
     } catch (err) {
-        reportCliError({ error: err, code: 2 });
+        io.error(String(err));
         printUsage();
+        settleExit(2);
         return;
     }
     if (parsed!.help) {
@@ -1751,7 +1754,7 @@ async function main(): Promise<void> {
     }
     // `main` owns the timings sink so the work before `runGate` (the ratchet
     // and the inventory) is accounted for on the same channel as the passes.
-    const diagnostics = ctx.timings ? resolveDeps({}).notifyFn : undefined;
+    const diagnostics = ctx.timings ? io.error : undefined;
     const sink = timingsSinkFor({ diagnostics });
     // The ratchet compares the base revision's config with the working tree,
     // so every result verb opens it before any step runs. A missing base is a
@@ -1764,7 +1767,7 @@ async function main(): Promise<void> {
         timings: sink,
     });
     if (prepared.kind !== "ready") {
-        failPreparation({ prepared, presentation: ctx.presentation });
+        failPreparation({ prepared, presentation: ctx.presentation, io });
         return;
     }
     const { session, files, reviewFiles } = prepared;
