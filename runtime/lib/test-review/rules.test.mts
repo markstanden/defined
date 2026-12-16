@@ -3685,6 +3685,7 @@ test("reports a property file with a law and no sampling test", () => {
     assert.equal(finding?.rule, "property-sampling-missing");
     assert.equal(finding?.line, 2);
     assert.match(finding?.message ?? "", /no sampling test/u);
+    assert.match(finding?.message ?? "", /boundary values are reachable/u);
 });
 
 test("stays silent when the property file samples the generator", () => {
@@ -3855,6 +3856,7 @@ test("reports a TypeScript property law with no canary", () => {
         findings.map((finding) => [finding.rule, finding.line]),
         [["property-canary-missing", 4]],
     );
+    assert.match(findings[0]?.message ?? "", /first token/u);
 });
 
 test("a TypeScript canary covers its law family", () => {
@@ -5254,6 +5256,7 @@ test("reports a property class with no falsifiability canary", () => {
         findings[0]?.message ?? "",
         /RenderThenParse_WhenTheImplementationIsMutated_IsFalsified/u,
     );
+    assert.match(findings[0]?.message ?? "", /first token/u);
 });
 
 test("stays silent when the property class holds a canary", () => {

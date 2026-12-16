@@ -1033,7 +1033,7 @@ function sourcePopulationFailure({
             }),
         ),
         absentMessage:
-            "not in the coverage report; report every source file in coverage.node.command (e.g. --test-coverage-include-all, or Vitest coverage.all), or declare it in coverage.node.exclude",
+            "not in the coverage report; report every source file in coverage.node.command (e.g. --test-coverage-include-all, or Vitest coverage.all), or declare it in coverage.node.exclude. A type-only module emits no runtime lines: move its types into a runtime module, or add a reviewed coverage exclusion if it must stay separate",
     });
     return failure === null
         ? null
