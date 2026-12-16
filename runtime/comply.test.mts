@@ -11,8 +11,9 @@ import { test } from "node:test";
 
 import {
     acquireComplyLock,
+    ALL_CONSUMER_COMMAND_RESOURCES,
     cancellableRunner,
-    CONSUMER_RESOURCE,
+    CONSUMER_COMMAND_RESOURCES,
     DEFAULT_CONCURRENCY,
     DYNAMIC_STEP_IDS,
     printUsage,
@@ -1745,7 +1746,7 @@ test("runPass_noFix_serialisesStepsSharingAResource", async () => {
     let peak = 0;
     const step = (id: string) => ({
         id,
-        uses: [CONSUMER_RESOURCE],
+        uses: [CONSUMER_COMMAND_RESOURCES.node],
         run: async () => {
             active += 1;
             peak = Math.max(peak, active);
@@ -1766,6 +1767,73 @@ test("runPass_noFix_serialisesStepsSharingAResource", async () => {
 
     // Assert
     assert.equal(peak, 1, "resource holders never overlap");
+});
+
+test("runPass_noFix_serialisesConsumerStepsBehindTheArbitraryNamingCommand", async () => {
+    // Arrange — naming reserves every ecosystem resource.
+    const active = new Set<string>();
+    const overlaps: string[][] = [];
+    const step = (id: string, uses: readonly string[]) => ({
+        id,
+        uses,
+        run: async () => {
+            active.add(id);
+            if (id === "naming" && active.size > 1) {
+                overlaps.push([...active]);
+            }
+            await flushMicrotasks();
+            active.delete(id);
+            return passed({});
+        },
+    });
+
+    // Act
+    await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        steps: [
+            step("naming", ALL_CONSUMER_COMMAND_RESOURCES),
+            step("node-coverage", [CONSUMER_COMMAND_RESOURCES.node]),
+            step("dotnet", [CONSUMER_COMMAND_RESOURCES.dotnet]),
+        ],
+        concurrency: 3,
+    });
+
+    // Assert
+    assert.deepEqual(overlaps, []);
+});
+
+test("runPass_noFix_overlapsConsumerStepsFromDifferentEcosystems", async () => {
+    // Arrange — the node and dotnet consumer resources are independent.
+    let active = 0;
+    let peak = 0;
+    const step = (id: string, resource: string) => ({
+        id,
+        uses: [resource],
+        run: async () => {
+            active += 1;
+            peak = Math.max(peak, active);
+            await flushMicrotasks();
+            active -= 1;
+            return passed({});
+        },
+    });
+
+    // Act
+    await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        steps: [
+            step("node-coverage", CONSUMER_COMMAND_RESOURCES.node),
+            step("dotnet", CONSUMER_COMMAND_RESOURCES.dotnet),
+        ],
+        concurrency: 2,
+    });
+
+    // Assert
+    assert.equal(peak, 2, "node and dotnet consumer commands overlap");
 });
 
 // Why use assertion-in-loop here: the loop releases one slot at a time and
@@ -2865,10 +2933,14 @@ test("the step plan declares its prerequisites and resources", () => {
     assert.deepEqual([...observed.scoped].sort(), [...SCOPED_STEP_IDS].sort());
     assert.deepEqual(observed.needs, Array(5).fill(["node-deps"]));
     assert.deepEqual(observed.dotnetNeeds, ["dotnet"]);
-    assert.deepEqual(
-        observed.uses,
-        consumerSteps.map(() => [CONSUMER_RESOURCE]),
-    );
+    assert.deepEqual(observed.uses, [
+        ALL_CONSUMER_COMMAND_RESOURCES,
+        [CONSUMER_COMMAND_RESOURCES.node],
+        [CONSUMER_COMMAND_RESOURCES.node],
+        [CONSUMER_COMMAND_RESOURCES.dotnet],
+        [CONSUMER_COMMAND_RESOURCES.dotnet],
+        [CONSUMER_COMMAND_RESOURCES.tofu],
+    ]);
     assert.deepEqual(
         observed.independentUses,
         observed.independentUses.map(() => []),

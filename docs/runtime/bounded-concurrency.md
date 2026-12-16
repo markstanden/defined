@@ -34,19 +34,19 @@ dependent or conflicting work race. Claim sections follow
 
 - Declared edges and resources in `STEPS`:
 
-    | step                     | needs       | uses               |
-    | ------------------------ | ----------- | ------------------ |
-    | `naming`                 | —           | `consumer-command` |
-    | `node-deps`              | —           | —                  |
-    | `node`                   | `node-deps` | —                  |
-    | `eslint`                 | `node-deps` | —                  |
-    | `node-checks`            | `node-deps` | `consumer-command` |
-    | `node-coverage`          | `node-deps` | `consumer-command` |
-    | `dotnet`                 | —           | `consumer-command` |
-    | `dotnet-coverage`        | `dotnet`    | `consumer-command` |
-    | `shell`, `smoke`, `yaml` | —           | —                  |
-    | `workflow`               | —           | —                  |
-    | `tofu`                   | —           | `consumer-command` |
+    | step                     | needs       | uses                                                                        |
+    | ------------------------ | ----------- | --------------------------------------------------------------------------- |
+    | `naming`                 | —           | `consumer-command:node`, `consumer-command:dotnet`, `consumer-command:tofu` |
+    | `node-deps`              | —           | —                                                                           |
+    | `node`                   | `node-deps` | —                                                                           |
+    | `eslint`                 | `node-deps` | —                                                                           |
+    | `node-checks`            | `node-deps` | `consumer-command:node`                                                     |
+    | `node-coverage`          | `node-deps` | `consumer-command:node`                                                     |
+    | `dotnet`                 | —           | `consumer-command:dotnet`                                                   |
+    | `dotnet-coverage`        | `dotnet`    | `consumer-command:dotnet`                                                   |
+    | `shell`, `smoke`, `yaml` | —           | —                                                                           |
+    | `workflow`               | —           | —                                                                           |
+    | `tofu`                   | —           | `consumer-command:tofu`                                                     |
 
 - The bound is `DEFAULT_CONCURRENCY = 4`, overridable by the
   `DEFINED_CONCURRENCY` env var (a positive integer; anything else falls back to
@@ -55,14 +55,22 @@ dependent or conflicting work race. Claim sections follow
 
 ### Inferred
 
-- `consumer-command` is held by every step that runs an arbitrary
-  consumer-defined command or the consumer's own build/test toolchain, so those
-  commands stay sequential by default (the plan's rule). `node-deps` is
-  deliberately **not** behind it: its install contract is to materialise
-  `node_modules/`, a path no other step writes, and the node family already waits
-  on it via `needs`; taking the global mutex would needlessly serialise it against
-  `dotnet`. The gate's own tools whose writes are disjoint (`node`/prettier,
-  `eslint`, `shell`, `yaml`, `workflow`, `smoke`) take no resource and overlap.
+- Consumer commands are partitioned by ecosystem: `consumer-command:node` for
+  `node-checks` and `node-coverage`, `consumer-command:dotnet` for `dotnet` and
+  `dotnet-coverage`, and `consumer-command:tofu` for `tofu`. Steps within one
+  ecosystem stay sequential, while independent ecosystems can overlap (for
+  example `node-coverage` and `dotnet` on a machine with spare cores). The
+  arbitrary `naming` rules command holds all three resources so it keeps the old
+  exclusive behaviour. `node-deps` is deliberately **not** behind a resource:
+  its install contract is to materialise `node_modules/`, a path no other step
+  writes, and the node family already waits on it via `needs`; taking a mutex
+  would needlessly serialise it against `dotnet`. The gate's own tools whose
+  writes are disjoint (`node`/prettier, `eslint`, `shell`, `yaml`, `workflow`,
+  `smoke`) take no resource and overlap.
+- The ecosystem split accepts one repo-shape risk: node tests that drive a
+  dotnet build against the same `obj` directory can now race the `dotnet` step.
+  A repo with that coupling should keep its node coverage command from building
+  dotnet, or accept the overlap risk; no cross-ecosystem lock is taken.
 - `runPass`'s ready-set loop launches, in step order, every step whose
   `needs` are satisfied and whose `uses` resources are free, up to the bound; it
   then awaits the first completion and repeats. A dependency cycle or otherwise
@@ -138,8 +146,9 @@ dependent or conflicting work race. Claim sections follow
 - **The gate does not typecheck** (see
   `docs/runtime/async-process-runner.md`); a strict `tsc` pass over the changed
   surface is still the check a type slip would need.
-- The wall-clock benefit is not measured — the proof is the fake-step bound/stress
-  test, not a benchmark.
+- The wall-clock benefit is measured by the stormtrooper harness on a polyglot
+  repo (Phase 5.1 before/after table in the gate-performance lake plan); the
+  scheduler tests prove the resource split and bound.
 
 ### Open questions
 

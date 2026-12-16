@@ -97,14 +97,28 @@ export const DEFAULT_CONCURRENCY = 4;
 const CONCURRENCY_ENV = "DEFINED_CONCURRENCY";
 
 /**
- * Shared mutable resource for arbitrary consumer commands (#70): the consumer's
- * own rules/autofix, checks, coverage and build/test commands. Two steps that
- * both run consumer code never overlap, so output directories they share are
- * serialised. Steps whose writes are bounded and disjoint (node-deps installs
- * node_modules; node/eslint/shell/yaml/workflow read only) take no resource and
- * overlap freely.
+ * Shared mutable resources for arbitrary consumer commands (#70), split by
+ * ecosystem so an independent ecosystem's steps can overlap: the node family
+ * writes node_modules/build/coverage outputs, the dotnet family obj/bin/coverage
+ * outputs, and tofu its own state. Steps inside one ecosystem share a resource
+ * and stay serialised. The `naming` rules command is arbitrary, so it reserves
+ * every ecosystem resource and keeps the old exclusive behaviour. Steps whose
+ * writes are bounded and disjoint (node-deps installs node_modules;
+ * node/eslint/shell/yaml/workflow read only) take no resource and overlap
+ * freely.
  */
-export const CONSUMER_RESOURCE = "consumer-command";
+export const CONSUMER_COMMAND_RESOURCES = {
+    node: "consumer-command:node",
+    dotnet: "consumer-command:dotnet",
+    tofu: "consumer-command:tofu",
+} as const;
+
+/** Every consumer-command ecosystem resource, as held by the arbitrary naming command. */
+export const ALL_CONSUMER_COMMAND_RESOURCES = [
+    CONSUMER_COMMAND_RESOURCES.node,
+    CONSUMER_COMMAND_RESOURCES.dotnet,
+    CONSUMER_COMMAND_RESOURCES.tofu,
+] as const;
 
 interface StepInput {
     mode: StepMode;
@@ -212,7 +226,9 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
     {
         id: "naming",
         tier: "static",
-        uses: [CONSUMER_RESOURCE],
+        // Consumer naming rules are arbitrary: hold every ecosystem resource so
+        // the custom command never overlaps any consumer command.
+        uses: ALL_CONSUMER_COMMAND_RESOURCES,
         run: ({ mode, repoRoot, files, scratch, runner, staticTier }) =>
             runNamingStep({
                 ctx: { mode, repoRoot, scratch, staticTier },
@@ -365,7 +381,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         id: "node-checks",
         tier: "dynamic",
         needs: ["node-deps"],
-        uses: [CONSUMER_RESOURCE],
+        uses: [CONSUMER_COMMAND_RESOURCES.node],
         run: ({ mode, repoRoot, files, scratch, runner, repoWritable }) =>
             runNodeChecksStep({
                 ctx: { mode, repoRoot, scratch, repoWritable },
@@ -393,7 +409,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         id: "node-coverage",
         tier: "dynamic",
         needs: ["node-deps"],
-        uses: [CONSUMER_RESOURCE],
+        uses: [CONSUMER_COMMAND_RESOURCES.node],
         run: ({ mode, repoRoot, files, scratch, runner, repoWritable }) =>
             runNodeCoverageStep({
                 ctx: { mode, repoRoot, scratch, repoWritable },
@@ -404,7 +420,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
     {
         id: "dotnet",
         tier: "dynamic",
-        uses: [CONSUMER_RESOURCE],
+        uses: [CONSUMER_COMMAND_RESOURCES.dotnet],
         run: ({ mode, repoRoot, files, scratch, runner, repoWritable }) =>
             runDotNetStep({
                 ctx: { mode, repoRoot, scratch, repoWritable },
@@ -416,7 +432,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         id: "dotnet-coverage",
         tier: "dynamic",
         needs: ["dotnet"],
-        uses: [CONSUMER_RESOURCE],
+        uses: [CONSUMER_COMMAND_RESOURCES.dotnet],
         run: ({ mode, repoRoot, files, scratch, runner, repoWritable }) =>
             runDotNetCoverageStep({
                 ctx: { mode, repoRoot, scratch, repoWritable },
@@ -460,7 +476,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
     {
         id: "tofu",
         tier: "static",
-        uses: [CONSUMER_RESOURCE],
+        uses: [CONSUMER_COMMAND_RESOURCES.tofu],
         scoped: true,
         run: ({
             mode,
