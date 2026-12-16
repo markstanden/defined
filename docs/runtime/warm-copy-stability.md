@@ -65,14 +65,14 @@ repair) is mutating <repo>` (`:164`). `runStep` turns that into an errored
 - Cold read-only runs warm the empty pin-keyed dependency volume (decision D6):
   after a scratch install of the root package, `restoreNodePackages` copies the
   fresh root `node_modules` entries into the warm checkout's empty mounted
-  volume when it is writable. Only an auto-detected frozen-lockfile install is
-  eligible (a declared install command or the no-lockfile fallback never
-  warms), and a failed copy removes its partial entries and is swallowed — a
-  lost optimisation, never a restore failure. The scratch source is this run's
-  own stable install; a missing, symlinked or non-empty volume is left alone.
-  A nested package is never warmed because only the root is mounted from the
-  volume; later read-only runs copy the warmed tree through the bracketed
-  reuse above.
+  volume when it is writable. Only an auto-detected npm or pnpm lockfile
+  install is eligible (a declared install command, the no-lockfile fallback or
+  a yarn lockfile never warms), and a failed copy removes its partial entries
+  and is swallowed — a lost optimisation, never a restore failure. The scratch
+  source is this run's own stable install; a missing, symlinked or non-empty
+  volume is left alone. A nested package is never warmed because only the root
+  is mounted from the volume; later read-only runs copy the warmed tree through
+  the bracketed reuse above.
 - Write-capable `comply` verifies in the repo too (decision D5): every
   write-capable step (`node-deps`, `node`, `eslint`, `node-checks`,
   `typecheck`, `node-coverage`, `dotnet`, `dotnet-coverage`, `tofu`) takes

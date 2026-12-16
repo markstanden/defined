@@ -48,6 +48,12 @@ export const LOCKFILE_INSTALLS = [
     ["pnpm-lock.yaml", "pnpm install --frozen-lockfile"],
 ] as const;
 
+/** Lockfiles whose warm tree `warmTreeIsCurrent` can verify for reuse. */
+const WARMABLE_LOCKFILES: ReadonlySet<string> = new Set([
+    "package-lock.json",
+    "pnpm-lock.yaml",
+]);
+
 /** The tracked lockfile a package's default install freezes, if any. */
 export type DetectedLockfile = (typeof LOCKFILE_INSTALLS)[number];
 
@@ -322,7 +328,7 @@ function clearWarmDestination(destination: string): void {
     }
 }
 
-/** Only an auto-detected frozen-lockfile install is eligible for warm reuse. */
+/** Only an auto-detected reusable frozen-lockfile install may warm the volume. */
 function warmsVolume({
     pkg,
     packageDir,
@@ -332,10 +338,11 @@ function warmsVolume({
     packageDir: string;
     existsSyncFn: Exists;
 }): boolean {
-    return (
-        pkg.install === undefined &&
-        detectedLockfile({ packageDir, exists: existsSyncFn }) !== undefined
-    );
+    if (pkg.install !== undefined) {
+        return false;
+    }
+    const lock = detectedLockfile({ packageDir, exists: existsSyncFn });
+    return lock !== undefined && WARMABLE_LOCKFILES.has(lock[0]);
 }
 
 /**

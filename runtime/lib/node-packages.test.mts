@@ -497,6 +497,39 @@ test("restoreNodePackages does not warm an empty warm volume for the no-lockfile
     assert.deepEqual(readdirSync(join(repo, "node_modules")), []);
 });
 
+test("restoreNodePackages does not warm an empty warm volume for a yarn lockfile", async () => {
+    // Arrange — warm reuse cannot validate a yarn tree, so it must not warm one.
+    const repo = await makeTempDir("quality-node-packages-");
+    const scratch = await makeTempDir("quality-node-packages-");
+    await writeTree(repo, {
+        "package.json": MANIFEST,
+        "yarn.lock": "yarn lockfile v1\n",
+    });
+    await mkdir(join(repo, "node_modules"), { recursive: true });
+    await writeTree(scratch, {
+        "package.json": MANIFEST,
+        "yarn.lock": "yarn lockfile v1\n",
+    });
+    const fake = fakeRunner({}, true);
+    const runner: typeof import("../../lib/proc.mts").run = async (input) => {
+        await writeTree(scratch, { "node_modules/.warm": "yarn install\n" });
+        return fake.runner(input);
+    };
+
+    // Act
+    const result = await restoreNodePackages({
+        workingRoot: scratch,
+        trackedFiles: ["package.json", "yarn.lock"],
+        packages: [{ dir: "" }],
+        runner,
+        warmRoot: repo,
+    });
+
+    // Assert
+    assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
+    assert.deepEqual(readdirSync(join(repo, "node_modules")), []);
+});
+
 test("restoreNodePackages leaves a non-empty warm volume untouched after a scratch install", async () => {
     // Arrange — a stale non-empty volume is not overwritten by a cold run.
     const { repo, scratch } = await warmFixture({
