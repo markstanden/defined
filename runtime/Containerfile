@@ -196,7 +196,7 @@ RUN install -d -m 0777 \
 ENV HOME=/home/node \
     NUGET_PACKAGES=/home/node/.nuget/packages \
     DEFINED_CACHE_DIR=/home/node/.cache/defined \
-    NODE_COMPILE_CACHE=/home/node/.cache/defined/node-compile
+    NODE_DISABLE_COMPILE_CACHE=1
 USER node
 
 # Prove the cache mount points are writable by the run user. `install -d` only

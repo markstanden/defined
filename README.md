@@ -307,10 +307,10 @@ manifest is rebuilt each run so deleted files drop out. Hit/miss counts print
 under `--timings` (above); the merged report is identical whether or not the
 cache is warm. Ceiling: house v1 rules are file-local, which is what makes
 per-file reuse sound — a future rule that lints one file in the context of
-others would need the unit (or the identity) widened. The same volume holds
-two tool caches: Node's module compile cache (`NODE_COMPILE_CACHE`, under
-`/home/node/.cache/defined/node-compile`) and OpenTofu's provider plugin cache
-(`tofu-plugins`, set as `TF_PLUGIN_CACHE_DIR` for `tofu` commands).
+others would need the unit (or the identity) widened. Node's module compile
+cache is disabled in the image (`NODE_DISABLE_COMPILE_CACHE=1`); the volume
+also holds OpenTofu's provider plugin cache (`tofu-plugins`, set as
+`TF_PLUGIN_CACHE_DIR` for `tofu` commands).
 
 ### Dependency caches
 
