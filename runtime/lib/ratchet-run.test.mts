@@ -14,6 +14,7 @@ import {
     makeGitFixture,
     makeTempDir,
 } from "../test-helpers.mts";
+import { baseCommit } from "./base-session.mts";
 import { loadConfig } from "./config.mts";
 import { openRatchet } from "./ratchet-run.mts";
 
@@ -22,6 +23,40 @@ afterEach(cleanupTempDirs);
 function configText(overrides: Record<string, unknown>): string {
     return `${JSON.stringify(overrides, null, 4)}\n`;
 }
+
+test("openRatchet registers the resolved base commit", async () => {
+    // Arrange
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-commit-",
+        originHead: true,
+        files: { "a.txt": "a\n" },
+    });
+
+    // Act
+    const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
+    try {
+        // Assert
+        assert.equal(baseCommit(), fixture.commit);
+    } finally {
+        await session.dispose();
+    }
+});
+
+test("openRatchet clears the base commit on dispose", async () => {
+    // Arrange
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-commit-reset-",
+        originHead: true,
+        files: { "a.txt": "a\n" },
+    });
+    const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
+
+    // Act
+    await session.dispose();
+
+    // Assert
+    assert.equal(baseCommit(), null);
+});
 
 test("openRatchet enforces the base coverage floor over a lowered branch", async () => {
     // Arrange

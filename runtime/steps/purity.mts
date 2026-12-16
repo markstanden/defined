@@ -23,8 +23,23 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
-import { baseFileInventory, baseTreeDir } from "../lib/base-session.mts";
-import { gateConfigPath } from "../lib/config-path.mts";
+import {
+    baseCommit,
+    baseFileInventory,
+    baseTreeDir,
+} from "../lib/base-session.mts";
+import {
+    createFileCache,
+    hashFileOr,
+    partitionByHash,
+    type FileCache,
+} from "../lib/cache.mts";
+import {
+    identityHash,
+    reportCacheMetric,
+    sha256Hex,
+} from "../lib/cache-metrics.mts";
+import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
 import {
     loadConfig,
     loadWorkingConfig,
@@ -67,6 +82,10 @@ export interface PurityRunContext {
     mode: "fix" | "no-fix";
     /** Repo root the checkout was mounted at. */
     repoRoot: string;
+    /** Content-cache root (#68); caching is off when absent. */
+    cacheDir?: string;
+    /** Opt-in metric sink (`--timings`); metrics are silent without it. */
+    notify?: (line: string) => void;
 }
 
 type Runner = typeof run;
@@ -540,15 +559,122 @@ function baseJudgeFiles({
  * registered nothing is grandfathered — a migration cannot exempt code it has
  * no evidence for.
  */
+/** The pinned tool, baked config and rule-module hashes purity depends on. */
+function purityContentHashes(): {
+    toolHash: string;
+    configHash: string;
+    rulesHash: string;
+} {
+    return {
+        toolHash: hashFileOr({
+            path: toolVersionsPath(),
+            fallback: "unknown",
+        }),
+        configHash: hashFileOr({
+            path: gateConfigPath({ name: "purity.config.mjs" }),
+            fallback: "unknown",
+        }),
+        rulesHash: hashFileOr({
+            path: gateConfigPath({ name: "purity-rules.mjs" }),
+            fallback: "unknown",
+        }),
+    };
+}
+
+/** The per-file purity cache identity: tool pin, config, rules, policy and inventory. */
+export function purityCacheIdentity({
+    toolHash,
+    configHash,
+    rulesHash,
+    policyHash,
+    inventoryHash,
+}: {
+    toolHash: string;
+    configHash: string;
+    rulesHash: string;
+    policyHash: string;
+    inventoryHash: string;
+}): string {
+    return identityHash({
+        parts: {
+            step: "purity",
+            tool: toolHash,
+            config: configHash,
+            rules: rulesHash,
+            policy: policyHash,
+            inventory: inventoryHash,
+        },
+    });
+}
+
+/** The per-file purity cache, or undefined when no cache dir is available. */
+function purityFileCache({
+    ctx,
+    policyJson,
+    inventoryHash,
+}: {
+    ctx: PurityRunContext;
+    policyJson: string;
+    inventoryHash: string;
+}): FileCache<PurityFinding[]> | undefined {
+    if (ctx.mode !== "no-fix" || ctx.cacheDir === undefined) {
+        return undefined;
+    }
+    return createFileCache<PurityFinding[]>({
+        dir: ctx.cacheDir,
+        step: "purity",
+        identity: purityCacheIdentity({
+            ...purityContentHashes(),
+            policyHash: sha256Hex({ data: policyJson }),
+            inventoryHash,
+        }),
+    });
+}
+
+const BASE_TREE_ENTRY = { path: ".", hash: "base-tree" };
+
+/** The purity base-tree verdict cache, keyed by commit, tool pin, rules and policy. */
+function baseTreeCache({
+    cacheDir,
+    config,
+    policyJson,
+}: {
+    cacheDir: string | undefined;
+    config: DefinedConfig;
+    policyJson: string;
+}): FileCache<PurityFinding[]> | undefined {
+    const commit = baseCommit();
+    if (cacheDir === undefined || commit === null) {
+        return undefined;
+    }
+    return createFileCache<PurityFinding[]>({
+        dir: cacheDir,
+        step: "purity-base",
+        identity: identityHash({
+            parts: {
+                step: "purity-base",
+                base: commit,
+                ...purityContentHashes(),
+                policy: sha256Hex({ data: policyJson }),
+                scope: sha256Hex({
+                    data: JSON.stringify(config.scope?.include ?? []),
+                }),
+            },
+        }),
+    });
+}
+
 async function baseFindings({
     policy,
     config,
     policyJson,
+    cacheDir,
     runner,
 }: {
     policy: PurityPolicy;
     config: DefinedConfig;
     policyJson: string;
+    cacheDir?: string;
     runner: Runner;
 }): Promise<{ findings: PurityFinding[] } | { failure: StepResult }> {
     const dir = baseTreeDir();
@@ -558,6 +684,11 @@ async function baseFindings({
     const files = baseJudgeFiles({ policy, config });
     if (files.length === 0) {
         return { findings: [] };
+    }
+    const cache = baseTreeCache({ cacheDir, config, policyJson });
+    const cached = cache?.lookup(BASE_TREE_ENTRY);
+    if (cached !== undefined) {
+        return { findings: cached };
     }
     const run = await lintRun({ root: dir, files, policyJson, runner });
     if ("failure" in run) {
@@ -569,6 +700,8 @@ async function baseFindings({
             }),
         };
     }
+    cache?.record(BASE_TREE_ENTRY, run.findings);
+    cache?.flush();
     return { findings: run.findings };
 }
 
@@ -715,11 +848,17 @@ export async function runPurityStep({
     if ("failure" in prepared) {
         return prepared.failure;
     }
-    const working = await lintRun({
+    const working = await lintCached({
         root: ctx.repoRoot,
         files: prepared.selected,
         policyJson: prepared.policyJson,
         runner,
+        cache: purityFileCache({
+            ctx,
+            policyJson: prepared.policyJson,
+            inventoryHash: prepared.inventoryHash,
+        }),
+        notify: ctx.notify,
     });
     if ("failure" in working) {
         return working.failure;
@@ -751,6 +890,7 @@ export async function runPurityStep({
         migrations,
         retirement,
         today,
+        cacheDir: ctx.cacheDir,
         runner,
     });
 }
@@ -770,13 +910,19 @@ function preparedRun({
     scratchFiles: string[];
     reviewFiles?: readonly string[];
 }):
-    | { policy: PurityPolicy; selected: string[]; policyJson: string }
+    | {
+          policy: PurityPolicy;
+          selected: string[];
+          policyJson: string;
+          inventoryHash: string;
+      }
     | { failure: StepResult } {
+    const gatedFiles = reviewFiles === undefined ? trackedFiles : scratchFiles;
     let policy: PurityPolicy;
     try {
         policy = selectPurityPolicy({
             config: purity,
-            files: reviewFiles === undefined ? trackedFiles : scratchFiles,
+            files: gatedFiles,
             allFiles: scratchFiles,
         });
     } catch (err) {
@@ -786,7 +932,120 @@ function preparedRun({
     if (selected.length === 0) {
         return { failure: emptyJudgeResult({ reviewFiles }) };
     }
-    return { policy, selected, policyJson: purityPolicyJson({ policy }) };
+    const inventory = [
+        ...new Set(gatedFiles.filter((file) => hasJsTsExtension({ file }))),
+    ].sort(compareStrings);
+    return {
+        policy,
+        selected,
+        policyJson: purityPolicyJson({ policy }),
+        inventoryHash: sha256Hex({ data: JSON.stringify(inventory) }),
+    };
+}
+
+const CLEAN_RESULT: CommandResult = {
+    status: 0,
+    stdout: "[]",
+    stderr: "",
+    signal: null,
+    timedOut: false,
+    cancelled: false,
+    truncated: false,
+};
+
+/** Group findings by repo-relative file path. */
+function groupFindings({
+    findings,
+}: {
+    findings: readonly PurityFinding[];
+}): Map<string, PurityFinding[]> {
+    const byFile = new Map<string, PurityFinding[]>();
+    for (const finding of findings) {
+        const list = byFile.get(finding.file) ?? [];
+        list.push(finding);
+        byFile.set(finding.file, list);
+    }
+    return byFile;
+}
+
+/** Record the misses' verdicts and merge them beside the cached ones. */
+function recordMisses({
+    missing,
+    hashes,
+    byFile,
+    cache,
+    merged,
+}: {
+    missing: readonly string[];
+    hashes: ReadonlyMap<string, string>;
+    byFile: ReadonlyMap<string, PurityFinding[]>;
+    cache: FileCache<PurityFinding[]>;
+    merged: Map<string, PurityFinding[]>;
+}): void {
+    for (const file of missing) {
+        const findings = byFile.get(file) ?? [];
+        const hash = hashes.get(file);
+        if (hash !== undefined) {
+            cache.record({ path: file, hash }, findings);
+        }
+        merged.set(file, findings);
+    }
+}
+
+/** Lint files through the per-file cache, invoking ESLint only for misses. */
+async function lintCached({
+    root,
+    files,
+    policyJson,
+    runner,
+    cache,
+    notify,
+}: {
+    root: string;
+    files: string[];
+    policyJson: string;
+    runner: Runner;
+    cache: FileCache<PurityFinding[]> | undefined;
+    notify?: (line: string) => void;
+}): Promise<
+    | { findings: PurityFinding[]; result: CommandResult }
+    | { failure: StepResult }
+> {
+    if (cache === undefined) {
+        return lintRun({ root, files, policyJson, runner });
+    }
+    const { cached, missing, hashes } = partitionByHash<PurityFinding[]>({
+        paths: files,
+        workingRoot: root,
+        cache,
+    });
+    const merged = new Map(cached);
+    let result = CLEAN_RESULT;
+    if (missing.length > 0) {
+        const run = await lintRun({
+            root,
+            files: missing,
+            policyJson,
+            runner,
+        });
+        if ("failure" in run) {
+            return run;
+        }
+        result = run.result;
+        recordMisses({
+            missing,
+            hashes,
+            byFile: groupFindings({ findings: run.findings }),
+            cache,
+            merged,
+        });
+    }
+    cache.flush();
+    reportCacheMetric({ notify, step: "purity", cache });
+    return {
+        findings: files.flatMap((file) => merged.get(file) ?? []),
+        result,
+    };
 }
 
 /** Apply a staged migration set: base pass, per-finding filter, verdict. */
@@ -800,6 +1059,7 @@ async function stagedResult({
     migrations,
     retirement,
     today,
+    cacheDir,
     runner,
 }: {
     policy: PurityPolicy;
@@ -811,9 +1071,16 @@ async function stagedResult({
     migrations: ReturnType<typeof purityMigrations>;
     retirement: readonly StepNotice[];
     today: string;
+    cacheDir?: string;
     runner: Runner;
 }): Promise<StepResult> {
-    const base = await baseFindings({ policy, config, policyJson, runner });
+    const base = await baseFindings({
+        policy,
+        config,
+        policyJson,
+        cacheDir,
+        runner,
+    });
     if ("failure" in base) {
         return base.failure;
     }

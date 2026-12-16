@@ -282,13 +282,21 @@ described below.
 ### Content caches
 
 Repeated iterations over a large checkout mostly reconsider files that did not
-change. With the house config (no consumer-owned prettier/eslint config), the
-`node` (prettier) and `eslint` steps key each file's verdict by its content hash
-plus a gate identity — the pinned tool and plugin versions, the effective house
-config, ignore/`.editorconfig` policy, and the `.defined.json` overrides the
-config reads — and reuse it, re-running only changed or new files. A run where
-nothing changed spawns neither tool. A consumer-owned config bypasses the cache
-until its invalidation inputs are defined.
+change. The `node` (prettier) and `eslint` steps key each file's verdict by its
+content hash plus a gate identity — the pinned tool and plugin versions, the
+effective config, ignore/`.editorconfig` policy, and the `.defined.json`
+overrides the config reads — and reuse it, re-running only changed or new files.
+A run where nothing changed spawns neither tool. A consumer Prettier config is
+cached from its own bytes plus the root `package.json` and lockfiles; a config
+with a relative import bypasses the cache. A seeded ESLint config is cached from
+the seeded gate-owned files, root `package.json` and lockfiles, and the
+`.defined.json` overrides; a relative import outside the seeded files bypasses
+it. A repo-owned ESLint config still bypasses the cache. The repair (`comply`)
+pass reads the same cache and runs only over files without a cached clean
+verdict, never writing it. The `purity` step has the same per-file cache, keyed
+by the tool pin, its config and rule module, the resolved policy JSON and the
+hash of the gated JS/TS inventory. Migration base-tree verdicts are cached under
+the base commit, tool pin, rule code and policy.
 
 The cache lives outside the checkout, on a named volume keyed by pin + repo
 (`defined-cache-<pin>-<repo>` → `/home/node/.cache/defined`), so read-only
@@ -312,6 +320,9 @@ because a dependency tree must match the gate image's ABI. The launcher labels
 those at creation (`defined.repo.path`), and `defined prune`
 removes any whose repo path or pin is gone; a versionless checkout (the source
 repo) keeps every pin-keyed volume.
+
+Both passes reuse a warm tree whose manifest, lockfile and installed metadata
+are current, so a repeated `comply` no longer reinstalls dependencies in place.
 
 Nothing is migrated from the per-repo caches, so each checkout's first restore
 on a launcher carrying the global stores is cold. An online host needs no
@@ -705,8 +716,11 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     `defined/pure-module`, `defined/cqs-command`, `defined/cqs-query`,
     `defined/cqs-targets`, `defined/effect-adapter`,
     `defined/adapter-surface`, `defined/import-boundary`. Full table and limits:
-    [`standards/node-purity.md`](standards/node-purity.md). `purity` is uncached
-    in v1, so a policy or source change cannot replay a stale green.
+    [`standards/node-purity.md`](standards/node-purity.md). `purity` reuses its
+    per-file cache only under an identity of the tool pin, its config and rule
+    module, the resolved policy JSON and the gated JS/TS inventory hash; a
+    changed policy or inventory is a new identity, so a stale green cannot
+    replay.
 
     A pure module is also judged through its helpers: the architecture step
     follows runtime relative imports from every `pureModules` file and reports

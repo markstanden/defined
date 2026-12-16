@@ -13,9 +13,11 @@ import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import {
+    applyBaseCommit,
     applyBaseConfig,
     applyBaseFiles,
     applyBaseTreeDir,
+    resetBaseCommit,
     resetBaseConfig,
     resetBaseFiles,
     resetBaseTreeDir,
@@ -30,6 +32,7 @@ import {
 } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+afterEach(resetBaseCommit);
 afterEach(resetBaseConfig);
 afterEach(resetBaseFiles);
 afterEach(resetBaseTreeDir);
@@ -328,6 +331,52 @@ test("purity reports a target outside the gated files before invoking ESLint", a
     assert.equal(calls.length, 0);
 });
 
+/** Write one repo-relative file for the purity cache tests. */
+async function writePurityFile(
+    root: string,
+    rel: string,
+    content: string,
+): Promise<void> {
+    const parent = rel.split("/").slice(0, -1).join("/");
+    if (parent !== "") {
+        await mkdir(join(root, parent), { recursive: true });
+    }
+    await writeFile(join(root, rel), content);
+}
+
+/** A fake purity ESLint that answers per-file findings for the files it is handed. */
+function purityLintRunner({
+    root,
+    messages = {},
+}: {
+    root: string;
+    messages?: Record<string, unknown[]>;
+}): {
+    runner: typeof import("../../lib/proc.mts").run;
+    calls: string[][];
+} {
+    const calls: string[][] = [];
+    const runner = (async (input: { args: string[]; cwd?: string }) => {
+        const files = input.args.slice(6);
+        calls.push(files);
+        const report = files.map((file) => ({
+            filePath: `${root}/${file}`,
+            messages: messages[file] ?? [],
+        }));
+        const hasFindings = report.some((entry) => entry.messages.length > 0);
+        return {
+            status: hasFindings ? 1 : 0,
+            stdout: JSON.stringify(report),
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        } satisfies CommandResult;
+    }) as typeof import("../../lib/proc.mts").run;
+    return { runner, calls };
+}
+
 test("purity runs one ESLint batch over the baked config with the policy in a staged file", async () => {
     // Arrange
     const dir = await makeRepo({
@@ -380,6 +429,90 @@ test("purity runs one ESLint batch over the baked config with the policy in a st
     assert.deepEqual(policy.pure, ["lib/a.ts", "lib/nested/b.ts"]);
     assert.deepEqual(Object.keys(policy.cqs), ["lib/receipts.mts"]);
     assert.equal(existsSync(paths[0] ?? ""), false);
+});
+
+test("an unchanged purity scope is served from the cache with no ESLint process", async () => {
+    // Arrange
+    const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });
+    await writePurityFile(dir, "lib/a.ts", "export const a = 1;\n");
+    const cacheDir = await makeTempDir("quality-purity-cache-");
+    const ctx = { mode: "no-fix" as const, repoRoot: dir, cacheDir };
+    const first = purityLintRunner({ root: dir });
+    await runPurityStep({
+        ctx,
+        trackedFiles: ["lib/a.ts"],
+        runner: first.runner,
+    });
+    const second = purityLintRunner({ root: dir });
+    const notes: string[] = [];
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["lib/a.ts"],
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(second.calls, [], "all files cached: no process");
+    assert.deepEqual(notes, ["defined: cache purity hit=1 miss=0"]);
+});
+
+test("editing one purity source re-lints only that file", async () => {
+    // Arrange
+    const dir = await makeRepo({
+        purity: { pureModules: ["lib/a.ts", "lib/b.ts"] },
+    });
+    await writePurityFile(dir, "lib/a.ts", "export const a = 1;\n");
+    await writePurityFile(dir, "lib/b.ts", "export const b = 2;\n");
+    const cacheDir = await makeTempDir("quality-purity-cache-edit-");
+    const ctx = { mode: "no-fix" as const, repoRoot: dir, cacheDir };
+    const trackedFiles = ["lib/a.ts", "lib/b.ts"];
+    await runPurityStep({
+        ctx,
+        trackedFiles,
+        runner: purityLintRunner({ root: dir }).runner,
+    });
+    await writeFile(join(dir, "lib/a.ts"), "export const a = 11;\n");
+    const edited = purityLintRunner({ root: dir });
+
+    // Act
+    const result = await runPurityStep({
+        ctx,
+        trackedFiles,
+        runner: edited.runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(edited.calls, [["lib/a.ts"]]);
+});
+
+test("a new gated JS/TS file changes the purity cache identity", async () => {
+    // Arrange
+    const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });
+    await writePurityFile(dir, "lib/a.ts", "export const a = 1;\n");
+    const cacheDir = await makeTempDir("quality-purity-cache-inventory-");
+    const ctx = { mode: "no-fix" as const, repoRoot: dir, cacheDir };
+    await runPurityStep({
+        ctx,
+        trackedFiles: ["lib/a.ts"],
+        runner: purityLintRunner({ root: dir }).runner,
+    });
+    await writePurityFile(dir, "lib/new.ts", "export const n = 3;\n");
+    const second = purityLintRunner({ root: dir });
+
+    // Act
+    const result = await runPurityStep({
+        ctx,
+        trackedFiles: ["lib/a.ts", "lib/new.ts"],
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(second.calls, [["lib/a.ts"]]);
 });
 
 test("purity fails with stable diagnostics for each baked-rule finding", async () => {
@@ -785,6 +918,8 @@ test("purity re-reads the policy every run and never replays a stale verdict", a
     const dir = await makeRepo({
         purity: { queries: [{ file: "lib/a.ts", name: "read" }] },
     });
+    await writePurityFile(dir, "lib/a.ts", "export const a = 1;\n");
+    const cacheDir = await makeTempDir("quality-purity-cache-policy-");
     const { runner, calls, policies } = capturingPolicyRunner({
         eslint: {
             status: 0,
@@ -797,7 +932,7 @@ test("purity re-reads the policy every run and never replays a stale verdict", a
         second: Awaited<ReturnType<typeof runPurityStep>>;
     }> => {
         const first = await runPurityStep({
-            ctx: { mode: "no-fix", repoRoot: dir },
+            ctx: { mode: "no-fix", repoRoot: dir, cacheDir },
             trackedFiles: ["lib/a.ts"],
             runner,
         });
@@ -808,7 +943,7 @@ test("purity re-reads the policy every run and never replays a stale verdict", a
             }),
         );
         const second = await runPurityStep({
-            ctx: { mode: "no-fix", repoRoot: dir },
+            ctx: { mode: "no-fix", repoRoot: dir, cacheDir },
             trackedFiles: ["lib/a.ts"],
             runner,
         });
@@ -1204,6 +1339,48 @@ test("purity grandfathers a base finding by its source line", async () => {
     assert.match(result.notice ?? "", /1 base finding\(s\) grandfathered/u);
     assert.equal(result.notices?.[0]?.kind, "migration");
     assert.match(result.notices?.[0]?.message ?? "", /1 in lib\/a\.mts/u);
+});
+
+test("a repeated purity run over the same base commit reuses the base-tree findings", async () => {
+    // Arrange
+    const repoRoot = await makeRepo(STAGED_EFFECTS);
+    await stagedWorkingTree(repoRoot);
+    const baseRoot = await registerBaseTree(BASE_EFFECTS);
+    const cacheDir = await makeTempDir("quality-purity-base-cache-");
+    applyBaseCommit("base-commit-sha");
+    const inner = stagingRunner({
+        repoRoot,
+        baseRoot,
+        working: { "lib/a.mts": [effectFinding({ line: 2 })] },
+        base: { "lib/a.mts": [effectFinding({ line: 1 })] },
+    });
+    const baseRuns: string[] = [];
+    const runner = (async (input: Parameters<typeof inner>[0]) => {
+        if (input.cwd === baseRoot) {
+            baseRuns.push(input.cwd);
+        }
+        return inner(input);
+    }) as typeof inner;
+    const ctx = { mode: "no-fix" as const, repoRoot, cacheDir };
+
+    await runPurityStep({
+        ctx,
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx,
+        trackedFiles: ["lib/a.mts", "lib/io.mts"],
+        runner,
+        today: "2026-12-12",
+    });
+
+    // Assert
+    assert.equal(result.status, "pass", result.notice);
+    assert.equal(baseRuns.length, 1, "base tree linted once per base commit");
 });
 
 test("purity fails a finding the base does not carry", async () => {

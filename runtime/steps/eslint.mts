@@ -36,7 +36,7 @@
 
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { relative } from "node:path";
+import { join, posix, relative } from "node:path";
 
 import {
     errored,
@@ -61,7 +61,11 @@ import {
     type DefinedConfig,
     type LegacyMigration,
 } from "../lib/config.mts";
-import { baseFileInventory, baseTreeDir } from "../lib/base-session.mts";
+import {
+    baseCommit,
+    baseFileInventory,
+    baseTreeDir,
+} from "../lib/base-session.mts";
 import {
     applyEslintMigrations,
     houseMigrations,
@@ -72,6 +76,7 @@ import {
 import {
     conflictingEslintConfigs,
     hasConsumerEslintConfig,
+    SEEDED_ESLINT_FILES,
 } from "../lib/eslint-config.mts";
 import { removeExample, writeExample } from "../lib/eslint-example.mts";
 import { runWithLocalBin } from "../lib/node-packages.mts";
@@ -79,10 +84,16 @@ import { filterJsTsFiles } from "../lib/js-files.mts";
 import {
     createFileCache,
     hashFile,
+    hashFileOr,
     partitionByHash,
+    readTextFile,
     type FileCache,
 } from "../lib/cache.mts";
-import { identityHash, reportCacheMetric } from "../lib/cache-metrics.mts";
+import {
+    identityHash,
+    relativeImportSpecifiers,
+    reportCacheMetric,
+} from "../lib/cache-metrics.mts";
 
 export interface EslintRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */
@@ -577,6 +588,11 @@ async function repairEslint({
     runner: Runner;
     env?: NodeJS.ProcessEnv;
 }): Promise<StepResult> {
+    if (files.length === 0) {
+        return passed({
+            notice: `eslint: fixed 0 file(s) (${KIND_LABEL[kind]})`,
+        });
+    }
     const fix = await invokeEslint({
         kind,
         configPath,
@@ -638,11 +654,19 @@ export async function runEslintStep({
     const env = kind === "repo" ? undefined : houseConfigEnv(config);
     // Repair (#65): mutate only — eslint --fix. The lint check is the single
     // authoritative no-fix pass; a fix that leaves findings is caught there.
+    // Files with a cached clean verdict skip the repair under the same identity.
     if (ctx.mode === "fix") {
+        const cache = eslintFileCache({
+            ctx,
+            kind,
+            config,
+            workingRoot,
+            trackedFiles: scratchFiles,
+        });
         return repairEslint({
             kind,
             configPath,
-            files,
+            files: uncleanEslintFiles({ files, workingRoot, cache }),
             workingRoot,
             runner,
             env,
@@ -657,6 +681,7 @@ export async function runEslintStep({
         config,
         configPath,
         files,
+        scratchFiles,
         workingRoot,
         runner,
         env,
@@ -769,6 +794,8 @@ async function verifyEslint(pass: VerifyPass): Promise<StepResult> {
     const base = await baseTreeFindings({
         enabled: migrations.length > 0,
         configPath: pass.configPath,
+        config: pass.config,
+        cacheDir: pass.ctx.cacheDir,
         runner: pass.runner,
         env: pass.env,
     });
@@ -779,6 +806,8 @@ async function verifyEslint(pass: VerifyPass): Promise<StepResult> {
         ctx: pass.ctx,
         kind: pass.kind,
         config: pass.config,
+        workingRoot: pass.workingRoot,
+        trackedFiles: pass.scratchFiles,
     });
     const run = { ...pass, baseFindings: base.findings, migrations };
     return cache === undefined
@@ -793,6 +822,7 @@ interface VerifyPass {
     config: DefinedConfig;
     configPath: string;
     files: string[];
+    scratchFiles: string[];
     workingRoot: string;
     runner: Runner;
     env?: NodeJS.ProcessEnv;
@@ -914,36 +944,102 @@ async function verifyCachedRun({
     });
 }
 
+const BASE_TREE_ENTRY = { path: ".", hash: "base-tree" };
+
+/** The base-tree verdict cache, keyed by base commit, tool pin, rules and policy. */
+function baseTreeCache({
+    cacheDir,
+    configPath,
+    config,
+}: {
+    cacheDir: string | undefined;
+    configPath: string;
+    config: DefinedConfig;
+}): FileCache<StepDiagnostic[]> | undefined {
+    const commit = baseCommit();
+    if (cacheDir === undefined || commit === null) {
+        return undefined;
+    }
+    return createFileCache<StepDiagnostic[]>({
+        dir: cacheDir,
+        step: "eslint-base",
+        identity: identityHash({
+            parts: {
+                step: "eslint-base",
+                base: commit,
+                tool: hashFile({ path: toolVersionsPath() }) ?? "unknown",
+                config: hashFile({ path: configPath }) ?? "unknown",
+                rule: houseRulesHash(),
+                complexity: complexityEnvValue(config),
+                cognitive: cognitiveEnvValue(config),
+                requireJsdoc: jsdocEnvValue(config),
+                recommended: recommendedEnvValue(config),
+            },
+        }),
+    });
+}
+
+/** The base tree's lintable files, or undefined when there is nothing to lint. */
+function baseTreeScope(): { dir: string; files: string[] } | undefined {
+    const dir = baseTreeDir();
+    const inventory = baseFileInventory();
+    if (dir === null || inventory === null) {
+        return undefined;
+    }
+    const files = filterEslintFiles({ files: [...inventory] });
+    return files.length === 0 ? undefined : { dir, files };
+}
+
+/** Record and persist one base-tree verdict, if a cache is active. */
+function cacheBaseTree(
+    cache: FileCache<StepDiagnostic[]> | undefined,
+    diagnostics: StepDiagnostic[],
+): void {
+    if (cache === undefined) {
+        return;
+    }
+    cache.record(BASE_TREE_ENTRY, diagnostics);
+    cache.flush();
+}
+
 async function baseTreeFindings({
     enabled,
     configPath,
+    config,
+    cacheDir,
     runner,
     env,
 }: {
     enabled: boolean;
     configPath: string;
+    config: DefinedConfig;
+    cacheDir?: string;
     runner: Runner;
     env?: NodeJS.ProcessEnv;
 }): Promise<{ findings: StepDiagnostic[] } | { failure: StepResult }> {
-    const dir = baseTreeDir();
-    const inventory = baseFileInventory();
-    if (!enabled || dir === null || inventory === null) {
+    if (!enabled) {
         return { findings: [] };
     }
-    const files = filterEslintFiles({ files: [...inventory] });
-    if (files.length === 0) {
+    const scope = baseTreeScope();
+    if (scope === undefined) {
         return { findings: [] };
+    }
+    const cache = baseTreeCache({ cacheDir, configPath, config });
+    const cached = cache?.lookup(BASE_TREE_ENTRY);
+    if (cached !== undefined) {
+        return { findings: cached };
     }
     // The same baked config that judges the working tree derives the legacy
     // set: a seeded consumer still stages a gate-owned rule, and a repo-owned
     // config never reaches here (it governs itself).
     const check = await runner({
         cmd: "eslint",
-        args: houseArgs({ configPath, files, fix: false }),
-        cwd: dir,
+        args: houseArgs({ configPath, files: scope.files, fix: false }),
+        cwd: scope.dir,
         env,
     });
     if (check.status === 0) {
+        cacheBaseTree(cache, []);
         return { findings: [] };
     }
     const findings =
@@ -957,7 +1053,12 @@ async function baseTreeFindings({
             }),
         };
     }
-    return { findings: findingsToDiagnostics({ findings, workingRoot: dir }) };
+    const diagnostics = findingsToDiagnostics({
+        findings,
+        workingRoot: scope.dir,
+    });
+    cacheBaseTree(cache, diagnostics);
+    return { findings: diagnostics };
 }
 
 /** A diagnostic always carries the fields a finding key needs. */
@@ -1110,40 +1211,134 @@ export function eslintCacheIdentity({
     });
 }
 
+/** Files without a cached clean verdict; the repair pass reads the cache, never writes it. */
+function uncleanEslintFiles({
+    files,
+    workingRoot,
+    cache,
+}: {
+    files: string[];
+    workingRoot: string;
+    cache: FileCache<StepDiagnostic[]> | undefined;
+}): string[] {
+    if (cache === undefined) {
+        return files;
+    }
+    const { cached } = partitionByHash<StepDiagnostic[]>({
+        paths: files,
+        workingRoot,
+        cache,
+    });
+    return files.filter((file) => {
+        const verdict = cached.get(file);
+        return verdict === undefined || verdict.length > 0;
+    });
+}
+
 /**
- * The house-config content cache for this pass, or undefined when caching is
- * off (fix pass, or no cache dir) or the repo owns its config — a consumer
- * config bypasses until its invalidation inputs are defined (#68).
+ * The content cache for this pass: house or seeded config, keyed by its
+ * respective identity. Undefined when caching is off (no cache dir), the repo
+ * owns its config, or a seeded config reaches a relative import outside its
+ * seeded files. The fix pass reads the same cache and never writes it.
  */
 function eslintFileCache({
     ctx,
     kind,
     config,
+    workingRoot,
 }: {
     ctx: EslintRunContext;
     kind: ConfigKind;
     config: DefinedConfig;
+    workingRoot: string;
+    trackedFiles: string[];
 }): FileCache<StepDiagnostic[]> | undefined {
-    if (
-        ctx.mode !== "no-fix" ||
-        ctx.cacheDir === undefined ||
-        kind !== "house"
-    ) {
+    if (ctx.cacheDir === undefined || kind === "repo") {
+        return undefined;
+    }
+    const identity =
+        kind === "house"
+            ? eslintCacheIdentity({
+                  toolHash: hashFileOr({
+                      path: toolVersionsPath(),
+                      fallback: "unknown",
+                  }),
+                  configHash: hashFileOr({
+                      path: standardsPath({ name: "eslint.config.mjs" }),
+                      fallback: "unknown",
+                  }),
+                  ruleHash: houseRulesHash(),
+                  config,
+              })
+            : seededEslintIdentity({ workingRoot, config });
+    if (identity === undefined) {
         return undefined;
     }
     return createFileCache<StepDiagnostic[]>({
         dir: ctx.cacheDir,
         step: "eslint",
-        identity: eslintCacheIdentity({
-            toolHash: hashFile({ path: toolVersionsPath() }) ?? "unknown",
-            configHash:
-                hashFile({
-                    path: standardsPath({ name: "eslint.config.mjs" }),
-                }) ?? "unknown",
-            ruleHash: houseRulesHash(),
-            config,
-        }),
+        identity,
     });
+}
+
+/** Root lockfile names that pin a consumer toolchain. */
+const ROOT_LOCKFILES = [
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+] as const;
+
+/**
+ * The seeded-config identity: the seeded gate-owned files, the root package
+ * manifest and lockfiles, and the `.defined.json` overrides the house config
+ * reads. A relative import outside the seeded files cannot be keyed by bytes
+ * alone, so it bypasses the cache (undefined).
+ */
+function seededEslintIdentity({
+    workingRoot,
+    config,
+}: {
+    workingRoot: string;
+    config: DefinedConfig;
+}): string | undefined {
+    const seeded = new Set<string>(SEEDED_ESLINT_FILES);
+    const configPath = join(workingRoot, "eslint.config.mjs");
+    const content = readTextFile({ path: configPath });
+    if (content === undefined) {
+        return undefined;
+    }
+    const outside = relativeImportSpecifiers({ content }).some(
+        (specifier) => !seeded.has(posix.normalize(specifier)),
+    );
+    if (outside) {
+        return undefined;
+    }
+    const parts: Record<string, string> = {
+        step: "eslint",
+        kind: "seeded",
+        tool: hashFileOr({ path: toolVersionsPath(), fallback: "unknown" }),
+        complexity: complexityEnvValue(config),
+        cognitive: cognitiveEnvValue(config),
+        requireJsdoc: jsdocEnvValue(config),
+        recommended: recommendedEnvValue(config),
+        "package-json": hashFileOr({
+            path: join(workingRoot, "package.json"),
+            fallback: "missing",
+        }),
+    };
+    for (const file of SEEDED_ESLINT_FILES) {
+        parts[`seeded:${file}`] = hashFileOr({
+            path: join(workingRoot, file),
+            fallback: "missing",
+        });
+    }
+    for (const lock of ROOT_LOCKFILES) {
+        parts[`lockfile:${lock}`] = hashFileOr({
+            path: join(workingRoot, lock),
+            fallback: "missing",
+        });
+    }
+    return identityHash({ parts });
 }
 
 /**

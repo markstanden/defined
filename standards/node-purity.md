@@ -11,8 +11,10 @@ dependency graph may not cross; a **declared command** returns no value, and a
 The checks reuse the pinned ESLint engine and TypeScript parser, but not the
 consumer's ESLint setup: `eslint.disable`, a repo-owned `eslint.config.*`, its
 `ignores`/rules, inline disable comments and restored dependencies do not affect
-this step. There is no cache in v1, so a policy, source or parser change cannot
-replay a stale green.
+this step. Per-file verdicts are reused only under an identity of the tool pin,
+the purity config and rule module, the resolved policy JSON and the gated JS/TS
+inventory hash, so a policy, source or parser change is a new identity and
+cannot replay a stale green.
 
 ## Enable it
 
@@ -398,11 +400,11 @@ void callback can still return a value, and `readonly` is shallow.
 
 The `purity` step is read-only and image-owned. It runs in the authoritative
 no-fix pass used by both `comply` and `verify`; repair skips it. It selects the
-git scope, invokes the baked ESLint once over the selected files with
-`--no-config-lookup`, an explicit `--config`, and `--no-inline-config`, and
-reports one diagnostic per finding with the stable rule id, file, line, column
-and remedy. Parse errors, ignored selected files and tool failures are
-execution errors, never a pass.
+git scope, invokes the baked ESLint over the selected files not served by the
+per-file cache with `--no-config-lookup`, an explicit `--config`, and
+`--no-inline-config`, and reports one diagnostic per finding with the stable
+rule id, file, line, column and remedy. Parse errors, ignored selected files and
+tool failures are execution errors, never a pass.
 
 ## Adoption
 

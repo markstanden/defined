@@ -348,6 +348,77 @@ test("runNodeDepsStep reuses the repo's warm tree in no-fix instead of reinstall
     }
 });
 
+test("fix mode reuses a current warm tree instead of reinstalling", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-fix-warm-");
+    const manifest = '{"name":"bench","private":true}\n';
+    const lockfile = '{"lockfileVersion":3,"packages":{}}\n';
+    await writeTree(root, {
+        "package.json": manifest,
+        "package-lock.json": lockfile,
+        "node_modules/.warm": "warm tree\n",
+        "node_modules/.package-lock.json": lockfile,
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeDepsStep({
+        ctx: { mode: "fix", repoRoot: root },
+        trackedFiles: ["package.json", "package-lock.json"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(calls.length, 0);
+    assert.equal(result.notice, "node-deps: reused 1 warm tree(s)");
+});
+
+test("fix mode reinstalls when the warm tree is stale against the lockfile", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-fix-stale-");
+    await writeTree(root, {
+        "package.json": '{"name":"bench","private":true}\n',
+        "package-lock.json": JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+                "node_modules/a": {
+                    version: "1.2.3",
+                    integrity: "sha512-a",
+                },
+            },
+        }),
+        "node_modules/.package-lock.json":
+            '{"lockfileVersion":3,"packages":{}}\n',
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeDepsStep({
+        ctx: { mode: "fix", repoRoot: root },
+        trackedFiles: ["package.json", "package-lock.json"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.args[1], "npm ci");
+    assert.equal(result.notice, "node-deps: restored 1 package(s)");
+});
+
 test("runNodeDepsStep reinstalls when the warm copy changes mid-copy", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-deps-");

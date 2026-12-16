@@ -15,8 +15,10 @@ import {
     shellQuote,
 } from "./eslint.mts";
 import {
+    applyBaseCommit,
     applyBaseFiles,
     applyBaseTreeDir,
+    resetBaseCommit,
     resetBaseFiles,
     resetBaseTreeDir,
 } from "../lib/base-session.mts";
@@ -31,6 +33,7 @@ import {
 
 afterEach(cleanupTempDirs);
 afterEach(() => {
+    resetBaseCommit();
     resetBaseFiles();
     resetBaseTreeDir();
 });
@@ -397,6 +400,86 @@ test("house config fix mode --fixes only and never re-checks (repair-only, #65)"
     );
     assert.equal(calls[0]!.cwd, root);
     assert.equal(existsSync(join(root, ESLINT_EXAMPLE_NAME)), false);
+});
+
+test("fix mode skips eslint when every file has a cached clean verdict", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-fix-cache-clean-");
+    await writeTree(root, {
+        "src/a.ts": "export const a = 1;\n",
+        "src/b.ts": "export const b = 2;\n",
+    });
+    const cacheDir = await makeTempDir("quality-eslint-fix-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const trackedFiles = ["src/a.ts", "src/b.ts"];
+    await runEslintStep({
+        ctx,
+        trackedFiles,
+        runner: lintRunner(new Map()).runner,
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...ctx, mode: "fix" },
+        trackedFiles,
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(calls, [], "all files cached clean: no eslint --fix");
+});
+
+test("fix mode repairs only files without a cached clean verdict", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-fix-cache-dirty-");
+    await writeTree(root, {
+        "src/a.ts": "export const a = 1;\n",
+        "src/b.ts": "export const b = 2;\n",
+    });
+    const cacheDir = await makeTempDir("quality-eslint-fix-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const trackedFiles = ["src/a.ts", "src/b.ts"];
+    await runEslintStep({
+        ctx,
+        trackedFiles,
+        runner: lintRunner(new Map([["src/b.ts", 2]])).runner,
+    });
+    const calls: string[][] = [];
+    const runner = (async (input: { args: string[] }) => {
+        calls.push(input.args.filter((arg) => arg.endsWith(".ts")));
+        return {
+            status: 0,
+            stdout: "[]",
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...ctx, mode: "fix" },
+        trackedFiles,
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(calls, [["src/b.ts"]]);
 });
 
 test("fix mode passes when --fix leaves unfixable findings (verification decides, #65)", async () => {
@@ -1776,7 +1859,7 @@ test("a repo config bypasses the eslint cache", async () => {
     assert.deepEqual(notes, [], "no cache metric when bypassed");
 });
 
-test("a seeded config bypasses the eslint cache", async () => {
+test("a seeded config uses the eslint cache", async () => {
     // Arrange
     const root = await makeTempDir("quality-eslint-seeded-cache-");
     await writeTree(root, {
@@ -1792,21 +1875,142 @@ test("a seeded config bypasses the eslint cache", async () => {
         cacheDir,
     };
     const tracked = ["eslint.config.mjs", ".defined.json", "src/a.ts"];
-    const notes: string[] = [];
     const first = recordingRunner();
+    await runEslintStep({
+        ctx,
+        trackedFiles: tracked,
+        runner: first.runner,
+    });
+    const second = recordingRunner();
+    const notes: string[] = [];
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: tracked,
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(second.calls, [], "all files cached: no process");
+    assert.deepEqual(notes, ["defined: cache eslint hit=2 miss=0"]);
+});
+
+const SEEDED_CACHE_INPUTS = [
+    { file: "eslint.config.mjs", content: "export default [{ rules: {} }];\n" },
+    { file: "package.json", content: '{"name":"changed"}\n' },
+    {
+        file: "package-lock.json",
+        content: '{"lockfileVersion":3,"packages":{}}\n',
+    },
+];
+
+for (const row of SEEDED_CACHE_INPUTS) {
+    test(`editing ${row.file} invalidates cached seeded-config verdicts`, async () => {
+        // Arrange
+        const root = await makeTempDir("quality-eslint-seeded-edit-");
+        const initial: Record<string, string> = {
+            "eslint.config.mjs": "export default [];\n",
+            "package.json": "{}\n",
+            "package-lock.json": "{}\n",
+            ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+            "src/a.ts": "export const a = 1;\n",
+        };
+        await writeTree(root, initial);
+        const cacheDir = await makeTempDir("quality-eslint-cache-");
+        const ctx = {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            cacheDir,
+        };
+        const tracked = Object.keys(initial);
+        await runEslintStep({
+            ctx,
+            trackedFiles: tracked,
+            runner: recordingRunner().runner,
+        });
+        await writeFile(join(root, row.file), row.content);
+        const second = recordingRunner();
+
+        // Act
+        await runEslintStep({
+            ctx,
+            trackedFiles: tracked,
+            runner: second.runner,
+        });
+
+        // Assert
+        assert.equal(second.calls.length, 1);
+    });
+}
+
+test("changing a seeded config override invalidates cached verdicts", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-override-");
+    await writeTree(root, {
+        "eslint.config.mjs": "export default [];\n",
+        ".defined.json":
+            '{"version":"deadbeef","seed":["eslintConfig"],"eslint":{"complexityMax":10}}\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const cacheDir = await makeTempDir("quality-eslint-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const tracked = ["eslint.config.mjs", ".defined.json", "src/a.ts"];
+    await runEslintStep({
+        ctx,
+        trackedFiles: tracked,
+        runner: recordingRunner().runner,
+    });
+    await writeTree(root, {
+        ".defined.json":
+            '{"version":"deadbeef","seed":["eslintConfig"],"eslint":{"complexityMax":12}}\n',
+    });
     const second = recordingRunner();
 
     // Act
     await runEslintStep({
-        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        ctx,
         trackedFiles: tracked,
-        runner: first.runner,
+        runner: second.runner,
     });
 
     // Assert
-    assert.equal(first.calls.length, 1, "each run still spawns");
+    assert.equal(second.calls.length, 1);
+});
 
-    // Act — second run
+test("a seeded config with a relative import outside its seeded files bypasses the cache", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-relative-");
+    await writeTree(root, {
+        "eslint.config.mjs":
+            'import helper from "./helper.mjs";\nexport default helper;\n',
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const cacheDir = await makeTempDir("quality-eslint-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const tracked = ["eslint.config.mjs", ".defined.json", "src/a.ts"];
+    const notes: string[] = [];
+    await runEslintStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: tracked,
+        runner: recordingRunner().runner,
+    });
+    const second = recordingRunner();
+
+    // Act
     await runEslintStep({
         ctx: { ...ctx, notify: (line) => notes.push(line) },
         trackedFiles: tracked,
@@ -2441,6 +2645,57 @@ test("cached findings are still filtered through the base set", async () => {
         result.errors?.map((error) => [error.rule, error.line]),
         [["house/no-boolean-flag", 9]],
     );
+});
+
+test("a repeated run over the same base commit reuses the base-tree findings", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig(), LEGACY_SOURCE);
+    const cacheDir = await makeTempDir("quality-eslint-base-cache-");
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
+    const legacy = {
+        file: "src/a.mts",
+        line: 3,
+        column: 11,
+        rule: "house/no-boolean-flag",
+    };
+    applyBaseCommit("base-commit-sha");
+    applyBaseFiles(["src/a.mts"]);
+    applyBaseTreeDir(baseDir);
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    await runEslintStep({
+        ctx,
+        trackedFiles: ["src/a.mts"],
+        runner: migrationRunner({
+            baseDir,
+            base: [legacy],
+            working: [legacy],
+        }).runner,
+        today: "2026-12-10",
+    });
+
+    const second = migrationRunner({
+        baseDir,
+        base: [legacy],
+        working: [legacy],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx,
+        trackedFiles: ["src/a.mts"],
+        runner: second.runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(second.calls, [], "base and working findings both cached");
 });
 
 test("a base-tree lint crash is an execution error", async () => {

@@ -22,6 +22,34 @@ let baseFiles: ReadonlySet<string> | null = null;
 /** The extracted base tree, while a ratchet session is open. */
 let baseTreeDirPath: string | null = null;
 
+/** The resolved base commit SHA, while a ratchet session is open. */
+let baseCommitSha: string | null = null;
+
+/**
+ * Register the base commit's SHA so a base-tree verdict cache can key on the
+ * immutable revision rather than the transient extracted directory.
+ *
+ * @param commit The resolved base commit SHA.
+ */
+export function applyBaseCommit(commit: string): void {
+    baseCommitSha = commit;
+}
+
+/** Forget the registered base commit SHA (end of a gate run). */
+export function resetBaseCommit(): void {
+    baseCommitSha = null;
+}
+
+/**
+ * The resolved base commit SHA, or null when no ratchet session is open (a
+ * direct step call: no cacheable base-tree verdict).
+ *
+ * @returns The base commit SHA, or null.
+ */
+export function baseCommit(): string | null {
+    return baseCommitSha;
+}
+
 /**
  * Register the materialised base tree's directory so a rule that needs the base
  * source (the ESLint per-finding migration set) can lint it. Run-scoped, like

@@ -255,6 +255,70 @@ test("fix mode runs the write only and never re-checks (repair-only, #65)", asyn
     assert.equal(calls[0]!.cwd, root);
 });
 
+test("fix mode skips prettier when every file has a cached clean verdict", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-fix-cache-clean-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const cacheDir = await makeTempDir("quality-node-fix-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    await runNodeStep({
+        ctx,
+        trackedFiles: ["a.md", "b.md"],
+        runner: checkedRunner(new Set()).runner,
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: { ...ctx, mode: "fix" },
+        trackedFiles: ["a.md", "b.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(calls, [], "all files cached clean: no prettier --write");
+});
+
+test("fix mode repairs only files without a cached clean verdict", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-fix-cache-dirty-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const cacheDir = await makeTempDir("quality-node-fix-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    await runNodeStep({
+        ctx,
+        trackedFiles: ["a.md", "b.md"],
+        runner: checkedRunner(new Set(["b.md"])).runner,
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: { ...ctx, mode: "fix" },
+        trackedFiles: ["a.md", "b.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(
+        calls.map((call) => call.args.slice(5)),
+        [["b.md"]],
+    );
+    assert.equal(calls[0]?.args[0], "--write");
+});
+
 test("a prettier --write that fails is an execution error", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-");
@@ -479,8 +543,12 @@ function checkedRunner(dirty: Set<string>): {
 } {
     const calls: string[][] = [];
     const runner = (async ({ args }: { args: string[] }) => {
-        // args: --check --config <cfg> --ignore-path <ig> <files...>
-        const files = args.slice(5);
+        // args: --check --config <cfg> --ignore-path <ig> [--ignore-path <ig>] <files...>
+        let start = 1;
+        while (start < args.length && args[start]!.startsWith("--")) {
+            start += args[start] === "--check" ? 1 : 2;
+        }
+        const files = args.slice(start);
         calls.push(files);
         const flagged = files.filter((file) => dirty.has(file));
         return {
@@ -714,11 +782,146 @@ test("cached and uncached runs agree on the verdict", async () => {
     assert.deepEqual(cached.errors, uncached.errors);
 });
 
-test("a consumer prettier config bypasses the cache", async () => {
+test("a consumer prettier config uses the content cache", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-cache-consumer-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "package-lock.json": "{}\n",
+        "prettier.config.mjs": "export default {};\n",
+        "a.md": "# a\n",
+        "b.md": "# b\n",
+    });
+    const cacheDir = await makeTempDir("quality-node-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const trackedFiles = [
+        "package.json",
+        "package-lock.json",
+        "prettier.config.mjs",
+        "a.md",
+        "b.md",
+    ];
+    const first = checkedRunner(new Set());
+    await runNodeStep({
+        ctx,
+        trackedFiles,
+        runner: first.runner,
+    });
+    const second = checkedRunner(new Set());
+    const notes: string[] = [];
+
+    // Act
+    const result = await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles,
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual(second.calls, [], "all files cached: no process");
+    assert.deepEqual(notes, ["defined: cache node hit=5 miss=0"]);
+});
+
+test("editing a consumer prettier config invalidates the cached verdicts", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-cache-consumer-edit-");
+    await writeTree(root, {
+        "prettier.config.mjs": "export default {};\n",
+        "a.md": "# a\n",
+    });
+    const cacheDir = await makeTempDir("quality-node-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const trackedFiles = ["a.md"];
+    await runNodeStep({
+        ctx,
+        trackedFiles,
+        runner: checkedRunner(new Set()).runner,
+    });
+    await writeFile(
+        join(root, "prettier.config.mjs"),
+        "export default {};\n\n",
+    );
+    const second = checkedRunner(new Set());
+
+    // Act
+    await runNodeStep({
+        ctx,
+        trackedFiles,
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.deepEqual(second.calls, [["a.md"]], "new config: miss");
+});
+
+const CONSUMER_CONFIG_INPUTS = [
+    { file: "package.json", content: '{"name":"changed"}\n' },
+    {
+        file: "package-lock.json",
+        content: '{"lockfileVersion":3,"packages":{}}\n',
+    },
+    { file: ".editorconfig", content: "root = true\n[*]\nindent_size = 4\n" },
+    { file: ".prettierignore", content: "dist/\n" },
+];
+
+for (const row of CONSUMER_CONFIG_INPUTS) {
+    test(`editing ${row.file} invalidates cached consumer-config verdicts`, async () => {
+        // Arrange
+        const root = await makeTempDir("quality-node-cache-input-");
+        const initial: Record<string, string> = {
+            "package.json": "{}\n",
+            "package-lock.json": "{}\n",
+            ".editorconfig": "root = true\n",
+            ".prettierignore": "coverage/\n",
+            "prettier.config.mjs": "export default {};\n",
+            "a.md": "# a\n",
+        };
+        await writeTree(root, initial);
+        const trackedFiles = [".editorconfig", ".prettierignore", "a.md"];
+        const cacheDir = await makeTempDir("quality-node-cache-");
+        const ctx = {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            cacheDir,
+        };
+        await runNodeStep({
+            ctx,
+            trackedFiles,
+            runner: checkedRunner(new Set()).runner,
+        });
+        await writeFile(join(root, row.file), row.content);
+        const second = checkedRunner(new Set());
+
+        // Act
+        await runNodeStep({
+            ctx,
+            trackedFiles,
+            runner: second.runner,
+        });
+
+        // Assert
+        assert.deepEqual(second.calls, [["a.md"]], "changed input: miss");
+    });
+}
+
+test("a consumer prettier config with a relative import bypasses the cache", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-cache-bypass-");
     await writeTree(root, {
-        "prettier.config.mjs": "export default {};\n",
+        "prettier.config.mjs":
+            'import shared from "./shared.mjs";\nexport default shared;\n',
         "a.md": "# a\n",
     });
     const cacheDir = await makeTempDir("quality-node-cache-");

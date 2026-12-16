@@ -12,10 +12,12 @@ Summary: A read-only verify/scan warm copy of live repo state could race a concu
   `node-coverage: coverage command failed: exit 1: no output` while a `comply`
   ran on the same checkout (quoted step notice from the review record).
 - Read-only `verify`/`scan` take no lock — #75 is comply-only by design — while
-  a comply fix pass reinstalls with `npm ci` in the repo; no-fix `node-deps`
+  a comply fix pass can reinstall with `npm ci` in the repo; no-fix `node-deps`
   copies the repo's `node_modules` into the scratch
-  (`runtime/steps/node-deps.mts:133`). A copy that starts mid-rebuild succeeds
-  silently with a torn tree.
+  (`runtime/steps/node-deps.mts`). A copy that starts mid-rebuild succeeds
+  silently with a torn tree. Since 2026-12-16 fix mode also reuses a current
+  warm tree (manifest, lockfile and installed metadata match), so it only
+  reinstalls when stale or absent.
 - `coverage.node.satisfies` skips the tests check in `node-checks`
   (`runtime/steps/node-checks.mts:102`), so this repo's tests run only inside
   `node-coverage`'s scratch; the lcov-only reporter swallowed the import
@@ -92,5 +94,6 @@ repair) is mutating <repo>` (`:164`). `runStep` turns that into an errored
   raced-pass message after three attempts; the message names the likely writer,
   which would be wrong there. Accepted ceiling; split the error kinds if it
   bites.
-- Fix-mode manifest-match install skipping (the adjacent perf win that narrows
-  but does not close the window) is noted, not applied.
+- Fix-mode manifest-match install skipping landed with the Phase 3 content
+  cache work (2026-12-16); a stale tree still reinstalls, so the race window is
+  unchanged for that case.

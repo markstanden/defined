@@ -20,6 +20,8 @@
 // code, a suite or a file suppresses nothing and is not reported. Upgrade if a
 // file-level note is ever wanted.
 
+import { createLineIndex, type LineIndex } from "./line-index.mts";
+
 /** The one accepted alias, mapped to the rule id it names. */
 export const NOTE_ALIASES: Readonly<Record<string, string>> = {
     property: "property-trigger-unmet",
@@ -93,14 +95,35 @@ export function commentBlockAbove({
     readonly content: string;
     readonly line: number;
 }): CommentLine[] {
-    const lines = content.split("\n");
+    return commentBlockAboveIndex({
+        lines: createLineIndex({ content }),
+        line,
+    });
+}
+
+/**
+ * The contiguous comment lines immediately above `line`, read from a
+ * per-source line index.
+ *
+ * @param input the parameter object
+ * @param input.lines the source's precomputed line index
+ * @param input.line 1-based line the block must touch
+ * @returns The block's lines, empty when the line above is not a comment.
+ */
+export function commentBlockAboveIndex({
+    lines,
+    line,
+}: {
+    readonly lines: LineIndex;
+    readonly line: number;
+}): CommentLine[] {
     const block: CommentLine[] = [];
-    for (let index = line - 2; index >= 0; index--) {
-        const text = lines[index] ?? "";
+    for (let offset = line - 2; offset >= 0; offset--) {
+        const text = lines.line(offset + 1);
         if (!COMMENT_BLOCK_LINE.test(text.trim())) {
             break;
         }
-        block.unshift({ line: index + 1, text });
+        block.unshift({ line: offset + 1, text });
     }
     return block;
 }

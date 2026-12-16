@@ -12,10 +12,11 @@
 //           `node`, `node-checks` and `node-coverage` via ctx.scratch, so a
 //           read-only verify never writes node_modules into the checkout.
 // Skip:     nothing to restore (no declared packages and no consumer config).
-// Reuse:    in no-fix the repo tree from the fix pass is reused when the
-//           manifest + lockfile bytes still match (a frozen-lockfile install
-//           is deterministic), so a warm volume means a copy instead of a
-//           reinstall — see restoreNodePackages (#67).
+// Reuse:    both passes reuse a current warm tree when the manifest + lockfile
+//           bytes still match and the installed metadata is current (a
+//           frozen-lockfile install is deterministic): fix mode skips the
+//           install in place, no-fix copies the repo tree into the scratch
+//           copy — see restoreNodePackages (#67).
 //
 // Restore is owned here so it happens once per pass, before formatting and
 // checks. `node-checks` no longer installs; it runs the consumer's checks
@@ -153,7 +154,7 @@ export async function runNodeDepsStep({
             packages,
             runner,
             existsSyncFn,
-            warmRoot: ctx.mode === "no-fix" ? ctx.repoRoot : undefined,
+            warmRoot: ctx.repoRoot,
             copyFn,
         }),
     );
