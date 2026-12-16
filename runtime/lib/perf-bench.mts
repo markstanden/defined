@@ -92,7 +92,11 @@ export interface LabelSummary {
 const USAGE =
     "usage: node tools/perf/bench.mts [--repo <path>] ... [--runs N] [--verb comply|verify|scan] [--cold] [--json <file>] [--compare <file>]";
 
-const BENCH_VERBS: readonly BenchVerb[] = ["comply", "verify", "scan"];
+const BENCH_VERBS: ReadonlySet<BenchVerb> = new Set([
+    "comply",
+    "verify",
+    "scan",
+]);
 
 interface ParseState {
     repos: string[];
@@ -121,7 +125,7 @@ function parseRunCount({ value }: { value: string }): number {
 }
 
 function parseBenchVerb({ value }: { value: string }): BenchVerb {
-    if (!BENCH_VERBS.includes(value as BenchVerb)) {
+    if (!BENCH_VERBS.has(value as BenchVerb)) {
         throw new Error(
             `unknown verb '${value}' — expected comply, verify or scan`,
         );
