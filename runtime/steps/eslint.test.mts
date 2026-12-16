@@ -1985,6 +1985,41 @@ test("changing a seeded config override invalidates cached verdicts", async () =
     assert.equal(second.calls.length, 1);
 });
 
+test("a seeded config absent from the working root bypasses the cache", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-seeded-missing-cache-");
+    await writeTree(root, {
+        ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+        "src/a.ts": "export const a = 1;\n",
+    });
+    const cacheDir = await makeTempDir("quality-eslint-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const tracked = [".defined.json", "src/a.ts"];
+    const notes: string[] = [];
+    await runEslintStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: tracked,
+        runner: recordingRunner().runner,
+    });
+    const second = recordingRunner();
+
+    // Act
+    await runEslintStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: tracked,
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(second.calls.length, 1, "each run still spawns");
+    assert.deepEqual(notes, [], "no cache metric when bypassed");
+});
+
 test("a seeded config with a relative import outside its seeded files bypasses the cache", async () => {
     // Arrange
     const root = await makeTempDir("quality-eslint-seeded-relative-");
@@ -2696,6 +2731,38 @@ test("a repeated run over the same base commit reuses the base-tree findings", a
     // Assert
     assert.equal(result.status, "pass");
     assert.deepEqual(second.calls, [], "base and working findings both cached");
+});
+
+test("a migration with no registered base tree lints no base tree", async () => {
+    // Arrange
+    const root = await migrationRepo(migrationConfig(), LEGACY_SOURCE);
+    const baseDir = await makeTempDir("quality-eslint-base-");
+    const legacy = {
+        file: "src/a.mts",
+        line: 3,
+        column: 11,
+        rule: "house/no-boolean-flag",
+    };
+    const { runner, calls } = migrationRunner({
+        baseDir,
+        base: [],
+        working: [legacy],
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        trackedFiles: ["src/a.mts"],
+        runner,
+        today: "2026-12-10",
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.deepEqual(
+        calls.map((call) => call.cwd),
+        [root],
+    );
 });
 
 test("a base-tree lint crash is an execution error", async () => {

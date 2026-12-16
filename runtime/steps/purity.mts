@@ -554,11 +554,6 @@ function baseJudgeFiles({
         .sort(compareStrings);
 }
 
-/**
- * Derive the base finding set under the same resolved policy. With no base tree
- * registered nothing is grandfathered — a migration cannot exempt code it has
- * no evidence for.
- */
 /** The pinned tool, baked config and rule-module hashes purity depends on. */
 function purityContentHashes(): {
     toolHash: string;
@@ -664,6 +659,11 @@ function baseTreeCache({
     });
 }
 
+/**
+ * Derive the base finding set under the same resolved policy. With no base tree
+ * registered nothing is grandfathered — a migration cannot exempt code it has
+ * no evidence for.
+ */
 async function baseFindings({
     policy,
     config,

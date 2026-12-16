@@ -459,6 +459,26 @@ test("an unchanged purity scope is served from the cache with no ESLint process"
     assert.deepEqual(notes, ["defined: cache purity hit=1 miss=0"]);
 });
 
+test("a cached purity run reports an ESLint failure on a miss", async () => {
+    // Arrange
+    const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });
+    await writePurityFile(dir, "lib/a.ts", "export const a = 1;\n");
+    const cacheDir = await makeTempDir("quality-purity-cache-failure-");
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir, cacheDir },
+        trackedFiles: ["lib/a.ts"],
+        runner: recordingRunner({
+            eslint: { status: 2, stderr: "boom" },
+        }).runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /eslint failed: boom/u);
+});
+
 test("editing one purity source re-lints only that file", async () => {
     // Arrange
     const dir = await makeRepo({

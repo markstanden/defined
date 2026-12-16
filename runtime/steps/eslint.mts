@@ -656,13 +656,7 @@ export async function runEslintStep({
     // authoritative no-fix pass; a fix that leaves findings is caught there.
     // Files with a cached clean verdict skip the repair under the same identity.
     if (ctx.mode === "fix") {
-        const cache = eslintFileCache({
-            ctx,
-            kind,
-            config,
-            workingRoot,
-            trackedFiles: scratchFiles,
-        });
+        const cache = eslintFileCache({ ctx, kind, config, workingRoot });
         return repairEslint({
             kind,
             configPath,
@@ -681,7 +675,6 @@ export async function runEslintStep({
         config,
         configPath,
         files,
-        scratchFiles,
         workingRoot,
         runner,
         env,
@@ -807,7 +800,6 @@ async function verifyEslint(pass: VerifyPass): Promise<StepResult> {
         kind: pass.kind,
         config: pass.config,
         workingRoot: pass.workingRoot,
-        trackedFiles: pass.scratchFiles,
     });
     const run = { ...pass, baseFindings: base.findings, migrations };
     return cache === undefined
@@ -822,7 +814,6 @@ interface VerifyPass {
     config: DefinedConfig;
     configPath: string;
     files: string[];
-    scratchFiles: string[];
     workingRoot: string;
     runner: Runner;
     env?: NodeJS.ProcessEnv;
@@ -1251,7 +1242,6 @@ function eslintFileCache({
     kind: ConfigKind;
     config: DefinedConfig;
     workingRoot: string;
-    trackedFiles: string[];
 }): FileCache<StepDiagnostic[]> | undefined {
     if (ctx.cacheDir === undefined || kind === "repo") {
         return undefined;
