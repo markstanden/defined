@@ -182,15 +182,12 @@ test("the publish workflow fetches enough history for the 20-commit changelog", 
     assert.match(workflow, /fetch-depth:\s*(?:0|[2-9]\d|\d{3,})\b/u);
 });
 
-test("the Containerfile enables the Node compile cache under the cache directory", async () => {
+test("the Containerfile disables the Node compile cache", async () => {
     // Arrange
     const text = await readContainerfile();
 
-    // Act & Assert — the compile cache lives on the per-checkout cache volume.
-    assert.match(
-        text,
-        /^ENV[\s\S]*\bNODE_COMPILE_CACHE=\/home\/node\/\.cache\/defined\/node-compile\b/mu,
-    );
+    // Act & Assert — the compile cache is off in every gate and child process.
+    assert.match(text, /\bNODE_DISABLE_COMPILE_CACHE=1\b/u);
 });
 
 test("the Containerfile disables the dotnet MSBuild server", async () => {
