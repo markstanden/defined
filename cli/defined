@@ -518,6 +518,8 @@ repo_hash_of() {
 }
 
 # Print `<hash>\t<path>` for every git checkout and worktree in the estate.
+# Stop at `.git` once printed: descending a checkout's object store is enormous
+# and can surface nested fixtures as phantom checkouts.
 estate_hashes() {
     local -a roots
     if [[ -n "${DEFINED_ESTATE_ROOTS:-}" ]]; then
@@ -541,7 +543,7 @@ estate_hashes() {
     local entries
     entries="$(find "${roots[@]}" -maxdepth 9 \
         \( "${prune[@]}" \) -prune -o \
-        -name .git -print 2>/dev/null || true)"
+        -name .git -print -prune 2>/dev/null || true)"
     local entry root
     {
         while IFS= read -r entry; do

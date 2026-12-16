@@ -2230,6 +2230,27 @@ test("DEFINED_ESTATE_ROOTS reaches the checkout when its real root is named", as
     }
 });
 
+test("estate_hashes stops at a checkout's .git instead of walking its internals", async () => {
+    // Arrange — a nested .git under .git/objects must never be hashed.
+    const root = await mkdtemp(join(tmpdir(), "quality-estate-git-"));
+    try {
+        const checkout = join(root, "checkout");
+        await mkdir(join(checkout, ".git", "objects", "nested", ".git"), {
+            recursive: true,
+        });
+
+        // Act
+        const out = sourceCall("estate_hashes", [], {
+            DEFINED_ESTATE_ROOTS: root,
+        });
+
+        // Assert
+        assert.equal(out, `${estateHash(checkout)}\t${checkout}`);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 /** Script the fake engine's volume list and its name → path labels. */
 async function writeVolumes(
     fixture: Fixture,
