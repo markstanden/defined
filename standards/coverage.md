@@ -114,10 +114,12 @@ Runnable examples live in the [README coverage section](../README.md).
 
 ## Diagnosing a per-file miss
 
-A per-file `coverage/branch` finding names the uncovered source lines when the
-report carries branch detail (lcov `BRDA` records); a summary-only report still
-names the file and the shortfall. Before adding tests, ask why the branch is
-not hit:
+A per-file `coverage/line`, `coverage/branch` or `coverage/function` finding
+names the uncovered locations the report carries: `DA` source lines, `BRDA`
+branch lines, or `FN`/`FNDA` function names with their `FN` line when present.
+Each list names up to five entries, then a `(+N more)` count; a summary-only
+report still names the file and the shortfall. Before adding tests, ask why the
+line or branch is not hit:
 
 - **Dead fallback.** An uncovered branch that is the right-hand side of `??` or
   `?.` on a parameter that is never nullish is dead code: narrow the parameter
