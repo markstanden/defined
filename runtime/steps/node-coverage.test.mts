@@ -904,16 +904,16 @@ test("checkFileMinimums names uncovered branch lines in a branch failure", () =>
     );
 });
 
-test("checkFileMinimums caps uncovered branch line names beyond five", () => {
-    // Arrange
+test("checkFileMinimums keeps five uncovered branch lines uncounted", () => {
+    // Arrange — exactly the message cap names every line.
     const files = [
         lcovFile({
             path: "src/a.mts",
             linesFound: 10,
             linesHit: 10,
-            branchesFound: 7,
+            branchesFound: 5,
             branchesHit: 0,
-            uncoveredBranchLines: [1, 2, 3, 4, 5, 6, 7],
+            uncoveredBranchLines: [1, 2, 3, 4, 5],
         }),
     ];
 
@@ -923,7 +923,30 @@ test("checkFileMinimums caps uncovered branch line names beyond five", () => {
     // Assert
     assert.equal(
         result.failures[0]?.message,
-        "branch 0.0% (0/7) < 100% minimum — 7 more branch hits needed; uncovered branch lines: 1, 2, 3, 4, 5 (+2 more)",
+        "branch 0.0% (0/5) < 100% minimum — 5 more branch hits needed; uncovered branch lines: 1, 2, 3, 4, 5",
+    );
+});
+
+test("checkFileMinimums caps uncovered branch line names beyond five", () => {
+    // Arrange — one line over the cap is counted rather than named.
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 10,
+            linesHit: 10,
+            branchesFound: 6,
+            branchesHit: 0,
+            uncoveredBranchLines: [1, 2, 3, 4, 5, 6],
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { branch: 100 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "branch 0.0% (0/6) < 100% minimum — 6 more branch hits needed; uncovered branch lines: 1, 2, 3, 4, 5 (+1 more)",
     );
 });
 
