@@ -15,14 +15,17 @@ export function isPlanActive({
     return !isExpired({ expiresAt, now: clock.now() });
 }
 
-test("a plan is inactive when the fake clock is past expiry", () => {
-    // Arrange
-    const clock = { now: () => new Date("2026-12-18T00:00:00Z") };
-    const expiresAt = new Date("2026-12-17T00:00:00Z");
+/** Example fake-port use-case test pinned by the guidance doc. */
+export function fakePortUseCaseTest(): Promise<void> {
+    return test("a plan is inactive when the fake clock is past expiry", () => {
+        // Arrange
+        const clock = { now: () => new Date("2026-12-18T00:00:00Z") };
+        const expiresAt = new Date("2026-12-17T00:00:00Z");
 
-    // Act
-    const active = isPlanActive({ expiresAt, clock });
+        // Act
+        const active = isPlanActive({ expiresAt, clock });
 
-    // Assert
-    assert.equal(active, false);
-});
+        // Assert
+        assert.equal(active, false);
+    });
+}
