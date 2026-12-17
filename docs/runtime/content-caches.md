@@ -107,10 +107,12 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
 - Flush prunes the manifest to the caller's live git inventory: entries for
   untouched paths still in the inventory are retained (so a narrowed
   `scan --files` run keeps the rest of the cache warm for the next `comply`),
-  while entries whose path left the inventory are dropped (tests "flush retains
-  untouched entries still in the inventory" and "flush drops entries missing
-  from the inventory"). Without an inventory nothing is pruned. The entry shape
-  is validated on load and the format bumped to 3, so older manifests read as
+  while entries whose path left the inventory are dropped and a touched path
+  replaces its stale content-hash entries (tests "flush retains untouched
+  entries still in the inventory", "flush drops entries missing from the
+  inventory" and "flush drops stale entries for a path touched with new
+  content"). Without an inventory nothing is pruned by path. The entry shape is
+  validated on load and the format bumped to 3, so older manifests read as
   empty.
 
 ## Reporting

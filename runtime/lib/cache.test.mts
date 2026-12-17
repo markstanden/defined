@@ -360,6 +360,41 @@ test("flush drops entries missing from the inventory", async () => {
     assert.equal(third.lookup({ path: "b.md", hash: "h2" }), undefined);
 });
 
+test("flush drops stale entries for a path touched with new content", async () => {
+    // Arrange — seed a.md under h1, then run it again at h2.
+    const dir = await makeTempDir();
+    const first = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md"],
+    });
+    first.record({ path: "a.md", hash: "h1" }, true);
+    first.flush();
+
+    const second = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md"],
+    });
+    second.lookup({ path: "a.md", hash: "h2" });
+    second.record({ path: "a.md", hash: "h2" }, false);
+
+    // Act — flush after the content changed.
+    second.flush();
+
+    // Assert — the old content-hash entry is gone; the new one is served.
+    const third = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md"],
+    });
+    assert.equal(third.lookup({ path: "a.md", hash: "h1" }), undefined);
+    assert.equal(third.lookup({ path: "a.md", hash: "h2" }), false);
+});
+
 test("flush keeps untouched entries when no inventory is given", async () => {
     // Arrange — one run records both entries; a second run without an
     // inventory touches only a.md.

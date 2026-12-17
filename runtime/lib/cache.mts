@@ -124,8 +124,8 @@ export interface FileCache<T> {
     record({ path, hash }: { path: string; hash: string }, value: T): void;
     /**
      * Persist this run's entries; never throws (a cache failure is not a gate
-     * failure). With an inventory, prior entries for paths still in it survive
-     * and others are dropped; without one, nothing is pruned.
+     * failure). Untouched prior entries survive when no inventory excludes
+     * them; touched paths replace their stale content-hash entries.
      */
     flush(): void;
     /** Lookups satisfied by the cache this run. */
@@ -244,10 +244,10 @@ function writeManifest<T>({
 /**
  * Open the per-step manifest under `dir` and return a cache keyed by
  * (identity, path, content hash). A missing, unreadable, corrupt or
- * differently-identified manifest starts empty. On flush, when `inventory` is
- * given, prior entries whose path is still in it are retained (a narrowed run
- * keeps untouched files' verdicts) and the rest are dropped; with no inventory
- * nothing is pruned. Recorded entries are always written.
+ * differently-identified manifest starts empty. On flush, an untouched prior
+ * entry is retained when no inventory excludes its path (a narrowed run keeps
+ * other files' verdicts); a touched path drops its stale content-hash entries
+ * and writes this run's verdicts.
  */
 export function createFileCache<T>({
     dir,
@@ -269,6 +269,7 @@ export function createFileCache<T>({
         readFileSyncFn,
     });
     const current = new Map<string, ManifestEntry<T>>();
+    const touched = new Set<string>();
     let hits = 0;
     let misses = 0;
     const keyFor = ({ path, hash }: { path: string; hash: string }): string =>
@@ -279,25 +280,31 @@ export function createFileCache<T>({
     return {
         lookup({ path, hash }) {
             const key = keyFor({ path, hash });
+            touched.add(path);
             const entry = Object.hasOwn(loaded, key) ? loaded[key] : undefined;
             if (entry === undefined) {
                 misses += 1;
                 return undefined;
             }
             hits += 1;
+            current.set(key, entry);
             return entry.value;
         },
         record({ path, hash }, value) {
+            touched.add(path);
             current.set(keyFor({ path, hash }), { path, value });
         },
         flush() {
-            const live =
-                inventory === undefined ? undefined : new Set(inventory);
+            const live = new Set(inventory ?? []);
+            const keepLoaded = inventory !== undefined;
             const entries: Record<string, ManifestEntry<T>> = {};
             for (const [key, entry] of Object.entries(loaded)) {
-                if (live === undefined || live.has(entry.path)) {
-                    entries[key] = entry;
+                const stale = touched.has(entry.path);
+                const gone = keepLoaded && !live.has(entry.path);
+                if (stale || gone) {
+                    continue;
                 }
+                entries[key] = entry;
             }
             for (const [key, entry] of current) {
                 entries[key] = entry;
