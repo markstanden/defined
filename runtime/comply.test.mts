@@ -3169,6 +3169,33 @@ test("main reports a usage error and sets exit 2", async () => {
     assert.deepEqual(exits, [2]);
 });
 
+test("main dispatches a parsed command through runParsed", async () => {
+    // Arrange
+    const root = await mkdtemp(join(tmpdir(), "quality-comply-main-"));
+    try {
+        const stderr: string[] = [];
+        const exits: number[] = [];
+        const process = fakeProcess({
+            argv: () => ["node", "comply", "verify"],
+            cwd: () => root,
+            writeStderrLine: ({ line }) => stderr.push(line),
+            setExitCode: ({ code }) => exits.push(code),
+        });
+
+        // Act
+        await main({
+            process,
+            io: { print: () => undefined, error: () => undefined },
+        });
+
+        // Assert
+        assert.equal(exits[0], 2);
+        assert.match(stderr[0] ?? "", /no \.git found/u);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("runParsed returns when context creation fails", async () => {
     // Arrange
     const parsed = parseCommand({ argv: ["scan"] });
