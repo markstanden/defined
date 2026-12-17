@@ -44,8 +44,9 @@ slice.
   capability or exemption for a base-tracked path is ignored; a null or omitted
   inventory ignores new entries; `loadConfig` threads the registered inventory
   in both directions.
-- `./runtime/comply.sh --timings`: pending in this branch; expected
-  `{"status":"compliant"}` with the 28 grandfathered findings unchanged.
+- `./runtime/comply.sh --timings` at `2726a4c`: `{"status":"compliant"}`
+  with the 28 grandfathered findings unchanged (24 in `runtime/comply.mts`, 4
+  in `standards/eslint.config.mjs`).
 
 ## Open questions
 
