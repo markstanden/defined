@@ -90,6 +90,16 @@ export interface PurityRunContext {
 }
 
 type Runner = typeof run;
+type PurityReadFs = Pick<FileSystem, "readTextSync">;
+type PurityFs = Pick<
+    FileSystem,
+    | "readText"
+    | "readTextSync"
+    | "writeTextSync"
+    | "makeTempDirSync"
+    | "removeTreeSync"
+>;
+type PurityEnv = Pick<Environment, "all" | "tmpdir">;
 
 /** The rule ids this step may report. */
 export const PURITY_RULES = new Set([
@@ -226,7 +236,7 @@ function sourceLines({
     fs,
 }: {
     file: string;
-    fs: Pick<FileSystem, "readTextSync">;
+    fs: PurityReadFs;
 }): string[] {
     try {
         return fs.readTextSync({ path: file }).split("\n");
@@ -324,7 +334,7 @@ function collectFile({
     repoRoot: string;
     findings: PurityFinding[];
     seen: Set<string>;
-    fs: Pick<FileSystem, "readTextSync">;
+    fs: PurityReadFs;
 }): StepResult | null {
     if (typeof fileResult.filePath !== "string") {
         return null;
@@ -363,7 +373,7 @@ function runFindings({
     result: CommandResult;
     selected: string[];
     repoRoot: string;
-    fs: Pick<FileSystem, "readTextSync">;
+    fs: PurityReadFs;
 }): { findings: PurityFinding[] } | { failure: StepResult } {
     if (result.status !== 0 && result.status !== 1) {
         return {
@@ -418,7 +428,7 @@ export function purityVerdict({
     result: CommandResult;
     selected: string[];
     repoRoot: string;
-    fs?: Pick<FileSystem, "readTextSync">;
+    fs?: PurityReadFs;
 }): StepResult {
     const run = runFindings({ result, selected, repoRoot, fs });
     if ("failure" in run) {
@@ -487,11 +497,8 @@ async function lintRun({
     files: string[];
     policyJson: string;
     runner: Runner;
-    fs: Pick<
-        FileSystem,
-        "readTextSync" | "writeTextSync" | "makeTempDirSync" | "removeTreeSync"
-    >;
-    env: Pick<Environment, "all" | "tmpdir">;
+    fs: PurityFs;
+    env: PurityEnv;
 }): Promise<
     | { findings: PurityFinding[]; result: CommandResult }
     | { failure: StepResult }
@@ -719,11 +726,8 @@ async function baseFindings({
     policyJson: string;
     cacheDir?: string;
     runner: Runner;
-    fs: Pick<
-        FileSystem,
-        "readTextSync" | "writeTextSync" | "makeTempDirSync" | "removeTreeSync"
-    >;
-    env: Pick<Environment, "all" | "tmpdir">;
+    fs: PurityFs;
+    env: PurityEnv;
 }): Promise<{ findings: PurityFinding[] } | { failure: StepResult }> {
     const dir = baseTreeDir();
     if (dir === null) {
@@ -884,15 +888,8 @@ interface PurityStepInput {
      * policy's own file list.
      */
     reviewFiles?: readonly string[];
-    fs?: Pick<
-        FileSystem,
-        | "readText"
-        | "readTextSync"
-        | "writeTextSync"
-        | "makeTempDirSync"
-        | "removeTreeSync"
-    >;
-    env?: Pick<Environment, "all" | "tmpdir">;
+    fs?: PurityFs;
+    env?: PurityEnv;
     clock?: Pick<Clock, "todayIso">;
     runner?: Runner;
 }
@@ -911,15 +908,8 @@ async function runPurityStepWithPorts({
     trackedFiles: string[];
     scratchFiles?: string[];
     reviewFiles?: readonly string[];
-    fs: Pick<
-        FileSystem,
-        | "readText"
-        | "readTextSync"
-        | "writeTextSync"
-        | "makeTempDirSync"
-        | "removeTreeSync"
-    >;
-    env: Pick<Environment, "all" | "tmpdir">;
+    fs: PurityFs;
+    env: PurityEnv;
     clock: Pick<Clock, "todayIso">;
     runner?: Runner;
 }): Promise<StepResult> {
@@ -1109,11 +1099,8 @@ async function lintCached({
     files: string[];
     policyJson: string;
     runner: Runner;
-    fs: Pick<
-        FileSystem,
-        "readTextSync" | "writeTextSync" | "makeTempDirSync" | "removeTreeSync"
-    >;
-    env: Pick<Environment, "all" | "tmpdir">;
+    fs: PurityFs;
+    env: PurityEnv;
     cache: FileCache<PurityFinding[]> | undefined;
     notify?: (line: string) => void;
 }): Promise<
@@ -1186,11 +1173,8 @@ async function stagedResult({
     today: string;
     cacheDir?: string;
     runner: Runner;
-    fs: Pick<
-        FileSystem,
-        "readTextSync" | "writeTextSync" | "makeTempDirSync" | "removeTreeSync"
-    >;
-    env: Pick<Environment, "all" | "tmpdir">;
+    fs: PurityFs;
+    env: PurityEnv;
 }): Promise<StepResult> {
     const base = await baseFindings({
         policy,
