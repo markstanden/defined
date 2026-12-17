@@ -11,8 +11,8 @@ repo.
 - Name `eslintConfig` in `.defined.json` `seed` and the same copy installs at
   the repo root as a gate-owned file: `comply` keeps it at the gate copy,
   `verify` reports a hand-edit as drift, and a pin bump refreshes it. The token
-  installs the config and every in-house rule module it imports
-  (`cognitive-complexity.mjs`, `no-boolean-flag.mjs`,
+  installs the config and every sibling module it imports
+  (`eslint-env.mjs`, `cognitive-complexity.mjs`, `no-boolean-flag.mjs`,
   `duplicate-shapes.mjs`, `regex-density.mjs`, `ast-walk.mjs`), and each file
   is drift-judged on its own content. Your own `eslint .` then runs the same
   file the gate does —
@@ -139,7 +139,8 @@ not resolved, which is at most one point light and invisible at the default
 threshold.
 
 Adopting the `eslint.config.defined.mjs` example sidecar by hand needs
-`cognitive-complexity.mjs` beside it, just as the seed token installs both.
+`eslint-env.mjs` and `cognitive-complexity.mjs` beside it (plus the other
+sibling modules the config imports), just as the seed token installs them.
 
 Every unit in this repo was brought under 10 in the same change — the honest
 cost of adopting the floor.

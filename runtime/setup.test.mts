@@ -277,6 +277,7 @@ test("the eslintConfig token installs the config and its rule modules, and drift
                 .map((file) => [file.name, file.status]),
             [
                 ["eslint.config.mjs", "present"],
+                ["eslint-env.mjs", "present"],
                 ["cognitive-complexity.mjs", "present"],
                 ["no-boolean-flag.mjs", "present"],
                 ["duplicate-shapes.mjs", "present"],
@@ -297,6 +298,7 @@ test("the eslintConfig token installs the config and its rule modules, and drift
                 .map((file) => [file.name, file.status]),
             [
                 ["eslint.config.mjs", "present"],
+                ["eslint-env.mjs", "present"],
                 ["cognitive-complexity.mjs", "drift"],
                 ["no-boolean-flag.mjs", "present"],
                 ["duplicate-shapes.mjs", "present"],
@@ -356,6 +358,7 @@ test("a repo seeded before the rule module existed gains it on the next run", as
         // Assert
         for (const name of [
             "eslint.config.mjs",
+            "eslint-env.mjs",
             "cognitive-complexity.mjs",
             "no-boolean-flag.mjs",
             "duplicate-shapes.mjs",
@@ -637,12 +640,20 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
         const before = await checkSetup({ startDir: repo });
 
         // Assert — one file per seeded token except the AGENTS block itself;
-        // `eslintConfig` owns the config and its four in-house rule modules.
+        // `eslintConfig` owns the config and its sibling modules.
         const fileStatuses = SEED_TOKENS.filter(
             (token) => token !== "agentsBlock",
         ).flatMap((token) =>
             token === "eslintConfig"
-                ? ["absent", "absent", "absent", "absent", "absent", "absent"]
+                ? [
+                      "absent",
+                      "absent",
+                      "absent",
+                      "absent",
+                      "absent",
+                      "absent",
+                      "absent",
+                  ]
                 : ["absent"],
         );
         assert.deepEqual(

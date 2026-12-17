@@ -39,6 +39,7 @@ import jsdoc from "eslint-plugin-jsdoc";
 import prettierConfig from "eslint-config-prettier";
 
 import { cognitiveComplexityRule } from "./cognitive-complexity.mjs";
+import { read } from "./eslint-env.mjs";
 import { noBooleanFlagRule } from "./no-boolean-flag.mjs";
 import {
     duplicateConditionalsRule,
@@ -60,7 +61,7 @@ import { regexDensityRule } from "./regex-density.mjs";
 const DEFAULT_COMPLEXITY_MAX = 10;
 
 function complexityMaxFromEnv() {
-    const raw = process.env.DEFINED_ESLINT_COMPLEXITY_MAX;
+    const raw = read({ name: "DEFINED_ESLINT_COMPLEXITY_MAX" });
     if (raw === undefined || raw === "") {
         return DEFAULT_COMPLEXITY_MAX;
     }
@@ -86,7 +87,7 @@ const complexityMax = complexityMaxFromEnv();
 const DEFAULT_COGNITIVE_MAX = 10;
 
 function cognitiveMaxFromEnv() {
-    const raw = process.env.DEFINED_ESLINT_COGNITIVE_MAX;
+    const raw = read({ name: "DEFINED_ESLINT_COGNITIVE_MAX" });
     if (raw === undefined || raw === "") {
         return DEFAULT_COGNITIVE_MAX;
     }
@@ -110,7 +111,7 @@ const cognitiveMax = cognitiveMaxFromEnv();
 // else (or unset) keeps the house floor. A repo-owned config never sees this —
 // it governs itself.
 function requireJsdocFromEnv() {
-    return process.env.DEFINED_ESLINT_REQUIRE_JSDOC !== "off";
+    return read({ name: "DEFINED_ESLINT_REQUIRE_JSDOC" }) !== "off";
 }
 
 const requireJsdoc = requireJsdocFromEnv();
@@ -123,7 +124,7 @@ const requireJsdoc = requireJsdocFromEnv();
 // temporary exception, not a way to stay loose. A repo-owned config never sees
 // this — it governs itself.
 function recommendedFromEnv() {
-    return process.env.DEFINED_ESLINT_RECOMMENDED !== "off";
+    return read({ name: "DEFINED_ESLINT_RECOMMENDED" }) !== "off";
 }
 
 const recommended = recommendedFromEnv();
