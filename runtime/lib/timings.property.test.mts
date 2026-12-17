@@ -107,12 +107,12 @@ function isRoundTrip({
     );
 }
 
-/** A plausible mutant that splits a spaced timing label on whitespace. */
+/** A plausible mutant that splits only spaced timing labels on whitespace. */
 const spaceSplitParser: Parser = ({ text }) =>
     text.split("\n").flatMap((line) => {
         const parts = line.split(" ");
         if (parts[0] !== "defined:" || parts[1] !== "timing") {
-            return [];
+            return parseTimingLines({ text: line });
         }
         return [
             {
