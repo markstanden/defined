@@ -202,9 +202,8 @@ function loadManifest<T>({
     };
     try {
         const parsed = JSON.parse(readFileSyncFn(manifestPath, "utf8"));
-        const manifest = parsed as Partial<Manifest<T>> | null;
+        const manifest = (parsed ?? {}) as Partial<Manifest<T>>;
         if (
-            manifest === null ||
             manifest.format !== CACHE_FORMAT ||
             manifest.identity !== identity ||
             typeof manifest.entries !== "object" ||
