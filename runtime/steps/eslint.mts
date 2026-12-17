@@ -1428,11 +1428,12 @@ function seededEslintIdentity({
 }
 
 /**
- * Every in-house rule module the config imports. A rule edit changes a verdict
- * while `eslint.config.mjs` stays byte-identical, so the cache identity hashes
- * all of them (#68).
+ * Every in-house sibling module the config imports. A module edit changes a
+ * verdict while `eslint.config.mjs` stays byte-identical, so the cache identity
+ * hashes all of them (#68).
  */
 const HOUSE_RULE_MODULES = [
+    "eslint-env.mjs",
     "cognitive-complexity.mjs",
     "no-boolean-flag.mjs",
     "duplicate-shapes.mjs",
