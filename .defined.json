@@ -126,14 +126,6 @@
                 "owner": "mark",
                 "ticket": "coverage-house-floor",
                 "due": "2027-02-01"
-            },
-            {
-                "rule": "defined/effect-adapter",
-                "from": "off",
-                "to": "on",
-                "owner": "mark",
-                "ticket": "phase-4-frontier-rollout",
-                "due": "2027-02-01"
             }
         ]
     }
