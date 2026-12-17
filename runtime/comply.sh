@@ -160,6 +160,11 @@ if [[ -n "${DEFINED_CONCURRENCY:-}" ]]; then
     CONCURRENCY_ARGS=(-e "DEFINED_CONCURRENCY=${DEFINED_CONCURRENCY}")
 fi
 
+# The container hostname is its container ID, so forward the host machine name
+# for `--timings` identity metadata.
+HOST_NAME="${DEFINED_HOST:-${HOSTNAME:-unknown}}"
+HOST_ARGS=(-e "DEFINED_HOST=${HOST_NAME}")
+
 # Not exec: an empty mount point is removed whichever way the run ends, and the
 # gate's status is the shim's status.
 STATUS=0
@@ -176,6 +181,7 @@ STATUS=0
     -e "NUGET_PACKAGES=/home/node/.nuget/packages" \
     "${BASE_ARGS[@]}" \
     "${CONCURRENCY_ARGS[@]}" \
+    "${HOST_ARGS[@]}" \
     --workdir /repo \
     "${IMAGE}" "${VERB}" "$@" || STATUS=$?
 

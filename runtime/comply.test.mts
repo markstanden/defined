@@ -34,6 +34,7 @@ import {
     STATIC_STEP_IDS,
     STEP_IDS,
     STEP_PLAN,
+    timingIdentityFor,
     WHOLE_REPO_STEP_IDS,
 } from "./comply.mts";
 import { parseCommand } from "./lib/argv.mts";
@@ -1385,6 +1386,174 @@ test("runGate_timings_writesDurationsToStderrAndLeavesStdoutAlone", async () => 
         line.replace(/^defined: timing /u, "").replace(/ \d+ms$/u, ""),
     );
     assert.deepEqual(labels, ["setup check", "no-fix pass", "verify total"]);
+});
+
+test("timingIdentityFor_resolvesHeadShaAndTrimsHost", async () => {
+    // Arrange
+    const sha = "a".repeat(40);
+    const calls: string[][] = [];
+    const runner = (async ({
+        cmd,
+        args,
+    }: {
+        cmd: string;
+        args?: readonly string[];
+    }) => {
+        calls.push([cmd, ...(args ?? [])]);
+        return {
+            status: 0,
+            stdout: `${sha}\n`,
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        } satisfies CommandResult;
+    }) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    const identity = await timingIdentityFor({
+        repoRoot: "/repo",
+        env: fakeEnvironment({ read: () => "  stormtrooper  " }),
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(identity, { sha, host: "stormtrooper" });
+    assert.deepEqual(calls, [
+        ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+    ]);
+});
+
+const MISSING_HOST_CASES = [
+    { name: "Absent", read: () => undefined },
+    { name: "Whitespace", read: () => "   " },
+] as const;
+
+for (const row of MISSING_HOST_CASES) {
+    test(`timingIdentityFor_${row.name}Host_reportsUnknownHost`, async () => {
+        // Arrange
+        const sha = "b".repeat(40);
+        const runner = (async () => ({
+            status: 0,
+            stdout: `${sha}\n`,
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        })) as typeof import("../lib/proc.mts").run;
+
+        // Act
+        const identity = await timingIdentityFor({
+            repoRoot: "/repo",
+            env: fakeEnvironment({ read: row.read }),
+            runner,
+        });
+
+        // Assert
+        assert.deepEqual(identity, { sha, host: "unknown" });
+    });
+}
+
+test("timingIdentityFor_whenHeadCannotResolve_reportsUnknownSha", async () => {
+    // Arrange
+    const runner = (async () => ({
+        status: 128,
+        stdout: "",
+        stderr: "fatal: bad revision",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    const identity = await timingIdentityFor({
+        repoRoot: "/repo",
+        env: fakeEnvironment({ read: () => "stormtrooper" }),
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(identity, { sha: "unknown", host: "stormtrooper" });
+});
+
+test("runParsed_withTimings_writesIdentityLineBeforeOtherTimingLines", async () => {
+    // Arrange
+    const errors: string[] = [];
+    const sha = "c".repeat(40);
+    const parsed = parseCommand({ argv: ["scan", "--timings"] });
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: (line) => errors.push(line) },
+        {
+            process: fakeProcess(),
+            env: fakeEnvironment({
+                read: ({ name }) =>
+                    name === "DEFINED_HOST" ? "stormtrooper" : undefined,
+            }),
+            createContextFn: async () => ({
+                verb: "scan",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: true,
+            }),
+            timingIdentityFn: async ({ repoRoot, env }) => {
+                assert.equal(repoRoot, "/repo");
+                assert.equal(
+                    env.read({ name: "DEFINED_HOST" }),
+                    "stormtrooper",
+                );
+                return { sha, host: "stormtrooper" };
+            },
+            prepareRunFn: async () => ({
+                kind: "ready",
+                session: { notices: [], dispose: async () => {} },
+                files: ["a.ts"],
+            }),
+            runGateFn: async () => undefined,
+        },
+    );
+
+    // Assert
+    assert.deepEqual(errors, [
+        `defined: identity sha=${sha} host=stormtrooper`,
+    ]);
+});
+
+test("runParsed_withoutTimings_doesNotResolveIdentity", async () => {
+    // Arrange
+    let resolved = false;
+    const parsed = parseCommand({ argv: ["scan"] });
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process: fakeProcess(),
+            createContextFn: async () => ({
+                verb: "scan",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: false,
+            }),
+            timingIdentityFn: async () => {
+                resolved = true;
+                return { sha: "d".repeat(40), host: "stormtrooper" };
+            },
+            prepareRunFn: async () => ({
+                kind: "selection-error",
+                message: "stop",
+            }),
+        },
+    );
+
+    // Assert
+    assert.equal(resolved, false);
 });
 
 test("prepareRun_timesRatchetThenInventory", async () => {
@@ -3338,6 +3507,10 @@ test("runParsed runs the gate and propagates its exit and cleanup", async () => 
                 repoRoot: "/repo",
                 presentation: "min",
                 timings: true,
+            }),
+            timingIdentityFn: async () => ({
+                sha: "a".repeat(40),
+                host: "stormtrooper",
             }),
             prepareRunFn: async ({ env }) => {
                 preparedEnv = env;

@@ -254,6 +254,7 @@ defined comply --timings 2>timings.log
 ```
 
 ```
+defined: identity sha=33e5a288f5647bd6d96b4ddf5695593bc0c7bad1 host=stormtrooper
 defined: timing ratchet 60ms
 defined: timing inventory 40ms
 defined: timing setup 412ms
@@ -267,15 +268,21 @@ defined: timing comply total 14630ms
 
 The channel grammar (`parseTimingLines`, exported from `runtime/lib/timings.mts`):
 
+- `defined: identity sha=<sha> host=<host>` — `<sha>` is the tested HEAD commit
+  SHA (or `unknown` when it cannot resolve); `<host>` is the host machine name
+  the launcher forwards (never the container's own hostname, and `unknown`
+  when it is absent).
 - `defined: timing <label> <ms>ms` — `<label>` is a gate-owned phase/step name
   and may contain spaces and slashes; `<ms>` is a non-negative integer.
 - `defined: cache <step> hit=<n> miss=<m>` — `<step>` is a gate-owned step id;
   `<n>` and `<m>` are non-negative integers.
 
-Lines matching neither grammar are ignored by the parser. Durations use a
+Lines matching none of the grammar are ignored by the parser. Durations use a
 monotonic clock, so cold and warm runs compare consistently. Labels are
 gate-owned step and phase names only — never command text or environment — so
-no command credential can reach the log. The numbers are indicative, not a
+no command credential can reach the log. The identity line carries only the
+tested commit SHA and host machine name; the launcher passes the host because a
+container's own hostname is its container ID. The numbers are indicative, not a
 benchmark contract: image pull, a cold named-volume cache and a busy host all
 land in them. The cache `hit`/`miss` lines are the content-cache metrics
 described below.

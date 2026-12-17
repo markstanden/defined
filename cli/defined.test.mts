@@ -735,6 +735,36 @@ test("forwards no concurrency env when the caller names none", async () => {
     });
 });
 
+test("forwards the host machine name as DEFINED_HOST for timings identity", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { HOSTNAME: "workstation", DEFINED_HOST: "" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e DEFINED_HOST=workstation( |$)/u);
+    });
+});
+
+test("lets DEFINED_HOST override the shell host name", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { HOSTNAME: "workstation", DEFINED_HOST: "pinned-host" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e DEFINED_HOST=pinned-host( |$)/u);
+    });
+});
+
 test("leaves a host node_modules and its contents in place", async () => {
     await withFixture("abc12345", async (fixture) => {
         // Arrange

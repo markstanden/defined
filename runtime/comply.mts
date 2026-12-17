@@ -18,8 +18,9 @@
 // exit code derives from the result, never from the rendered text. Output is a
 // single JSON line (lib/report.mts): `--min` (default) carries `status` and
 // `errors` whenever any occurred; `--full` adds the per-check `results`.
-// `--timings` is orthogonal: monotonic phase/step durations on stderr (#71),
-// never touching stdout.
+// `--timings` is orthogonal: tested SHA and host identity metadata, cache
+// metrics and monotonic phase/step durations on stderr (#71), never touching
+// stdout.
 //
 // Named comply.mts because it owns the `comply` verb — the always-use loop;
 // `verify` shares the orchestrator. Steps are named in fixed order (naming →
@@ -84,7 +85,14 @@ import { openRatchet, type RatchetSession } from "./lib/ratchet-run.mts";
 import { resolveScope } from "./lib/scope.mts";
 import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";
 import { acquireLock, type LockHandle } from "./lib/lock.mts";
-import { createTimings, measure, now, type Timings } from "./lib/timings.mts";
+import {
+    createTimings,
+    measure,
+    now,
+    type Timings,
+    type TimingIdentity,
+} from "./lib/timings.mts";
+import { resolveCommit } from "./lib/base-tree-git.mts";
 import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";
 import { renderExplanation } from "./lib/explain-render.mts";
@@ -97,6 +105,12 @@ export const DEFAULT_CONCURRENCY = 4;
 
 /** Env overlay for the concurrency bound; invalid values fall back to default. */
 const CONCURRENCY_ENV = "DEFINED_CONCURRENCY";
+
+/** Env variable the launcher sets to the host machine name for timings identity. */
+const HOST_ENV = "DEFINED_HOST";
+
+/** Honest fallback when identity metadata cannot be resolved. */
+const UNKNOWN_IDENTITY = "unknown";
 
 /**
  * Shared mutable resources for arbitrary consumer commands (#70), split by
@@ -1831,14 +1845,48 @@ export interface PrepareRunDeps {
     trackedFilesFn?: typeof trackedFiles;
 }
 
+/**
+ * Resolve the identity metadata carried by `--timings`: the tested HEAD commit
+ * SHA and the host machine name the launcher forwards. Identity must never
+ * block a run, so an unresolvable HEAD or absent host reports `unknown`.
+ *
+ * @param input The checkout, environment and command runner.
+ * @param input.repoRoot The checkout to resolve HEAD in.
+ * @param input.env The environment naming `DEFINED_HOST`.
+ * @param input.runner Git command runner; injected for tests.
+ * @returns The tested commit SHA and host machine name.
+ */
+export async function timingIdentityFor({
+    repoRoot,
+    env,
+    runner = run,
+}: {
+    repoRoot: string;
+    env: Pick<Environment, "read">;
+    runner?: Runner;
+}): Promise<TimingIdentity> {
+    const host = env.read({ name: HOST_ENV })?.trim() || UNKNOWN_IDENTITY;
+    try {
+        const sha = await resolveCommit({ repoRoot, ref: "HEAD", runner });
+        return { sha, host };
+    } catch {
+        return { sha: UNKNOWN_IDENTITY, host };
+    }
+}
+
 function timingsSinkFor({
     diagnostics,
+    identity,
 }: {
     diagnostics?: (line: string) => void;
+    identity?: TimingIdentity;
 }): Timings | undefined {
     return diagnostics === undefined
         ? undefined
-        : createTimings({ sink: diagnostics });
+        : createTimings({
+              sink: diagnostics,
+              ...(identity === undefined ? {} : { identity }),
+          });
 }
 
 /** Console sinks for the CLI entry point. */
@@ -1985,6 +2033,8 @@ export interface RunParsedDeps {
     createContextFn?: typeof createContextOrExit;
     /** Ratchet and inventory preparation; defaults to prepareRun. */
     prepareRunFn?: typeof prepareRun;
+    /** Timings identity resolution; defaults to timingIdentityFor. */
+    timingIdentityFn?: typeof timingIdentityFor;
     /** Gate execution; defaults to runGate. */
     runGateFn?: typeof runGate;
     /** Checkout lock; defaults to acquireComplyLock. */
@@ -1998,6 +2048,7 @@ interface ResolvedRunParsedDeps {
     env: Environment;
     createContextFn: typeof createContextOrExit;
     prepareRunFn: typeof prepareRun;
+    timingIdentityFn: typeof timingIdentityFor;
     runGateFn: typeof runGate;
     acquireLockFn: typeof acquireComplyLock;
     runExplainFn: typeof runExplain;
@@ -2009,6 +2060,7 @@ function resolveRunParsedDeps(deps: RunParsedDeps): ResolvedRunParsedDeps {
         env: deps.env ?? nodeEnv,
         createContextFn: deps.createContextFn ?? createContextOrExit,
         prepareRunFn: deps.prepareRunFn ?? prepareRun,
+        timingIdentityFn: deps.timingIdentityFn ?? timingIdentityFor,
         runGateFn: deps.runGateFn ?? runGate,
         acquireLockFn: deps.acquireLockFn ?? acquireComplyLock,
         runExplainFn: deps.runExplainFn ?? runExplain,
@@ -2038,6 +2090,7 @@ async function runParsedWithPorts(
         env,
         createContextFn,
         prepareRunFn,
+        timingIdentityFn,
         runGateFn,
         acquireLockFn,
         runExplainFn,
@@ -2054,7 +2107,11 @@ async function runParsedWithPorts(
     // `main` owns the timings sink so the work before `runGate` (the ratchet
     // and the inventory) is accounted for on the same channel as the passes.
     const diagnostics = ctx.timings ? io.error : undefined;
-    const sink = timingsSinkFor({ diagnostics });
+    const identity =
+        diagnostics === undefined
+            ? undefined
+            : await timingIdentityFn({ repoRoot: ctx.repoRoot, env });
+    const sink = timingsSinkFor({ diagnostics, identity });
     // The ratchet compares the base revision's config with the working tree,
     // so every result verb opens it before any step runs. A missing base is a
     // blocked run, never a silent skip: otherwise a shallow checkout would

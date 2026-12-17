@@ -5,13 +5,22 @@
 // `--timings`. Every duration comes from a monotonic clock (`performance.now`),
 // so cold and warm runs compare without wall-clock skew. Labels are gate-owned
 // phase/step names — never command text, arguments or environment — so no
-// command credential can reach the log. Cache hit/miss metrics arrive with the
-// caches (#67/#68); this module is the basic step/phase baseline first.
+// command credential can reach the log. The optional identity line carries the
+// tested commit SHA and host machine name before the first duration. Cache
+// hit/miss metrics arrive with the caches (#67/#68).
 
 /** Destination for timing lines; the gate reports to stderr. */
 export interface Timings {
     /** Record one labelled phase/step duration in milliseconds. */
     record(label: string, ms: number): void;
+}
+
+/** Identity metadata for one timed run: tested commit SHA and host name. */
+export interface TimingIdentity {
+    /** Tested commit SHA, or `unknown` when HEAD could not resolve. */
+    readonly sha: string;
+    /** Host machine name supplied by the launcher, or `unknown`. */
+    readonly host: string;
 }
 
 // The channel grammar lives in a pure sibling module; re-exported here so
@@ -20,6 +29,7 @@ import { writeStderrLine } from "./adapters/process.mts";
 export {
     parseTimingLines,
     type CacheEntry,
+    type IdentityEntry,
     type ParsedTimingLine,
     type TimingEntry,
 } from "./timing-grammar.mts";
@@ -45,9 +55,14 @@ function writeToStderr(line: string): void {
  */
 export function createTimings({
     sink = writeToStderr,
+    identity,
 }: {
     sink?: (line: string) => void;
+    identity?: TimingIdentity;
 } = {}): Timings {
+    if (identity !== undefined) {
+        sink(`defined: identity sha=${identity.sha} host=${identity.host}`);
+    }
     return {
         record(label, ms) {
             sink(`defined: timing ${label} ${Math.round(ms)}ms`);

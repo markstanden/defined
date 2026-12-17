@@ -22,6 +22,8 @@ interface RoundTripCase {
     readonly step: string;
     readonly hits: number;
     readonly misses: number;
+    readonly sha: string;
+    readonly host: string;
 }
 
 /** The documented label domain: 1 to 4 gate-like words joined by space or slash. */
@@ -50,6 +52,21 @@ const countArbitrary = fc.integer({ min: 0, max: 10_000_000 });
 /** The documented cache step domain: gate step ids. */
 const stepArbitrary = fc.constantFrom("node", "eslint", "custom-step");
 
+/** The documented commit-SHA domain: 7 to 40 lowercase hex digits. */
+const shaArbitrary = fc
+    .array(fc.constantFrom(..."0123456789abcdef"), {
+        minLength: 7,
+        maxLength: 40,
+    })
+    .map((digits) => digits.join(""));
+
+/** The documented host domain: machine names without whitespace. */
+const hostArbitrary = fc.constantFrom(
+    "stormtrooper",
+    "workstation",
+    "build-agent-01",
+);
+
 /** Whether the parser recovers every value the writers emitted. */
 function isRoundTrip({
     parse,
@@ -58,26 +75,35 @@ function isRoundTrip({
     step,
     hits,
     misses,
+    sha,
+    host,
 }: RoundTripCase & { readonly parse: Parser }): boolean {
     const lines: string[] = [];
-    createTimings({ sink: (line) => lines.push(line) }).record(label, ms);
+    createTimings({
+        sink: (line) => lines.push(line),
+        identity: { sha, host },
+    }).record(label, ms);
     reportCacheMetric({
         notify: (line) => lines.push(line),
         step,
         cache: { hits, misses },
     });
     const parsed = parse({ text: lines.join("\n") });
-    const first = parsed[0];
-    const second = parsed[1];
+    const identity = parsed[0];
+    const timing = parsed[1];
+    const cache = parsed[2];
     return (
-        parsed.length === 2 &&
-        first?.kind === "timing" &&
-        first.label === label &&
-        first.ms === ms &&
-        second?.kind === "cache" &&
-        second.step === step &&
-        second.hits === hits &&
-        second.misses === misses
+        parsed.length === 3 &&
+        identity?.kind === "identity" &&
+        identity.sha === sha &&
+        identity.host === host &&
+        timing?.kind === "timing" &&
+        timing.label === label &&
+        timing.ms === ms &&
+        cache?.kind === "cache" &&
+        cache.step === step &&
+        cache.hits === hits &&
+        cache.misses === misses
     );
 }
 
@@ -97,6 +123,10 @@ const spaceSplitParser: Parser = ({ text }) =>
         ];
     });
 
+/** A plausible mutant that drops the identity metadata line. */
+const identityDroppedParser: Parser = (input) =>
+    parseTimingLines(input).filter((entry) => entry.kind !== "identity");
+
 /** One row of the canary matrix. */
 interface MutationCase {
     readonly because: string;
@@ -110,6 +140,8 @@ const SPACED_CASE: RoundTripCase = {
     step: "node",
     hits: 3,
     misses: 1,
+    sha: "0123456789abcdef0123456789abcdef01234567",
+    host: "stormtrooper",
 };
 
 const ROUND_TRIP_MUTATIONS: MutationCase[] = [
@@ -124,11 +156,17 @@ const ROUND_TRIP_MUTATIONS: MutationCase[] = [
         expected: false,
         judge: () => isRoundTrip({ parse: spaceSplitParser, ...SPACED_CASE }),
     },
+    {
+        because: "a parser that drops identity metadata must be caught",
+        expected: false,
+        judge: () =>
+            isRoundTrip({ parse: identityDroppedParser, ...SPACED_CASE }),
+    },
 ];
 
 /**
- * For any valid timing label/count pair, parsing the lines the writers emit
- * recovers exactly the recorded timing and cache entries.
+ * For any valid timing label/count pair and run identity, parsing the lines
+ * the writers emit recovers the identity, timing and cache entries exactly.
  */
 test("parseTimingLines_ForAnyWriterInput_RoundTrips", () => {
     // Act & Assert
@@ -139,7 +177,9 @@ test("parseTimingLines_ForAnyWriterInput_RoundTrips", () => {
             stepArbitrary,
             countArbitrary,
             countArbitrary,
-            (label, ms, step, hits, misses) =>
+            shaArbitrary,
+            hostArbitrary,
+            (label, ms, step, hits, misses, sha, host) =>
                 isRoundTrip({
                     parse: parseTimingLines,
                     label,
@@ -147,6 +187,8 @@ test("parseTimingLines_ForAnyWriterInput_RoundTrips", () => {
                     step,
                     hits,
                     misses,
+                    sha,
+                    host,
                 }),
         ),
         { seed: PROPERTY_SEED },
