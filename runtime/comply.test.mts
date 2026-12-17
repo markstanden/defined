@@ -4,7 +4,7 @@
 // Run: node --test runtime/comply.test.mts
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,8 +14,10 @@ import {
     ALL_CONSUMER_COMMAND_RESOURCES,
     cancellableRunner,
     CONSUMER_COMMAND_RESOURCES,
+    createContextOrExit,
     DEFAULT_CONCURRENCY,
     DYNAMIC_STEP_IDS,
+    main,
     printUsage,
     prepareRun,
     resolveConcurrency,
@@ -23,6 +25,7 @@ import {
     reviewFilesInput,
     runExplain,
     runGate,
+    runParsed,
     runPass,
     runSmoke,
     SCOPED_STEP_IDS,
@@ -33,6 +36,9 @@ import {
     STEP_PLAN,
     WHOLE_REPO_STEP_IDS,
 } from "./comply.mts";
+import { parseCommand } from "./lib/argv.mts";
+import type { Environment } from "./lib/adapters/env.mts";
+import type { ProcessHost } from "./lib/adapters/process.mts";
 import { STEP_IDS as EXPLAIN_STEP_IDS } from "./lib/explain-topics.mts";
 import type { AcquireLockResult, LockInfo } from "./lib/lock.mts";
 import type { RatchetSession } from "./lib/ratchet-run.mts";
@@ -47,6 +53,31 @@ import type { SetupCheck } from "./setup.mts";
 import type { CommandResult } from "../lib/proc.mts";
 
 type PassResult = Map<string, StepResult>;
+
+function fakeProcess(overrides: Partial<ProcessHost> = {}): ProcessHost {
+    const noop = (): void => undefined;
+    return {
+        writeStderrLine: noop,
+        writeStdoutLine: noop,
+        cwd: () => "/repo",
+        argv: () => ["node", "comply"],
+        pid: () => 1,
+        setExitCode: noop,
+        onSignal: noop,
+        offSignal: noop,
+        ...overrides,
+    };
+}
+
+function fakeEnvironment(overrides: Partial<Environment> = {}): Environment {
+    return {
+        read: () => undefined,
+        all: () => ({}),
+        tmpdir: () => "/tmp",
+        homedir: () => "/home",
+        ...overrides,
+    };
+}
 
 function fakeStep(
     id: string,
@@ -3035,4 +3066,391 @@ test("guardFailure renders a blocked run as a ratchet execution error", () => {
             },
         ],
     });
+});
+
+test("createContextOrExit resolves the context from the process cwd", async () => {
+    // Arrange
+    const root = await mkdtemp(join(tmpdir(), "quality-comply-ctx-"));
+    try {
+        await mkdir(join(root, ".git"));
+        const parsed = parseCommand({ argv: ["scan"] });
+        const process = fakeProcess({ cwd: () => root });
+
+        // Act
+        const ctx = await createContextOrExit(parsed, process);
+
+        // Assert
+        assert.equal(ctx?.verb, "scan");
+        assert.equal(ctx?.repoRoot, await realpath(root));
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("createContextOrExit reports an invalid selection and sets exit 2", async () => {
+    // Arrange
+    const root = await mkdtemp(join(tmpdir(), "quality-comply-ctx-fail-"));
+    try {
+        await mkdir(join(root, ".git"));
+        const parsed = parseCommand({
+            argv: ["scan", "--files", "missing.txt"],
+        });
+        const stderr: string[] = [];
+        const exits: number[] = [];
+        const process = fakeProcess({
+            cwd: () => root,
+            writeStderrLine: ({ line }) => stderr.push(line),
+            setExitCode: ({ code }) => exits.push(code),
+        });
+
+        // Act
+        const ctx = await createContextOrExit(parsed, process);
+
+        // Assert
+        assert.equal(ctx, undefined);
+        assert.deepEqual(exits, [2]);
+        assert.match(stderr[0] ?? "", /no such file/u);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("main prints usage and exits cleanly for --help", async () => {
+    // Arrange
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const exits: number[] = [];
+    const process = fakeProcess({
+        argv: () => ["node", "comply", "--help"],
+        writeStdoutLine: ({ line }) => stdout.push(line),
+        writeStderrLine: ({ line }) => stderr.push(line),
+        setExitCode: ({ code }) => exits.push(code),
+    });
+
+    // Act
+    await main({
+        process,
+        io: {
+            print: (line) => stdout.push(line),
+            error: (line) => stderr.push(line),
+        },
+    });
+
+    // Assert
+    assert.equal(stdout.length, 1);
+    assert.match(stdout[0]!, /^usage: defined comply/u);
+    assert.deepEqual(stderr, []);
+    assert.deepEqual(exits, []);
+});
+
+test("main reports a usage error and sets exit 2", async () => {
+    // Arrange
+    const stdout: string[] = [];
+    const errors: string[] = [];
+    const exits: number[] = [];
+    const process = fakeProcess({
+        argv: () => ["node", "comply", "--bogus"],
+        writeStdoutLine: ({ line }) => stdout.push(line),
+        setExitCode: ({ code }) => exits.push(code),
+    });
+
+    // Act
+    await main({
+        process,
+        io: {
+            print: () => undefined,
+            error: (line) => errors.push(line),
+        },
+    });
+
+    // Assert
+    assert.equal(errors.length, 1);
+    assert.match(stdout[0]!, /^usage: defined comply/u);
+    assert.deepEqual(exits, [2]);
+});
+
+test("runParsed returns when context creation fails", async () => {
+    // Arrange
+    const parsed = parseCommand({ argv: ["scan"] });
+    let prepared = false;
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process: fakeProcess(),
+            createContextFn: async () => undefined,
+            prepareRunFn: async () => {
+                prepared = true;
+                return { kind: "selection-error", message: "unused" };
+            },
+        },
+    );
+
+    // Assert
+    assert.equal(prepared, false);
+});
+
+test("runParsed explains through the injected guidance runner", async () => {
+    // Arrange
+    const parsed = parseCommand({ argv: ["explain", "shell"] });
+    const seen: Array<{ topic: string; repoRoot: string }> = [];
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process: fakeProcess(),
+            createContextFn: async () => ({
+                verb: "explain",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: false,
+            }),
+            runExplainFn: async ({ topic, repoRoot }) => {
+                seen.push({ topic, repoRoot });
+            },
+        },
+    );
+
+    // Assert
+    assert.deepEqual(seen, [{ topic: "shell", repoRoot: "/repo" }]);
+});
+
+test("runParsed reports a failed preparation with exit 1", async () => {
+    // Arrange
+    const parsed = parseCommand({ argv: ["scan"] });
+    const printed: string[] = [];
+    const exits: number[] = [];
+    const process = fakeProcess({
+        setExitCode: ({ code }) => exits.push(code),
+    });
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: (line) => printed.push(line), error: () => undefined },
+        {
+            process,
+            createContextFn: async () => ({
+                verb: "scan",
+                repoRoot: "/repo",
+                presentation: "full",
+                timings: false,
+            }),
+            prepareRunFn: async () => ({
+                kind: "ratchet-failed",
+                error: new Error("no base reason"),
+            }),
+        },
+    );
+
+    // Assert
+    assert.equal(parsePrinted(printed).status, "not_compliant");
+    assert.deepEqual(exits, [1]);
+});
+
+test("runParsed reports a selection error with exit 2", async () => {
+    // Arrange
+    const parsed = parseCommand({ argv: ["scan"] });
+    const errors: string[] = [];
+    const exits: number[] = [];
+    const process = fakeProcess({
+        setExitCode: ({ code }) => exits.push(code),
+    });
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: (line) => errors.push(line) },
+        {
+            process,
+            createContextFn: async () => ({
+                verb: "scan",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: false,
+            }),
+            prepareRunFn: async () => ({
+                kind: "selection-error",
+                message: "bad selection",
+            }),
+        },
+    );
+
+    // Assert
+    assert.deepEqual(errors, ["bad selection"]);
+    assert.deepEqual(exits, [2]);
+});
+
+test("runParsed runs the gate and propagates its exit and cleanup", async () => {
+    // Arrange
+    const parsed = parseCommand({ argv: ["scan"] });
+    const exits: number[] = [];
+    const signals: string[] = [];
+    let disposed = false;
+    let gateVerb: string | undefined;
+    let preparedEnv: NodeJS.ProcessEnv | undefined;
+    const process = fakeProcess({
+        setExitCode: ({ code }) => exits.push(code),
+        onSignal: ({ signal }) => signals.push(`on:${signal}`),
+        offSignal: ({ signal }) => signals.push(`off:${signal}`),
+    });
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process,
+            env: fakeEnvironment({ all: () => ({ A: "1" }) }),
+            createContextFn: async () => ({
+                verb: "scan",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: true,
+            }),
+            prepareRunFn: async ({ env }) => {
+                preparedEnv = env;
+                return {
+                    kind: "ready",
+                    session: {
+                        notices: [],
+                        dispose: async () => {
+                            disposed = true;
+                        },
+                    },
+                    files: ["a.ts"],
+                };
+            },
+            runGateFn: async ({ verb, deps }) => {
+                gateVerb = verb;
+                deps?.exitFn?.(1);
+            },
+        },
+    );
+
+    // Assert
+    assert.equal(gateVerb, "scan");
+    assert.deepEqual(preparedEnv, { A: "1" });
+    assert.deepEqual(exits, [1]);
+    assert.deepEqual(signals, [
+        "on:SIGINT",
+        "on:SIGTERM",
+        "off:SIGINT",
+        "off:SIGTERM",
+    ]);
+    assert.equal(disposed, true);
+});
+
+test("runParsed returns early when the comply lock is busy", async () => {
+    // Arrange
+    const parsed = parseCommand({ argv: ["comply"] });
+    const exits: number[] = [];
+    const signals: string[] = [];
+    let gateCalled = false;
+    let disposed = false;
+    const process = fakeProcess({
+        setExitCode: ({ code }) => exits.push(code),
+        onSignal: ({ signal }) => signals.push(`on:${signal}`),
+        offSignal: ({ signal }) => signals.push(`off:${signal}`),
+    });
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process,
+            createContextFn: async () => ({
+                verb: "comply",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: false,
+            }),
+            prepareRunFn: async () => ({
+                kind: "ready",
+                session: {
+                    notices: [],
+                    dispose: async () => {
+                        disposed = true;
+                    },
+                },
+                files: [],
+            }),
+            acquireLockFn: async () => undefined,
+            runGateFn: async () => {
+                gateCalled = true;
+            },
+        },
+    );
+
+    // Assert
+    assert.equal(gateCalled, false);
+    assert.deepEqual(exits, []);
+    assert.deepEqual(signals, [
+        "on:SIGINT",
+        "on:SIGTERM",
+        "off:SIGINT",
+        "off:SIGTERM",
+    ]);
+    assert.equal(disposed, true);
+});
+
+test("runParsed releases an acquired comply lock after the gate", async () => {
+    // Arrange
+    const parsed = parseCommand({ argv: ["comply"] });
+    const exits: number[] = [];
+    let released = 0;
+    let disposed = false;
+    const process = fakeProcess({
+        setExitCode: ({ code }) => exits.push(code),
+    });
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process,
+            createContextFn: async () => ({
+                verb: "comply",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: false,
+            }),
+            prepareRunFn: async () => ({
+                kind: "ready",
+                session: {
+                    notices: [],
+                    dispose: async () => {
+                        disposed = true;
+                    },
+                },
+                files: ["a.ts"],
+            }),
+            acquireLockFn: async () => ({
+                path: "/repo/.git/defined.lock",
+                info: {
+                    pid: 1,
+                    startedAt: "2026-10-04T00:00:00.000Z",
+                    checkout: "/repo",
+                    command: "comply",
+                },
+                release: () => {
+                    released += 1;
+                },
+            }),
+            runGateFn: async ({ deps }) => {
+                deps?.exitFn?.(1);
+            },
+        },
+    );
+
+    // Assert
+    assert.equal(released, 1);
+    assert.equal(disposed, true);
+    assert.deepEqual(exits, [1]);
 });

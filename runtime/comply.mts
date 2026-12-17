@@ -1752,22 +1752,30 @@ export async function runExplain({
 
 /**
  * Assemble the run context, or report the usage error (a bad `--files` path
- * reached the context) and exit 2.
+ * reached the context) and set exit code 2.
+ *
+ * @param parsed The parsed command.
+ * @param process The process port; defaults to nodeProcess.
+ * @returns The context, or undefined after reporting an error.
  */
-async function createContextOrExit(
+export async function createContextOrExit(
     parsed: ParsedCommand,
+    process: Pick<
+        ProcessHost,
+        "cwd" | "writeStderrLine" | "setExitCode"
+    > = nodeProcess,
 ): Promise<RunContext | undefined> {
     try {
         return await createRunContext({
             verb: parsed.verb,
-            startDir: nodeProcess.cwd(),
+            startDir: process.cwd(),
             presentation: parsed.presentation,
             timings: parsed.timings,
             ...(parsed.files === undefined ? {} : { files: parsed.files }),
         });
     } catch (err) {
-        nodeProcess.writeStderrLine({ line: String(err) });
-        nodeProcess.setExitCode({ code: 2 });
+        process.writeStderrLine({ line: String(err) });
+        process.setExitCode({ code: 2 });
         return undefined;
     }
 }
@@ -1833,8 +1841,11 @@ function timingsSinkFor({
         : createTimings({ sink: diagnostics });
 }
 
-interface CliIo {
+/** Console sinks for the CLI entry point. */
+export interface CliIo {
+    /** Print one stdout line. */
     print: (line: string) => void;
+    /** Print one stderr line. */
     error: (line: string) => void;
 }
 
@@ -1847,10 +1858,12 @@ function failPreparation({
     prepared,
     presentation,
     io,
+    process,
 }: {
     prepared: Exclude<RunPreparation, { kind: "ready" }>;
     presentation: Presentation;
     io: CliIo;
+    process: Pick<ProcessHost, "setExitCode">;
 }): void {
     if (prepared.kind === "ratchet-failed") {
         io.print(
@@ -1859,11 +1872,11 @@ function failPreparation({
                 presentation,
             }),
         );
-        settleExit(1);
+        process.setExitCode({ code: 1 });
         return;
     }
     io.error(prepared.message);
-    settleExit(2);
+    process.setExitCode({ code: 2 });
 }
 
 /**
@@ -1921,37 +1934,121 @@ export async function prepareRun({
     }
 }
 
-function parseOrReport(argv: string[], io: CliIo): ParsedCommand | undefined {
+function parseOrReport(
+    argv: string[],
+    io: CliIo,
+    process: Pick<ProcessHost, "writeStdoutLine" | "setExitCode">,
+): ParsedCommand | undefined {
     try {
         return parseCommand({ argv });
     } catch (err) {
         io.error(String(err));
-        printUsage();
-        settleExit(2);
+        printUsage({ output: process });
+        process.setExitCode({ code: 2 });
         return undefined;
     }
 }
 
-async function main(): Promise<void> {
-    const io = cliIo();
-    const parsed = parseOrReport(nodeProcess.argv().slice(2), io);
+/**
+ * Run the CLI entry point: parse argv, build the context, and dispatch the
+ * explain or gate flow.
+ *
+ * @param input The injectable standard streams and process port.
+ * @param input.process The process port; defaults to nodeProcess.
+ * @param input.io The stdout/stderr sinks; defaults to the production sinks.
+ */
+export async function main({
+    process = nodeProcess,
+    io = cliIo(),
+}: {
+    process?: ProcessHost;
+    io?: CliIo;
+} = {}): Promise<void> {
+    const parsed = parseOrReport(process.argv().slice(2), io, process);
     if (parsed === undefined) {
         return;
     }
     if (parsed.help) {
-        printUsage();
+        printUsage({ output: process });
         return;
     }
-    await runParsed(parsed, io);
+    await runParsed(parsed, io, { process });
 }
 
-async function runParsed(parsed: ParsedCommand, io: CliIo): Promise<void> {
-    const ctx = await createContextOrExit(parsed);
+/** Injectable seams for {@link runParsed}. */
+export interface RunParsedDeps {
+    /** Process capability; defaults to nodeProcess. */
+    process?: ProcessHost;
+    /** Environment capability; defaults to nodeEnv. */
+    env?: Environment;
+    /** Context builder; defaults to createContextOrExit. */
+    createContextFn?: typeof createContextOrExit;
+    /** Ratchet and inventory preparation; defaults to prepareRun. */
+    prepareRunFn?: typeof prepareRun;
+    /** Gate execution; defaults to runGate. */
+    runGateFn?: typeof runGate;
+    /** Checkout lock; defaults to acquireComplyLock. */
+    acquireLockFn?: typeof acquireComplyLock;
+    /** Guidance runner; defaults to runExplain. */
+    runExplainFn?: typeof runExplain;
+}
+
+interface ResolvedRunParsedDeps {
+    process: ProcessHost;
+    env: Environment;
+    createContextFn: typeof createContextOrExit;
+    prepareRunFn: typeof prepareRun;
+    runGateFn: typeof runGate;
+    acquireLockFn: typeof acquireComplyLock;
+    runExplainFn: typeof runExplain;
+}
+
+function resolveRunParsedDeps(deps: RunParsedDeps): ResolvedRunParsedDeps {
+    return {
+        process: deps.process ?? nodeProcess,
+        env: deps.env ?? nodeEnv,
+        createContextFn: deps.createContextFn ?? createContextOrExit,
+        prepareRunFn: deps.prepareRunFn ?? prepareRun,
+        runGateFn: deps.runGateFn ?? runGate,
+        acquireLockFn: deps.acquireLockFn ?? acquireComplyLock,
+        runExplainFn: deps.runExplainFn ?? runExplain,
+    };
+}
+
+/**
+ * Execute one parsed result or explain command end to end.
+ *
+ * @param parsed The parsed command.
+ * @param io The stdout/stderr sinks.
+ * @param deps Injectable capabilities; production passes none.
+ */
+export async function runParsed(
+    parsed: ParsedCommand,
+    io: CliIo,
+    deps: RunParsedDeps = {},
+): Promise<void> {
+    return runParsedWithPorts(parsed, io, resolveRunParsedDeps(deps));
+}
+
+async function runParsedWithPorts(
+    parsed: ParsedCommand,
+    io: CliIo,
+    {
+        process,
+        env,
+        createContextFn,
+        prepareRunFn,
+        runGateFn,
+        acquireLockFn,
+        runExplainFn,
+    }: ResolvedRunParsedDeps,
+): Promise<void> {
+    const ctx = await createContextFn(parsed, process);
     if (ctx === undefined) {
         return;
     }
     if (ctx.verb === "explain") {
-        await runExplain({ topic: parsed.topic!, repoRoot: ctx.repoRoot });
+        await runExplainFn({ topic: parsed.topic!, repoRoot: ctx.repoRoot });
         return;
     }
     // `main` owns the timings sink so the work before `runGate` (the ratchet
@@ -1962,14 +2059,19 @@ async function runParsed(parsed: ParsedCommand, io: CliIo): Promise<void> {
     // so every result verb opens it before any step runs. A missing base is a
     // blocked run, never a silent skip: otherwise a shallow checkout would
     // disable the anti-weakening guard without saying so.
-    const prepared = await prepareRun({
+    const prepared = await prepareRunFn({
         repoRoot: ctx.repoRoot,
-        env: nodeEnv.all(),
+        env: env.all(),
         ...(ctx.files === undefined ? {} : { selection: ctx.files }),
         timings: sink,
     });
     if (prepared.kind !== "ready") {
-        failPreparation({ prepared, presentation: ctx.presentation, io });
+        failPreparation({
+            prepared,
+            presentation: ctx.presentation,
+            io,
+            process,
+        });
         return;
     }
     const { session, files, reviewFiles } = prepared;
@@ -1978,8 +2080,8 @@ async function runParsed(parsed: ParsedCommand, io: CliIo): Promise<void> {
     // exits non-zero rather than dying mid-run.
     const controller = new AbortController();
     const onSignal = (): void => controller.abort();
-    nodeProcess.onSignal({ signal: "SIGINT", listener: onSignal });
-    nodeProcess.onSignal({ signal: "SIGTERM", listener: onSignal });
+    process.onSignal({ signal: "SIGINT", listener: onSignal });
+    process.onSignal({ signal: "SIGTERM", listener: onSignal });
     // Serialise comply runs per checkout (#75): the lock is held across
     // bootstrap, repair and verification, so a second invocation on this
     // checkout reports busy rather than racing the same files. Read-only verify
@@ -1989,12 +2091,12 @@ async function runParsed(parsed: ParsedCommand, io: CliIo): Promise<void> {
     let exitCode = 0;
     try {
         if (ctx.verb === "comply") {
-            lock = await acquireComplyLock({ repoRoot: ctx.repoRoot, files });
+            lock = await acquireLockFn({ repoRoot: ctx.repoRoot, files });
             if (lock === undefined) {
                 return;
             }
         }
-        await runGate({
+        await runGateFn({
             verb: ctx.verb,
             repoRoot: ctx.repoRoot,
             files,
@@ -2016,15 +2118,15 @@ async function runParsed(parsed: ParsedCommand, io: CliIo): Promise<void> {
     } finally {
         await session.dispose();
         lock?.release();
-        nodeProcess.offSignal({ signal: "SIGINT", listener: onSignal });
-        nodeProcess.offSignal({ signal: "SIGTERM", listener: onSignal });
+        process.offSignal({ signal: "SIGINT", listener: onSignal });
+        process.offSignal({ signal: "SIGTERM", listener: onSignal });
     }
     // Set the exit code and let the event loop drain stdout naturally.
     // process.exit() would kill the process before a report larger than the
     // 64 KiB pipe buffer finishes writing, cutting the single JSON line
     // mid-string exactly when a repo has enough findings to matter. This also
     // keeps the lock-release ordering above intact (#75).
-    settleExit(exitCode);
+    process.setExitCode({ code: exitCode });
 }
 
 if (import.meta.main) {
