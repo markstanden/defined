@@ -100,8 +100,9 @@ something, move the read to an adapter and pass the value in — the same remedy
 - **Vocabulary.** `clock` (`Date()`, `new Date()`, `Date.now`,
   `performance.now`, `node:perf_hooks`), `timer`
   (`setTimeout`/`setInterval`/`setImmediate`, `node:timers`), `random`
-  (`Math.random`, `crypto.randomUUID` and the other `crypto.random*` members),
-  `console` (`console.*`, `node:console`), `env` (`process.env`, `node:os`),
+  (`Math.random`, ambient `crypto.randomUUID` and the other `crypto.random*`
+  members), `console` (`console.*`, `node:console`), `env` (`process.env`,
+  `node:os`),
   `process` (any other `process.*`, `node:process`), `fetch`,
   `fs` (`node:fs`, `node:fs/promises`, `node:sqlite`, any subpath),
   `subprocess` (`node:child_process`, `node:worker_threads`, `node:cluster`),
@@ -112,6 +113,12 @@ something, move the read to an adapter and pass the value in — the same remedy
   table is the contract, and one that gains an effect upstream is a table
   update. This is the difference from `defined/pure-module`, which bans every
   built-in because its contract is dependency purity, not effect purity.
+- **Imported `node:crypto` random members are unread.** A named import such as
+  `import { randomUUID } from "node:crypto"` is neither recorded as `random` nor
+  rejected as one, so it cannot count towards a `random` declaration. To make
+  the effect visible and judged, call the ambient
+  `globalThis.crypto.randomUUID()` (or another ambient `crypto.random*` member)
+  from a `random` adapter, or inject a random function through a port.
 - **A scope file with no `allow` entry is a pure-by-default participant.** Its
   effect use is a finding, and the message names the config key to add.
 - **Allow entries ratchet by path.** A branch may remove an entry or narrow its
@@ -147,14 +154,29 @@ states the capability, not every call site.
 An allow-listed file is wiring, so every function it declares at the top level,
 exported or private, must reach one of the capabilities declared for it —
 directly (an effect site anywhere in the function, parameter defaults included),
-or through a local function it calls, transitively within the file. A name
-imported from another declared adapter is wiring too: calling it forwards to
-effects that file owns.
+or through a local function it calls, transitively within the file. Any runtime
+import from another declared adapter counts as reaching those capabilities too,
+including an imported utility that is itself pure.
 
+- **An import from a declared adapter is reach, even for a pure utility.** Every
+  runtime binding imported from another declared adapter counts as reaching
+  that adapter's capabilities. A shared pure helper such as `isRecord` placed in
+  an fs adapter is therefore still a pure helper inside an adapter, and its
+  importers are marked as reaching fs, masking pure helpers in the importer.
+  Keep shared pure helpers in a pure module (for example `validate-pure.ts`)
+  and import them from there.
 - **A pure export or private helper is the finding.** A formatter, a label or a
   resolver sitting in an adapter is behaviour behind the adapter's declared
   coverage floor, whether or not it is exported; move it into its own module.
-  Exported constants and types are not behaviour and are exempt.
+  Exported constants and types are not behaviour and are exempt. Moving a pure
+  export out can expose caller findings: a function in another declared adapter
+  that relied on importing the moved symbol for reach now reaches nothing and
+  becomes an `adapter-surface` finding, so clean up those callers in the same
+  change rather than restoring the helper.
+- **Tests prove the observable effect, not shape.** An adapter or facade test
+  asserts what the effect did — the instant returned, the line written, the
+  bytes round-tripped — not exported names, object keys or `typeof` shape. A
+  shape-only test passes a broken adapter and merely inflates coverage.
 - **A nested closure is not a declaration.** A callback or arrow inside a
   function body is part of that function, so only top-level declarations are
   judged — an effectful export may hold a pure inner helper without a second
@@ -281,6 +303,10 @@ narrowing the rule or exempting a file:
   finding by `path:rule:<trimmed source line>`. A base key is grandfathered up
   to its count; a new key fails from the first commit. An insertion above the
   finding keeps its identity; editing the finding's own line does not.
+- **New lines in a legacy-migrated file are never grandfathered.** Grandfathering
+  is per base finding key, not per file: a new violation added anywhere in a
+  migrated file has no base key and fails immediately, even though the file
+  already carries a migration.
 - At the due date grandfathering stops: the finding fails and the run says it
   is past due.
 - A migration with no base finding left is stale and must be removed, and an
