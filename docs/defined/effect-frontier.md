@@ -1,6 +1,6 @@
 ---
 Area: defined
-Keywords: defined/effect-adapter, defined/adapter-surface, effect frontier, adapter, ambient effect, pure export, private helper, thin wiring, injection, capability, adapter floor, ports and adapters, facade
+Keywords: defined/effect-adapter, defined/adapter-surface, effect frontier, adapter, ambient effect, pure export, private helper, thin wiring, injection, capability, adapter floor, ports and adapters, facade, console
 Summary: Run `defined explain defined/effect-adapter` for the rule and its owner; this doc is the preferred way to keep effects at a thin, declared frontier so neither adapter finding arises, and it shows the canonical ports-and-adapters facade.
 ---
 
@@ -20,8 +20,8 @@ Summary: Run `defined explain defined/effect-adapter` for the rule and its owner
 - The contract is [`standards/node-purity.md`](../../standards/node-purity.md) §
   The effect frontier and The adapter surface.
 - The reference facade in this repository is
-  `runtime/lib/adapters/{fs,clock,env,process}.mts`: one capability per file,
-  each exporting its port interface beside its node adapter object.
+  `runtime/lib/adapters/{clock,console,env,fs,process}.mts`: one capability per
+  file, each exporting its port interface beside its node adapter object.
 
 ## The preferred move
 
@@ -79,6 +79,52 @@ export function todayIso(): string {
 
 /** The node-backed Clock adapter. */
 export const nodeClock = { now, todayIso } satisfies Clock;
+```
+
+### The console adapter
+
+Console output is its own capability, not a detail of another adapter. An app
+that writes message lines adds `adapters/console.mts` with
+`allow: ["console"]`; the port and adapter are co-located like the clock
+adapter, and every function writes exactly one line. Deciding the text of a
+line or formatting its fields stays in the core: the adapter is wiring only.
+The process adapter's `writeStdoutLine`/`writeStderrLine` own raw process
+streams, not console calls; pick one capability at the composition root rather
+than nesting `console` inside `process`.
+
+<!-- snippet: console-adapter -->
+
+```typescript
+/** The console capability the gate depends on. */
+export interface ConsoleHost {
+    /** Write one line to stdout. */
+    log(input: { line: string }): void;
+    /** Write one line to stderr. */
+    error(input: { line: string }): void;
+}
+
+/**
+ * Write one line to stdout.
+ *
+ * @param input The line to write.
+ * @param input.line Line text without a trailing newline.
+ */
+export function log({ line }: { line: string }): void {
+    console.log(line);
+}
+
+/**
+ * Write one line to stderr.
+ *
+ * @param input The line to write.
+ * @param input.line Line text without a trailing newline.
+ */
+export function error({ line }: { line: string }): void {
+    console.error(line);
+}
+
+/** The console-backed ConsoleHost adapter. */
+export const nodeConsole = { log, error } satisfies ConsoleHost;
 ```
 
 ### A pure core over an injected instant
@@ -162,7 +208,8 @@ test("now returns the current instant", (t) => {
 ## The port surface
 
 Each port exports named functions taking one object and a `node*` object that
-satisfies the interface (`nodeFs`, `nodeClock`, `nodeEnv`, `nodeProcess`). The
+satisfies the interface (`nodeFs`, `nodeClock`, `nodeConsole`, `nodeEnv`,
+`nodeProcess`). The
 filesystem surface is the whole set the gate's steps use:
 
 | port operation                                       | node adapter body                                                                            |
@@ -178,7 +225,8 @@ filesystem surface is the whole set the gate's steps use:
 | `removeTree({ path })`, `removeTreeSync`             | `rm`/`rmSync(path, { recursive: true, force: true })`                                        |
 | `copyTreeSync({ from, to })`                         | `cpSync(from, to, { recursive: true, verbatimSymlinks: true })`                              |
 
-`Clock` is `{ now(), todayIso() }`, `Environment` is
+`Clock` is `{ now(), todayIso() }`, `ConsoleHost` is
+`{ log({ line }), error({ line }) }`, `Environment` is
 `{ read({ name }), all(), tmpdir(), homedir() }`, and `ProcessHost` is
 `{ writeStderrLine({ line }), writeStdoutLine({ line }), cwd(), argv(), pid(),
 setExitCode({ code }), onSignal({ signal, listener }), offSignal({ signal,
@@ -190,9 +238,10 @@ One adapter owns one capability. A file needs its capability's single
 `allow` entry, not a grab-bag: when a step needs both the temp directory and a
 filesystem write, it composes the ports rather than widening one file, so
 `env.tmpdir()` feeds `fs.makeTempDir({ parent: env.tmpdir(), prefix })`. The
-same capability is named `fs`, `clock`, `env` or `process` in every repo; an
-app that needs console output adds `adapters/console.mts` with
-`allow: ["console"]`, because console is documented separately.
+same capability is named `fs`, `clock`, `console`, `env` or `process` in every
+repo; an app that needs console output adds `adapters/console.mts` with
+`allow: ["console"]`, because console is documented separately from process
+streams.
 
 ## Existing adopters and the ratchet
 
@@ -210,6 +259,13 @@ An unavailable base inventory fails closed and ignores working-only entries.
 - **A policy-first forwarder:** a file that only calls another declared adapter
   cannot hold a new `allow` entry — `effect-adapter` sees no direct effect and
   reports the declaration as unused. Declare the file that owns the effect.
+- **A console wrapper inside another adapter:** `console.log` belongs to
+  `console`, not `process` or `fs`; add `adapters/console.mts` with
+  `allow: ["console"]` and pass the line in from the core. The process
+  adapter's stream writes own raw process output, not console calls.
+- **A formatter in the console adapter:** the adapter writes the injected line;
+  deciding its text or fields belongs in the core, where a fake console test
+  pins the exact message.
 - **Adding the caller, a large orchestrator, to `allow`:** the effect widens
   with the file and the whole file hides behind a lowered adapter floor.
 - **A `Why use adapter-surface here:` note for ordinary behaviour:** the note

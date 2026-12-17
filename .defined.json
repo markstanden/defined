@@ -66,6 +66,7 @@
                 "lib/paths.mts": ["fs"],
                 "lib/proc.mts": ["subprocess", "timer", "process"],
                 "runtime/lib/adapters/clock.mts": ["clock"],
+                "runtime/lib/adapters/console.mts": ["console"],
                 "runtime/lib/adapters/env.mts": ["env"],
                 "runtime/lib/adapters/fs.mts": ["fs"],
                 "runtime/lib/adapters/process.mts": ["process"],
