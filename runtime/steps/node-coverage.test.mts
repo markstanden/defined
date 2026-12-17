@@ -586,6 +586,75 @@ test("parseLcovReport counts a branch taken by any duplicate record", () => {
     assert.equal(report.files[0]?.branchesHit, 1);
 });
 
+test("parseLcovReport lists uncovered branch lines from BRDA detail", () => {
+    // Arrange — one uncovered branch on line 10, one taken on the same line,
+    // and two uncovered branches sharing line 3.
+    const content = [
+        "SF:src/a.mts",
+        "DA:3,1",
+        "BRDA:10,0,0,0",
+        "BRDA:10,0,1,1",
+        "BRDA:3,0,0,-",
+        "BRDA:3,0,1,0",
+        "BRF:4",
+        "BRH:1",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.branchesFound, 4);
+    assert.equal(report.files[0]?.branchesHit, 1);
+    assert.deepEqual(report.files[0]?.uncoveredBranchLines, [3, 10]);
+});
+
+test("parseLcovReport omits uncovered branch lines a duplicate record takes", () => {
+    // Arrange — line 1 is uncovered in one record and covered in another; line
+    // 2 is uncovered in both.
+    const content = [
+        "SF:src/a.mts",
+        "BRDA:1,0,0,0",
+        "BRDA:2,0,0,0",
+        "BRF:2",
+        "BRH:0",
+        "end_of_record",
+        "SF:src/a.mts",
+        "BRDA:1,0,0,3",
+        "BRDA:2,0,0,-",
+        "BRF:2",
+        "BRH:0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.branchesHit, 1);
+    assert.deepEqual(report.files[0]?.uncoveredBranchLines, [2]);
+});
+
+test("parseLcovReport returns no uncovered branch lines for a summary-only report", () => {
+    // Arrange
+    const content = [
+        "SF:src/a.mts",
+        "LF:1",
+        "LH:1",
+        "BRF:2",
+        "BRH:1",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.branchesFound, 2);
+    assert.deepEqual(report.files[0]?.uncoveredBranchLines, []);
+});
+
 test("parseLcovReport counts a function called by any duplicate record", () => {
     // Arrange — the same function is uncalled in one process and called in another.
     const content = [
@@ -754,12 +823,14 @@ function lcovFile({
     linesHit,
     branchesFound = 0,
     branchesHit = 0,
+    uncoveredBranchLines = [],
 }: {
     path: string;
     linesFound: number;
     linesHit: number;
     branchesFound?: number;
     branchesHit?: number;
+    uncoveredBranchLines?: readonly number[];
 }): LcovFileSummary {
     return {
         path,
@@ -769,6 +840,7 @@ function lcovFile({
         branchesHit,
         functionsFound: 0,
         functionsHit: 0,
+        uncoveredBranchLines,
     };
 }
 
@@ -807,6 +879,52 @@ test("checkFileMinimums names the file, metric and shortfall", () => {
         needed: 1,
         message: "line 80.0% (8/10) < 90% minimum — 1 more line hit needed",
     });
+});
+
+test("checkFileMinimums names uncovered branch lines in a branch failure", () => {
+    // Arrange — the report carries BRDA detail for the untaken branches.
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 10,
+            linesHit: 10,
+            branchesFound: 2,
+            branchesHit: 1,
+            uncoveredBranchLines: [11, 24],
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { branch: 100 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "branch 50.0% (1/2) < 100% minimum — 1 more branch hit needed; uncovered branch lines: 11, 24",
+    );
+});
+
+test("checkFileMinimums caps uncovered branch line names beyond five", () => {
+    // Arrange
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 10,
+            linesHit: 10,
+            branchesFound: 7,
+            branchesHit: 0,
+            uncoveredBranchLines: [1, 2, 3, 4, 5, 6, 7],
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { branch: 100 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "branch 0.0% (0/7) < 100% minimum — 7 more branch hits needed; uncovered branch lines: 1, 2, 3, 4, 5 (+2 more)",
+    );
 });
 
 test("checkFileMinimums exempts a declared adapter path", () => {
@@ -2413,6 +2531,44 @@ test("per-file failures name each file's metric", async () => {
             { rule: "coverage/line", file: "src/a.mts" },
             { rule: "coverage/branch", file: "src/b.mts" },
         ],
+    );
+});
+
+test("a per-file branch failure names uncovered branch lines", async () => {
+    // Arrange — src/b has one of its two branches taken on line 7.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: { node: { command: "npm t" } },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/b.mts",
+            "DA:7,1",
+            "LF:1",
+            "LH:1",
+            "BRDA:7,0,0,1",
+            "BRDA:7,0,1,0",
+            "BRF:2",
+            "BRH:1",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(
+        result.errors?.[0]?.message,
+        "branch 50.0% (1/2) < 100% minimum — 1 more branch hit needed; uncovered branch lines: 7",
     );
 });
 

@@ -988,14 +988,17 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
                 "column": 0,
                 "rule": "coverage/branch",
                 "hint": "defined explain coverage/branch",
-                "message": "branch 88.4% (708/801) < 90% minimum — 13 more branch hits needed"
+                "message": "branch 88.4% (708/801) < 90% minimum — 13 more branch hits needed; uncovered branch lines: 41, 58"
             }
         ]
     }
     ```
 
     The rule id is `coverage/<metric>` (`coverage/line`, `coverage/branch`,
-    `coverage/function`), so a downstream reader can filter the list.
+    `coverage/function`), so a downstream reader can filter the list. When the
+    report carries branch detail, a branch failure also names the uncovered
+    source lines (up to five, then a count); a summary-only report still names
+    the file and the shortfall.
 
     When the coverage command also runs your test task, tell the gate so it is
     not run twice: `satisfies` names the `node.checks` entry the coverage
