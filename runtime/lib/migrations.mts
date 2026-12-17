@@ -95,7 +95,7 @@ export function retirementNotices({
         .map((entry) => ({
             kind: "migration" as const,
             file: ".defined.json",
-            message: `retired migration ${entry.rule} at the working config`,
+            message: `retired migration ${entry.rule} in the working .defined.json — the base revision still carries it until merge`,
         }));
 }
 
@@ -372,14 +372,16 @@ export function staleMigrationFailure({
         : failed({
               notice: `${prefix}: stale migration: ${stale
                   .map((gap) => gap.migration.rule)
-                  .join(", ")} — no base file is below the target`,
+                  .join(
+                      ", ",
+                  )} — the working report has no base file below the target`,
               errors: stale.map((gap) => ({
                   kind: "finding" as const,
                   file: ".defined.json",
                   line: 0,
                   column: 0,
                   rule: "legacyCodebase",
-                  message: `stale migration ${gap.migration.rule}: no base file is below the ${gap.target}% target — remove it`,
+                  message: `stale migration ${gap.migration.rule}: the working report has no base file below the ${gap.target}% target — remove it from .defined.json`,
               })),
           });
 }

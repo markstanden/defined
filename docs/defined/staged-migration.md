@@ -18,7 +18,14 @@ Summary: Run `defined explain legacyCodebase` for the rule and its owner; this d
 - For a shape rule the identity is the source line (`path:rule:<trimmed line>`,
   counted per key); an insertion above a finding is free, editing the finding's
   own line is the work.
-- A past-due migration fails; a stale one (no gap left) is a finding to remove.
+- A past-due migration fails; a stale one (the working report met the target but
+  the config still declares it) is a finding to remove from `.defined.json`.
+- Removing a migration retires it in the working config; the notice says the
+  base revision still carries it until merge.
+- A working `.defined.json` entry the base-commit ratchet ignores is reported
+  as a `config` notice — commit and push it, or run with
+  `DEFINED_BASE_REF=HEAD` to ratchet against HEAD. A removed node check gets its
+  own notice naming the check.
 - The contract is
   [`standards/testing/mutation-friendly.md`](../../standards/testing/mutation-friendly.md)
   § Ratchets and staged migrations, and

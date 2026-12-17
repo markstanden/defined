@@ -15,7 +15,11 @@ import type {
     LegacyMigration,
     PurityEffect,
 } from "./config.mts";
-import { defaultFileMinimums, ratchetConfig } from "./ratchet.mts";
+import {
+    defaultFileMinimums,
+    ignoredRatchetConfig,
+    ratchetConfig,
+} from "./ratchet.mts";
 
 function config(overrides: Partial<DefinedConfig> = {}): DefinedConfig {
     return { version: "", ...overrides };
@@ -988,6 +992,211 @@ test("ratchetConfig keeps a node check the branch removes", () => {
         effective.node?.packages[0]?.checks.map((check) => check.name),
         ["lint", "tests"],
     );
+});
+
+test("ignoredRatchetConfig reports nothing when working settings apply", () => {
+    // Arrange
+    const base = coverageRepo({ minimums: { line: 90 } });
+    const working = coverageRepo({ minimums: { line: 95 } });
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, { sections: [], removedNodeChecks: [] });
+});
+
+test("ignoredRatchetConfig names a coverage section whose exclusion is ignored", () => {
+    // Arrange — the base population governs, so the branch cannot add an exclusion.
+    const base = coverageRepo({
+        source: ["src/**"],
+        exclude: ["gen/**"],
+    });
+    const working = coverageRepo({
+        source: ["src/**"],
+        exclude: ["gen/**", "dist/**"],
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: ["coverage"],
+        removedNodeChecks: [],
+    });
+});
+
+test("ignoredRatchetConfig names a purity section whose existing-file allow entry is ignored", () => {
+    // Arrange — a base-tracked path cannot gain a capability from the branch.
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/io.mts": ["fs"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/io.mts": ["fs", "env"] },
+            },
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["lib/io.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: ["purity"],
+        removedNodeChecks: [],
+    });
+});
+
+test("ignoredRatchetConfig reports nothing when a working allow entry is for a new path", () => {
+    // Arrange — a path absent from the base inventory may be declared on the branch.
+    const base = config({
+        purity: {
+            effects: { scope: ["lib/**"], allow: {} },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/new.mts": ["env"] },
+            },
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["lib/existing.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, { sections: [], removedNodeChecks: [] });
+});
+
+test("ignoredRatchetConfig lists node checks the working config removed", () => {
+    // Arrange — the base ratchet keeps both removed checks.
+    const base = config({
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    checks: [
+                        { name: "lint", command: "eslint ." },
+                        { name: "tests", command: "npm test" },
+                    ],
+                },
+                {
+                    dir: "web",
+                    checks: [{ name: "typecheck", command: "tsc" }],
+                },
+            ],
+        },
+    });
+    const working = config({
+        node: {
+            packages: [
+                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
+            ],
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: ["tests", "web:typecheck"],
+    });
+});
+
+test("ignoredRatchetConfig lists all base node checks when working omits node", () => {
+    // Arrange — the working config removes the whole node section.
+    const base = config({
+        node: {
+            packages: [
+                {
+                    dir: "web",
+                    checks: [
+                        { name: "lint", command: "eslint ." },
+                        { name: "tests", command: "npm test" },
+                    ],
+                },
+            ],
+        },
+    });
+    const working = config({});
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: ["web:lint", "web:tests"],
+    });
+});
+
+test("ignoredRatchetConfig reports an ignored node check change as a node section", () => {
+    // Arrange — the base definition of an existing check governs.
+    const base = config({
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    checks: [{ name: "lint", command: "eslint ." }],
+                },
+            ],
+        },
+    });
+    const working = config({
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    checks: [{ name: "lint", command: "eslint src" }],
+                },
+            ],
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: ["node"],
+        removedNodeChecks: [],
+    });
+});
+
+test("ignoredRatchetConfig leaves migration retirement to the migration notice", () => {
+    // Arrange — the working branch drops a base migration; that is retirement,
+    // not an ignored working entry.
+    const base = config({
+        legacyCodebase: { migrations: [migration()] },
+    });
+    const working = config({});
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, { sections: [], removedNodeChecks: [] });
 });
 
 test("ratchetConfig keeps a node package the branch removes", () => {

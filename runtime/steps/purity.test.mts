@@ -1570,7 +1570,10 @@ test("purity fails a migration with no base finding left", async () => {
     // Assert
     assert.equal(result.status, "fail");
     assert.equal(result.errors?.[0]?.rule, "legacyCodebase");
-    assert.match(result.errors?.[0]?.message ?? "", /stale migration/u);
+    assert.equal(
+        result.errors?.[0]?.message,
+        "stale migration defined/effect-adapter: the working run has no base finding left — remove it from .defined.json",
+    );
 });
 
 test("a branch retires a base purity migration the working config omits", async () => {
@@ -1606,7 +1609,7 @@ test("a branch retires a base purity migration the working config omits", async 
             kind: "migration",
             file: ".defined.json",
             message:
-                "retired migration defined/effect-adapter at the working config",
+                "retired migration defined/effect-adapter in the working .defined.json — the base revision still carries it until merge",
         },
     ]);
 });
