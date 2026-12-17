@@ -11,6 +11,17 @@ import { deriveRepoRoot } from "../../lib/paths.mts";
 import type { Verb } from "./argv.mts";
 import type { Presentation } from "./report.mts";
 
+export {
+    cpSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
+export { existsSync };
+export { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+
 export type StepMode = "fix" | "no-fix";
 
 export interface RunContext {

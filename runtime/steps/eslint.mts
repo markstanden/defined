@@ -34,8 +34,6 @@
 // runner and notify sink are injected so tests need no host binaries and can
 // capture the sidecar advisory.
 
-import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join, posix, relative } from "node:path";
 
 import {
@@ -46,6 +44,8 @@ import {
     type StepDiagnostic,
     type StepResult,
 } from "../lib/step-result.mts";
+import { readFile, readFileSync } from "../lib/fs.mts";
+import { processEnvironment, todayIso, writeStderrLine } from "../lib/host.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { outcomeLabel } from "../../lib/proc-result.mts";
@@ -569,7 +569,7 @@ function houseConfigEnv(config: DefinedConfig): NodeJS.ProcessEnv | undefined {
     if (Object.keys(overrides).length === 0) {
         return undefined;
     }
-    return { ...process.env, ...overrides };
+    return { ...processEnvironment(), ...overrides };
 }
 
 /**
@@ -631,8 +631,8 @@ export async function runEslintStep({
     trackedFiles,
     scratchFiles = trackedFiles,
     runner = run,
-    notifyFn = (line) => process.stderr.write(`${line}\n`),
-    today = new Date().toISOString().slice(0, 10),
+    notifyFn = (line) => writeStderrLine({ line }),
+    today = todayIso(),
 }: {
     ctx: EslintRunContext;
     /** The content-check scope: the files eslint reports on. */

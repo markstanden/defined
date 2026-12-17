@@ -19,9 +19,9 @@
 // subdirectory (no root .tf) is actually checked, not silently skipped.
 // The runner is injected so tests need no host binaries.
 
-import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { readFile } from "../lib/fs.mts";
 import {
     failed,
     passed,

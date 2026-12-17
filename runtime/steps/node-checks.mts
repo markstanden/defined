@@ -20,10 +20,9 @@
 // walk. With exactly one tracked package.json, a flat config needs no "dir".
 // The runner and existsSync are injected so tests need no host binaries.
 
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { existsSync, readFile } from "../lib/fs.mts";
 import {
     failed,
     passed,

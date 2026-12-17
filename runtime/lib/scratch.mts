@@ -27,6 +27,42 @@ import { dirname, join } from "node:path";
 
 import { treeChanged, type TreeSnapshot } from "./tree-snapshot.mts";
 
+export { tmpdir };
+
+/**
+ * Read one variable from the process environment.
+ *
+ * @param input The variable name and environment map (defaults to `process.env`).
+ * @param input.name Variable name to read.
+ * @param input.env Environment map to read from.
+ * @returns The value, or undefined when the name is absent.
+ */
+export function readEnv({
+    name,
+    env = process.env,
+}: {
+    name: string;
+    env?: NodeJS.ProcessEnv;
+}): string | undefined {
+    return env[name];
+}
+
+/**
+ * Snapshot the process environment as a shallow copy a child command can
+ * spread over and override without mutating the live environment.
+ *
+ * @param input Optional environment map (defaults to `process.env`).
+ * @param input.env Environment map to copy.
+ * @returns A new map with the same entries.
+ */
+export function processEnvironment({
+    env = process.env,
+}: {
+    env?: NodeJS.ProcessEnv;
+} = {}): NodeJS.ProcessEnv {
+    return { ...env };
+}
+
 /** Mutable box shared by the write-capable steps so one scratch serves a pass. */
 export interface Scratch {
     /** Absolute scratch root; null until `ensureScratch` creates it. */

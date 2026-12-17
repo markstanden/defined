@@ -18,10 +18,10 @@
 // Fix mode skips the step: there is nothing to repair, so comply's verification
 // pass is the only judge.
 
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { loadConfig } from "../lib/config.mts";
+import { readFileSync } from "../lib/fs.mts";
 import {
     findImportCycles,
     findLayerViolations,

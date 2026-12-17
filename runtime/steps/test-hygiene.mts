@@ -18,10 +18,10 @@
 // standards/testing/test-review.md, which `defined explain test-hygiene`
 // serves.
 
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
+import { readFile } from "../lib/fs.mts";
 import {
     isSolutionFile,
     isProjectFile,

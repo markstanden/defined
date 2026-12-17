@@ -30,6 +30,7 @@ import { ensureScratch, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
+import { readEnv } from "../lib/host.mts";
 import { join } from "node:path";
 
 export interface DotNetRunContext {
@@ -418,7 +419,7 @@ function resolveWorkspaceList({
         workspaces: [
             discoverWorkspace({
                 repoRoot: workspaceRoot,
-                workspaceEnv: process.env.TOOL_WORKSPACE,
+                workspaceEnv: readEnv({ name: "TOOL_WORKSPACE" }),
                 slnxFiles: trackedFiles.filter((f) => f.endsWith(".slnx")),
                 slnFiles: trackedFiles.filter((f) => f.endsWith(".sln")),
                 csprojFiles: trackedFiles.filter((f) => f.endsWith(".csproj")),

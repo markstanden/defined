@@ -43,9 +43,9 @@
 // dependencies on a fresh checkout (issue #40). The runner is injected so tests
 // need no host binaries.
 
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+import { existsSync } from "../lib/fs.mts";
 import {
     errored,
     failed,
