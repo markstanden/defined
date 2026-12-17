@@ -280,6 +280,13 @@ fc.configureGlobal({ seed: PROPERTY_SEED });
 - The gate's own helper is `runtime/lib/property-seed.mts`; a consumer puts
   the same shape in `lib/property-seed.mts` and imports it from the tests.
 
+Because the local seed is fresh on every run, a branch reached only for some
+generated inputs makes the per-file coverage floor flake. Coverage must not
+depend on generated input: cover every branch the floor requires with a named
+example or the canary's fixed rows. A single-file branch miss on unchanged code
+is the symptom — rerun the coverage command once before editing source, then
+make the branch deterministic rather than pinning `PROPERTY_SEED`.
+
 ## The canary
 
 A property can pass without being able to fail: a law written against the

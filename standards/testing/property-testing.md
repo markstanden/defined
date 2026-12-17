@@ -348,6 +348,13 @@ it never appears in the law.
 The suite does not pin a seed. FsCheck draws a fresh one on every run, local and
 CI alike, and prints it with the shrunk case when a property fails.
 
+Because the seed is fresh on every run, a branch reached only for some generated
+inputs makes the per-file coverage floor flake. Coverage must not depend on
+generated input: cover every branch the floor requires with a named example or a
+fixed canary row. A single-file branch miss on unchanged code is the symptom —
+rerun the coverage command once before editing source, then make the branch
+deterministic rather than pinning a `Replay` literal.
+
 One policy, two mechanics: this page records the printed pair in a per-class
 ledger and replays it, while the TypeScript page routes every assert through
 `PROPERTY_SEED`. Both ban the frozen literal — here a `Replay = "…"` literal,

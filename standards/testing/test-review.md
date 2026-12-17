@@ -82,7 +82,11 @@ OpenCollection requests/environments — and are never a repo-wide secrets sweep
 ## Rules with a why-note
 
 These fail every surface until they are fixed or the legitimate shape carries a
-why-note (see Suppression).
+why-note (see Suppression). Before creating or editing a property law or canary,
+read the stack's creation shape with `defined explain property-testing-typescript`
+(TypeScript/fast-check) or `defined explain property-testing` (C#/FsCheck); the
+shared convention ids are in
+[`property-testing-conventions.md`](property-testing-conventions.md).
 
 | rule id                           | rule to read                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
