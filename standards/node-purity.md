@@ -420,7 +420,10 @@ tool failures are execution errors, never a pass.
    frontier, start with the directories where the discipline matters (a core
    package, not the whole repo) and list the adapters that already exist —
    the sweep is an inventory of where effects actually live, so it should
-   come out small and honest rather than aspirational. Once the frontier is
+   come out small and honest rather than aspirational. The facade shape and a
+   worked example live in
+   [`docs/defined/effect-frontier.md`](../docs/defined/effect-frontier.md).
+   Once the frontier is
    declared, `coverage.node.fileMinimums` can be turned on: declared adapters
    take `adapterMinimums` (or the file floor), so the strict default applies to
    the pure code you own.

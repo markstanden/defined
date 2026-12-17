@@ -8,6 +8,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { snippetDrift, snippetsFrom } from "./snippet-guard.mts";
+
 const REPO_ROOT = join(import.meta.dirname, "..", "..");
 const PAGE = join(
     REPO_ROOT,
@@ -25,55 +27,8 @@ const SOURCE_BY_SNIPPET: Readonly<Record<string, string>> = {
     "seed-channel": "runtime/lib/property-seed.mts",
 };
 
-const MARKER = /^<!-- snippet: (?<name>[a-z0-9-]+) -->$/u;
-const FENCE_OPEN = /^```typescript$/u;
-const FENCE_CLOSE = /^```$/u;
-
-/**
- * Extract each marked snippet's fenced TypeScript body, keyed by marker name.
- *
- * @param doc The markdown page carrying the markers.
- * @returns Name → block text, without the fences or a trailing newline.
- * @throws When a marker is declared twice, or has no `typescript` fence in its
- *   own region before the next marker.
- */
-function snippetsFrom(doc: string): Map<string, string> {
-    const lines = doc.split("\n");
-    const snippets = new Map<string, string>();
-    for (let index = 0; index < lines.length; index += 1) {
-        const marker = MARKER.exec(lines[index] ?? "");
-        if (marker === null) {
-            continue;
-        }
-        const name = marker.groups?.["name"] ?? "";
-        if (snippets.has(name)) {
-            throw new Error(`snippet "${name}" is declared more than once`);
-        }
-        const nextMarker = lines.findIndex(
-            (line, candidate) => candidate > index && MARKER.test(line),
-        );
-        const regionEnd = nextMarker === -1 ? lines.length : nextMarker;
-        const open = lines.findIndex(
-            (line, candidate) =>
-                candidate > index &&
-                candidate < regionEnd &&
-                FENCE_OPEN.test(line),
-        );
-        if (open === -1) {
-            throw new Error(`snippet "${name}" has no typescript fence`);
-        }
-        const close = lines.findIndex(
-            (line, candidate) =>
-                candidate > open &&
-                candidate < regionEnd &&
-                FENCE_CLOSE.test(line),
-        );
-        if (close === -1) {
-            throw new Error(`snippet "${name}" has an unterminated fence`);
-        }
-        snippets.set(name, lines.slice(open + 1, close).join("\n"));
-    }
-    return snippets;
+function extractSnippets(doc: string): Map<string, string> {
+    return snippetsFrom({ doc, fence: "typescript" });
 }
 
 /**
@@ -91,24 +46,12 @@ function findDrift({
     doc: string;
     sourceContent: (path: string) => string;
 }): string[] {
-    const drift: string[] = [];
-    for (const [name, block] of snippetsFrom(doc)) {
-        const sourcePath = SOURCE_BY_SNIPPET[name];
-        if (sourcePath === undefined) {
-            drift.push(`snippet "${name}" has no source registered`);
-            continue;
-        }
-        if (block.length === 0) {
-            drift.push(`snippet "${name}" is empty`);
-            continue;
-        }
-        if (!sourceContent(sourcePath).includes(block)) {
-            drift.push(
-                `snippet "${name}" does not appear verbatim in ${sourcePath}`,
-            );
-        }
-    }
-    return drift;
+    return snippetDrift({
+        doc,
+        fence: "typescript",
+        sourceBySnippet: SOURCE_BY_SNIPPET,
+        sourceContent,
+    });
 }
 
 /** Read a shipping source beside the page under test. */
@@ -132,7 +75,7 @@ test("propertyTestingTypescriptSnippets_everyRegisteredMarker_hasABlock", () => 
     const doc = readFileSync(PAGE, "utf8");
 
     // Act
-    const names = [...snippetsFrom(doc).keys()];
+    const names = [...extractSnippets(doc).keys()];
 
     // Assert
     assert.deepEqual(names.sort(), Object.keys(SOURCE_BY_SNIPPET).sort());
@@ -189,7 +132,10 @@ test("propertyTestingTypescriptSnippets_duplicateMarker_isReported", () => {
     ].join("\n");
 
     // Act / Assert
-    assert.throws(() => snippetsFrom(doc), /"law" is declared more than once/u);
+    assert.throws(
+        () => extractSnippets(doc),
+        /"law" is declared more than once/u,
+    );
 });
 
 test("propertyTestingTypescriptSnippets_markerWithoutTypeScriptFence_doesNotBorrowTheNextBlock", () => {
@@ -207,5 +153,5 @@ test("propertyTestingTypescriptSnippets_markerWithoutTypeScriptFence_doesNotBorr
     ].join("\n");
 
     // Act / Assert
-    assert.throws(() => snippetsFrom(doc), /"law" has no typescript fence/u);
+    assert.throws(() => extractSnippets(doc), /"law" has no typescript fence/u);
 });

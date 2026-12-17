@@ -707,7 +707,10 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     a path absent from the base revision; a new exemption or capability for a
     path already in the base is ignored. Adopting
     it on an existing repo is an effect inventory, so start with the
-    directories where the discipline matters and grow outward. A scope that
+    directories where the discipline matters and grow outward. The facade
+    shape and a worked example live in
+    [`docs/defined/effect-frontier.md`](docs/defined/effect-frontier.md). A
+    scope that
     names only declared adapters is a policy error: widen it to the code you
     own (for example the `coverage.node.source` selectors), or the rule guards
     nothing.
