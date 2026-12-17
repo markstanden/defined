@@ -710,6 +710,140 @@ test("ratchetConfig ignores a new effect exemption from the branch", () => {
     ]);
 });
 
+test("ratchetConfig applies a new effect exemption for a path absent from the base inventory", () => {
+    // Arrange
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: {
+                    "src/env.ts": ["env"],
+                    "src/new.ts": ["fs"],
+                },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({
+        base,
+        working,
+        baseFiles: ["src/env.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(effective.purity?.effects?.allow, {
+        "src/env.ts": ["env"],
+        "src/new.ts": ["fs"],
+    });
+});
+
+test("ratchetConfig ignores a new capability for a base-tracked path", () => {
+    // Arrange
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env", "fs"] },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({
+        base,
+        working,
+        baseFiles: ["src/env.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(effective.purity?.effects?.allow["src/env.ts"], [
+        "env",
+    ] satisfies PurityEffect[]);
+});
+
+test("ratchetConfig ignores a new exemption for a base-tracked path", () => {
+    // Arrange
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: {
+                    "src/env.ts": ["env"],
+                    "src/store.ts": ["fs"],
+                },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({
+        base,
+        working,
+        baseFiles: ["src/env.ts", "src/store.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), [
+        "src/env.ts",
+    ]);
+});
+
+test("ratchetConfig ignores a new effect exemption when the base inventory is unavailable", () => {
+    // Arrange
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: {
+                    "src/env.ts": ["env"],
+                    "src/new.ts": ["fs"],
+                },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working, baseFiles: null });
+
+    // Assert
+    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), [
+        "src/env.ts",
+    ]);
+});
+
 test("ratchetConfig applies an effect exemption the branch removes", () => {
     // Arrange
     const base = config({

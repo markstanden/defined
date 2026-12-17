@@ -24,7 +24,11 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { parseConfigText, type SeedToken } from "./config-parse.mts";
-import { currentBaseConfig, isBaseApplied } from "./base-session.mts";
+import {
+    baseFileInventory,
+    currentBaseConfig,
+    isBaseApplied,
+} from "./base-session.mts";
 import { ratchetConfig } from "./ratchet.mts";
 
 const CONFIG_FILE = ".defined.json";
@@ -467,6 +471,10 @@ export async function loadConfig({
     const working =
         (await loadWorkingConfig({ repoRoot, readFileFn })) ?? EMPTY;
     return isBaseApplied()
-        ? ratchetConfig({ base: currentBaseConfig(), working })
+        ? ratchetConfig({
+              base: currentBaseConfig(),
+              working,
+              baseFiles: baseFileInventory(),
+          })
         : working;
 }

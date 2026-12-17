@@ -41,8 +41,10 @@
 //   purity.boundaries           union, deduped
 //   purity.layers               union by rank, selectors deduped
 //   purity.commands/queries     union, deduped
-//   purity.effects.allow        base entries only; a narrowed capability and a
-//                               removed adapter apply, a new exemption does not
+//   purity.effects.allow        base entries only, plus a working entry whose
+//                               path is absent from the base file inventory; a
+//                               narrowed capability and a removed adapter apply,
+//                               a base-tracked path keeps base-only narrowing
 //   seed                        union
 //   legacyCodebase.migrations   base entries kept; a working entry applies
 //                               only when its target is stricter
@@ -660,11 +662,16 @@ function unionBoundaries(
 /**
  * Merge one adapter's capabilities: the intersection, in the base's order. A
  * narrowed set tightens; a widened one is ignored. An empty intersection drops
- * the adapter, so the file becomes an unexempted frontier file.
+ * the adapter, so the file becomes an unexempted frontier file. A working entry
+ * for a path absent from the base file inventory applies as declared: a branch
+ * may declare a new adapter file, while a base-tracked path stays base-only.
+ * An unavailable inventory (null or omitted) keeps every working-only entry
+ * ignored.
  */
 function mergeAllow(
     base: Record<string, PurityEffect[]>,
     working: Record<string, PurityEffect[]>,
+    baseFiles: readonly string[] | null | undefined,
 ): Record<string, PurityEffect[]> {
     const merged: Record<string, PurityEffect[]> = {};
     for (const [file, effects] of Object.entries(base)) {
@@ -679,12 +686,40 @@ function mergeAllow(
             merged[file] = kept;
         }
     }
+    addNewAllowEntries({ merged, base, working, baseFiles });
     return merged;
+}
+
+/**
+ * Append the working allow entries for paths the base never tracked; a
+ * base-tracked path is never extended from the branch.
+ */
+function addNewAllowEntries({
+    merged,
+    base,
+    working,
+    baseFiles,
+}: {
+    merged: Record<string, PurityEffect[]>;
+    base: Record<string, PurityEffect[]>;
+    working: Record<string, PurityEffect[]>;
+    baseFiles: readonly string[] | null | undefined;
+}): void {
+    if (baseFiles === null || baseFiles === undefined) {
+        return;
+    }
+    const inventory = new Set(baseFiles);
+    for (const [file, effects] of Object.entries(working)) {
+        if (!Object.hasOwn(base, file) && !inventory.has(file)) {
+            merged[file] = [...effects];
+        }
+    }
 }
 
 function mergeEffects(
     base: PurityConfig["effects"],
     working: PurityConfig["effects"],
+    baseFiles: readonly string[] | null | undefined,
 ): PurityConfig["effects"] {
     if (base === undefined || working === undefined) {
         // A removed frontier is ignored; a new one applies (the base had none).
@@ -692,7 +727,7 @@ function mergeEffects(
     }
     return {
         scope: unionLists(base.scope, working.scope),
-        allow: mergeAllow(base.allow, working.allow),
+        allow: mergeAllow(base.allow, working.allow, baseFiles),
     };
 }
 
@@ -720,6 +755,7 @@ function mergePurityLists(
 function mergePurity(
     base: PurityConfig | undefined,
     working: PurityConfig | undefined,
+    baseFiles: readonly string[] | null | undefined,
 ): PurityConfig | undefined {
     if (bothAbsent(base, working)) {
         return undefined;
@@ -727,7 +763,7 @@ function mergePurity(
     const left = base ?? {};
     const right = working ?? {};
     const merged = mergePurityLists(left, right);
-    const effects = mergeEffects(left.effects, right.effects);
+    const effects = mergeEffects(left.effects, right.effects, baseFiles);
     if (effects !== undefined) {
         merged.effects = effects;
     }
@@ -899,6 +935,9 @@ function mergeSeed(
  * @param input.base The config at the base revision; `undefined` at first
  *   adoption, where the working config is taken as-is.
  * @param input.working The working tree's config (the branch under test).
+ * @param input.baseFiles The base revision's tracked paths; an allow entry for
+ *   a path absent from it applies, while a null or omitted inventory ignores
+ *   every working-only entry.
  * @returns The effective config; treat it as read-only (sections with no merge
  *   rule may share objects with an input).
  * @throws When a working migration stages a coverage check the base lacks.
@@ -906,9 +945,11 @@ function mergeSeed(
 export function ratchetConfig({
     base,
     working,
+    baseFiles = null,
 }: {
     base?: DefinedConfig;
     working: DefinedConfig;
+    baseFiles?: readonly string[] | null;
 }): DefinedConfig {
     if (base === undefined) {
         return working;
@@ -923,7 +964,7 @@ export function ratchetConfig({
         typecheck: mergeTypecheck(base.typecheck, working.typecheck),
         seed: mergeSeed(base.seed, working.seed),
         dotnet: mergeDotnet(base.dotnet, working.dotnet),
-        purity: mergePurity(base.purity, working.purity),
+        purity: mergePurity(base.purity, working.purity, baseFiles),
         scope: mergeScope(base.scope, working.scope),
         legacyCodebase: mergeLegacyCodebase({
             base: base.legacyCodebase,
