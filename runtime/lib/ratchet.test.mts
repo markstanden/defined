@@ -1124,6 +1124,33 @@ test("ignoredRatchetConfig lists node checks the working config removed", () => 
     });
 });
 
+test("ignoredRatchetConfig lists all base node checks when working omits node", () => {
+    // Arrange — the working config removes the whole node section.
+    const base = config({
+        node: {
+            packages: [
+                {
+                    dir: "web",
+                    checks: [
+                        { name: "lint", command: "eslint ." },
+                        { name: "tests", command: "npm test" },
+                    ],
+                },
+            ],
+        },
+    });
+    const working = config({});
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: ["web:lint", "web:tests"],
+    });
+});
+
 test("ignoredRatchetConfig reports an ignored node check change as a node section", () => {
     // Arrange — the base definition of an existing check governs.
     const base = config({
