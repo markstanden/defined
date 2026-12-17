@@ -24,10 +24,10 @@
 // and enforces line/branch/function minimums.
 // The runner is injected so tests need no host binaries.
 
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { existsSync, readFile } from "../lib/fs.mts";
+import { todayIso } from "../lib/host.mts";
 import {
     errored,
     failed,
@@ -1184,7 +1184,7 @@ export async function runNodeCoverageStep({
     trackedFiles,
     runner = run,
     readFileFn = readFile,
-    today = new Date().toISOString().slice(0, 10),
+    today = todayIso(),
 }: {
     ctx: NodeCoverageRunContext;
     trackedFiles: string[];

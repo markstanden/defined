@@ -25,10 +25,10 @@
 // and enforces line/branch minimums.
 // The runner is injected so tests need no host binaries.
 
-import { existsSync, statSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 
+import { existsSync, readdir, readFile, statSync } from "../lib/fs.mts";
+import { todayIso } from "../lib/host.mts";
 import {
     failed,
     passed,
@@ -981,7 +981,7 @@ export async function runDotNetCoverageStep({
     trackedFiles,
     runner = run,
     readFileFn = readFile,
-    today = new Date().toISOString().slice(0, 10),
+    today = todayIso(),
 }: {
     ctx: DotNetCoverageRunContext;
     trackedFiles: string[];

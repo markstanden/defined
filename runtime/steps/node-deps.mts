@@ -25,9 +25,7 @@
 // load from where the dependencies actually are.
 // The runner and existsSync are injected so tests need no host binaries.
 
-import { cpSync, existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-
+import { cpSync, existsSync, readFile } from "../lib/fs.mts";
 import {
     failed,
     passed,

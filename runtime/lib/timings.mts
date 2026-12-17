@@ -28,8 +28,34 @@ export function now(): number {
     return performance.now();
 }
 
-function writeToStderr(line: string): void {
+/**
+ * Format an instant as its UTC ISO date (`YYYY-MM-DD`), the grammar migration
+ * deadlines use.
+ *
+ * @param input Optional clock seam.
+ * @param input.now Supplies the instant (defaults to the current time).
+ * @returns The UTC date portion.
+ */
+export function todayIso({
+    now = () => new Date(),
+}: {
+    now?: () => Date;
+} = {}): string {
+    return now().toISOString().slice(0, 10);
+}
+
+/**
+ * Write one newline-terminated line to stderr.
+ *
+ * @param input The line to write.
+ * @param input.line Line text without a trailing newline.
+ */
+export function writeStderrLine({ line }: { line: string }): void {
     process.stderr.write(`${line}\n`);
+}
+
+function writeToStderr(line: string): void {
+    writeStderrLine({ line });
 }
 
 /**

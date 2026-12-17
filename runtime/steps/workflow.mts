@@ -33,12 +33,11 @@
 // cannot bleed onto a tracked `.env.example`). Effective scope = the same
 // git content every other step sees.
 
-import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { escapeRegex } from "../lib/regex-escape.mts";
+import { existsSync, mkdtemp, readFile, rm, writeFile } from "../lib/fs.mts";
+import { tmpdir } from "../lib/host.mts";
 import { failed, passed, type StepResult } from "../lib/step-result.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";

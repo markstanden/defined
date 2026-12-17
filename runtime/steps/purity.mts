@@ -19,10 +19,15 @@
 // because a review selection is not a content scope. Findings carry the stable
 // rule id, file, line, column and an actionable message.
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
+import {
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "../lib/fs.mts";
+import { processEnvironment, todayIso, tmpdir } from "../lib/host.mts";
 import {
     baseCommit,
     baseFileInventory,
@@ -497,7 +502,7 @@ async function lintRun({
                 ],
                 cwd: root,
                 env: {
-                    ...process.env,
+                    ...processEnvironment(),
                     DEFINED_PURITY_POLICY_FILE: join(policyDir, "policy.json"),
                 },
             });
@@ -811,7 +816,7 @@ export async function runPurityStep({
     trackedFiles,
     scratchFiles = trackedFiles,
     reviewFiles,
-    today = new Date().toISOString().slice(0, 10),
+    today = todayIso(),
     runner = run,
 }: {
     ctx: PurityRunContext;
