@@ -42,9 +42,15 @@ test("todayIso formats the supplied instant as an ISO date", () => {
     );
 });
 
-test("todayIso defaults to the current date", () => {
+test("todayIso defaults to the current date", (t) => {
+    // Arrange
+    t.mock.timers.enable({
+        apis: ["Date"],
+        now: new Date("2026-01-02T03:04:05Z"),
+    });
+
     // Act & Assert
-    assert.match(todayIso(), /^\d{4}-\d{2}-\d{2}$/u);
+    assert.equal(todayIso(), "2026-01-02");
 });
 
 test("writeStderrLine writes the line with a newline terminator", () => {

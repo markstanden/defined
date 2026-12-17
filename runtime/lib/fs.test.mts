@@ -41,7 +41,7 @@ test("async fs facade reads back a written file", async () => {
     }
 });
 
-test("async fs facade copies and lists a file", async () => {
+test("fs facade copies a file with its contents", async () => {
     // Arrange
     const base = await makeTempDir("quality-fs-adapter-copy-");
     const dir = await mkdtemp(join(base, "work-"));
@@ -54,6 +54,7 @@ test("async fs facade copies and lists a file", async () => {
 
         // Assert
         assert.deepEqual(await readdir(dir), ["a.txt", "b.txt"]);
+        assert.equal(await readFile(copy, "utf8"), "hello\n");
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
