@@ -1,6 +1,6 @@
 ---
 Area: defined
-Keywords: defined/effect-adapter, defined/adapter-surface, effect frontier, adapter, ambient effect, pure export, private helper, thin wiring, injection, capability, adapter floor, ports and adapters, facade, console
+Keywords: defined/effect-adapter, defined/adapter-surface, effect frontier, adapter, ambient effect, pure export, private helper, thin wiring, injection, capability, adapter floor, ports and adapters, facade, console, globalThis.crypto, pure utility, validate-pure, facade test, grandfathering
 Summary: Run `defined explain defined/effect-adapter` for the rule and its owner; this doc is the preferred way to keep effects at a thin, declared frontier so neither adapter finding arises, and it shows the canonical ports-and-adapters facade.
 ---
 
@@ -39,6 +39,24 @@ Declare only the effects used. A stale `allow` entry is dead policy; a declared
 effect the file never exercises is a finding, not a harmless surplus. The
 inverse is also deliberate: an undeclared effect in a scope file means the
 frontier is wrong, not that the code is special.
+
+**Pure utilities are not shared through an adapter.** Any runtime import from a
+declared adapter counts as reaching its capabilities, even when the imported
+function is pure. A pure helper exported from an fs adapter still fails the
+surface check itself, and callers importing it are marked as reaching fs —
+masking their own pure helpers. Move shared validators such as `isRecord` into a
+pure module like `validate-pure.ts` and import them from there.
+
+**Moving a pure export out can expose caller findings.** A function in another
+declared adapter that reached its capabilities only by importing the moved
+symbol now has no reach of its own and becomes an `adapter-surface` finding.
+Clean up those callers in the same change rather than restoring the helper.
+
+**Imported `node:crypto` random members are unread.** `import { randomUUID } from
+"node:crypto"` (and the other random members) is treated as deterministic, so
+the frontier neither traces nor flags it. Call the ambient
+`globalThis.crypto.randomUUID()` from a `random` adapter, or inject a random
+function through a port.
 
 ## The canonical facade
 
@@ -205,6 +223,12 @@ test("now returns the current instant", (t) => {
 });
 ```
 
+Facade tests assert the observable effect, not shape. Check the instant the
+clock returned, the line the console wrote, or the bytes a filesystem adapter
+round-tripped through a real temp directory. Asserting exported names, object
+keys or `typeof nodeFs.readText === "function"` proves only that the module
+loaded and still passes when the effect is broken.
+
 ## The port surface
 
 Each port exports named functions taking one object and a `node*` object that
@@ -251,6 +275,10 @@ adapter lands in the same PR as its `allow` entry. A new exemption or
 capability for a path already in the base is ignored until it lands on the base.
 An unavailable base inventory fails closed and ignores working-only entries.
 
+A `legacyCodebase` migration grandfathers existing findings by key, not the
+whole file. New lines in a legacy-migrated file are never grandfathered: a new
+violation there fails from the first commit, so new code meets the rule.
+
 ## Anti-patterns
 
 - **A multi-capability adapter:** `env.tmpdir()` inside the filesystem adapter
@@ -271,6 +299,15 @@ An unavailable base inventory fails closed and ignores working-only entries.
 - **A `Why use adapter-surface here:` note for ordinary behaviour:** the note
   records a genuine seam (a default argument that references an effectful
   local), not a pure formatter.
+- **A pure utility shared out of an adapter:** importing `isRecord` from an fs
+  adapter counts as reaching fs and masks pure helpers; move the utility to a
+  pure module such as `validate-pure.ts`.
+- **Importing `randomUUID` from `node:crypto`:** the imported member is unread;
+  use ambient `globalThis.crypto.randomUUID()` in a `random` adapter or inject a
+  random port.
+- **A shape-only facade test:** `typeof adapter.readText === "function"` or an
+  exported-keys assertion passes a broken adapter; assert the observable effect
+  instead.
 - **Reaching an effect through a helper the lexical read cannot see:** the
   rule's limits are not a design.
 
