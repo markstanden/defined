@@ -27,8 +27,8 @@
 
 import { join, relative, resolve } from "node:path";
 
-import { existsSync, readdir, readFile, statSync } from "../lib/fs.mts";
-import { todayIso } from "../lib/host.mts";
+import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
     failed,
     passed,
@@ -801,13 +801,24 @@ function perFileFailure({
           });
 }
 
-function findCoberturaFile({ repoRoot }: { repoRoot: string }): string | null {
+type DotNetCoverageFs = Pick<
+    FileSystem,
+    "readText" | "existsSync" | "list" | "isFileSync"
+>;
+
+function findCoberturaFile({
+    repoRoot,
+    fs,
+}: {
+    repoRoot: string;
+    fs: Pick<FileSystem, "existsSync">;
+}): string | null {
     const candidates = [
         join(repoRoot, COBERTURA_NAME),
         join(repoRoot, "TestResults", COBERTURA_NAME),
     ];
     for (const candidate of candidates) {
-        if (existsSync(candidate)) {
+        if (fs.existsSync({ path: candidate })) {
             return candidate;
         }
     }
@@ -818,13 +829,15 @@ function findCoberturaFile({ repoRoot }: { repoRoot: string }): string | null {
 async function filesUnder({
     root,
     dir,
+    fs,
 }: {
     root: string;
     dir: string;
+    fs: Pick<FileSystem, "list">;
 }): Promise<string[]> {
     let entries;
     try {
-        entries = await readdir(dir, { withFileTypes: true });
+        entries = await fs.list({ path: dir });
     } catch {
         return [];
     }
@@ -834,9 +847,9 @@ async function filesUnder({
             continue;
         }
         const full = join(dir, entry.name);
-        if (entry.isDirectory()) {
-            files.push(...(await filesUnder({ root, dir: full })));
-        } else if (entry.isFile()) {
+        if (entry.isDirectory) {
+            files.push(...(await filesUnder({ root, dir: full, fs })));
+        } else if (entry.isFile) {
             files.push(relative(root, full).replaceAll("\\", "/"));
         }
     }
@@ -859,21 +872,23 @@ function reportBase(selector: string): string {
 async function selectorMatches({
     workingRoot,
     selector,
+    fs,
 }: {
     workingRoot: string;
     selector: string;
+    fs: Pick<FileSystem, "existsSync" | "list" | "isFileSync">;
 }): Promise<string[]> {
     if (!isGlob(selector)) {
         const full = join(workingRoot, selector);
-        return existsSync(full) && statSync(full).isFile() ? [selector] : [];
+        return fs.isFileSync({ path: full }) ? [selector] : [];
     }
     const base = reportBase(selector);
     const basePath = join(workingRoot, base);
-    if (!existsSync(basePath)) {
+    if (!fs.existsSync({ path: basePath })) {
         return [];
     }
     const matches = globMatcher(selector);
-    return (await filesUnder({ root: workingRoot, dir: basePath })).filter(
+    return (await filesUnder({ root: workingRoot, dir: basePath, fs })).filter(
         matches,
     );
 }
@@ -882,13 +897,19 @@ async function selectorMatches({
 async function reportPaths({
     workingRoot,
     selectors,
+    fs,
 }: {
     workingRoot: string;
     selectors: readonly string[];
+    fs: Pick<FileSystem, "existsSync" | "list" | "isFileSync">;
 }): Promise<string[]> {
     const found = new Set<string>();
     for (const selector of selectors) {
-        for (const path of await selectorMatches({ workingRoot, selector })) {
+        for (const path of await selectorMatches({
+            workingRoot,
+            selector,
+            fs,
+        })) {
             found.add(path);
         }
     }
@@ -904,14 +925,18 @@ async function reportPaths({
 async function loadCoberturaSummary({
     workingRoot,
     reports,
-    readFileFn,
+    fs,
 }: {
     workingRoot: string;
     reports?: readonly string[];
-    readFileFn: typeof readFile;
+    fs: DotNetCoverageFs;
 }): Promise<StepResult | MergedCobertura> {
     if (reports !== undefined) {
-        const paths = await reportPaths({ workingRoot, selectors: reports });
+        const paths = await reportPaths({
+            workingRoot,
+            selectors: reports,
+            fs,
+        });
         if (paths.length === 0) {
             return failed({
                 notice: `dotnet-coverage: coverage.dotnet.reports matched no report files: ${reports.join(", ")}`,
@@ -919,7 +944,9 @@ async function loadCoberturaSummary({
         }
         const contents: string[] = [];
         for (const path of paths) {
-            contents.push(await readFileFn(resolve(workingRoot, path), "utf8"));
+            contents.push(
+                await fs.readText({ path: resolve(workingRoot, path) }),
+            );
         }
         const merged = parseCoberturaReports({ contents });
         if (merged.files.length === 0) {
@@ -929,14 +956,14 @@ async function loadCoberturaSummary({
         }
         return merged;
     }
-    const coberturaPath = findCoberturaFile({ repoRoot: workingRoot });
+    const coberturaPath = findCoberturaFile({ repoRoot: workingRoot, fs });
     if (coberturaPath === null) {
         return failed({
             notice: `dotnet-coverage: no coverage report at ${COBERTURA_NAME} (or TestResults/coverage.cobertura.xml) — run coverage in a prior step or check command`,
         });
     }
 
-    const content = await readFileFn(resolve(coberturaPath), "utf8");
+    const content = await fs.readText({ path: resolve(coberturaPath) });
     const summary = parseCobertura({ content });
 
     if (summary.lineRate.value === 0n && summary.branchRate === undefined) {
@@ -973,24 +1000,23 @@ function coverageEntry(config: DefinedConfig): CoverageConfig | StepResult {
  * @param root0.ctx invocation context (mode, repoRoot, scratch)
  * @param root0.trackedFiles the gate's git-scoped file list
  * @param root0.runner the process runner; injectable for tests
- * @param root0.readFileFn reads the Cobertura XML; injectable for tests
- * @param root0.today the ISO run date for a migration deadline; injectable for tests
+ * @param root0.fs filesystem port slice; injectable for tests
+ * @param root0.clock clock port slice; injectable for tests
  */
 export async function runDotNetCoverageStep({
     ctx,
     trackedFiles,
     runner = run,
-    readFileFn = readFile,
-    today = todayIso(),
+    fs = nodeFs,
+    clock = nodeClock,
 }: {
     ctx: DotNetCoverageRunContext;
     trackedFiles: string[];
     runner?: Runner;
-    readFileFn?: typeof readFile;
-    /** ISO date the gate is running, for a migration deadline. */
-    today?: string;
+    fs?: DotNetCoverageFs;
+    clock?: Pick<Clock, "todayIso">;
 }): Promise<StepResult> {
-    const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
+    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const entry = coverageEntry(config);
     if (!("command" in entry)) {
         return entry;
@@ -1026,7 +1052,7 @@ export async function runDotNetCoverageStep({
     // stale migration. An absent working file is not a retirement signal.
     const workingConfig = await loadWorkingConfig({
         repoRoot: ctx.repoRoot,
-        readFileFn,
+        fs,
     });
     const { migrations, retirement, notices } = migrationsForRun({
         effective: config.legacyCodebase?.migrations,
@@ -1040,8 +1066,8 @@ export async function runDotNetCoverageStep({
         migrations,
         retirement,
         notices,
-        today,
-        readFileFn,
+        today: clock.todayIso(),
+        fs,
     });
 }
 
@@ -1100,7 +1126,7 @@ async function evaluateCobertura({
     retirement,
     notices,
     today,
-    readFileFn,
+    fs,
 }: {
     workingRoot: string;
     trackedFiles: readonly string[];
@@ -1111,12 +1137,12 @@ async function evaluateCobertura({
     /** Advisory notices the report lifts (retired migrations). */
     notices: readonly StepNotice[];
     today: string;
-    readFileFn: typeof readFile;
+    fs: DotNetCoverageFs;
 }): Promise<StepResult> {
     const loaded = await loadCoberturaSummary({
         workingRoot,
         reports: coverageConfig.reports,
-        readFileFn,
+        fs,
     });
     if (!("summary" in loaded)) {
         return loaded;

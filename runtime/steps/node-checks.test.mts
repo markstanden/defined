@@ -8,6 +8,7 @@ import { writeFile } from "node:fs/promises";
 import { afterEach, test } from "node:test";
 
 import { runNodeChecksStep } from "./node-checks.mts";
+import { nodeFs } from "../lib/adapters/fs.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
     baseCtx,
@@ -17,6 +18,9 @@ import {
 } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+
+const existingFs = { ...nodeFs, existsSync: () => true };
+const missingFs = { ...nodeFs, existsSync: () => false };
 
 async function writeConfig(
     root: string,
@@ -62,7 +66,7 @@ test("runNodeChecksStep runs checks with consumer binaries first", async () => {
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["lib/package.json"],
         runner,
-        existsSyncFn: () => true,
+        fs: existingFs,
     });
 
     // Assert
@@ -102,7 +106,7 @@ test("runNodeChecksStep skips a check satisfied by the coverage command (#66)", 
         ctx: { ...baseCtx, repoRoot: root, mode: "no-fix" },
         trackedFiles: ["package.json"],
         runner,
-        existsSyncFn: () => true,
+        fs: existingFs,
     });
 
     // Assert
@@ -145,7 +149,7 @@ test("runNodeChecksStep only skips a satisfied check in the matching package (#6
         ctx: { ...baseCtx, repoRoot: root, mode: "no-fix" },
         trackedFiles: ["a/package.json", "b/package.json"],
         runner,
-        existsSyncFn: () => true,
+        fs: existingFs,
     });
 
     // Assert
@@ -172,7 +176,7 @@ test("a failing check fails the step naming the package and check", async () => 
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["package.json"],
         runner,
-        existsSyncFn: () => true,
+        fs: existingFs,
     });
 
     // Assert
@@ -199,7 +203,7 @@ test("fix mode runs the autofix only, never the check (#65)", async () => {
         ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
         trackedFiles: ["package.json"],
         runner: fixing.runner,
-        existsSyncFn: () => true,
+        fs: existingFs,
     });
 
     // Assert — repair mutation only: the autofix, never the check.
@@ -227,7 +231,7 @@ test("no-fix mode runs the check only, never the autofix (#65)", async () => {
         ctx: { ...baseCtx, repoRoot: root, mode: "no-fix" },
         trackedFiles: ["package.json"],
         runner: checking.runner,
-        existsSyncFn: () => true,
+        fs: existingFs,
     });
 
     // Assert
@@ -253,7 +257,7 @@ test("a declared package dir without package.json fails loudly", async () => {
         ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
         trackedFiles: ["package.json"],
         runner,
-        existsSyncFn: () => false,
+        fs: missingFs,
     });
 
     // Assert
@@ -288,7 +292,7 @@ test("a monorepo package list runs each package in its own directory", async () 
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["packages/a/package.json", "packages/b/package.json"],
         runner,
-        existsSyncFn: () => true,
+        fs: existingFs,
     });
 
     // Assert
@@ -320,7 +324,7 @@ test("no-fix runs checks in a scratch copy, never the repo mount", async () => {
             ctx: { ...baseCtx, repoRoot: root, mode: "no-fix", scratch },
             trackedFiles: ["package.json"],
             runner,
-            existsSyncFn: () => true,
+            fs: existingFs,
         });
 
         // Assert
@@ -357,7 +361,7 @@ test("no-fix with repoWritable runs checks in the repo, not a scratch copy", asy
             },
             trackedFiles: ["package.json"],
             runner,
-            existsSyncFn: () => true,
+            fs: existingFs,
         });
 
         // Assert

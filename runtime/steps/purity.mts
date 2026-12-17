@@ -21,13 +21,9 @@
 
 import { join, relative } from "node:path";
 
-import {
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    writeFileSync,
-} from "../lib/fs.mts";
-import { processEnvironment, todayIso, tmpdir } from "../lib/host.mts";
+import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
+import { nodeEnv, type Environment } from "../lib/adapters/env.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
     baseCommit,
     baseFileInventory,
@@ -94,6 +90,16 @@ export interface PurityRunContext {
 }
 
 type Runner = typeof run;
+type PurityReadFs = Pick<FileSystem, "readTextSync">;
+type PurityFs = Pick<
+    FileSystem,
+    | "readText"
+    | "readTextSync"
+    | "writeTextSync"
+    | "makeTempDirSync"
+    | "removeTreeSync"
+>;
+type PurityEnv = Pick<Environment, "all" | "tmpdir">;
 
 /** The rule ids this step may report. */
 export const PURITY_RULES = new Set([
@@ -225,9 +231,15 @@ function parseResults({
 }
 
 /** A file's lines, or [] when it cannot be read (a stale path, a deleted file). */
-function sourceLines(file: string): string[] {
+function sourceLines({
+    file,
+    fs,
+}: {
+    file: string;
+    fs: PurityReadFs;
+}): string[] {
     try {
-        return readFileSync(file, "utf8").split("\n");
+        return fs.readTextSync({ path: file }).split("\n");
     } catch {
         return [];
     }
@@ -316,11 +328,13 @@ function collectFile({
     repoRoot,
     findings,
     seen,
+    fs,
 }: {
     fileResult: PurityFileResult;
     repoRoot: string;
     findings: PurityFinding[];
     seen: Set<string>;
+    fs: PurityReadFs;
 }): StepResult | null {
     if (typeof fileResult.filePath !== "string") {
         return null;
@@ -332,7 +346,7 @@ function collectFile({
             message: `purity: malformed eslint result for "${file}" (no messages array)`,
         });
     }
-    const lines = sourceLines(fileResult.filePath);
+    const lines = sourceLines({ file: fileResult.filePath, fs });
     for (const message of fileResult.messages as PurityMessage[]) {
         const problem = messageProblem({ file, message });
         if (problem !== null) {
@@ -354,10 +368,12 @@ function runFindings({
     result,
     selected,
     repoRoot,
+    fs,
 }: {
     result: CommandResult;
     selected: string[];
     repoRoot: string;
+    fs: PurityReadFs;
 }): { findings: PurityFinding[] } | { failure: StepResult } {
     if (result.status !== 0 && result.status !== 1) {
         return {
@@ -377,7 +393,13 @@ function runFindings({
     const findings: PurityFinding[] = [];
     const seen = new Set<string>();
     for (const fileResult of raw) {
-        const problem = collectFile({ fileResult, repoRoot, findings, seen });
+        const problem = collectFile({
+            fileResult,
+            repoRoot,
+            findings,
+            seen,
+            fs,
+        });
         if (problem !== null) {
             return { failure: problem };
         }
@@ -401,12 +423,14 @@ export function purityVerdict({
     result,
     selected,
     repoRoot,
+    fs = nodeFs,
 }: {
     result: CommandResult;
     selected: string[];
     repoRoot: string;
+    fs?: PurityReadFs;
 }): StepResult {
-    const run = runFindings({ result, selected, repoRoot });
+    const run = runFindings({ result, selected, repoRoot, fs });
     if ("failure" in run) {
         return run.failure;
     }
@@ -466,19 +490,29 @@ async function lintRun({
     files,
     policyJson,
     runner,
+    fs,
+    env,
 }: {
     root: string;
     files: string[];
     policyJson: string;
     runner: Runner;
+    fs: PurityFs;
+    env: PurityEnv;
 }): Promise<
     | { findings: PurityFinding[]; result: CommandResult }
     | { failure: StepResult }
 > {
     let policyDir: string;
     try {
-        policyDir = mkdtempSync(join(tmpdir(), "defined-purity-"));
-        writeFileSync(join(policyDir, "policy.json"), policyJson);
+        policyDir = fs.makeTempDirSync({
+            parent: env.tmpdir(),
+            prefix: "defined-purity-",
+        });
+        fs.writeTextSync({
+            path: join(policyDir, "policy.json"),
+            text: policyJson,
+        });
     } catch (err) {
         return {
             failure: errored({
@@ -502,7 +536,7 @@ async function lintRun({
                 ],
                 cwd: root,
                 env: {
-                    ...processEnvironment(),
+                    ...env.all(),
                     DEFINED_PURITY_POLICY_FILE: join(policyDir, "policy.json"),
                 },
             });
@@ -513,7 +547,12 @@ async function lintRun({
                 }),
             };
         }
-        const parsed = runFindings({ result, selected: files, repoRoot: root });
+        const parsed = runFindings({
+            result,
+            selected: files,
+            repoRoot: root,
+            fs,
+        });
         if ("failure" in parsed) {
             return parsed;
         }
@@ -526,7 +565,7 @@ async function lintRun({
         }
         return { findings: parsed.findings, result };
     } finally {
-        rmSync(policyDir, { recursive: true, force: true });
+        fs.removeTreeSync({ path: policyDir });
     }
 }
 
@@ -679,12 +718,16 @@ async function baseFindings({
     policyJson,
     cacheDir,
     runner,
+    fs,
+    env,
 }: {
     policy: PurityPolicy;
     config: DefinedConfig;
     policyJson: string;
     cacheDir?: string;
     runner: Runner;
+    fs: PurityFs;
+    env: PurityEnv;
 }): Promise<{ findings: PurityFinding[] } | { failure: StepResult }> {
     const dir = baseTreeDir();
     if (dir === null) {
@@ -699,7 +742,14 @@ async function baseFindings({
     if (cached !== undefined) {
         return { findings: cached };
     }
-    const run = await lintRun({ root: dir, files, policyJson, runner });
+    const run = await lintRun({
+        root: dir,
+        files,
+        policyJson,
+        runner,
+        fs,
+        env,
+    });
     if ("failure" in run) {
         return {
             failure: errored({
@@ -811,14 +861,18 @@ function declaredPurityPolicy(
  * migration adds a second pass over the base tree and grandfathers its findings
  * by source line.
  */
-export async function runPurityStep({
-    ctx,
-    trackedFiles,
-    scratchFiles = trackedFiles,
-    reviewFiles,
-    today = todayIso(),
-    runner = run,
-}: {
+export async function runPurityStep(
+    input: PurityStepInput,
+): Promise<StepResult> {
+    return runPurityStepWithPorts({
+        ...input,
+        fs: input.fs ?? nodeFs,
+        env: input.env ?? nodeEnv,
+        clock: input.clock ?? nodeClock,
+    });
+}
+
+interface PurityStepInput {
     ctx: PurityRunContext;
     /** The content-check scope: the files a whole-repository run judges. */
     trackedFiles: string[];
@@ -834,8 +888,29 @@ export async function runPurityStep({
      * policy's own file list.
      */
     reviewFiles?: readonly string[];
-    /** The run's `YYYY-MM-DD` date; the migration due date is inclusive. */
-    today?: string;
+    fs?: PurityFs;
+    env?: PurityEnv;
+    clock?: Pick<Clock, "todayIso">;
+    runner?: Runner;
+}
+
+async function runPurityStepWithPorts({
+    ctx,
+    trackedFiles,
+    scratchFiles = trackedFiles,
+    reviewFiles,
+    fs,
+    env,
+    clock,
+    runner = run,
+}: {
+    ctx: PurityRunContext;
+    trackedFiles: string[];
+    scratchFiles?: string[];
+    reviewFiles?: readonly string[];
+    fs: PurityFs;
+    env: PurityEnv;
+    clock: Pick<Clock, "todayIso">;
     runner?: Runner;
 }): Promise<StepResult> {
     if (ctx.mode === "fix") {
@@ -843,7 +918,7 @@ export async function runPurityStep({
             notice: "purity: read-only; checked in the verification pass",
         });
     }
-    const config = await loadConfig({ repoRoot: ctx.repoRoot });
+    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const policy = declaredPurityPolicy(config.purity);
     if ("notice" in policy) {
         return skipped({ notice: policy.notice });
@@ -862,6 +937,8 @@ export async function runPurityStep({
         files: prepared.selected,
         policyJson: prepared.policyJson,
         runner,
+        fs,
+        env,
         cache: purityFileCache({
             ctx,
             policyJson: prepared.policyJson,
@@ -875,7 +952,10 @@ export async function runPurityStep({
     }
     // A migration the working config no longer declares is a retirement, not a
     // stale migration. An absent working file is not a retirement signal.
-    const workingConfig = await loadWorkingConfig({ repoRoot: ctx.repoRoot });
+    const workingConfig = await loadWorkingConfig({
+        repoRoot: ctx.repoRoot,
+        fs,
+    });
     const { migrations: declared, notices: retirement } = migrationsForRun({
         effective: config.legacyCodebase?.migrations,
         workingConfig,
@@ -899,9 +979,11 @@ export async function runPurityStep({
         working: working.findings,
         migrations,
         retirement,
-        today,
+        today: clock.todayIso(),
         cacheDir: ctx.cacheDir,
         runner,
+        fs,
+        env,
     });
 }
 
@@ -1008,6 +1090,8 @@ async function lintCached({
     files,
     policyJson,
     runner,
+    fs,
+    env,
     cache,
     notify,
 }: {
@@ -1015,6 +1099,8 @@ async function lintCached({
     files: string[];
     policyJson: string;
     runner: Runner;
+    fs: PurityFs;
+    env: PurityEnv;
     cache: FileCache<PurityFinding[]> | undefined;
     notify?: (line: string) => void;
 }): Promise<
@@ -1022,7 +1108,7 @@ async function lintCached({
     | { failure: StepResult }
 > {
     if (cache === undefined) {
-        return lintRun({ root, files, policyJson, runner });
+        return lintRun({ root, files, policyJson, runner, fs, env });
     }
     const { cached, missing, hashes } = partitionByHash<PurityFinding[]>({
         paths: files,
@@ -1037,6 +1123,8 @@ async function lintCached({
             files: missing,
             policyJson,
             runner,
+            fs,
+            env,
         });
         if ("failure" in run) {
             return run;
@@ -1071,6 +1159,8 @@ async function stagedResult({
     today,
     cacheDir,
     runner,
+    fs,
+    env,
 }: {
     policy: PurityPolicy;
     config: DefinedConfig;
@@ -1083,6 +1173,8 @@ async function stagedResult({
     today: string;
     cacheDir?: string;
     runner: Runner;
+    fs: PurityFs;
+    env: PurityEnv;
 }): Promise<StepResult> {
     const base = await baseFindings({
         policy,
@@ -1090,6 +1182,8 @@ async function stagedResult({
         policyJson,
         cacheDir,
         runner,
+        fs,
+        env,
     });
     if ("failure" in base) {
         return base.failure;

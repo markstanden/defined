@@ -18,11 +18,11 @@
 // root. Scope is git's: package.json manifests come from the gate's tracked
 // file list, so nested/monorepo packages are discovered without a filesystem
 // walk. With exactly one tracked package.json, a flat config needs no "dir".
-// The runner and existsSync are injected so tests need no host binaries.
+// The runner and filesystem port are injected so tests need no host binaries.
 
 import { join } from "node:path";
 
-import { existsSync, readFile } from "../lib/fs.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
     failed,
     passed,
@@ -52,7 +52,7 @@ export interface NodeChecksRunContext {
 }
 
 type Runner = typeof run;
-type Exists = typeof existsSync;
+type NodeChecksFs = Pick<FileSystem, "existsSync" | "readText">;
 
 /** Run one check (or, in repair, only its fix); null when nothing failed. */
 async function runCheck({
@@ -134,7 +134,7 @@ async function runPackage({
     workingRoot,
     trackedFiles,
     runner,
-    existsSyncFn,
+    fs,
     satisfied,
 }: {
     mode: "fix" | "no-fix";
@@ -142,7 +142,7 @@ async function runPackage({
     workingRoot: string;
     trackedFiles: string[];
     runner: Runner;
-    existsSyncFn: Exists;
+    fs: Pick<FileSystem, "existsSync">;
     /** A `coverage.satisfies` entry whose check this package must skip. */
     satisfied?: { dir: string; check: string };
 }): Promise<{ failures: string[]; ran: number }> {
@@ -154,7 +154,7 @@ async function runPackage({
     const packageDir = join(workingRoot, resolved.dir);
     // node-deps owns restore; this guard keeps a missing/misconfigured package
     // from running checks in a directory that does not exist.
-    if (!existsSyncFn(join(packageDir, "package.json"))) {
+    if (!fs.existsSync({ path: join(packageDir, "package.json") })) {
         return { failures: [`no package.json at ${label}`], ran: 0 };
     }
 
@@ -195,16 +195,14 @@ export async function runNodeChecksStep({
     ctx,
     trackedFiles,
     runner = run,
-    readFileFn = readFile,
-    existsSyncFn = existsSync,
+    fs = nodeFs,
 }: {
     ctx: NodeChecksRunContext;
     trackedFiles: string[];
     runner?: Runner;
-    readFileFn?: typeof readFile;
-    existsSyncFn?: Exists;
+    fs?: NodeChecksFs;
 }): Promise<StepResult> {
-    const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
+    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const packages = config.node?.packages ?? [];
     if (packages.length === 0) {
         return skipped({
@@ -225,7 +223,7 @@ export async function runNodeChecksStep({
             workingRoot,
             trackedFiles,
             runner,
-            existsSyncFn,
+            fs,
             satisfied,
         });
         failures.push(...outcome.failures);

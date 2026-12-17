@@ -29,6 +29,7 @@ import {
     type StepResult,
 } from "../lib/step-result.mts";
 import { runScopedCommand } from "../lib/coverage.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import { loadConfig, type NamingConfig } from "../lib/config.mts";
@@ -167,14 +168,14 @@ export async function runNamingStep({
     ctx,
     trackedFiles,
     runner = run,
-    readFileFn,
+    fs = nodeFs,
 }: {
     ctx: NamingRunContext;
     trackedFiles: string[];
     runner?: Runner;
-    readFileFn?: typeof import("node:fs/promises").readFile;
+    fs?: Pick<FileSystem, "readText">;
 }): Promise<StepResult> {
-    const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
+    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const naming = config.naming;
 
     // Repair (#65): mutate only — the consumer autofix. The filename grammar

@@ -30,7 +30,7 @@ import { ensureScratch, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
-import { readEnv } from "../lib/host.mts";
+import { nodeEnv, type Environment } from "../lib/adapters/env.mts";
 import { join } from "node:path";
 
 export interface DotNetRunContext {
@@ -407,10 +407,12 @@ function resolveWorkspaceList({
     configured,
     trackedFiles,
     workspaceRoot,
+    env,
 }: {
     configured: string[] | undefined;
     trackedFiles: string[];
     workspaceRoot: string;
+    env: Pick<Environment, "read">;
 }): { workspaces: string[] } | { failure: StepResult } {
     if (configured !== undefined) {
         return resolveWorkspaces({ configured, trackedFiles, workspaceRoot });
@@ -419,7 +421,7 @@ function resolveWorkspaceList({
         workspaces: [
             discoverWorkspace({
                 repoRoot: workspaceRoot,
-                workspaceEnv: readEnv({ name: "TOOL_WORKSPACE" }),
+                workspaceEnv: env.read({ name: "TOOL_WORKSPACE" }),
                 slnxFiles: trackedFiles.filter((f) => f.endsWith(".slnx")),
                 slnFiles: trackedFiles.filter((f) => f.endsWith(".sln")),
                 csprojFiles: trackedFiles.filter((f) => f.endsWith(".csproj")),
@@ -440,12 +442,14 @@ export async function runDotNetStep({
     trackedFiles,
     scratchFiles = trackedFiles,
     runner = run,
+    env = nodeEnv,
 }: {
     ctx: DotNetRunContext;
     trackedFiles: string[];
     /** The whole git inventory the scratch copy is materialised from. */
     scratchFiles?: string[];
     runner?: Runner;
+    env?: Pick<Environment, "read">;
 }): Promise<StepResult> {
     const config = await loadConfig({ repoRoot: ctx.repoRoot });
     const configured = config.dotnet?.workspaces;
@@ -464,6 +468,7 @@ export async function runDotNetStep({
         configured,
         trackedFiles,
         workspaceRoot,
+        env,
     });
     if ("failure" in resolved) {
         return resolved.failure;
