@@ -115,10 +115,10 @@ something, move the read to an adapter and pass the value in — the same remedy
   built-in because its contract is dependency purity, not effect purity.
 - **Imported `node:crypto` random members are unread.** A named import such as
   `import { randomUUID } from "node:crypto"` is neither recorded as `random` nor
-  rejected, so it cannot satisfy or expose an effect declaration. To make the
-  effect visible and judged, call the ambient `globalThis.crypto.randomUUID()`
-  (or another ambient `crypto.random*` member) from a `random` adapter, or
-  inject a random function through a port.
+  rejected as one, so it cannot count towards a `random` declaration. To make
+  the effect visible and judged, call the ambient
+  `globalThis.crypto.randomUUID()` (or another ambient `crypto.random*` member)
+  from a `random` adapter, or inject a random function through a port.
 - **A scope file with no `allow` entry is a pure-by-default participant.** Its
   effect use is a finding, and the message names the config key to add.
 - **Allow entries ratchet by path.** A branch may remove an entry or narrow its
@@ -162,9 +162,9 @@ including an imported utility that is itself pure.
   runtime binding imported from another declared adapter counts as reaching
   that adapter's capabilities. A shared pure helper such as `isRecord` placed in
   an fs adapter is therefore still a pure helper inside an adapter, and its
-  importers are marked as reaching fs, masking their own pure helpers. Keep
-  shared pure helpers in a pure module (for example `validate-pure.ts`) and
-  import them from there.
+  importers are marked as reaching fs, masking pure helpers in the importer.
+  Keep shared pure helpers in a pure module (for example `validate-pure.ts`)
+  and import them from there.
 - **A pure export or private helper is the finding.** A formatter, a label or a
   resolver sitting in an adapter is behaviour behind the adapter's declared
   coverage floor, whether or not it is exported; move it into its own module.

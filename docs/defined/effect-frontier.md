@@ -44,17 +44,17 @@ frontier is wrong, not that the code is special.
 declared adapter counts as reaching its capabilities, even when the imported
 function is pure. A pure helper exported from an fs adapter still fails the
 surface check itself, and callers importing it are marked as reaching fs —
-masking their own pure helpers. Move shared validators such as `isRecord` into a
-pure module like `validate-pure.ts` and import them from there.
+masking pure helpers in the caller. Move shared validators such as `isRecord`
+into a pure module like `validate-pure.ts` and import them from there.
 
 **Moving a pure export out can expose caller findings.** A function in another
 declared adapter that reached its capabilities only by importing the moved
 symbol now has no reach of its own and becomes an `adapter-surface` finding.
 Clean up those callers in the same change rather than restoring the helper.
 
-**Imported `node:crypto` random members are unread.** `import { randomUUID } from
-"node:crypto"` (and the other random members) is treated as deterministic, so
-the frontier neither traces nor flags it. Call the ambient
+**Imported `node:crypto` random members are unread.** A named import such as
+`import { randomUUID } from "node:crypto"` is treated as deterministic, so the
+frontier neither traces nor flags it. Call the ambient
 `globalThis.crypto.randomUUID()` from a `random` adapter, or inject a random
 function through a port.
 
