@@ -36,13 +36,17 @@ test("read returns the named environment value", () => {
 // Why use ambient-environment here: the Environment adapter reads the live process environment; the test removes a unique variable and restores its prior value.
 test("read returns undefined for an absent name", () => {
     // Arrange
+    const previous = process.env[NAME];
     delete process.env[NAME];
+    try {
+        // Act
+        const value = read({ name: NAME });
 
-    // Act
-    const value = read({ name: NAME });
-
-    // Assert
-    assert.equal(value, undefined);
+        // Assert
+        assert.equal(value, undefined);
+    } finally {
+        restoreEnv(previous);
+    }
 });
 
 // Why use ambient-environment here: all() snapshots the live process environment; the test sets and restores a unique variable.

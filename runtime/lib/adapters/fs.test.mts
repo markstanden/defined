@@ -219,9 +219,27 @@ test("removeTreeSync removes a nested directory tree", async () => {
     assert.equal(fsExistsSync(dir), false);
 });
 
-test("copyTreeSync copies a tree and preserves symlinks verbatim", async () => {
+test("copyTreeSync copies nested tree contents", async () => {
     // Arrange
     const root = await makeTempDir("adapters-fs-copy-");
+    const from = join(root, "from");
+    const to = join(root, "to");
+    mkdirSync(join(from, "nested"), { recursive: true });
+    fsWriteFileSync(join(from, "nested", "a.txt"), "hello\n");
+
+    // Act
+    copyTreeSync({ from, to });
+
+    // Assert
+    assert.equal(
+        fsReadFileSync(join(to, "nested", "a.txt"), "utf8"),
+        "hello\n",
+    );
+});
+
+test("copyTreeSync preserves a symlink verbatim", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-copy-link-");
     const from = join(root, "from");
     const to = join(root, "to");
     mkdirSync(join(from, "nested"), { recursive: true });
@@ -232,10 +250,6 @@ test("copyTreeSync copies a tree and preserves symlinks verbatim", async () => {
     copyTreeSync({ from, to });
 
     // Assert
-    assert.equal(
-        fsReadFileSync(join(to, "nested", "a.txt"), "utf8"),
-        "hello\n",
-    );
     assert.equal(lstatSync(join(to, "link")).isSymbolicLink(), true);
     assert.equal(readlinkSync(join(to, "link")), "nested/a.txt");
 });
