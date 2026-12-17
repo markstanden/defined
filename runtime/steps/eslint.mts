@@ -653,14 +653,20 @@ export async function runEslintStep({
     if ("result" in prepared) {
         return prepared.result;
     }
-    const { config, files, kind, workingRoot } = prepared;
+    const { config, files, kind, workingRoot, inventory } = prepared;
     const configPath = standardsPath({ name: "eslint.config.mjs" });
     const env = kind === "repo" ? undefined : houseConfigEnv(config);
     // Repair (#65): mutate only — eslint --fix. The lint check is the single
     // authoritative no-fix pass; a fix that leaves findings is caught there.
     // Files with a cached clean verdict skip the repair under the same identity.
     if (ctx.mode === "fix") {
-        const cache = eslintFileCache({ ctx, kind, config, workingRoot });
+        const cache = eslintFileCache({
+            ctx,
+            kind,
+            config,
+            workingRoot,
+            inventory,
+        });
         return repairEslint({
             kind,
             configPath,
@@ -680,6 +686,7 @@ export async function runEslintStep({
         configPath,
         files,
         workingRoot,
+        inventory,
         runner,
         env,
         today,
@@ -728,6 +735,8 @@ interface PreparedEslint {
     files: string[];
     kind: ConfigKind;
     workingRoot: string;
+    /** The whole git inventory, used to prune the content cache to live paths. */
+    inventory: string[];
 }
 
 /**
@@ -775,7 +784,13 @@ async function prepareEslint({
         workingRoot,
         notifyFn,
     });
-    return { config, files, kind: choice.kind, workingRoot };
+    return {
+        config,
+        files,
+        kind: choice.kind,
+        workingRoot,
+        inventory: scratchFiles,
+    };
 }
 
 /**
@@ -805,6 +820,7 @@ async function verifyEslint(pass: VerifyPass): Promise<StepResult> {
         kind: pass.kind,
         config: pass.config,
         workingRoot: pass.workingRoot,
+        inventory: pass.inventory,
     });
     const run = { ...pass, baseFindings: base.findings, migrations };
     return cache === undefined
@@ -820,6 +836,7 @@ interface VerifyPass {
     configPath: string;
     files: string[];
     workingRoot: string;
+    inventory: string[];
     runner: Runner;
     env?: NodeJS.ProcessEnv;
     today: string;
@@ -959,6 +976,7 @@ function baseTreeCache({
     return createFileCache<StepDiagnostic[]>({
         dir: cacheDir,
         step: "eslint-base",
+        inventory: [BASE_TREE_ENTRY.path],
         identity: identityHash({
             parts: {
                 step: "eslint-base",
@@ -1242,11 +1260,13 @@ function eslintFileCache({
     kind,
     config,
     workingRoot,
+    inventory,
 }: {
     ctx: EslintRunContext;
     kind: ConfigKind;
     config: DefinedConfig;
     workingRoot: string;
+    inventory: readonly string[];
 }): FileCache<StepDiagnostic[]> | undefined {
     if (ctx.cacheDir === undefined || kind === "repo") {
         return undefined;
@@ -1273,6 +1293,7 @@ function eslintFileCache({
         dir: ctx.cacheDir,
         step: "eslint",
         identity,
+        inventory,
     });
 }
 

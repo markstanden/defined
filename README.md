@@ -303,7 +303,8 @@ The cache lives outside the checkout, on a named volume keyed by pin + repo
 `verify` can use it without writing to the repo; override the location with
 `DEFINED_CACHE_DIR`. It is a pure optimisation: a verdict is always rebuilt from
 per-file facts, any cache read or write failure degrades to a miss, and the
-manifest is rebuilt each run so deleted files drop out. Hit/miss counts print
+manifest is pruned to the live git inventory on flush, so a narrowed run keeps
+untouched files' verdicts while deleted files drop out. Hit/miss counts print
 under `--timings` (above); the merged report is identical whether or not the
 cache is warm. Ceiling: house v1 rules are file-local, which is what makes
 per-file reuse sound — a future rule that lints one file in the context of

@@ -1690,6 +1690,50 @@ test("an unchanged scope is served from the eslint cache with no process", async
     assert.deepEqual(notes, ["defined: cache eslint hit=2 miss=0"]);
 });
 
+test("a narrowed run keeps untouched eslint verdicts warm for the next full run", async () => {
+    // Arrange — prime a full clean cache, then flush through a narrowed selection.
+    const root = await makeTempDir("quality-eslint-cache-narrowed-");
+    await writeTree(root, {
+        "a.ts": "export const a = 1;\n",
+        "b.ts": "export const b = 2;\n",
+    });
+    const cacheDir = await makeTempDir("quality-eslint-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const findings = new Map<string, number>();
+    const full = lintRunner(findings);
+    await runEslintStep({
+        ctx,
+        trackedFiles: ["a.ts", "b.ts"],
+        runner: full.runner,
+    });
+    const narrowed = lintRunner(findings);
+    await runEslintStep({
+        ctx,
+        trackedFiles: ["a.ts"],
+        scratchFiles: ["a.ts", "b.ts"],
+        runner: narrowed.runner,
+    });
+    const notes: string[] = [];
+    const second = lintRunner(findings);
+
+    // Act — run the whole scope again.
+    const result = await runEslintStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["a.ts", "b.ts"],
+        runner: second.runner,
+    });
+
+    // Assert — both verdicts survived the narrowed run.
+    assert.equal(result.status, "pass");
+    assert.deepEqual(second.calls, [], "all files cached: no process");
+    assert.deepEqual(notes, ["defined: cache eslint hit=2 miss=0"]);
+});
+
 test("editing one file re-lints only that file", async () => {
     // Arrange — prime the cache, then edit one file
     const root = await makeTempDir("quality-eslint-cache-edit-");

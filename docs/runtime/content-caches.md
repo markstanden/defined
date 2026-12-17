@@ -18,8 +18,9 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
 - `runtime/lib/cache.mts` is new: a content-addressed per-file verdict
   cache. One manifest per step lives at `<dir>/<step>.json`; an entry is keyed by
   `sha256(CACHE_FORMAT + identity + path + content-hash)` (`keyFor`,
-  `runtime/lib/cache.mts:216`), and the identity is the `sha256` of the sorted
-  labelled parts (`identityHash`, `runtime/lib/cache.mts:59`).
+  `runtime/lib/cache.mts:216`), stores its `path` alongside the verdict, and the
+  identity is the `sha256` of the sorted labelled parts (`identityHash`,
+  `runtime/lib/cache.mts:59`).
 - The node (prettier) no-fix pass routes through `verifyNode`
   (`runtime/steps/node.mts`); eslint through `verifyEslint`
   (`runtime/steps/eslint.mts`); purity through `lintCached`
@@ -103,9 +104,16 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   parse or write failure is swallowed and degrades to a miss (`loadManifest`,
   `runtime/lib/cache.mts:142`; `writeManifest`, `:169`) — a cache failure is a lost
   optimisation, never a gate failure.
-- The manifest is rebuilt each run: only entries touched this run are
-  written, so a deleted file leaves no key (test "flush drops entries not touched
-  this run").
+- Flush prunes the manifest to the caller's live git inventory: entries for
+  untouched paths still in the inventory are retained (so a narrowed
+  `scan --files` run keeps the rest of the cache warm for the next `comply`),
+  while entries whose path left the inventory are dropped and a touched path
+  replaces its stale content-hash entries (tests "flush retains untouched
+  entries still in the inventory", "flush drops entries missing from the
+  inventory" and "flush drops stale entries for a path touched with new
+  content"). Without an inventory nothing is pruned by path. The entry shape is
+  validated on load and the format bumped to 3, so older manifests read as
+  empty.
 
 ## Reporting
 
@@ -149,8 +157,9 @@ New tests cover: hit/miss reuse, content edit invalidates one file, effective
 config change invalidates all, added/deleted scope, cached-vs-uncached agreement
 (all caching steps), consumer and seeded config identities plus relative-import
 bypass, repair-pass cache reads, purity cache identity and inventory
-invalidation, base-tree cache reuse, corrupt manifest tolerated, unwritable
-flush swallowed, `partitionByHash`, metric gating, and the launcher volume.
+invalidation, base-tree cache reuse, narrowed-run retention and inventory
+pruning, corrupt manifest shapes tolerated, unwritable flush swallowed,
+`partitionByHash`, metric gating, and the launcher volume.
 
 ## Traps for the next agent
 
@@ -161,6 +170,9 @@ flush swallowed, `partitionByHash`, metric gating, and the launcher volume.
   only fills the in-run map, so a test that records then looks up must `flush()`
   and reopen first. (The `partitionByHash` unit test failed on exactly this before
   it was rewritten.)
+- Per-file caches pass their whole git inventory (not the narrowed selection)
+  so flush prunes deleted paths without truncating untouched verdicts. Base-tree
+  caches pass their singleton sentinel path.
 - The gate's own eslint enforces cyclomatic complexity ≤ 10. The naive
   in-step cache edits pushed `runNodeStep` to 20 and `runEslintStep` to 24 and the
   gate failed; the fix was `partitionByHash` plus the `verifyNode` / `verifyEslint`

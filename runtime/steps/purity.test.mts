@@ -459,6 +459,40 @@ test("an unchanged purity scope is served from the cache with no ESLint process"
     assert.deepEqual(notes, ["defined: cache purity hit=1 miss=0"]);
 });
 
+test("a narrowed run keeps untouched purity verdicts warm for the next full run", async () => {
+    // Arrange — prime a full clean cache, then flush through a narrowed selection.
+    const dir = await makeRepo({ purity: { pureModules: ["lib/**/*.ts"] } });
+    await writePurityFile(dir, "lib/a.ts", "export const a = 1;\n");
+    await writePurityFile(dir, "lib/b.ts", "export const b = 2;\n");
+    const cacheDir = await makeTempDir("quality-purity-cache-narrowed-");
+    const ctx = { mode: "no-fix" as const, repoRoot: dir, cacheDir };
+    const files = ["lib/a.ts", "lib/b.ts"];
+    const full = purityLintRunner({ root: dir });
+    await runPurityStep({ ctx, trackedFiles: files, runner: full.runner });
+    const narrowed = purityLintRunner({ root: dir });
+    await runPurityStep({
+        ctx,
+        trackedFiles: ["lib/a.ts"],
+        scratchFiles: files,
+        reviewFiles: ["lib/a.ts"],
+        runner: narrowed.runner,
+    });
+    const notes: string[] = [];
+    const second = purityLintRunner({ root: dir });
+
+    // Act — run the whole scope again.
+    const result = await runPurityStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: files,
+        runner: second.runner,
+    });
+
+    // Assert — both verdicts survived the narrowed run.
+    assert.equal(result.status, "pass");
+    assert.deepEqual(second.calls, [], "all files cached: no process");
+    assert.deepEqual(notes, ["defined: cache purity hit=2 miss=0"]);
+});
+
 test("a cached purity run reports an ESLint failure on a miss", async () => {
     // Arrange
     const dir = await makeRepo({ purity: { pureModules: ["lib/a.ts"] } });

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import {
+    CACHE_FORMAT,
     createFileCache,
     hashFile,
     hashFileOr,
@@ -288,9 +289,115 @@ test("a changed identity invalidates every entry", async () => {
     assert.equal(reopened.lookup({ path: "a.md", hash: "h1" }), undefined);
 });
 
-test("flush drops entries not touched this run (self-pruning)", async () => {
-    // Arrange — one run records both entries; a second run opens the cache and
-    // touches only a.md.
+test("flush retains untouched entries still in the inventory", async () => {
+    // Arrange — one run records both entries; a narrowed second run touches
+    // only a.md while the full inventory still lists both files.
+    const dir = await makeTempDir();
+    const first = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md", "b.md"],
+    });
+    first.record({ path: "a.md", hash: "h1" }, true);
+    first.record({ path: "b.md", hash: "h2" }, false);
+    first.flush();
+
+    const second = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md", "b.md"],
+    });
+    second.lookup({ path: "a.md", hash: "h1" });
+
+    // Act — flush the narrowed second run.
+    second.flush();
+
+    // Assert — b.md was untouched but is still in the inventory, so it survives.
+    const third = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md", "b.md"],
+    });
+    assert.equal(third.lookup({ path: "a.md", hash: "h1" }), true);
+    assert.equal(third.lookup({ path: "b.md", hash: "h2" }), false);
+});
+
+test("flush drops entries missing from the inventory", async () => {
+    // Arrange — seed a.md and b.md; the next run's inventory only lists a.md.
+    const dir = await makeTempDir();
+    const first = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md", "b.md"],
+    });
+    first.record({ path: "a.md", hash: "h1" }, true);
+    first.record({ path: "b.md", hash: "h2" }, false);
+    first.flush();
+
+    const second = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md"],
+    });
+    second.lookup({ path: "a.md", hash: "h1" });
+
+    // Act — flush after b.md left the inventory.
+    second.flush();
+
+    // Assert — b.md was dropped; a.md survived.
+    const third = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md"],
+    });
+    assert.equal(third.lookup({ path: "a.md", hash: "h1" }), true);
+    assert.equal(third.lookup({ path: "b.md", hash: "h2" }), undefined);
+});
+
+test("flush drops stale entries for a path touched with new content", async () => {
+    // Arrange — seed a.md under h1, then run it again at h2.
+    const dir = await makeTempDir();
+    const first = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md"],
+    });
+    first.record({ path: "a.md", hash: "h1" }, true);
+    first.flush();
+
+    const second = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md"],
+    });
+    second.lookup({ path: "a.md", hash: "h2" });
+    second.record({ path: "a.md", hash: "h2" }, false);
+
+    // Act — flush after the content changed.
+    second.flush();
+
+    // Assert — the old content-hash entry is gone; the new one is served.
+    const third = createFileCache<boolean>({
+        dir,
+        step: "node",
+        identity: "id",
+        inventory: ["a.md"],
+    });
+    assert.equal(third.lookup({ path: "a.md", hash: "h1" }), undefined);
+    assert.equal(third.lookup({ path: "a.md", hash: "h2" }), false);
+});
+
+test("flush keeps untouched entries when no inventory is given", async () => {
+    // Arrange — one run records both entries; a second run without an
+    // inventory touches only a.md.
     const dir = await makeTempDir();
     const first = createFileCache<boolean>({
         dir,
@@ -311,34 +418,75 @@ test("flush drops entries not touched this run (self-pruning)", async () => {
     // Act — flush the second run.
     second.flush();
 
-    // Assert — b.md was untouched, so it was pruned.
+    // Assert — without an inventory nothing is pruned, so b.md survives.
     const third = createFileCache<boolean>({
         dir,
         step: "node",
         identity: "id",
     });
     assert.equal(third.lookup({ path: "a.md", hash: "h1" }), true);
-    // b.md was not touched in the second run, so its entry is gone.
-    assert.equal(third.lookup({ path: "b.md", hash: "h2" }), undefined);
+    assert.equal(third.lookup({ path: "b.md", hash: "h2" }), false);
 });
 
-test("a corrupt manifest reads as an empty cache", async () => {
-    // Arrange — a manifest that is not valid JSON.
-    const dir = await makeTempDir();
-    const manifest = join(dir, "node.json");
-    writeFileSync(manifest, "{ not json");
-    const cache = createFileCache<boolean>({
-        dir,
-        step: "node",
-        identity: "id",
+const CACHE_KEY_FOR_A = sha256Hex({
+    data: `${CACHE_FORMAT}\u0000id\u0000a.md\u0000h1`,
+});
+
+const manifestWith = (entries: unknown): string =>
+    JSON.stringify({ format: CACHE_FORMAT, identity: "id", entries });
+
+const CORRUPT_MANIFESTS = [
+    { name: "invalid JSON", content: "{ not json" },
+    { name: "a null document", content: "null" },
+    {
+        name: "an outdated format",
+        content: JSON.stringify({
+            format: CACHE_FORMAT - 1,
+            identity: "id",
+            entries: { [CACHE_KEY_FOR_A]: { path: "a.md", value: true } },
+        }),
+    },
+    { name: "a non-object entries field", content: manifestWith("nope") },
+    { name: "a null entries field", content: manifestWith(null) },
+    {
+        name: "a non-object entry",
+        content: manifestWith({ [CACHE_KEY_FOR_A]: "nope" }),
+    },
+    {
+        name: "a null entry",
+        content: manifestWith({ [CACHE_KEY_FOR_A]: null }),
+    },
+    {
+        name: "a pathless entry",
+        content: manifestWith({ [CACHE_KEY_FOR_A]: { value: true } }),
+    },
+    {
+        name: "a valueless entry",
+        content: manifestWith({ [CACHE_KEY_FOR_A]: { path: "a.md" } }),
+    },
+];
+
+// Why not a property: corrupt manifest shapes are a finite list of parser
+// rejections, not a generated range.
+for (const row of CORRUPT_MANIFESTS) {
+    test(`a manifest with ${row.name} reads as an empty cache`, async () => {
+        // Arrange
+        const dir = await makeTempDir();
+        writeFileSync(join(dir, "node.json"), row.content);
+        const cache = createFileCache<boolean>({
+            dir,
+            step: "node",
+            identity: "id",
+        });
+
+        // Act
+        const verdict = cache.lookup({ path: "a.md", hash: "h1" });
+
+        // Assert
+        assert.equal(verdict, undefined);
+        assert.equal(cache.misses, 1);
     });
-
-    // Act
-    const verdict = cache.lookup({ path: "a.md", hash: "h1" });
-
-    // Assert
-    assert.equal(verdict, undefined);
-});
+}
 
 test("a corrupt manifest is rewritten on flush", async () => {
     // Arrange — a manifest that is not valid JSON, with one recorded entry.
