@@ -16,6 +16,7 @@ const PAGE = join(REPO_ROOT, "docs", "defined", "effect-frontier.md");
 /** The shipping source carrying each marked snippet, repo-relative. */
 const SOURCE_BY_SNIPPET: Readonly<Record<string, string>> = {
     "clock-adapter": "runtime/lib/adapters/clock.mts",
+    "console-adapter": "runtime/lib/adapters/console.mts",
     "pure-core": "docs/fixtures/effect-frontier/pure-core/fixture.mts",
     "fake-port-use-case": "docs/fixtures/effect-frontier/use-case/fixture.mts",
     "adapter-round-trip": "runtime/lib/adapters/clock.test.mts",
