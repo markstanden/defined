@@ -551,7 +551,7 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     | --------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
     | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                                                                                                                     |
     | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                                                                                                                            |
-    | `eslintConfig`  | `eslint.config.mjs` + its in-house rule modules       | the house ESLint config at your root, gate-owned, with every in-house rule module it imports; its external imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                                                                               |
+    | `eslintConfig`  | `eslint.config.mjs` + its sibling modules             | the house ESLint config at your root, gate-owned, with every sibling module it imports; its external imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                                                                                     |
     | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; a multi-targeting project must also set `<TargetFramework></TargetFramework>`                                                                                                      |
     | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); pair it with `editorconfig` — the installed file is prettier-formatted, so a different effective indent drifts every run. The repo must declare `@types/node`; a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead |
     | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                                                                                                                      |
@@ -562,10 +562,11 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     A seeded artefact is not consumer source: it has no consumer tests, so
     Sonar measures it as uncovered, and a finding in it cannot be fixed locally
     because `comply` restores the gate's copy. A consumer that seeds
-    `eslintConfig` should therefore add `eslint.config.mjs` and its five rule
-    modules (`cognitive-complexity.mjs`, `no-boolean-flag.mjs`,
-    `duplicate-shapes.mjs`, `regex-density.mjs`, `ast-walk.mjs`) to
-    `sonar.coverage.exclusions` — coverage only, never `sonar.exclusions`.
+    `eslintConfig` should therefore add `eslint.config.mjs` and its six
+    sibling modules (`eslint-env.mjs`, `cognitive-complexity.mjs`,
+    `no-boolean-flag.mjs`, `duplicate-shapes.mjs`, `regex-density.mjs`,
+    `ast-walk.mjs`) to `sonar.coverage.exclusions` — coverage only, never
+    `sonar.exclusions`.
 
     Keeping them in issue analysis is deliberate: a Sonar issue in a
     gate-owned file is a gate defect, and its appearance across the estate is

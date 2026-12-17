@@ -17,6 +17,7 @@
 /** The gate-owned files the `eslintConfig` seed token installs, in plan order. */
 export const SEEDED_ESLINT_FILES = [
     "eslint.config.mjs",
+    "eslint-env.mjs",
     "cognitive-complexity.mjs",
     "no-boolean-flag.mjs",
     "duplicate-shapes.mjs",

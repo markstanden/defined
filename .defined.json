@@ -82,7 +82,8 @@
                 "runtime/lib/node-packages.mts": ["fs", "env"],
                 "runtime/lib/property-seed.mts": ["env", "random", "console"],
                 "runtime/lib/scratch.mts": ["fs", "env"],
-                "runtime/lib/timings.mts": ["clock"]
+                "runtime/lib/timings.mts": ["clock"],
+                "standards/eslint-env.mjs": ["env"]
             }
         },
         "boundaries": [
