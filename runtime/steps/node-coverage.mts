@@ -381,12 +381,12 @@ function readBranchDetail(line: string, detail: RecordDetail): void {
     detail.branches.set(parsed.key, parsed.taken);
 }
 
-/** Read one `FN` line into the detail: record its line, not yet called. */
+/** Read one `FN` line into the detail: record its line, keeping hit state. */
 function readFunctionDetail(line: string, detail: RecordDetail): void {
     const parsed = functionDefinition(line);
     const existing = detail.functions.get(parsed.name);
     detail.functions.set(parsed.name, {
-        line: existing?.line ?? parsed.line,
+        line: parsed.line,
         called: existing?.called ?? false,
     });
 }
@@ -499,6 +499,11 @@ function uncoveredLinesOf(
         .sort((left, right) => left - right);
 }
 
+/** A function's sortable line, placing line-less functions last. */
+function functionLineKey({ line }: LcovUncoveredFunction): number {
+    return line ?? Number.MAX_SAFE_INTEGER;
+}
+
 /** Uncalled functions with their known lines, sorted by line then name. */
 function uncoveredFunctionsOf(
     functions: ReadonlyMap<string, FunctionDetail>,
@@ -506,11 +511,11 @@ function uncoveredFunctionsOf(
     return [...functions]
         .filter(([, detail]) => !detail.called)
         .map(([name, detail]) => ({ name, line: detail.line }))
-        .sort((left, right) => {
-            const leftLine = left.line ?? Number.MAX_SAFE_INTEGER;
-            const rightLine = right.line ?? Number.MAX_SAFE_INTEGER;
-            return leftLine - rightLine || (left.name < right.name ? -1 : 1);
-        });
+        .sort(
+            (left, right) =>
+                functionLineKey(left) - functionLineKey(right) ||
+                (left.name < right.name ? -1 : 1),
+        );
 }
 
 /** Merge one record for `path` into the report, by first sight or by union. */

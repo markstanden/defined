@@ -747,10 +747,12 @@ test("parseLcovReport lists uncovered functions with their FN lines", () => {
 });
 
 test("parseLcovReport sorts uncovered functions by line then name", () => {
-    // Arrange — two functions share line 20, one sits on line 10, and one has
-    // no FN line and sorts last.
+    // Arrange — three functions share line 20, one sits on line 10, and one
+    // has no FN line and sorts last.
     const content = [
         "SF:src/a.mts",
+        "FN:20,beta",
+        "FNDA:0,beta",
         "FN:20,zeta",
         "FNDA:0,zeta",
         "FN:20,alpha",
@@ -768,6 +770,7 @@ test("parseLcovReport sorts uncovered functions by line then name", () => {
     assert.deepEqual(report.files[0]?.uncoveredFunctions, [
         { name: "mid", line: 10 },
         { name: "alpha", line: 20 },
+        { name: "beta", line: 20 },
         { name: "zeta", line: 20 },
         { name: "anon", line: null },
     ]);
@@ -844,6 +847,56 @@ test("parseLcovReport keeps an FN line when a duplicate record omits it", () => 
     const report = parseLcovReport({ content });
 
     // Assert
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
+        { name: "read", line: 5 },
+    ]);
+});
+
+test("parseLcovReport merges a function first seen in a later record", () => {
+    // Arrange — the first record has no function detail; the second adds read.
+    const content = [
+        "SF:src/a.mts",
+        "DA:1,1",
+        "LF:1",
+        "LH:1",
+        "FNF:0",
+        "FNH:0",
+        "end_of_record",
+        "SF:src/a.mts",
+        "FN:5,read",
+        "FNDA:0,read",
+        "FNF:1",
+        "FNH:0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.functionsFound, 1);
+    assert.equal(report.files[0]?.functionsHit, 0);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
+        { name: "read", line: 5 },
+    ]);
+});
+
+test("parseLcovReport records an FN line after an FNDA line", () => {
+    // Arrange — FNDA names the function before FN supplies its line.
+    const content = [
+        "SF:src/a.mts",
+        "FNDA:0,read",
+        "FN:5,read",
+        "FNF:1",
+        "FNH:0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.functionsHit, 0);
     assert.deepEqual(report.files[0]?.uncoveredFunctions, [
         { name: "read", line: 5 },
     ]);
