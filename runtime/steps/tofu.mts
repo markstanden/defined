@@ -21,7 +21,7 @@
 
 import { dirname, join } from "node:path";
 
-import { readFile } from "../lib/fs.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
     failed,
     passed,
@@ -50,6 +50,7 @@ export interface TofuRunContext {
 }
 
 type Runner = typeof run;
+type ConfigFs = Pick<FileSystem, "readText">;
 
 /** Tracked OpenTofu modules; the tofu step's fmt/init/validate/tflint scope. */
 export function filterTofuFiles({ files }: { files: string[] }): string[] {
@@ -254,14 +255,14 @@ async function runFmtCheck({
 async function runTofuRepair({
     ctx,
     runner,
-    readFileFn,
+    fs,
     trackedFiles,
     workingRoot,
     tfFiles,
 }: {
     ctx: TofuRunContext;
     runner: Runner;
-    readFileFn: typeof readFile;
+    fs: ConfigFs;
     trackedFiles: string[];
     workingRoot: string;
     tfFiles: string[];
@@ -275,7 +276,7 @@ async function runTofuRepair({
         return fmtFailure;
     }
 
-    const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
+    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const dirs = config.tofu?.dirs ?? tfDirectories({ files: trackedFiles });
     for (const dir of dirs) {
         const failure = await runTflintFixes({
@@ -300,14 +301,14 @@ async function runTofuRepair({
 async function runTofuVerify({
     ctx,
     runner,
-    readFileFn,
+    fs,
     trackedFiles,
     workingRoot,
     tfFiles,
 }: {
     ctx: TofuRunContext;
     runner: Runner;
-    readFileFn: typeof readFile;
+    fs: ConfigFs;
     trackedFiles: string[];
     workingRoot: string;
     tfFiles: string[];
@@ -322,7 +323,7 @@ async function runTofuVerify({
         });
     }
 
-    const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
+    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const dirs = config.tofu?.dirs ?? tfDirectories({ files: trackedFiles });
     for (const dir of dirs) {
         const failure = await runModuleChecks({
@@ -369,7 +370,7 @@ export async function runTofuStep({
     trackedFiles,
     scratchFiles = trackedFiles,
     runner = run,
-    readFileFn = readFile,
+    fs = nodeFs,
 }: {
     ctx: TofuRunContext;
     /** The content-check scope: the *.tf files `fmt` reports on. */
@@ -377,7 +378,7 @@ export async function runTofuStep({
     /** The whole git inventory: the working copy is materialised from it. */
     scratchFiles?: string[];
     runner?: Runner;
-    readFileFn?: typeof readFile;
+    fs?: ConfigFs;
 }): Promise<StepResult> {
     const tfFiles = filterTofuFiles({ files: trackedFiles });
     if (tfFiles.length === 0) {
@@ -398,7 +399,7 @@ export async function runTofuStep({
             runner,
             env: tofuPluginEnv({ cacheDir: ctx.cacheDir }),
         }),
-        readFileFn,
+        fs,
         trackedFiles,
         workingRoot,
         tfFiles,

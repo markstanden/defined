@@ -9,11 +9,12 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { run, type CommandResult } from "../lib/proc.mts";
+import { nodeFs, type FileSystem } from "./lib/adapters/fs.mts";
 import { cleanupScratch } from "./lib/scratch.mts";
 
 type RunResult = { status: number; stdout?: string; stderr?: string };
@@ -70,7 +71,7 @@ type StepArgs = {
     };
     trackedFiles: string[];
     runner: typeof import("../lib/proc.mts").run;
-    readFileFn: typeof readFile;
+    fs?: FileSystem;
 };
 type StepFn<T> = (args: StepArgs) => Promise<T>;
 
@@ -154,7 +155,7 @@ export async function runCoverageScenario<T>({
             ctx: { mode, repoRoot, scratch, repoWritable },
             trackedFiles,
             runner,
-            readFileFn: readFile,
+            fs: nodeFs,
         });
         return { result, calls };
     } finally {

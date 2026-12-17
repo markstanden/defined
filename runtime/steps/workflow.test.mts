@@ -15,6 +15,7 @@ import {
     parseIgnoredPaths,
     runWorkflowStep,
 } from "./workflow.mts";
+import { nodeFs } from "../lib/adapters/fs.mts";
 import {
     filterFixableFiles,
     filterWorkflowFiles,
@@ -635,7 +636,7 @@ test("runWorkflowStep pins the consumer .gitleaksignore as an explicit ignore pa
         ctx: baseCtx,
         trackedFiles: [".github/workflows/ci.yml"],
         runner,
-        existsSyncFn: () => true,
+        fs: { ...nodeFs, existsSync: () => true },
     });
 
     // Assert

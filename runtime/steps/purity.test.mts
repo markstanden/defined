@@ -1385,7 +1385,7 @@ test("purity grandfathers a base finding by its source line", async () => {
         ctx: { mode: "no-fix", repoRoot },
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert
@@ -1421,7 +1421,7 @@ test("a repeated purity run over the same base commit reuses the base-tree findi
         ctx,
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Act
@@ -1429,7 +1429,7 @@ test("a repeated purity run over the same base commit reuses the base-tree findi
         ctx,
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert
@@ -1462,7 +1462,7 @@ test("purity fails a finding the base does not carry", async () => {
         ctx: { mode: "no-fix", repoRoot },
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert
@@ -1493,7 +1493,7 @@ test("purity stops grandfathering once the migration is past due", async () => {
         ctx: { mode: "no-fix", repoRoot },
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert
@@ -1524,7 +1524,7 @@ test("purity fails a migration with no base finding left", async () => {
         ctx: { mode: "no-fix", repoRoot },
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert
@@ -1555,7 +1555,7 @@ test("a branch retires a base purity migration the working config omits", async 
         ctx: { mode: "no-fix", repoRoot },
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert — the retirement is announced, not failed as a stale migration.
@@ -1593,7 +1593,7 @@ test("a retired purity migration leaves a remaining finding unstaged", async () 
         ctx: { mode: "no-fix", repoRoot },
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert — nothing is grandfathered, and the retirement is still named.
@@ -1626,7 +1626,7 @@ test("an absent working config keeps the purity migration", async () => {
         ctx: { mode: "no-fix", repoRoot },
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert — a missing file is a broken checkout, not a retirement.
@@ -1657,7 +1657,7 @@ test("purity fails a staged finding with no base tree to derive it from", async 
         ctx: { mode: "no-fix", repoRoot },
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert
@@ -1688,7 +1688,7 @@ test("purity keeps a narrowed run honest when the base finding is elsewhere", as
         trackedFiles: ["lib/a.mts", "lib/io.mts"],
         reviewFiles: ["lib/io.mts"],
         runner,
-        today: "2026-12-12",
+        clock: { todayIso: () => "2026-12-12" },
     });
 
     // Assert

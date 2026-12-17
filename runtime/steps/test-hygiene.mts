@@ -21,7 +21,7 @@
 import { join } from "node:path";
 
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
-import { readFile } from "../lib/fs.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
     isSolutionFile,
     isProjectFile,
@@ -464,26 +464,48 @@ function emptyPass({
  * Run the test-hygiene rules over the scoped sources, then the discovery check
  * over the whole tracked inventory.
  *
- * @param root0 the parameter object
- * @param root0.ctx the run mode and repo root
- * @param root0.trackedFiles the scoped files the content rules judge
- * @param root0.inventoryFiles the whole git inventory discovery sees
- * @param root0.reader source reader, injected so tests need no checkout
- * @param root0.config the loaded config, injected so tests need no file
+ * @param input the parameter object
+ * @param input.ctx the run mode and repo root
+ * @param input.trackedFiles the scoped files the content rules judge
+ * @param input.inventoryFiles the whole git inventory discovery sees
+ * @param input.fs filesystem port slice for the default source reader
+ * @param input.reader source reader, injected so tests need no checkout
+ * @param input.config the loaded config, injected so tests need no file
  * @returns skip when there is nothing to read, pass when clean, fail with one
  *   diagnostic per finding, or error when a source cannot be read. A pass whose
  *   discovery check could not be proven says so in its notice.
  */
-export async function runTestHygieneStep({
+export async function runTestHygieneStep(
+    input: TestHygieneStepInput,
+): Promise<StepResult> {
+    return runTestHygieneStepWithPorts({
+        ...input,
+        fs: input.fs ?? nodeFs,
+    });
+}
+
+interface TestHygieneStepInput {
+    ctx: TestHygieneRunContext;
+    trackedFiles: string[];
+    inventoryFiles?: string[];
+    /** Filesystem port slice for the default source reader. */
+    fs?: Pick<FileSystem, "readText">;
+    reader?: Reader;
+    config?: DefinedConfig;
+}
+
+async function runTestHygieneStepWithPorts({
     ctx,
     trackedFiles,
     inventoryFiles = trackedFiles,
-    reader = (path) => readFile(path, "utf8"),
+    fs,
+    reader = (path) => fs.readText({ path }),
     config,
 }: {
     ctx: TestHygieneRunContext;
     trackedFiles: string[];
     inventoryFiles?: string[];
+    fs: Pick<FileSystem, "readText">;
     reader?: Reader;
     config?: DefinedConfig;
 }): Promise<StepResult> {

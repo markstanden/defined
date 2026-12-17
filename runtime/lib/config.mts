@@ -20,15 +20,15 @@
 // The runner is injected so tests need no filesystem.
 
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { parseConfigText, type SeedToken } from "./config-parse.mts";
 import {
-    baseFileInventory,
     currentBaseConfig,
     isBaseApplied,
+    baseFileInventory,
 } from "./base-session.mts";
+import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 import { ratchetConfig } from "./ratchet.mts";
 
 const CONFIG_FILE = ".defined.json";
@@ -433,19 +433,19 @@ const EMPTY: DefinedConfig = { version: "" };
  *
  * @param input The repo root and the injected reader.
  * @param input.repoRoot Root holding `.defined.json`.
- * @param input.readFileFn Reader for the config file; injectable for tests.
+ * @param input.fs Filesystem port slice for the config read; defaults to nodeFs.
  * @returns The parsed working config, or undefined when the file is absent.
  */
 export async function loadWorkingConfig({
     repoRoot,
-    readFileFn = readFile,
+    fs = nodeFs,
 }: {
     repoRoot: string;
-    readFileFn?: typeof readFile;
+    fs?: Pick<FileSystem, "readText">;
 }): Promise<DefinedConfig | undefined> {
     const path = join(repoRoot, CONFIG_FILE);
     return existsSync(path)
-        ? parseConfigText({ content: await readFileFn(path, "utf8") })
+        ? parseConfigText({ content: await fs.readText({ path }) })
         : undefined;
 }
 
@@ -457,19 +457,18 @@ export async function loadWorkingConfig({
  *
  * @param input The repo root and the injected reader.
  * @param input.repoRoot Root holding `.defined.json`.
- * @param input.readFileFn Reader for the config file; injectable for tests.
+ * @param input.fs Filesystem port slice for the config read; defaults to nodeFs.
  * @returns The effective config: the working file, ratcheted against the base
  *   when one is registered.
  */
 export async function loadConfig({
     repoRoot,
-    readFileFn = readFile,
+    fs = nodeFs,
 }: {
     repoRoot: string;
-    readFileFn?: typeof readFile;
+    fs?: Pick<FileSystem, "readText">;
 }): Promise<DefinedConfig> {
-    const working =
-        (await loadWorkingConfig({ repoRoot, readFileFn })) ?? EMPTY;
+    const working = (await loadWorkingConfig({ repoRoot, fs })) ?? EMPTY;
     return isBaseApplied()
         ? ratchetConfig({
               base: currentBaseConfig(),

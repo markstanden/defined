@@ -545,7 +545,9 @@ test("a repo config runs through the repo's eslint and writes the house example"
         ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
         trackedFiles: ["eslint.config.mjs", "src/a.ts"],
         runner,
-        notifyFn: (line) => notes.push(line),
+        process: {
+            writeStderrLine: ({ line }) => notes.push(line),
+        },
     });
 
     // Assert
@@ -584,8 +586,10 @@ test("repo config in no-fix writes no sidecar and does not notify", async () => 
             ctx: { ...baseCtx, repoRoot: root, scratch },
             trackedFiles: ["eslint.config.mjs", "src/a.ts"],
             runner,
-            notifyFn: () => {
-                throw new Error("no-fix must not notify");
+            process: {
+                writeStderrLine: () => {
+                    throw new Error("no-fix must not notify");
+                },
             },
         });
 
@@ -619,7 +623,9 @@ test("a seeded config runs through the repo's eslint with the env doors", async 
         ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
         trackedFiles: ["eslint.config.mjs", ".defined.json", "src/a.ts"],
         runner,
-        notifyFn: (line) => notes.push(line),
+        process: {
+            writeStderrLine: ({ line }) => notes.push(line),
+        },
     });
 
     // Assert
@@ -1522,7 +1528,9 @@ test("the example is written without exclusion when there is no git dir", async 
         ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
         trackedFiles: ["eslint.config.mjs", "src/a.ts"],
         runner,
-        notifyFn: (line) => notes.push(line),
+        process: {
+            writeStderrLine: ({ line }) => notes.push(line),
+        },
     });
 
     // Assert
@@ -1545,7 +1553,7 @@ test("an existing exclude file without a trailing newline stays well formed", as
         ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
         trackedFiles: ["eslint.config.mjs", "src/a.ts"],
         runner,
-        notifyFn: () => {},
+        process: { writeStderrLine: () => {} },
     });
 
     // Assert
@@ -1571,7 +1579,9 @@ test("the example write and exclusion are idempotent across runs", async () => {
             ctx,
             trackedFiles,
             runner: recordingRunner().runner,
-            notifyFn: (line) => notes.push(line),
+            process: {
+                writeStderrLine: ({ line }) => notes.push(line),
+            },
         });
     }
 
@@ -2432,7 +2442,7 @@ test("a base flag is grandfathered by its migration", async () => {
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2467,7 +2477,7 @@ test("an insertion above a legacy finding keeps it grandfathered", async () => {
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2497,7 +2507,7 @@ test("editing the legacy line fails and carries the source line", async () => {
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2535,7 +2545,7 @@ test("a second identical copy fails once the base count is used up", async () =>
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2570,7 +2580,7 @@ test("a new flag beside a grandfathered one fails", async () => {
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2609,7 +2619,7 @@ test("a flag in a new file fails", async () => {
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/new.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2647,7 +2657,7 @@ test("a past-due migration grandfathers nothing", async () => {
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2672,7 +2682,7 @@ test("a migration with no finding left is a stale finding", async () => {
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2697,7 +2707,7 @@ test("a migration with no owner is a config error", async () => {
                 base: [],
                 working: [],
             }).runner,
-            today: "2026-12-10",
+            clock: { todayIso: () => "2026-12-10" },
         }),
         /owner/u,
     );
@@ -2731,7 +2741,7 @@ test("cached findings are still filtered through the base set", async () => {
             base: [legacy],
             working: [legacy, { ...legacy, line: 9 }],
         }).runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Arrange — every working file is served from the cache
@@ -2746,7 +2756,7 @@ test("cached findings are still filtered through the base set", async () => {
         ctx,
         trackedFiles: ["src/a.mts"],
         runner: second.runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2786,7 +2796,7 @@ test("a repeated run over the same base commit reuses the base-tree findings", a
             base: [legacy],
             working: [legacy],
         }).runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     const second = migrationRunner({
@@ -2800,7 +2810,7 @@ test("a repeated run over the same base commit reuses the base-tree findings", a
         ctx,
         trackedFiles: ["src/a.mts"],
         runner: second.runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2829,7 +2839,7 @@ test("a migration with no registered base tree lints no base tree", async () => 
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2872,7 +2882,7 @@ test("a base-tree lint crash is an execution error", async () => {
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2912,7 +2922,7 @@ test("a base-tree lint with no parseable finding is an execution error", async (
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["src/a.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert
@@ -2945,7 +2955,7 @@ test("a narrowed scope leaves a base finding to the whole run", async () => {
         trackedFiles: ["src/a.mts"],
         scratchFiles: ["src/a.mts", "src/b.mts"],
         runner,
-        today: "2026-12-10",
+        clock: { todayIso: () => "2026-12-10" },
     });
 
     // Assert

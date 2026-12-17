@@ -23,9 +23,9 @@
 // against what this step restored. Running this before `node` is not merely a
 // reorder: restore and formatting resolve the same working root, so plugins
 // load from where the dependencies actually are.
-// The runner and existsSync are injected so tests need no host binaries.
+// The runner and filesystem port are injected so tests need no host binaries.
 
-import { cpSync, existsSync, readFile } from "../lib/fs.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
     failed,
     passed,
@@ -61,7 +61,7 @@ export interface NodeDepsRunContext {
 }
 
 type Runner = typeof run;
-type Exists = typeof existsSync;
+type NodeDepsFs = Pick<FileSystem, "readText" | "existsSync" | "copyTreeSync">;
 
 /**
  * The declared packages rooted at the repo: under the static tier a declared
@@ -150,9 +150,7 @@ export async function runNodeDepsStep({
     ctx,
     trackedFiles,
     runner = run,
-    readFileFn = readFile,
-    existsSyncFn = existsSync,
-    copyFn = cpSync,
+    fs = nodeFs,
 }: {
     ctx: NodeDepsRunContext;
     /**
@@ -162,12 +160,9 @@ export async function runNodeDepsStep({
      */
     trackedFiles: string[];
     runner?: Runner;
-    readFileFn?: typeof readFile;
-    existsSyncFn?: Exists;
-    /** The copy seam; a test injects a copy that races the source. */
-    copyFn?: typeof cpSync;
+    fs?: NodeDepsFs;
 }): Promise<StepResult> {
-    const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
+    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const packages = configRestoreTargets({
         config,
         trackedFiles,
@@ -190,9 +185,8 @@ export async function runNodeDepsStep({
             trackedFiles,
             packages,
             runner,
-            existsSyncFn,
+            fs,
             warmRoot: ctx.repoRoot,
-            copyFn,
         }),
     );
 }

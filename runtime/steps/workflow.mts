@@ -35,9 +35,9 @@
 
 import { join } from "node:path";
 
+import { nodeEnv, type Environment } from "../lib/adapters/env.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import { escapeRegex } from "../lib/regex-escape.mts";
-import { existsSync, mkdtemp, readFile, rm, writeFile } from "../lib/fs.mts";
-import { tmpdir } from "../lib/host.mts";
 import { failed, passed, type StepResult } from "../lib/step-result.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
@@ -118,14 +118,16 @@ export function buildGitleaksConfig({
  */
 export async function writeGitleaksConfig({
     ignoredPaths,
-    writeFileFn = writeFile,
+    fs = nodeFs,
+    env = nodeEnv,
 }: {
     ignoredPaths: string[];
-    writeFileFn?: typeof writeFile;
+    fs?: Pick<FileSystem, "writeText">;
+    env?: Pick<Environment, "tmpdir">;
 }): Promise<string> {
     const config = buildGitleaksConfig({ ignoredPaths });
-    const configPath = join(tmpdir(), "defined-gitleaks.toml");
-    await writeFileFn(configPath, config);
+    const configPath = join(env.tmpdir(), "defined-gitleaks.toml");
+    await fs.writeText({ path: configPath, text: config });
     return configPath;
 }
 
@@ -140,12 +142,12 @@ export async function writeGitleaksConfig({
  */
 export function gitleaksIgnoreArgs({
     repoRoot,
-    exists = existsSync,
+    fs = nodeFs,
 }: {
     repoRoot: string;
-    exists?: typeof existsSync;
+    fs?: Pick<FileSystem, "existsSync">;
 }): string[] {
-    return exists(join(repoRoot, ".gitleaksignore"))
+    return fs.existsSync({ path: join(repoRoot, ".gitleaksignore") })
         ? ["--gitleaks-ignore-path", repoRoot]
         : [];
 }
@@ -294,11 +296,13 @@ export function parseGitleaksFindings({ text }: { text: string }): string[] {
  */
 async function readGitleaksReport({
     reportPath,
+    fs,
 }: {
     reportPath: string;
+    fs: Pick<FileSystem, "readText">;
 }): Promise<string[]> {
     try {
-        const text = await readFile(reportPath, "utf8");
+        const text = await fs.readText({ path: reportPath });
         return parseGitleaksFindings({ text });
     } catch {
         return [];
@@ -313,11 +317,13 @@ async function readGitleaksReport({
 async function gitleaksNotice({
     result,
     reportPath,
+    fs,
 }: {
     result: CommandResult;
     reportPath: string;
+    fs: Pick<FileSystem, "readText">;
 }): Promise<string> {
-    const findings = await readGitleaksReport({ reportPath });
+    const findings = await readGitleaksReport({ reportPath, fs });
     if (findings.length === 0) {
         return capNotice({
             text: `workflow: gitleaks failed: ${stripAnsi({
@@ -349,11 +355,16 @@ async function gitleaksNotice({
 async function runGitleaks({
     ctx,
     runner,
-    existsSyncFn,
+    fs,
+    env,
 }: {
     ctx: WorkflowRunContext;
     runner: Runner;
-    existsSyncFn: typeof existsSync;
+    fs: Pick<
+        FileSystem,
+        "existsSync" | "writeText" | "readText" | "makeTempDir" | "removeTree"
+    >;
+    env: Pick<Environment, "tmpdir">;
 }): Promise<StepResult | null> {
     const ignoredStatus = await runner({
         cmd: "git",
@@ -369,8 +380,13 @@ async function runGitleaks({
     }
     const configPath = await writeGitleaksConfig({
         ignoredPaths: parseIgnoredPaths({ status: ignoredStatus.stdout }),
+        fs,
+        env,
     });
-    const reportDir = await mkdtemp(join(tmpdir(), "defined-gitleaks-"));
+    const reportDir = await fs.makeTempDir({
+        parent: env.tmpdir(),
+        prefix: "defined-gitleaks-",
+    });
     const reportPath = join(reportDir, "report.json");
     try {
         const gitleaks = await runner({
@@ -381,7 +397,7 @@ async function runGitleaks({
                 configPath,
                 ...gitleaksIgnoreArgs({
                     repoRoot: ctx.repoRoot,
-                    exists: existsSyncFn,
+                    fs,
                 }),
                 "--no-banner",
                 "--report-format",
@@ -394,12 +410,16 @@ async function runGitleaks({
         });
         if (gitleaks.status !== 0) {
             return failed({
-                notice: await gitleaksNotice({ result: gitleaks, reportPath }),
+                notice: await gitleaksNotice({
+                    result: gitleaks,
+                    reportPath,
+                    fs,
+                }),
             });
         }
         return null;
     } finally {
-        await rm(reportDir, { recursive: true, force: true });
+        await fs.removeTree({ path: reportDir });
     }
 }
 
@@ -436,12 +456,17 @@ export async function runWorkflowStep({
     ctx,
     trackedFiles,
     runner = run,
-    existsSyncFn = existsSync,
+    fs = nodeFs,
+    env = nodeEnv,
 }: {
     ctx: WorkflowRunContext;
     trackedFiles: string[];
     runner?: Runner;
-    existsSyncFn?: typeof existsSync;
+    fs?: Pick<
+        FileSystem,
+        "existsSync" | "writeText" | "readText" | "makeTempDir" | "removeTree"
+    >;
+    env?: Pick<Environment, "tmpdir">;
 }): Promise<StepResult> {
     const auditFiles = filterWorkflowAuditFiles({ files: trackedFiles });
     const actionlintFiles = filterWorkflowFiles({ files: trackedFiles });
@@ -464,7 +489,7 @@ export async function runWorkflowStep({
         return toolFailure;
     }
 
-    const leakFailure = await runGitleaks({ ctx, runner, existsSyncFn });
+    const leakFailure = await runGitleaks({ ctx, runner, fs, env });
     if (leakFailure !== null) {
         return leakFailure;
     }
