@@ -114,6 +114,10 @@ something, move the read to an adapter and pass the value in — the same remedy
   built-in because its contract is dependency purity, not effect purity.
 - **A scope file with no `allow` entry is a pure-by-default participant.** Its
   effect use is a finding, and the message names the config key to add.
+- **Allow entries ratchet by path.** A branch may remove an entry or narrow its
+  capabilities, and may declare an adapter for a path absent from the base
+  revision; a new exemption or capability for a path already in the base is
+  ignored. An unavailable base inventory ignores every working-only entry.
 - **A scope of only declared adapters is a policy error.** The repo would have
   opted into the frontier and exempted every file it judges, so the run fails
   naming the widening: cover the code you own (for example the

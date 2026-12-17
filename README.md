@@ -702,7 +702,10 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     is treated as deterministic and needs no declaration; test files are
     exempt, and a declaration the file never exercises is itself a finding. A
     declared frontier widens a whole-repository run to every file it covers,
-    because "no file outside a declaration uses this" is the contract. Adopting
+    because "no file outside a declaration uses this" is the contract. The
+    ratchet lets a branch remove or narrow an entry, and declare an adapter for
+    a path absent from the base revision; a new exemption or capability for a
+    path already in the base is ignored. Adopting
     it on an existing repo is an effect inventory, so start with the
     directories where the discipline matters and grow outward. A scope that
     names only declared adapters is a policy error: widen it to the code you

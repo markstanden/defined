@@ -8,11 +8,17 @@ import { afterEach, test } from "node:test";
 import { loadConfig, loadWorkingConfig } from "./config.mts";
 import { SEED_TOKENS } from "./config-parse.mts";
 import { escapeRegex } from "./regex-escape.mts";
-import { applyBaseConfig, resetBaseConfig } from "./base-session.mts";
+import {
+    applyBaseConfig,
+    applyBaseFiles,
+    resetBaseConfig,
+    resetBaseFiles,
+} from "./base-session.mts";
 import { cleanupTempDirs, makeTempDir, TEST_SHA } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 afterEach(resetBaseConfig);
+afterEach(resetBaseFiles);
 
 async function writeConfig(dir: string, content: string): Promise<void> {
     await writeFile(`${dir}/.defined.json`, content);
@@ -2146,6 +2152,83 @@ test("loadWorkingConfig leaves the working config unmerged under a base", async 
 
     // Assert
     assert.equal(config?.coverage?.node?.minimums?.line, 70);
+});
+
+test("loadConfig honours a new allow entry for a path absent from the base inventory", async () => {
+    // Arrange
+    applyBaseConfig({
+        version: "",
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    applyBaseFiles(["src/env.ts"]);
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            version: SHA,
+            purity: {
+                effects: {
+                    scope: ["src/**"],
+                    allow: {
+                        "src/env.ts": ["env"],
+                        "src/new.ts": ["fs"],
+                    },
+                },
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(Object.keys(config.purity?.effects?.allow ?? {}), [
+        "src/env.ts",
+        "src/new.ts",
+    ]);
+});
+
+test("loadConfig ignores a new allow entry for a base-tracked path", async () => {
+    // Arrange
+    applyBaseConfig({
+        version: "",
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    applyBaseFiles(["src/env.ts", "src/store.ts"]);
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            version: SHA,
+            purity: {
+                effects: {
+                    scope: ["src/**"],
+                    allow: {
+                        "src/env.ts": ["env"],
+                        "src/store.ts": ["fs"],
+                    },
+                },
+            },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({ repoRoot: dir });
+
+    // Assert
+    assert.deepEqual(Object.keys(config.purity?.effects?.allow ?? {}), [
+        "src/env.ts",
+    ]);
 });
 
 test("loadConfig parses a coverage source population and exclusions", async () => {
