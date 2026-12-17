@@ -904,6 +904,28 @@ test("checkFileMinimums names uncovered branch lines in a branch failure", () =>
     );
 });
 
+test("checkFileMinimums omits uncovered branch line names without detail", () => {
+    // Arrange — a summary-only report has no BRDA lines to name.
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 10,
+            linesHit: 10,
+            branchesFound: 2,
+            branchesHit: 1,
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { branch: 100 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "branch 50.0% (1/2) < 100% minimum — 1 more branch hit needed",
+    );
+});
+
 test("checkFileMinimums keeps five uncovered branch lines uncounted", () => {
     // Arrange — exactly the message cap names every line.
     const files = [
