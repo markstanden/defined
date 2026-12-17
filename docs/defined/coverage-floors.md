@@ -38,6 +38,10 @@ Summary: Run `defined explain coverage/line` for the rule and its owner; this do
 - A summary-only Cobertura report has no class records, so it cannot prove a
   declared `source`; the step names that ceiling rather than reporting every
   source file absent.
+- On Node, a per-file `coverage/line`, `coverage/branch` or
+  `coverage/function` finding names the uncovered locations the report carries
+  from `DA`, `BRDA` or `FN`/`FNDA` detail (up to five, then a count). A
+  summary-only report still names the file and the shortfall.
 - The contract is [`standards/coverage.md`](../../standards/coverage.md).
 - Rules in this family: `defined explain coverage/branch`,
   `defined explain coverage/function`, `defined explain coverage/source`,

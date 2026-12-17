@@ -538,6 +538,25 @@ test("parseLcovReport unions duplicate records for one source file", () => {
     assert.equal(report.totals.linesFound, 2);
 });
 
+test("parseLcovReport lists uncovered lines from DA detail", () => {
+    // Arrange — lines 3 and 10 are unhit; line 7 is hit.
+    const content = [
+        "SF:src/a.mts",
+        "DA:10,0",
+        "DA:3,0",
+        "DA:7,5",
+        "LF:3",
+        "LH:1",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.deepEqual(report.files[0]?.uncoveredLines, [3, 10]);
+});
+
 test("parseLcovReport counts a line covered by any duplicate record", () => {
     // Arrange — the same line is uncovered in one process and hit in another.
     const content = [
@@ -559,6 +578,32 @@ test("parseLcovReport counts a line covered by any duplicate record", () => {
     // Assert
     assert.equal(report.files[0]?.linesFound, 1);
     assert.equal(report.files[0]?.linesHit, 1);
+    assert.deepEqual(report.files[0]?.uncoveredLines, []);
+});
+
+test("parseLcovReport leaves a line uncovered when every duplicate record misses it", () => {
+    // Arrange — line 1 is uncovered in one record and covered in another; line
+    // 2 is uncovered in both.
+    const content = [
+        "SF:src/a.mts",
+        "DA:1,0",
+        "DA:2,0",
+        "LF:2",
+        "LH:0",
+        "end_of_record",
+        "SF:src/a.mts",
+        "DA:1,4",
+        "DA:2,0",
+        "LF:2",
+        "LH:1",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.deepEqual(report.files[0]?.uncoveredLines, [2]);
 });
 
 test("parseLcovReport counts a branch taken by any duplicate record", () => {
@@ -655,6 +700,79 @@ test("parseLcovReport returns no uncovered branch lines for a summary-only repor
     assert.deepEqual(report.files[0]?.uncoveredBranchLines, []);
 });
 
+test("parseLcovReport returns no uncovered line or function detail for a summary-only report", () => {
+    // Arrange — no DA, FN or FNDA detail lines are present.
+    const content = [
+        "SF:src/a.mts",
+        "LF:1",
+        "LH:1",
+        "FNF:1",
+        "FNH:0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.deepEqual(report.files[0]?.uncoveredLines, []);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, []);
+});
+
+test("parseLcovReport lists uncovered functions with their FN lines", () => {
+    // Arrange — write and format are uncalled; read was called twice.
+    const content = [
+        "SF:src/a.mts",
+        "FN:30,write",
+        "FNDA:0,write",
+        "FN:10,read",
+        "FNDA:2,read",
+        "FN:20,format",
+        "FNDA:0,format",
+        "FNF:3",
+        "FNH:1",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.equal(report.files[0]?.functionsFound, 3);
+    assert.equal(report.files[0]?.functionsHit, 1);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
+        { name: "format", line: 20 },
+        { name: "write", line: 30 },
+    ]);
+});
+
+test("parseLcovReport sorts uncovered functions by line then name", () => {
+    // Arrange — two functions share line 20, one sits on line 10, and one has
+    // no FN line and sorts last.
+    const content = [
+        "SF:src/a.mts",
+        "FN:20,zeta",
+        "FNDA:0,zeta",
+        "FN:20,alpha",
+        "FNDA:0,alpha",
+        "FN:10,mid",
+        "FNDA:0,mid",
+        "FNDA:0,anon",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
+        { name: "mid", line: 10 },
+        { name: "alpha", line: 20 },
+        { name: "zeta", line: 20 },
+        { name: "anon", line: null },
+    ]);
+});
+
 test("parseLcovReport counts a function called by any duplicate record", () => {
     // Arrange — the same function is uncalled in one process and called in another.
     const content = [
@@ -678,6 +796,57 @@ test("parseLcovReport counts a function called by any duplicate record", () => {
     // Assert
     assert.equal(report.files[0]?.functionsFound, 1);
     assert.equal(report.files[0]?.functionsHit, 1);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, []);
+});
+
+test("parseLcovReport fills an FN line from a duplicate record", () => {
+    // Arrange — the first record names the function by FNDA only.
+    const content = [
+        "SF:src/a.mts",
+        "FNDA:0,read",
+        "FNF:1",
+        "FNH:0",
+        "end_of_record",
+        "SF:src/a.mts",
+        "FN:5,read",
+        "FNDA:0,read",
+        "FNF:1",
+        "FNH:0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
+        { name: "read", line: 5 },
+    ]);
+});
+
+test("parseLcovReport keeps an FN line when a duplicate record omits it", () => {
+    // Arrange — the second record reports the function by FNDA only.
+    const content = [
+        "SF:src/a.mts",
+        "FN:5,read",
+        "FNDA:0,read",
+        "FNF:1",
+        "FNH:0",
+        "end_of_record",
+        "SF:src/a.mts",
+        "FNDA:0,read",
+        "FNF:1",
+        "FNH:0",
+        "end_of_record",
+    ].join("\n");
+
+    // Act
+    const report = parseLcovReport({ content });
+
+    // Assert
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
+        { name: "read", line: 5 },
+    ]);
 });
 
 test("parseLcovReport falls back to counters when a duplicate has no detail", () => {
@@ -791,6 +960,9 @@ test("parseLcovReport registers a function first named by FNDA", () => {
     // Assert
     assert.equal(report.files[0]?.functionsFound, 1);
     assert.equal(report.files[0]?.functionsHit, 0);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
+        { name: "read", line: null },
+    ]);
 });
 
 test("parseLcovReport merges detail onto a summary-only first record", () => {
@@ -816,21 +988,29 @@ test("parseLcovReport merges detail onto a summary-only first record", () => {
 
 // --- checkFileMinimums ---
 
-/** One per-file lcov record, with branch and function counters optional. */
+/** One per-file lcov record, with branch, function and detail fields optional. */
 function lcovFile({
     path,
     linesFound,
     linesHit,
     branchesFound = 0,
     branchesHit = 0,
+    functionsFound = 0,
+    functionsHit = 0,
+    uncoveredLines = [],
     uncoveredBranchLines = [],
+    uncoveredFunctions = [],
 }: {
     path: string;
     linesFound: number;
     linesHit: number;
     branchesFound?: number;
     branchesHit?: number;
+    functionsFound?: number;
+    functionsHit?: number;
+    uncoveredLines?: readonly number[];
     uncoveredBranchLines?: readonly number[];
+    uncoveredFunctions?: LcovFileSummary["uncoveredFunctions"];
 }): LcovFileSummary {
     return {
         path,
@@ -838,9 +1018,11 @@ function lcovFile({
         linesHit,
         branchesFound,
         branchesHit,
-        functionsFound: 0,
-        functionsHit: 0,
+        functionsFound,
+        functionsHit,
+        uncoveredLines,
         uncoveredBranchLines,
+        uncoveredFunctions,
     };
 }
 
@@ -969,6 +1151,145 @@ test("checkFileMinimums caps uncovered branch line names beyond five", () => {
     assert.equal(
         result.failures[0]?.message,
         "branch 0.0% (0/6) < 100% minimum — 6 more branch hits needed; uncovered branch lines: 1, 2, 3, 4, 5 (+1 more)",
+    );
+});
+
+test("checkFileMinimums names uncovered lines in a line failure", () => {
+    // Arrange — the report carries DA detail for the unhit lines.
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 10,
+            linesHit: 8,
+            uncoveredLines: [3, 7],
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { line: 90 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "line 80.0% (8/10) < 90% minimum — 1 more line hit needed; uncovered lines: 3, 7",
+    );
+});
+
+test("checkFileMinimums caps uncovered line names beyond five", () => {
+    // Arrange — one line over the cap is counted rather than named.
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 6,
+            linesHit: 0,
+            uncoveredLines: [1, 2, 3, 4, 5, 6],
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { line: 100 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "line 0.0% (0/6) < 100% minimum — 6 more line hits needed; uncovered lines: 1, 2, 3, 4, 5 (+1 more)",
+    );
+});
+
+test("checkFileMinimums names uncovered functions with their lines in a function failure", () => {
+    // Arrange — the report carries FN/FNDA detail for the uncalled functions.
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 10,
+            linesHit: 10,
+            functionsFound: 4,
+            functionsHit: 2,
+            uncoveredFunctions: [
+                { name: "read", line: 3 },
+                { name: "format", line: 12 },
+            ],
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { function: 100 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "function 50.0% (2/4) < 100% minimum — 2 more function hits needed; uncovered functions: read (line 3), format (line 12)",
+    );
+});
+
+test("checkFileMinimums names an uncovered function without a line", () => {
+    // Arrange — FNDA named the function without a preceding FN line.
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 10,
+            linesHit: 10,
+            functionsFound: 1,
+            functionsHit: 0,
+            uncoveredFunctions: [{ name: "read", line: null }],
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { function: 100 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "function 0.0% (0/1) < 100% minimum — 1 more function hit needed; uncovered functions: read",
+    );
+});
+
+test("checkFileMinimums caps uncovered function names beyond five", () => {
+    // Arrange — one function over the cap is counted rather than named.
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 10,
+            linesHit: 10,
+            functionsFound: 6,
+            functionsHit: 0,
+            uncoveredFunctions: [1, 2, 3, 4, 5, 6].map((line) => ({
+                name: `f${line}`,
+                line,
+            })),
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { function: 100 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "function 0.0% (0/6) < 100% minimum — 6 more function hits needed; uncovered functions: f1 (line 1), f2 (line 2), f3 (line 3), f4 (line 4), f5 (line 5) (+1 more)",
+    );
+});
+
+test("checkFileMinimums omits uncovered function names without detail", () => {
+    // Arrange — a summary-only report has no FN/FNDA lines to name.
+    const files = [
+        lcovFile({
+            path: "src/a.mts",
+            linesFound: 10,
+            linesHit: 10,
+            functionsFound: 2,
+            functionsHit: 1,
+        }),
+    ];
+
+    // Act
+    const result = checkFileMinimums({ files, minimums: { function: 100 } });
+
+    // Assert
+    assert.equal(
+        result.failures[0]?.message,
+        "function 50.0% (1/2) < 100% minimum — 1 more function hit needed",
     );
 });
 
@@ -2614,6 +2935,86 @@ test("a per-file branch failure names uncovered branch lines", async () => {
     assert.equal(
         result.errors?.[0]?.message,
         "branch 50.0% (1/2) < 100% minimum — 1 more branch hit needed; uncovered branch lines: 7",
+    );
+});
+
+test("a per-file line failure names uncovered lines", async () => {
+    // Arrange — src/a has one of its two lines unhit on line 4; the aggregate
+    // floor passes so the per-file finding is the result.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                node: {
+                    command: "npm t",
+                    minimums: { line: 40 },
+                },
+            },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/a.mts",
+            "DA:1,1",
+            "DA:4,0",
+            "LF:2",
+            "LH:1",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(
+        result.errors?.[0]?.message,
+        "line 50.0% (1/2) < 100% minimum — 1 more line hit needed; uncovered lines: 4",
+    );
+});
+
+test("a per-file function failure names uncovered functions", async () => {
+    // Arrange — src/a calls one of its two functions; read on line 2 is uncalled.
+    const dir = await makeTempDir("quality-nc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: { node: { command: "npm t" } },
+        },
+        reportPath: "coverage/lcov.info",
+        reportContent: [
+            "SF:src/a.mts",
+            "DA:1,1",
+            "LF:1",
+            "LH:1",
+            "FN:2,read",
+            "FNDA:0,read",
+            "FNDA:1,called",
+            "FNF:2",
+            "FNH:1",
+            "end_of_record",
+        ].join("\n"),
+    });
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.equal(
+        result.errors?.[0]?.message,
+        "function 50.0% (1/2) < 100% minimum — 1 more function hit needed; uncovered functions: read (line 2)",
     );
 });
 

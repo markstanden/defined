@@ -14,9 +14,9 @@
 //           (it cannot write into the repo); a write-capable comply keeps the
 //           report in the repo (coverage/lcov.info), where a scanner reads it.
 //           A failed per-file metric is a `coverage/<metric>` diagnostic naming
-//           the file, the pair and the hits still needed; a branch failure also
-//           names the uncovered source lines when the report carries detail;
-//           the notice counts the files.
+//           the file, the pair and the hits still needed; a line, branch or
+//           function failure also names its uncovered locations when the
+//           report carries detail; the notice counts the files.
 // Skip:     no .defined.json entry for "node", or no coverage/lcov.info found
 //
 // Detection is config-driven: the step only activates when .defined.json
@@ -94,16 +94,37 @@ export interface LcovSummary {
     functionsHit: number;
 }
 
+/** One function the report records as uncalled. */
+export interface LcovUncoveredFunction {
+    /** The function name from `FN` or `FNDA`. */
+    readonly name: string;
+    /**
+     * The source line from `FN`, or null when only `FNDA` named the function.
+     */
+    readonly line: number | null;
+}
+
 /** One sourced record: the summary's counters plus its `SF:` path. */
 export interface LcovFileSummary extends LcovSummary {
     /** The path the report wrote, before normalisation. */
     readonly path: string;
+    /**
+     * Sorted source line numbers recorded as unhit by `DA` detail. Empty when
+     * the report is summary-only or every tracked line is hit.
+     */
+    readonly uncoveredLines: readonly number[];
     /**
      * Sorted source line numbers carrying at least one untaken branch, from
      * `BRDA` detail. Empty when the report is summary-only or every branch is
      * taken.
      */
     readonly uncoveredBranchLines: readonly number[];
+    /**
+     * Functions recorded as uncalled by `FN`/`FNDA` detail, sorted by line
+     * then name with line-less entries last. Empty when the report is
+     * summary-only or every function is called.
+     */
+    readonly uncoveredFunctions: readonly LcovUncoveredFunction[];
 }
 
 /** A parsed report: aggregate totals and the per-file records behind them. */
@@ -162,14 +183,22 @@ function validateRecord(record: RecordCounters): void {
     }
 }
 
+/** One function row from `FN`/`FNDA` detail. */
+interface FunctionDetail {
+    /** Source line from `FN`, or null when only `FNDA` named the function. */
+    line: number | null;
+    /** True when any `FNDA` record reported a call. */
+    called: boolean;
+}
+
 /** A record's detail lines, keyed so repeated records merge rather than add. */
 interface RecordDetail {
     /** `DA` lines: line number → covered. */
     lines: Map<number, boolean>;
     /** `BRDA` branches: `line,block,branch` → taken. */
     branches: Map<string, boolean>;
-    /** `FN`/`FNDA` functions: name → called. */
-    functions: Map<string, boolean>;
+    /** `FN`/`FNDA` functions: name → line and called state. */
+    functions: Map<string, FunctionDetail>;
 }
 
 /** One source path's accumulated detail, across every record that names it. */
@@ -183,6 +212,20 @@ function emptyDetail(): RecordDetail {
     return { lines: new Map(), branches: new Map(), functions: new Map() };
 }
 
+/** Merge one record's function detail into a path's accumulated functions. */
+function mergeFunctionDetail(
+    target: Map<string, FunctionDetail>,
+    source: ReadonlyMap<string, FunctionDetail>,
+): void {
+    for (const [name, sourceFunction] of source) {
+        const targetFunction = target.get(name);
+        target.set(name, {
+            line: targetFunction?.line ?? sourceFunction.line,
+            called: (targetFunction?.called ?? false) || sourceFunction.called,
+        });
+    }
+}
+
 /** Merge one record's detail into a path's accumulated detail. */
 function mergeDetail(target: RecordDetail, source: RecordDetail): void {
     for (const [line, covered] of source.lines) {
@@ -191,12 +234,7 @@ function mergeDetail(target: RecordDetail, source: RecordDetail): void {
     for (const [key, taken] of source.branches) {
         target.branches.set(key, (target.branches.get(key) ?? false) || taken);
     }
-    for (const [name, called] of source.functions) {
-        target.functions.set(
-            name,
-            (target.functions.get(name) ?? false) || called,
-        );
-    }
+    mergeFunctionDetail(target.functions, source.functions);
 }
 
 /** The larger of two summaries, field by field. */
@@ -264,7 +302,7 @@ function detailSummary(detail: PathDetail): LcovSummary {
     });
     const fn = metricCounts({
         found: detail.functions.size,
-        hit: covered(detail.functions.values()),
+        hit: covered([...detail.functions.values()].map((fn) => fn.called)),
         fallbackFound: fallback.functionsFound,
         fallbackHit: fallback.functionsHit,
     });
@@ -302,13 +340,22 @@ function branchDetail(line: string): { key: string; taken: boolean } {
     return { key: `${match[1]},${match[2]},${match[3]}`, taken: taken > 0 };
 }
 
-/** The function name on an `FN` or `FNDA` line; a blank name is malformed. */
-function functionName(field: "FN" | "FNDA", line: string): string {
-    const pattern = field === "FN" ? /^FN:\d+,(.+)$/ : /^FNDA:\d+,(.+)$/;
-    const match = pattern.exec(line);
+/** The `FN` line number and name; a malformed line or blank name throws. */
+function functionDefinition(line: string): { line: number; name: string } {
+    const match = /^FN:(\d+),(.+)$/.exec(line);
+    const name = (match?.[2] ?? "").trim();
+    if (match === null || name === "") {
+        throw malformed("FN", line);
+    }
+    return { line: Number(match[1]), name };
+}
+
+/** The function name on an `FNDA` line; a blank name is malformed. */
+function functionName(line: string): string {
+    const match = /^FNDA:\d+,(.+)$/.exec(line);
     const name = (match?.[1] ?? "").trim();
     if (name === "") {
-        throw malformed(field, line);
+        throw malformed("FNDA", line);
     }
     return name;
 }
@@ -334,20 +381,25 @@ function readBranchDetail(line: string, detail: RecordDetail): void {
     detail.branches.set(parsed.key, parsed.taken);
 }
 
-/** Read one `FN` line into the detail: the function exists, not yet called. */
+/** Read one `FN` line into the detail: record its line, not yet called. */
 function readFunctionDetail(line: string, detail: RecordDetail): void {
-    const name = functionName("FN", line);
-    detail.functions.set(name, detail.functions.get(name) ?? false);
+    const parsed = functionDefinition(line);
+    const existing = detail.functions.get(parsed.name);
+    detail.functions.set(parsed.name, {
+        line: existing?.line ?? parsed.line,
+        called: existing?.called ?? false,
+    });
 }
 
-/** Read one `FNDA` line into the detail: the function exists and was called. */
+/** Read one `FNDA` line into the detail: mark whether the function was called. */
 function readFunctionHitDetail(line: string, detail: RecordDetail): void {
-    const name = functionName("FNDA", line);
+    const name = functionName(line);
     const calls = functionCalls(line);
-    detail.functions.set(
-        name,
-        (detail.functions.get(name) ?? false) || calls > 0,
-    );
+    const existing = detail.functions.get(name);
+    detail.functions.set(name, {
+        line: existing?.line ?? null,
+        called: (existing?.called ?? false) || calls > 0,
+    });
 }
 
 /** Detail directives, in the order a malformed line is reported. */
@@ -437,6 +489,30 @@ function uncoveredBranchLinesOf(
     return [...lines].sort((left, right) => left - right);
 }
 
+/** Sorted source lines the detail map records as unhit. */
+function uncoveredLinesOf(
+    lines: ReadonlyMap<number, boolean>,
+): readonly number[] {
+    return [...lines]
+        .filter(([, hit]) => !hit)
+        .map(([line]) => line)
+        .sort((left, right) => left - right);
+}
+
+/** Uncalled functions with their known lines, sorted by line then name. */
+function uncoveredFunctionsOf(
+    functions: ReadonlyMap<string, FunctionDetail>,
+): readonly LcovUncoveredFunction[] {
+    return [...functions]
+        .filter(([, detail]) => !detail.called)
+        .map(([name, detail]) => ({ name, line: detail.line }))
+        .sort((left, right) => {
+            const leftLine = left.line ?? Number.MAX_SAFE_INTEGER;
+            const rightLine = right.line ?? Number.MAX_SAFE_INTEGER;
+            return leftLine - rightLine || (left.name < right.name ? -1 : 1);
+        });
+}
+
 /** Merge one record for `path` into the report, by first sight or by union. */
 function mergeFile(
     state: ParserState,
@@ -450,7 +526,9 @@ function mergeFile(
         state.files.push({
             path,
             ...summary,
+            uncoveredLines: uncoveredLinesOf(state.detail.lines),
             uncoveredBranchLines: uncoveredBranchLinesOf(state.detail.branches),
+            uncoveredFunctions: uncoveredFunctionsOf(state.detail.functions),
         });
         state.details.set(path, { ...state.detail, fallback: summary });
         return;
@@ -460,7 +538,9 @@ function mergeFile(
     state.files[index] = {
         path,
         ...detailSummary(existing),
+        uncoveredLines: uncoveredLinesOf(existing.lines),
         uncoveredBranchLines: uncoveredBranchLinesOf(existing.branches),
+        uncoveredFunctions: uncoveredFunctionsOf(existing.functions),
     };
 }
 
@@ -714,10 +794,7 @@ function fileFailures({
         }
         const needed = Math.ceil((minimum * found) / 100) - hit;
         const percent = formatPercent({ numerator: hit, denominator: found });
-        const suffix = uncoveredBranchSuffix({
-            metric: label,
-            lines: file.uncoveredBranchLines,
-        });
+        const suffix = uncoveredSuffix({ metric: label, file });
         failures.push({
             file: file.path,
             metric: label,
@@ -734,24 +811,40 @@ function fileFailures({
 /** The most failing files one per-file notice names before counting the rest. */
 const MAX_FILE_FAILURES = 10;
 
-/** The most uncovered branch lines one failure message names. */
-const MAX_UNCOVERED_BRANCH_LINES = 5;
+/** The most uncovered locations one failure message names. */
+const MAX_UNCOVERED_ITEMS = 5;
 
-/** The failure suffix naming uncovered branch lines, empty when none apply. */
-function uncoveredBranchSuffix({
+/** A capped comma-separated list of uncovered locations. */
+function cappedUncoveredList(items: readonly string[]): string {
+    const shown = items.slice(0, MAX_UNCOVERED_ITEMS).join(", ");
+    const hidden = items.length - MAX_UNCOVERED_ITEMS;
+    const more = hidden > 0 ? ` (+${hidden} more)` : "";
+    return `${shown}${more}`;
+}
+
+/** One uncovered function as the failure suffix shows it. */
+function uncoveredFunctionLabel({ name, line }: LcovUncoveredFunction): string {
+    return line === null ? name : `${name} (line ${line})`;
+}
+
+/** The failure suffix naming uncovered locations for the failed metric. */
+function uncoveredSuffix({
     metric,
-    lines,
+    file,
 }: {
     metric: string;
-    lines: readonly number[];
+    file: LcovFileSummary;
 }): string {
-    if (metric !== "branch" || lines.length === 0) {
-        return "";
+    if (metric === "line" && file.uncoveredLines.length > 0) {
+        return `; uncovered lines: ${cappedUncoveredList(file.uncoveredLines.map(String))}`;
     }
-    const shown = lines.slice(0, MAX_UNCOVERED_BRANCH_LINES).join(", ");
-    const hidden = lines.length - MAX_UNCOVERED_BRANCH_LINES;
-    const more = hidden > 0 ? ` (+${hidden} more)` : "";
-    return `; uncovered branch lines: ${shown}${more}`;
+    if (metric === "branch" && file.uncoveredBranchLines.length > 0) {
+        return `; uncovered branch lines: ${cappedUncoveredList(file.uncoveredBranchLines.map(String))}`;
+    }
+    if (metric === "function" && file.uncoveredFunctions.length > 0) {
+        return `; uncovered functions: ${cappedUncoveredList(file.uncoveredFunctions.map(uncoveredFunctionLabel))}`;
+    }
+    return "";
 }
 
 /**
