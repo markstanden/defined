@@ -1650,19 +1650,17 @@ test("explainStepIds_coverEveryOrchestratorStep", () => {
     );
 });
 
-// Why use debug-output here: printUsage's captured console output is the
-// assertion subject.
 test("printUsage prints the result-verb usage line with flags", () => {
     // Arrange
     const lines: string[] = [];
-    const original = console.log;
-    console.log = (line: string) => lines.push(line);
-    try {
-        // Act
-        printUsage();
-    } finally {
-        console.log = original;
-    }
+    const output = {
+        writeStdoutLine: ({ line }: { line: string }) => {
+            lines.push(line);
+        },
+    };
+
+    // Act
+    printUsage({ output });
 
     // Assert
     assert.deepEqual(lines, [

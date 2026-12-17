@@ -4,7 +4,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { writeStderrLine } from "./process.mts";
+import {
+    argv,
+    cwd,
+    offSignal,
+    onSignal,
+    pid,
+    setExitCode,
+    writeStderrLine,
+    writeStdoutLine,
+} from "./process.mts";
 
 test("writeStderrLine writes the line with a newline terminator", () => {
     // Arrange
@@ -23,4 +32,78 @@ test("writeStderrLine writes the line with a newline terminator", () => {
     } finally {
         process.stderr.write = original;
     }
+});
+
+test("writeStdoutLine writes the line with a newline terminator", () => {
+    // Arrange
+    const original = process.stdout.write.bind(process.stdout);
+    const chunks: string[] = [];
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+        chunks.push(String(chunk));
+        return true;
+    }) as typeof process.stdout.write;
+    try {
+        // Act
+        writeStdoutLine({ line: "hello" });
+
+        // Assert
+        assert.deepEqual(chunks, ["hello\n"]);
+    } finally {
+        process.stdout.write = original;
+    }
+});
+
+// Why use ambient-environment here: the adapter's contract exposes the process working directory; the test pins the expected value to the same platform query.
+test("cwd returns the process working directory", () => {
+    // Act
+    const directory = cwd();
+
+    // Assert
+    assert.equal(directory, process.cwd());
+});
+
+test("argv returns the process argument vector in order", () => {
+    // Act
+    const args = argv();
+
+    // Assert
+    assert.deepEqual(args, [...process.argv]);
+});
+
+test("pid returns the current process identifier", () => {
+    // Act
+    const identifier = pid();
+
+    // Assert
+    assert.equal(identifier, process.pid);
+});
+
+test("setExitCode records the exit status", () => {
+    // Arrange
+    const previous = process.exitCode;
+    try {
+        // Act
+        setExitCode({ code: 2 });
+
+        // Assert
+        assert.equal(process.exitCode, 2);
+    } finally {
+        process.exitCode = previous;
+    }
+});
+
+test("onSignal and offSignal add and remove one listener", () => {
+    // Arrange
+    const listener = (): void => {};
+    const before = process.listenerCount("SIGINT");
+    try {
+        // Act
+        onSignal({ signal: "SIGINT", listener });
+
+        // Assert
+        assert.equal(process.listenerCount("SIGINT"), before + 1);
+    } finally {
+        offSignal({ signal: "SIGINT", listener });
+    }
+    assert.equal(process.listenerCount("SIGINT"), before);
 });

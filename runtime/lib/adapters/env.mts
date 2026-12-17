@@ -3,7 +3,7 @@
 // Thin wiring only: reads and snapshots the process environment and returns
 // the OS temporary directory.
 
-import { tmpdir as osTmpdir } from "node:os";
+import { homedir as osHomedir, tmpdir as osTmpdir } from "node:os";
 
 /** The environment capability the gate depends on. */
 export interface Environment {
@@ -13,6 +13,8 @@ export interface Environment {
     all(): NodeJS.ProcessEnv;
     /** The OS temporary directory path. */
     tmpdir(): string;
+    /** The current user's home directory. */
+    homedir(): string;
 }
 
 /**
@@ -44,5 +46,14 @@ export function tmpdir(): string {
     return osTmpdir();
 }
 
+/**
+ * Read the current user's home directory.
+ *
+ * @returns The home directory path.
+ */
+export function homedir(): string {
+    return osHomedir();
+}
+
 /** The process:os-backed Environment adapter. */
-export const nodeEnv = { read, all, tmpdir } satisfies Environment;
+export const nodeEnv = { read, all, tmpdir, homedir } satisfies Environment;

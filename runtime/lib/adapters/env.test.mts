@@ -2,10 +2,10 @@
 // Run: node --test runtime/lib/adapters/env.test.mts
 
 import assert from "node:assert/strict";
-import { tmpdir as osTmpdir } from "node:os";
+import { homedir as osHomedir, tmpdir as osTmpdir } from "node:os";
 import { test } from "node:test";
 
-import { all, read, tmpdir } from "./env.mts";
+import { all, homedir, read, tmpdir } from "./env.mts";
 
 const NAME = "DEFINED_ADAPTER_ENV_TEST";
 
@@ -89,4 +89,13 @@ test("tmpdir returns the OS temporary directory", () => {
 
     // Assert
     assert.equal(dir, osTmpdir());
+});
+
+// Why use ambient-environment here: the Environment adapter exposes the OS home directory; the test pins the expected value to the same platform query.
+test("homedir returns the current user's home directory", () => {
+    // Act
+    const dir = homedir();
+
+    // Assert
+    assert.equal(dir, osHomedir());
 });
