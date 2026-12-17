@@ -92,6 +92,13 @@ and a failure is investigated rather than pinned green.
 Both stacks promote the shrunk counterexample to a named example, which is the
 durable regression; the seed is only the replay handle.
 
+Because both stacks rotate seeds, coverage must not depend on generated input.
+Cover every branch the per-file floor requires with a deterministic named
+example or fixed canary row; a single-file branch miss on unchanged code is the
+symptom. Rerun the coverage command once before editing source, then move that
+branch to a deterministic case rather than pinning `PROPERTY_SEED` or a
+`Replay` literal.
+
 ## Where the shapes live
 
 - [`property-testing.md`](property-testing.md) — the C#/FsCheck shape: law,

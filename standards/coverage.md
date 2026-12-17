@@ -112,6 +112,23 @@ duplicate them in XML (for example a coverlet `Threshold`).
 
 Runnable examples live in the [README coverage section](../README.md).
 
+## Diagnosing a per-file miss
+
+A per-file `coverage/branch` finding names the uncovered source lines when the
+report carries branch detail (lcov `BRDA` records); a summary-only report still
+names the file and the shortfall. Before adding tests, ask why the branch is
+not hit:
+
+- **Dead fallback.** An uncovered branch that is the right-hand side of `??` or
+  `?.` on a parameter that is never nullish is dead code: narrow the parameter
+  type instead of testing an unreachable fallback.
+- **Generated input.** Property seeds rotate (a fresh local seed for
+  TypeScript/fast-check, every run for FsCheck), so a branch reached only for
+  some generated inputs makes the per-file floor flake. A single-file miss on
+  unchanged code is the symptom: rerun the coverage command once before editing
+  source, then cover the branch with a named example or a fixed canary row
+  rather than pinning the seed.
+
 ## Verify vs comply
 
 - A read-only `verify` runs the command against a scratch copy of the git scope

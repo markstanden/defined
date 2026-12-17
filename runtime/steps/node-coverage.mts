@@ -14,8 +14,9 @@
 //           (it cannot write into the repo); a write-capable comply keeps the
 //           report in the repo (coverage/lcov.info), where a scanner reads it.
 //           A failed per-file metric is a `coverage/<metric>` diagnostic naming
-//           the file, the pair and the hits still needed; the notice counts the
-//           files.
+//           the file, the pair and the hits still needed; a branch failure also
+//           names the uncovered source lines when the report carries detail;
+//           the notice counts the files.
 // Skip:     no .defined.json entry for "node", or no coverage/lcov.info found
 //
 // Detection is config-driven: the step only activates when .defined.json
@@ -97,6 +98,12 @@ export interface LcovSummary {
 export interface LcovFileSummary extends LcovSummary {
     /** The path the report wrote, before normalisation. */
     readonly path: string;
+    /**
+     * Sorted source line numbers carrying at least one untaken branch, from
+     * `BRDA` detail. Empty when the report is summary-only or every branch is
+     * taken.
+     */
+    readonly uncoveredBranchLines: readonly number[];
 }
 
 /** A parsed report: aggregate totals and the per-file records behind them. */
@@ -416,6 +423,20 @@ interface ParserState {
     filePath: string | null;
 }
 
+/** Sorted source lines carrying an untaken branch in the detail map. */
+function uncoveredBranchLinesOf(
+    branches: ReadonlyMap<string, boolean>,
+): readonly number[] {
+    const lines = new Set<number>();
+    for (const [key, taken] of branches) {
+        if (!taken) {
+            const separator = key.indexOf(",");
+            lines.add(Number(key.slice(0, separator)));
+        }
+    }
+    return [...lines].sort((left, right) => left - right);
+}
+
 /** Merge one record for `path` into the report, by first sight or by union. */
 function mergeFile(
     state: ParserState,
@@ -426,13 +447,21 @@ function mergeFile(
     const existing = state.details.get(path);
     if (index === undefined || existing === undefined) {
         state.fileIndex.set(path, state.files.length);
-        state.files.push({ path, ...summary });
+        state.files.push({
+            path,
+            ...summary,
+            uncoveredBranchLines: uncoveredBranchLinesOf(state.detail.branches),
+        });
         state.details.set(path, { ...state.detail, fallback: summary });
         return;
     }
     mergeDetail(existing, state.detail);
     existing.fallback = maxSummary(existing.fallback, summary);
-    state.files[index] = { path, ...detailSummary(existing) };
+    state.files[index] = {
+        path,
+        ...detailSummary(existing),
+        uncoveredBranchLines: uncoveredBranchLinesOf(existing.branches),
+    };
 }
 
 /** Finish the current record: validate, merge or keep unsourced, and reset. */
@@ -685,6 +714,10 @@ function fileFailures({
         }
         const needed = Math.ceil((minimum * found) / 100) - hit;
         const percent = formatPercent({ numerator: hit, denominator: found });
+        const suffix = uncoveredBranchSuffix({
+            metric: label,
+            lines: file.uncoveredBranchLines,
+        });
         failures.push({
             file: file.path,
             metric: label,
@@ -692,7 +725,7 @@ function fileFailures({
             found,
             minimum,
             needed,
-            message: `${label} ${percent}% (${hit}/${found}) < ${minimum}% minimum — ${needed} more ${label} hit${needed === 1 ? "" : "s"} needed`,
+            message: `${label} ${percent}% (${hit}/${found}) < ${minimum}% minimum — ${needed} more ${label} hit${needed === 1 ? "" : "s"} needed${suffix}`,
         });
     }
     return failures;
@@ -700,6 +733,26 @@ function fileFailures({
 
 /** The most failing files one per-file notice names before counting the rest. */
 const MAX_FILE_FAILURES = 10;
+
+/** The most uncovered branch lines one failure message names. */
+const MAX_UNCOVERED_BRANCH_LINES = 5;
+
+/** The failure suffix naming uncovered branch lines, empty when none apply. */
+function uncoveredBranchSuffix({
+    metric,
+    lines,
+}: {
+    metric: string;
+    lines: readonly number[];
+}): string {
+    if (metric !== "branch" || lines.length === 0) {
+        return "";
+    }
+    const shown = lines.slice(0, MAX_UNCOVERED_BRANCH_LINES).join(", ");
+    const hidden = lines.length - MAX_UNCOVERED_BRANCH_LINES;
+    const more = hidden > 0 ? ` (+${hidden} more)` : "";
+    return `; uncovered branch lines: ${shown}${more}`;
+}
 
 /**
  * Effective minimums: consumer-provided minimums override the 80% line
