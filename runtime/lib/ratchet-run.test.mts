@@ -276,6 +276,178 @@ test("openRatchet names a malformed base config", async () => {
     );
 });
 
+test("openRatchet notices working entries the base-commit ratchet ignored", async () => {
+    // Arrange — the base pins the population; the branch adds an exclusion.
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-ignored-",
+        originHead: true,
+        files: {
+            ".defined.json": configText({
+                coverage: {
+                    node: {
+                        command: "coverage",
+                        source: ["src/**"],
+                        exclude: ["gen/**"],
+                    },
+                },
+            }),
+        },
+    });
+    await writeFile(
+        join(fixture.dir, ".defined.json"),
+        configText({
+            coverage: {
+                node: {
+                    command: "coverage",
+                    source: ["src/**"],
+                    exclude: ["gen/**", "dist/**"],
+                },
+            },
+        }),
+    );
+
+    // Act
+    const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
+    try {
+        // Assert
+        assert.deepEqual(session.notices, [
+            {
+                kind: "config",
+                file: ".defined.json",
+                message:
+                    "working .defined.json entries ignored by the base-commit ratchet until pushed (coverage) — commit and push them, or set DEFINED_BASE_REF=HEAD to ratchet against HEAD",
+            },
+        ]);
+    } finally {
+        await session.dispose();
+    }
+});
+
+test("openRatchet notices a removed node check the base-commit ratchet kept", async () => {
+    // Arrange — the base declares two checks; the branch omits one.
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-node-removed-",
+        originHead: true,
+        files: {
+            ".defined.json": configText({
+                node: {
+                    packages: [
+                        {
+                            dir: "",
+                            checks: [
+                                { name: "lint", command: "eslint ." },
+                                { name: "tests", command: "npm test" },
+                            ],
+                        },
+                    ],
+                },
+            }),
+        },
+    });
+    await writeFile(
+        join(fixture.dir, ".defined.json"),
+        configText({
+            node: {
+                packages: [
+                    {
+                        dir: "",
+                        checks: [{ name: "lint", command: "eslint ." }],
+                    },
+                ],
+            },
+        }),
+    );
+
+    // Act
+    const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
+    try {
+        // Assert
+        assert.deepEqual(session.notices, [
+            {
+                kind: "config",
+                file: ".defined.json",
+                message:
+                    'working .defined.json removed node check "tests", ignored by the base-commit ratchet until pushed — commit and push the removal, or set DEFINED_BASE_REF=HEAD to ratchet against HEAD',
+            },
+        ]);
+    } finally {
+        await session.dispose();
+    }
+});
+
+test("openRatchet uses the working HEAD as base when DEFINED_BASE_REF=HEAD", async () => {
+    // Arrange — commit the working config on a feature branch; origin/HEAD
+    // still points at the main base, while HEAD names the committed working config.
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-head-base-",
+        originHead: true,
+        files: {
+            ".defined.json": configText({
+                coverage: {
+                    node: {
+                        command: "coverage",
+                        source: ["src/**"],
+                        exclude: ["gen/**"],
+                    },
+                },
+            }),
+        },
+    });
+    await fixture.git(["switch", "-c", "feature"]);
+    await writeFile(
+        join(fixture.dir, ".defined.json"),
+        configText({
+            coverage: {
+                node: {
+                    command: "coverage",
+                    source: ["src/**"],
+                    exclude: ["gen/**", "dist/**"],
+                },
+            },
+        }),
+    );
+    await fixture.git(["add", "-A"]);
+    await fixture.git(["commit", "-qm", "adds working config entry"]);
+
+    // Act
+    const session = await openRatchet({
+        repoRoot: fixture.dir,
+        env: { DEFINED_BASE_REF: "HEAD" },
+    });
+    try {
+        // Assert
+        assert.deepEqual(session.notices, []);
+    } finally {
+        await session.dispose();
+    }
+});
+
+test("openRatchet skips ignored-config notices when the working config is malformed", async () => {
+    // Arrange — steps report a malformed working config; the ratchet itself
+    // still opens against the valid base.
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-malformed-working-",
+        originHead: true,
+        files: {
+            ".defined.json": configText({
+                coverage: {
+                    node: { command: "coverage", minimums: { line: 90 } },
+                },
+            }),
+        },
+    });
+    await writeFile(join(fixture.dir, ".defined.json"), "{ not json");
+
+    // Act
+    const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
+    try {
+        // Assert
+        assert.deepEqual(session.notices, []);
+    } finally {
+        await session.dispose();
+    }
+});
+
 test("openRatchet keeps the base config when the branch deletes the file", async () => {
     // Arrange
     const fixture = await makeGitFixture({

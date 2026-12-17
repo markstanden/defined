@@ -1201,14 +1201,14 @@ test("a branch retires a base dotnet migration the working config omits", async 
     assert.equal(result.errors, undefined);
     assert.match(
         result.notice ?? "",
-        /retired migration coverage\.fileMinimums\.line at the working config/u,
+        /retired migration coverage\.fileMinimums\.line in the working \.defined\.json/u,
     );
     assert.deepEqual(result.notices, [
         {
             kind: "migration",
             file: ".defined.json",
             message:
-                "retired migration coverage.fileMinimums.line at the working config",
+                "retired migration coverage.fileMinimums.line in the working .defined.json — the base revision still carries it until merge",
         },
     ]);
 });

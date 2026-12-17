@@ -191,7 +191,10 @@ the plan and noise on every run after that:
   `config` means a
   `.defined.json` override weakens the house floor (an `eslint`/`dotnet`
   `disable` switch, a coverage line minimum below the house default of 80, or a
-  `scope.include` that narrows what the content checks judge), `migration`
+  `scope.include` that narrows what the content checks judge) or a working
+  `.defined.json` entry the base-commit ratchet ignored until pushed (pointing
+  at committing/pushing it or setting `DEFINED_BASE_REF=HEAD`; a removed node
+  check gets its own notice), `migration`
   means a `legacyCodebase` migration still grandfathers findings and names the
   count per file and the deadline, and `selection`
   means `scan` skipped its dynamic steps (naming them and pointing at `comply`
@@ -961,9 +964,13 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
     `path:rule:<trimmed source line>`.
     An explicit lower `fileMinimums` is a reviewed base-level exception, never a
     branch decision; removing the key is not an opt-out. A branch that removes
-    the migration retires it: the run drops it and says so, while the merged
-    floors still apply. An absent working `.defined.json` keeps the base
-    migration rather than reading as a retirement.
+    the migration retires it in the working config: the run drops it and the
+    notice says the base revision still carries it until merge, while the
+    merged floors still apply. A migration still declared whose working report
+    has met its target is stale, and the finding says so against the working
+    report and asks for removal from `.defined.json`. An absent working
+    `.defined.json` keeps the base migration rather than reading as a
+    retirement.
 
     ```jsonc
     "legacyCodebase": {

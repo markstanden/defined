@@ -11,10 +11,15 @@
 // legitimate absence, and it reports a notice so the baseline is visible.
 
 import { run } from "../../lib/proc.mts";
-import { materialiseBaseTree, resolveBaseRef } from "./base-tree.mts";
+import {
+    BASE_REF_ENV,
+    materialiseBaseTree,
+    resolveBaseRef,
+} from "./base-tree.mts";
 import type { BaseTreeRunner } from "./base-tree-git.mts";
-import type { DefinedConfig } from "./config.mts";
+import { loadWorkingConfig, type DefinedConfig } from "./config.mts";
 import { parseConfigText } from "./config-parse.mts";
+import { ignoredRatchetConfig } from "./ratchet.mts";
 import {
     applyBaseCommit,
     applyBaseConfig,
@@ -43,6 +48,35 @@ function adoptionNotice(): DriftNotice {
         message:
             "first adoption: no .defined.json at the base revision, so the working config is the baseline",
     };
+}
+
+/** Notices for working settings the base-commit ratchet ignored. */
+function ignoredConfigNotices({
+    base,
+    working,
+    baseFiles,
+}: {
+    base: DefinedConfig;
+    working: DefinedConfig;
+    baseFiles: readonly string[];
+}): DriftNotice[] {
+    const ignored = ignoredRatchetConfig({ base, working, baseFiles });
+    const notices: DriftNotice[] = [];
+    if (ignored.sections.length > 0) {
+        notices.push({
+            kind: "config",
+            file: ".defined.json",
+            message: `working .defined.json entries ignored by the base-commit ratchet until pushed (${ignored.sections.join(", ")}) — commit and push them, or set ${BASE_REF_ENV}=HEAD to ratchet against HEAD`,
+        });
+    }
+    for (const check of ignored.removedNodeChecks) {
+        notices.push({
+            kind: "config",
+            file: ".defined.json",
+            message: `working .defined.json removed node check "${check}", ignored by the base-commit ratchet until pushed — commit and push the removal, or set ${BASE_REF_ENV}=HEAD to ratchet against HEAD`,
+        });
+    }
+    return notices;
 }
 
 /** Parse the base copy, naming the revision when it is malformed. */
@@ -90,12 +124,31 @@ export async function openRatchet({
             tree.configText === null
                 ? undefined
                 : parseBaseConfig(tree.configText);
+        let notices: DriftNotice[];
+        if (base === undefined) {
+            notices = [adoptionNotice()];
+        } else {
+            let working: DefinedConfig | undefined;
+            try {
+                working = await loadWorkingConfig({ repoRoot });
+            } catch {
+                working = undefined;
+            }
+            notices =
+                working === undefined
+                    ? []
+                    : ignoredConfigNotices({
+                          base,
+                          working,
+                          baseFiles: tree.files,
+                      });
+        }
         applyBaseCommit(tree.commit);
         applyBaseConfig(base);
         applyBaseFiles(tree.files);
         applyBaseTreeDir(tree.dir);
         return {
-            notices: base === undefined ? [adoptionNotice()] : [],
+            notices,
             dispose: async () => {
                 resetBaseCommit();
                 resetBaseConfig();

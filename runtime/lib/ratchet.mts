@@ -60,6 +60,8 @@
 // image `version` follows the working tree: the launcher resolves it and the
 // gate never uses it.
 
+import { isDeepStrictEqual } from "node:util";
+
 import type {
     CoverageConfig,
     CoverageMinimums,
@@ -924,6 +926,97 @@ function mergeSeed(
 ): DefinedConfig["seed"] {
     const seed = unionLists(base, working);
     return seed.length === 0 ? undefined : seed;
+}
+
+/** Working settings the base-commit ratchet ignored on this run. */
+export interface IgnoredRatchetConfig {
+    /** Top-level config keys whose working setting the ratchet overrode. */
+    readonly sections: readonly string[];
+    /** Base node checks the working config removed; the ratchet keeps them. */
+    readonly removedNodeChecks: readonly string[];
+}
+
+/** One base package's checks that the working config no longer lists. */
+function removedChecksForPackage({
+    pkg,
+    workingPackages,
+}: {
+    pkg: NodePackageConfig;
+    workingPackages: ReadonlyMap<string, NodePackageConfig>;
+}): string[] {
+    const key = packageKey(pkg);
+    const workingChecks = new Set(
+        (workingPackages.get(key)?.checks ?? []).map((check) => check.name),
+    );
+    return pkg.checks
+        .filter((check) => !workingChecks.has(check.name))
+        .map((check) => (key === "" ? check.name : `${key}:${check.name}`));
+}
+
+/** Node checks the base declares that the working config no longer lists. */
+function removedNodeChecksFor({
+    base,
+    working,
+}: {
+    base: DefinedConfig;
+    working: DefinedConfig;
+}): string[] {
+    if (base.node === undefined) {
+        return [];
+    }
+    const workingPackages = new Map(
+        (working.node?.packages ?? []).map((pkg) => [packageKey(pkg), pkg]),
+    );
+    return base.node.packages.flatMap((pkg) =>
+        removedChecksForPackage({ pkg, workingPackages }),
+    );
+}
+
+const IGNORED_SECTIONS = [
+    "coverage",
+    "node",
+    "eslint",
+    "typecheck",
+    "dotnet",
+    "scope",
+    "tofu",
+    "purity",
+    "seed",
+    "naming",
+] as const;
+
+/**
+ * Compare the effective ratchet with the working config ratcheted against
+ * itself: any section that differs is a working setting the base revision
+ * overrode. Node checks removed from the working config are reported separately
+ * so the notice can name them; migration retirement is handled by the
+ * migration notices instead.
+ *
+ * @param input The base and working configs plus the base file inventory.
+ * @param input.base The validated base config.
+ * @param input.working The validated working config.
+ * @param input.baseFiles The base revision's tracked paths.
+ * @returns The ignored section names and removed node checks.
+ */
+export function ignoredRatchetConfig({
+    base,
+    working,
+    baseFiles = null,
+}: {
+    base: DefinedConfig;
+    working: DefinedConfig;
+    baseFiles?: readonly string[] | null;
+}): IgnoredRatchetConfig {
+    const effective = ratchetConfig({ base, working, baseFiles });
+    const workingOnly = ratchetConfig({ base: working, working, baseFiles });
+    const removedNodeChecks = removedNodeChecksFor({ base, working });
+    const sections = IGNORED_SECTIONS.filter((section) => {
+        if (section === "node" && removedNodeChecks.length > 0) {
+            return false;
+        }
+        return !isDeepStrictEqual(effective[section], workingOnly[section]);
+    });
+    return { sections, removedNodeChecks };
 }
 
 /**

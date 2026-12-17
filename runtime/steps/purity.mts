@@ -812,7 +812,7 @@ function stagedVerdict({
         line: 0,
         column: 0,
         rule: "legacyCodebase",
-        message: `stale migration ${migration.rule}: no base finding is left — remove the entry`,
+        message: `stale migration ${migration.rule}: the working run has no base finding left — remove it from .defined.json`,
     }));
     const errors: StepDiagnostic[] = [
         ...outcome.findings.map(({ text, ...finding }) => ({

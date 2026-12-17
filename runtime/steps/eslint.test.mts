@@ -2733,6 +2733,10 @@ test("a migration with no finding left is a stale finding", async () => {
         result.errors?.map((error) => [error.file, error.rule]),
         [[".defined.json", "legacyCodebase"]],
     );
+    assert.equal(
+        result.errors?.[0]?.message,
+        "stale migration house/no-boolean-flag: the working run has no base finding left — remove it from .defined.json",
+    );
 });
 
 test("a migration with no owner is a config error", async () => {

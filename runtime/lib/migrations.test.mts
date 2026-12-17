@@ -14,6 +14,7 @@ import {
     migrationNotice,
     migrationsForRun,
     retainedMigrations,
+    staleMigrationFailure,
 } from "./migrations.mts";
 
 /** One valid coverage migration, target and deadline overridable. */
@@ -51,7 +52,9 @@ test("migrationsForRun scopes retention and notices to the owned rules", () => {
     assert.equal(result.migrations, undefined);
     assert.deepEqual(
         result.notices.map((notice) => notice.message),
-        ["retired migration coverage.fileMinimums.line at the working config"],
+        [
+            "retired migration coverage.fileMinimums.line in the working .defined.json — the base revision still carries it until merge",
+        ],
     );
 });
 
@@ -406,6 +409,33 @@ test("migrationNotice names the remaining count and deadline", () => {
     assert.match(notice, /3 base file\(s\) below the 97% target/u);
     assert.match(notice, /due 2026-12-31/u);
     assert.doesNotMatch(notice, /past due/u);
+});
+
+test("staleMigrationFailure names the working report and the removal target", () => {
+    // Arrange — every base file in the working report met the target.
+    const gap = {
+        migration: migration(),
+        metric: "line" as const,
+        target: 97,
+        remaining: 0,
+    };
+
+    // Act
+    const result = staleMigrationFailure({
+        prefix: "node-coverage",
+        gaps: [gap],
+    });
+
+    // Assert
+    assert.equal(result?.status, "fail");
+    assert.equal(
+        result?.notice,
+        "node-coverage: stale migration: coverage.fileMinimums.line — the working report has no base file below the target",
+    );
+    assert.equal(
+        result?.errors?.[0]?.message,
+        "stale migration coverage.fileMinimums.line: the working report has no base file below the 97% target — remove it from .defined.json",
+    );
 });
 
 test("migrationNotice says when the deadline has passed", () => {

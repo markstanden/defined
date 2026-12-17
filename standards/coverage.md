@@ -101,7 +101,10 @@ reaches zero. A migration's `from` is the grandfathered floor, so it may sit
 below the house default. Removal is a
 retirement judged against the working config: a migration the base declares and
 the working `.defined.json` no longer declares is dropped for the run and
-reported as retired, not failed as stale. The declared floors still merge
+reported as retired (the notice says the base revision still carries it until
+merge), not failed as stale. A migration still declared whose working report has
+no base file below its target is stale, and the finding names the working report
+and asks for removal from `.defined.json`. The declared floors still merge
 upward, so deleting a migration cannot lower a floor; an absent working
 `.defined.json` is not a retirement signal and keeps the base migrations. An
 explicit lower `fileMinimums` is a reviewed base-level exception, never a branch
@@ -118,8 +121,11 @@ A per-file `coverage/line`, `coverage/branch` or `coverage/function` finding
 names the uncovered locations the report carries: `DA` source lines, `BRDA`
 branch lines, or `FN`/`FNDA` function names with their `FN` line when present.
 Each list names up to five entries, then a `(+N more)` count; a summary-only
-report still names the file and the shortfall. Before adding tests, ask why the
-line or branch is not hit:
+report still names the file and the shortfall. A stale migration finding names
+the working report and asks for removal from `.defined.json`; a working
+`.defined.json` entry ignored by the base-commit ratchet is reported as a
+`config` notice pointing at committing/pushing it or `DEFINED_BASE_REF=HEAD`.
+Before adding tests, ask why the line or branch is not hit:
 
 - **Dead fallback.** An uncovered branch that is the right-hand side of `??` or
   `?.` on a parameter that is never nullish is dead code: narrow the parameter
