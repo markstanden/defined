@@ -47,6 +47,9 @@
 #                    (default: $HOME plus the usual mount points). Repos
 #                    outside them cannot be joined to their volumes, so set
 #                    it when the estate lives elsewhere.
+#   DEFINED_HOST     host machine name forwarded to the container for
+#                    `--timings` identity metadata (defaults to the shell's
+#                    HOSTNAME; the container hostname is only the container ID).
 
 set -euo pipefail
 
@@ -1166,6 +1169,11 @@ main() {
         concurrency_args=(-e "DEFINED_CONCURRENCY=${DEFINED_CONCURRENCY}")
     fi
 
+    # The container hostname is its container ID, so forward the host machine
+    # name for `--timings` identity metadata.
+    local host_name="${DEFINED_HOST:-${HOSTNAME:-unknown}}"
+    local -a host_args=(-e "DEFINED_HOST=${host_name}")
+
     # Not exec: the mount point is cleaned up whichever way the run ends, and
     # the engine's status is the launcher's status.
     local status=0
@@ -1177,6 +1185,7 @@ main() {
         "${cache_args[@]}" \
         "${base_args[@]}" \
         "${concurrency_args[@]}" \
+        "${host_args[@]}" \
         --workdir /repo \
         "${image}" "${verb}" "${forward[@]}" || status=$?
 

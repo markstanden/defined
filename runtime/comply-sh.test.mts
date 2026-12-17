@@ -503,3 +503,39 @@ test("forwards no concurrency env when the caller names none", async () => {
         assert.doesNotMatch(run!, /DEFINED_CONCURRENCY/u);
     });
 });
+
+test("forwards the host machine name as DEFINED_HOST for timings identity", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, [], {
+            HOSTNAME: "workstation",
+            DEFINED_HOST: "",
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e DEFINED_HOST=workstation( |$)/u);
+    });
+});
+
+test("lets DEFINED_HOST override the shell host name", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, [], {
+            HOSTNAME: "workstation",
+            DEFINED_HOST: "pinned-host",
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e DEFINED_HOST=pinned-host( |$)/u);
+    });
+});

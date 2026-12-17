@@ -33,6 +33,40 @@ test("record_writesOneLabelledMillisecondLine", () => {
     assert.deepEqual(lines, ["defined: timing comply fix 13ms"]);
 });
 
+test("createTimings_withIdentity_writesIdentityLine", () => {
+    // Arrange
+    const lines: string[] = [];
+    const sha = "a".repeat(40);
+
+    // Act
+    createTimings({
+        sink: (line) => lines.push(line),
+        identity: { sha, host: "stormtrooper" },
+    });
+
+    // Assert
+    assert.deepEqual(lines, [`defined: identity sha=${sha} host=stormtrooper`]);
+});
+
+test("record_afterIdentity_appendsTheTimingLine", () => {
+    // Arrange
+    const lines: string[] = [];
+    const sha = "a".repeat(40);
+    const timings = createTimings({
+        sink: (line) => lines.push(line),
+        identity: { sha, host: "stormtrooper" },
+    });
+
+    // Act
+    timings.record("comply", 5.2);
+
+    // Assert
+    assert.deepEqual(lines, [
+        `defined: identity sha=${sha} host=stormtrooper`,
+        "defined: timing comply 5ms",
+    ]);
+});
+
 test("measure_reportsTheDurationAndReturnsTheValue", async () => {
     // Arrange
     const { lines, timings } = collector();
@@ -112,6 +146,25 @@ const PARSED_LINE_CASES: readonly {
         name: "SlashedLabel",
         text: "defined: timing no-fix/node-coverage 1234ms",
         expected: [{ kind: "timing", label: "no-fix/node-coverage", ms: 1234 }],
+    },
+    {
+        name: "IdentityLine",
+        text: "defined: identity sha=0123456789abcdef0123456789abcdef01234567 host=stormtrooper",
+        expected: [
+            {
+                kind: "identity",
+                sha: "0123456789abcdef0123456789abcdef01234567",
+                host: "stormtrooper",
+            },
+        ],
+    },
+    {
+        name: "IdentityBeforeTimings",
+        text: "defined: identity sha=unknown host=unknown\ndefined: timing comply total 10ms",
+        expected: [
+            { kind: "identity", sha: "unknown", host: "unknown" },
+            { kind: "timing", label: "comply total", ms: 10 },
+        ],
     },
     {
         name: "CacheLine",

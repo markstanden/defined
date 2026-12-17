@@ -27,11 +27,22 @@ export interface CacheEntry {
     misses: number;
 }
 
+/** One parsed `defined: identity sha=<sha> host=<host>` line. */
+export interface IdentityEntry {
+    /** Discriminator for the run identity metadata line. */
+    kind: "identity";
+    /** Tested commit SHA, or `unknown` when HEAD could not resolve. */
+    sha: string;
+    /** Host machine name supplied by the launcher, or `unknown`. */
+    host: string;
+}
+
 /** One recognised line from the opt-in `--timings` channel. */
-export type ParsedTimingLine = TimingEntry | CacheEntry;
+export type ParsedTimingLine = TimingEntry | CacheEntry | IdentityEntry;
 
 const TIMING_LINE = /^defined: timing (.+) (\d+)ms$/u;
 const CACHE_LINE = /^defined: cache (.+) hit=(\d+) miss=(\d+)$/u;
+const IDENTITY_LINE = /^defined: identity sha=(\S+) host=(\S+)$/u;
 
 /**
  * Parse the opt-in `--timings` line grammar from captured stderr text.
@@ -40,7 +51,8 @@ const CACHE_LINE = /^defined: cache (.+) hit=(\d+) miss=(\d+)$/u;
  *
  * @param input The captured stderr text.
  * @param input.text The captured stderr text, split on LF or CRLF.
- * @returns Recognised timing and cache entries in their original order.
+ * @returns Recognised timing, cache and identity entries in their original
+ *   order.
  */
 export function parseTimingLines({
     text,
@@ -49,6 +61,15 @@ export function parseTimingLines({
 }): ParsedTimingLine[] {
     const parsed: ParsedTimingLine[] = [];
     for (const line of text.split(/\r?\n/u)) {
+        const identity = IDENTITY_LINE.exec(line);
+        if (identity !== null) {
+            parsed.push({
+                kind: "identity",
+                sha: identity[1]!,
+                host: identity[2]!,
+            });
+            continue;
+        }
         const timing = TIMING_LINE.exec(line);
         if (timing !== null) {
             parsed.push({
