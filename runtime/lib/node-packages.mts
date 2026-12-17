@@ -17,18 +17,12 @@
 // monorepo packages are discovered without a filesystem walk. With exactly one
 // tracked package.json, a flat config needs no `dir`. Several manifests
 // without an explicit `dir` fail loudly rather than guessing.
-import {
-    cpSync,
-    existsSync,
-    lstatSync,
-    readdirSync,
-    readFileSync,
-    rmSync,
-} from "node:fs";
+import { lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
+import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 import { npmLockfileIsCurrent } from "./node-lockfile.mts";
 import {
     packageLabel,
@@ -39,7 +33,8 @@ import { snapshotTree } from "./scratch.mts";
 import { treeChanged } from "./tree-snapshot.mts";
 
 type Runner = typeof run;
-type Exists = typeof existsSync;
+type ExistsFs = Pick<FileSystem, "existsSync">;
+type RestoreFs = Pick<FileSystem, "existsSync" | "copyTreeSync">;
 
 /** Lockfile → default dependency-restore command. */
 export const LOCKFILE_INSTALLS = [
@@ -59,13 +54,13 @@ export type DetectedLockfile = (typeof LOCKFILE_INSTALLS)[number];
 
 function detectedLockfile({
     packageDir,
-    exists = existsSync,
+    fs = nodeFs,
 }: {
     packageDir: string;
-    exists?: Exists;
+    fs?: ExistsFs;
 }): DetectedLockfile | undefined {
     for (const entry of LOCKFILE_INSTALLS) {
-        if (exists(join(packageDir, entry[0]))) {
+        if (fs.existsSync({ path: join(packageDir, entry[0]) })) {
             return entry;
         }
     }
@@ -75,12 +70,12 @@ function detectedLockfile({
 /** Default restore command from the package's lockfile (npm fallback). */
 export function defaultInstall({
     packageDir,
-    exists = existsSync,
+    fs = nodeFs,
 }: {
     packageDir: string;
-    exists?: Exists;
+    fs?: ExistsFs;
 }): string {
-    return detectedLockfile({ packageDir, exists })?.[1] ?? "npm install";
+    return detectedLockfile({ packageDir, fs })?.[1] ?? "npm install";
 }
 
 /** Run a shell command with the package's local binaries ahead of PATH. */
@@ -220,13 +215,13 @@ function warmTreeQualifies({
     workingRoot,
     dir,
     install,
-    existsSyncFn,
+    fs,
 }: {
     warmRoot: string;
     workingRoot: string;
     dir: string;
     install: string | false | undefined;
-    existsSyncFn: Exists;
+    fs: RestoreFs;
 }): boolean {
     if (install !== undefined) {
         return false;
@@ -234,7 +229,7 @@ function warmTreeQualifies({
     const warmDir = join(warmRoot, dir);
     const lock = detectedLockfile({
         packageDir: warmDir,
-        exists: existsSyncFn,
+        fs,
     });
     return (
         lock !== undefined &&
@@ -267,15 +262,13 @@ function reuseWarmTree({
     workingRoot,
     dir,
     install,
-    existsSyncFn,
-    copyFn,
+    fs,
 }: {
     warmRoot: string | undefined;
     workingRoot: string;
     dir: string;
     install: string | false | undefined;
-    existsSyncFn: Exists;
-    copyFn: typeof cpSync;
+    fs: RestoreFs;
 }): boolean {
     if (warmRoot === undefined) {
         return false;
@@ -286,7 +279,7 @@ function reuseWarmTree({
             workingRoot,
             dir,
             install,
-            existsSyncFn,
+            fs,
         })
     ) {
         return false;
@@ -303,10 +296,7 @@ function reuseWarmTree({
         if (!lstatSync(source).isSymbolicLink() && before.size > 1) {
             // Keep relative bin links relative: resolving them would bake the
             // source tree's absolute path into the copy (#67).
-            copyFn(source, destination, {
-                recursive: true,
-                verbatimSymlinks: true,
-            });
+            fs.copyTreeSync({ from: source, to: destination });
             if (!treeChanged(before, snapshotTree(source))) {
                 return true;
             }
@@ -337,16 +327,16 @@ function clearWarmDestination(destination: string): void {
 function warmsVolume({
     pkg,
     packageDir,
-    existsSyncFn,
+    fs,
 }: {
     pkg: RestoreTarget;
     packageDir: string;
-    existsSyncFn: Exists;
+    fs: ExistsFs;
 }): boolean {
     if (pkg.install !== undefined) {
         return false;
     }
-    const lock = detectedLockfile({ packageDir, exists: existsSyncFn });
+    const lock = detectedLockfile({ packageDir, fs });
     return lock !== undefined && WARMABLE_LOCKFILES.has(lock[0]);
 }
 
@@ -362,12 +352,12 @@ function warmVolumeAfterScratchInstall({
     warmRoot,
     workingRoot,
     dir,
-    copyFn,
+    fs,
 }: {
     warmRoot: string | undefined;
     workingRoot: string;
     dir: string;
-    copyFn: typeof cpSync;
+    fs: RestoreFs;
 }): void {
     if (dir !== "" || warmRoot === undefined || workingRoot === warmRoot) {
         return;
@@ -384,9 +374,9 @@ function warmVolumeAfterScratchInstall({
         for (const entry of readdirSync(source)) {
             // The scratch that made these links is deleted after the run;
             // verbatim keeps `.bin` symlinks relative so the volume moves.
-            copyFn(join(source, entry), join(destination, entry), {
-                recursive: true,
-                verbatimSymlinks: true,
+            fs.copyTreeSync({
+                from: join(source, entry),
+                to: join(destination, entry),
             });
         }
     } catch {
@@ -405,21 +395,19 @@ async function restoreOnePackage({
     dir,
     workingRoot,
     runner,
-    existsSyncFn,
+    fs,
     warmRoot,
-    copyFn,
 }: {
     pkg: RestoreTarget;
     dir: string;
     workingRoot: string;
     runner: Runner;
-    existsSyncFn: Exists;
+    fs: RestoreFs;
     warmRoot: string | undefined;
-    copyFn: typeof cpSync;
 }): Promise<{ verdict: RestoreVerdict; failure?: string }> {
     const label = packageLabel(dir);
     const packageDir = join(workingRoot, dir);
-    if (!existsSyncFn(join(packageDir, "package.json"))) {
+    if (!fs.existsSync({ path: join(packageDir, "package.json") })) {
         return { verdict: "skipped", failure: `no package.json at ${label}` };
     }
     if (pkg.install === false) {
@@ -431,14 +419,12 @@ async function restoreOnePackage({
             workingRoot,
             dir,
             install: pkg.install,
-            existsSyncFn,
-            copyFn,
+            fs,
         })
     ) {
         return { verdict: "reused" };
     }
-    const command =
-        pkg.install ?? defaultInstall({ packageDir, exists: existsSyncFn });
+    const command = pkg.install ?? defaultInstall({ packageDir, fs });
     const result = await runWithLocalBin({
         runner,
         packageDir,
@@ -451,8 +437,8 @@ async function restoreOnePackage({
             failure: `${label}: install failed: ${failureDetail({ result })}`,
         };
     }
-    if (warmsVolume({ pkg, packageDir, existsSyncFn })) {
-        warmVolumeAfterScratchInstall({ warmRoot, workingRoot, dir, copyFn });
+    if (warmsVolume({ pkg, packageDir, fs })) {
+        warmVolumeAfterScratchInstall({ warmRoot, workingRoot, dir, fs });
     }
     return { verdict: "restored" };
 }
@@ -467,18 +453,16 @@ async function restorePackage({
     seen,
     workingRoot,
     runner,
-    existsSyncFn,
+    fs,
     warmRoot,
-    copyFn,
 }: {
     pkg: RestoreTarget;
     trackedFiles: string[];
     seen: Set<string>;
     workingRoot: string;
     runner: Runner;
-    existsSyncFn: Exists;
+    fs: RestoreFs;
     warmRoot?: string;
-    copyFn: typeof cpSync;
 }): Promise<{
     failure?: string;
     verdict?: "restored" | "reused" | "skipped";
@@ -496,9 +480,8 @@ async function restorePackage({
         dir: resolved.dir,
         workingRoot,
         runner,
-        existsSyncFn,
+        fs,
         warmRoot,
-        copyFn,
     });
 }
 
@@ -516,18 +499,16 @@ export async function restoreNodePackages({
     trackedFiles,
     packages,
     runner,
-    existsSyncFn = existsSync,
+    fs = nodeFs,
     warmRoot,
-    copyFn = cpSync,
 }: {
     workingRoot: string;
     trackedFiles: string[];
     packages: RestoreTarget[];
     runner: Runner;
-    existsSyncFn?: Exists;
+    fs?: RestoreFs;
     /** The root a previous pass restored into; enables warm reuse (#67). */
     warmRoot?: string;
-    copyFn?: typeof cpSync;
 }): Promise<{ failures: string[]; restored: number; reused: number }> {
     const failures: string[] = [];
     const seen = new Set<string>();
@@ -545,9 +526,8 @@ export async function restoreNodePackages({
             seen,
             workingRoot,
             runner,
-            existsSyncFn,
+            fs,
             warmRoot,
-            copyFn,
         });
         if (outcome === null) {
             return;

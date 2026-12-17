@@ -14,12 +14,12 @@ import {
     rmSync,
     symlinkSync,
     writeFileSync,
-    type PathLike,
 } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
+import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 import {
     defaultInstall,
     restoreNodePackages,
@@ -34,6 +34,12 @@ import {
 } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+
+type RestoreFsTest = Pick<FileSystem, "existsSync" | "copyTreeSync">;
+
+function fakeFs(overrides: Partial<RestoreFsTest>): RestoreFsTest {
+    return { ...nodeFs, ...overrides };
+}
 
 async function writeTree(
     root: string,
@@ -101,8 +107,6 @@ test("runWithLocalBin treats an unset PATH as empty", async () => {
 
 test("defaultInstall picks the lockfile's package manager, npm as fallback", () => {
     // Arrange
-    const existsIn = (present: string[]) => (path: PathLike) =>
-        present.some((p) => String(path).endsWith(p));
     const cases = [
         {
             present: ["package-lock.json"],
@@ -121,7 +125,13 @@ test("defaultInstall picks the lockfile's package manager, npm as fallback", () 
 
     // Act
     const installs = cases.map(({ present }) =>
-        defaultInstall({ packageDir: "/pkg", exists: existsIn(present) }),
+        defaultInstall({
+            packageDir: "/pkg",
+            fs: fakeFs({
+                existsSync: ({ path }) =>
+                    present.some((entry) => path.endsWith(entry)),
+            }),
+        }),
     );
 
     // Assert
@@ -451,10 +461,12 @@ test("restoreNodePackages removes a partial warm copy after a scratch install fa
         });
         return fake.runner(input);
     };
-    const copyFn: typeof cpSync = (from, to) => {
-        cpSync(from, to, { recursive: true });
-        throw new Error("disk full");
-    };
+    const fs = fakeFs({
+        copyTreeSync: ({ from, to }) => {
+            cpSync(from, to, { recursive: true });
+            throw new Error("disk full");
+        },
+    });
 
     // Act
     const result = await restoreNodePackages({
@@ -463,7 +475,7 @@ test("restoreNodePackages removes a partial warm copy after a scratch install fa
         packages: [{ dir: "" }],
         runner,
         warmRoot: repo,
-        copyFn,
+        fs,
     });
 
     // Assert — a half-filled volume must not look like a warm tree.
@@ -482,10 +494,12 @@ test("restoreNodePackages tolerates a warm volume vanishing during cleanup", asy
         });
         return fake.runner(input);
     };
-    const copyFn: typeof cpSync = (_from, to) => {
-        rmSync(dirname(String(to)), { recursive: true, force: true });
-        throw new Error("volume gone");
-    };
+    const fs = fakeFs({
+        copyTreeSync: ({ to }) => {
+            rmSync(dirname(to), { recursive: true, force: true });
+            throw new Error("volume gone");
+        },
+    });
 
     // Act
     const result = await restoreNodePackages({
@@ -494,7 +508,7 @@ test("restoreNodePackages tolerates a warm volume vanishing during cleanup", asy
         packages: [{ dir: "" }],
         runner,
         warmRoot: repo,
-        copyFn,
+        fs,
     });
 
     // Assert
@@ -665,10 +679,12 @@ test("restoreNodePackages tolerates a failed warm copy after a scratch install",
         return fake.runner(input);
     };
     const attempts: Array<{ from: string; to: string }> = [];
-    const copyFn: typeof cpSync = (from, to) => {
-        attempts.push({ from: String(from), to: String(to) });
-        throw new Error("read-only volume");
-    };
+    const fs = fakeFs({
+        copyTreeSync: ({ from, to }) => {
+            attempts.push({ from, to });
+            throw new Error("read-only volume");
+        },
+    });
 
     // Act
     const result = await restoreNodePackages({
@@ -677,7 +693,7 @@ test("restoreNodePackages tolerates a failed warm copy after a scratch install",
         packages: [{ dir: "" }],
         runner,
         warmRoot: repo,
-        copyFn,
+        fs,
     });
 
     // Assert — a warming failure is never a restore failure.
@@ -702,9 +718,11 @@ test("restoreNodePackages falls back to an install when the copy fails", async (
         packages: [{ dir: "" }],
         runner,
         warmRoot: repo,
-        copyFn: () => {
-            throw new Error("source vanished mid-copy");
-        },
+        fs: fakeFs({
+            copyTreeSync: () => {
+                throw new Error("source vanished mid-copy");
+            },
+        }),
     });
 
     // Assert
@@ -723,13 +741,15 @@ test("restoreNodePackages discards a warm copy that changes mid-copy", async () 
         return runner(input);
     };
     let first = true;
-    const copyFn: typeof cpSync = (from, to) => {
-        cpSync(from, to, { recursive: true });
-        if (first) {
-            first = false;
-            appendFileSync(source, "rebuilt under the copy\n");
-        }
-    };
+    const fs = fakeFs({
+        copyTreeSync: ({ from, to }) => {
+            cpSync(from, to, { recursive: true });
+            if (first) {
+                first = false;
+                appendFileSync(source, "rebuilt under the copy\n");
+            }
+        },
+    });
 
     // Act
     const result = await restoreNodePackages({
@@ -738,7 +758,7 @@ test("restoreNodePackages discards a warm copy that changes mid-copy", async () 
         packages: [{ dir: "" }],
         runner: checkingRunner,
         warmRoot: repo,
-        copyFn,
+        fs,
     });
 
     // Assert
@@ -752,13 +772,15 @@ test("restoreNodePackages discards a warm copy that gains an entry mid-copy", as
     const { repo, scratch } = await warmFixture();
     const { runner, calls } = fakeRunner({}, true);
     let first = true;
-    const copyFn: typeof cpSync = (from, to) => {
-        cpSync(from, to, { recursive: true });
-        if (first) {
-            first = false;
-            writeFileSync(join(repo, "node_modules/added.js"), "new\n");
-        }
-    };
+    const fs = fakeFs({
+        copyTreeSync: ({ from, to }) => {
+            cpSync(from, to, { recursive: true });
+            if (first) {
+                first = false;
+                writeFileSync(join(repo, "node_modules/added.js"), "new\n");
+            }
+        },
+    });
 
     // Act
     const result = await restoreNodePackages({
@@ -767,7 +789,7 @@ test("restoreNodePackages discards a warm copy that gains an entry mid-copy", as
         packages: [{ dir: "" }],
         runner,
         warmRoot: repo,
-        copyFn,
+        fs,
     });
 
     // Assert

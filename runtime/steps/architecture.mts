@@ -21,7 +21,7 @@
 import { join } from "node:path";
 
 import { loadConfig } from "../lib/config.mts";
-import { readFileSync } from "../lib/fs.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
     findImportCycles,
     findLayerViolations,
@@ -78,16 +78,18 @@ function errorMessage(err: unknown): string {
 function readModules({
     repoRoot,
     files,
+    fs,
 }: {
     repoRoot: string;
     files: string[];
+    fs: Pick<FileSystem, "readTextSync">;
 }): { modules: SourceModule[] } | { failure: StepResult } {
     const modules: SourceModule[] = [];
     for (const file of files) {
         try {
             modules.push({
                 file,
-                text: readFileSync(join(repoRoot, file), "utf8"),
+                text: fs.readTextSync({ path: join(repoRoot, file) }),
             });
         } catch (err) {
             return {
@@ -147,12 +149,14 @@ function layerDiagnostic(violation: LayerViolation): {
 async function resolvePolicy({
     repoRoot,
     inventoryFiles,
+    fs,
 }: {
     repoRoot: string;
     inventoryFiles: string[];
+    fs: Pick<FileSystem, "readText">;
 }): Promise<{ policy: ArchitecturePolicy } | { failure: StepResult }> {
     try {
-        const config = await loadConfig({ repoRoot });
+        const config = await loadConfig({ repoRoot, fs });
         const purity = config.purity;
         if (purity === undefined) {
             return {
@@ -188,16 +192,19 @@ async function resolvePolicy({
  *   or a `scan --files` selection.
  * @param input.inventoryFiles Every tracked supported path, for resolution and
  *   for resolving `purity.layers`. Defaults to the judged files.
+ * @param input.fs Filesystem port slice for module and config reads.
  * @returns Skip, pass or fail with one finding per cycle and per up-rank import.
  */
 export async function runArchitectureStep({
     ctx,
     trackedFiles,
     inventoryFiles = trackedFiles,
+    fs = nodeFs,
 }: {
     ctx: ArchitectureRunContext;
     trackedFiles: string[];
     inventoryFiles?: string[];
+    fs?: Pick<FileSystem, "readText" | "readTextSync">;
 }): Promise<StepResult> {
     if (ctx.mode === "fix") {
         return skipped({
@@ -212,13 +219,14 @@ export async function runArchitectureStep({
             notice: "architecture: no JS/TS file in the selection",
         });
     }
-    const read = readModules({ repoRoot: ctx.repoRoot, files });
+    const read = readModules({ repoRoot: ctx.repoRoot, files, fs });
     if ("failure" in read) {
         return read.failure;
     }
     const resolved = await resolvePolicy({
         repoRoot: ctx.repoRoot,
         inventoryFiles,
+        fs,
     });
     if ("failure" in resolved) {
         return resolved.failure;

@@ -44,8 +44,10 @@ import {
     type StepDiagnostic,
     type StepResult,
 } from "../lib/step-result.mts";
-import { readFile, readFileSync } from "../lib/fs.mts";
-import { processEnvironment, todayIso, writeStderrLine } from "../lib/host.mts";
+import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
+import { nodeEnv, type Environment } from "../lib/adapters/env.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
+import { nodeProcess, type ProcessHost } from "../lib/adapters/process.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { outcomeLabel } from "../../lib/proc-result.mts";
@@ -281,9 +283,15 @@ interface Finding {
 }
 
 /** A file's lines, or [] when it cannot be read (a stale path, a deleted file). */
-function sourceLines(file: string): string[] {
+function sourceLines({
+    file,
+    fs,
+}: {
+    file: string;
+    fs: Pick<FileSystem, "readTextSync">;
+}): string[] {
     try {
-        return readFileSync(file, "utf8").split("\n");
+        return fs.readTextSync({ path: file }).split("\n");
     } catch {
         return [];
     }
@@ -311,7 +319,13 @@ function toFinding({
 }
 
 /** Error-severity findings from one ESLint file report. */
-function fileFindings({ raw }: { raw: EslintFileResult }): Finding[] {
+function fileFindings({
+    raw,
+    fs,
+}: {
+    raw: EslintFileResult;
+    fs: Pick<FileSystem, "readTextSync">;
+}): Finding[] {
     const file = raw?.filePath;
     const messages = raw?.messages;
     if (typeof file !== "string" || !Array.isArray(messages)) {
@@ -323,12 +337,18 @@ function fileFindings({ raw }: { raw: EslintFileResult }): Finding[] {
     if (failures.length === 0) {
         return [];
     }
-    const lines = sourceLines(file);
+    const lines = sourceLines({ file, fs });
     return failures.map((message) => toFinding({ file, lines, message }));
 }
 
 /** Error-severity messages from ESLint's JSON output; [] when unparseable. */
-function parseFindings({ stdout }: { stdout: string }): Finding[] {
+function parseFindings({
+    stdout,
+    fs,
+}: {
+    stdout: string;
+    fs: Pick<FileSystem, "readTextSync">;
+}): Finding[] {
     let parsed: unknown;
     try {
         parsed = JSON.parse(stdout);
@@ -339,7 +359,7 @@ function parseFindings({ stdout }: { stdout: string }): Finding[] {
         return [];
     }
     return (parsed as EslintFileResult[]).flatMap((raw) =>
-        fileFindings({ raw }),
+        fileFindings({ raw, fs }),
     );
 }
 
@@ -488,22 +508,27 @@ async function manageExample({
     mode,
     kind,
     workingRoot,
-    notifyFn,
+    fs,
+    process,
 }: {
     mode: EslintRunContext["mode"];
     kind: ConfigKind;
     workingRoot: string;
-    notifyFn: (line: string) => void;
+    fs: Pick<FileSystem, "readText">;
+    process: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<void> {
     if (mode !== "fix") {
         return;
     }
     if (kind === "repo") {
-        const desired = await readFile(
-            standardsPath({ name: "eslint.config.mjs" }),
-            "utf8",
-        );
-        await writeExample({ workingRoot, desired, notify: notifyFn });
+        const desired = await fs.readText({
+            path: standardsPath({ name: "eslint.config.mjs" }),
+        });
+        await writeExample({
+            workingRoot,
+            desired,
+            notify: (line) => process.writeStderrLine({ line }),
+        });
         return;
     }
     await removeExample({ workingRoot });
@@ -536,7 +561,10 @@ function setOverride<T>(
  * repo). Undefined when none is set — the baked config keeps its own defaults;
  * a repo-owned config governs itself and must not see any of them.
  */
-function houseConfigEnv(config: DefinedConfig): NodeJS.ProcessEnv | undefined {
+function houseConfigEnv(
+    config: DefinedConfig,
+    env: Pick<Environment, "all">,
+): NodeJS.ProcessEnv | undefined {
     const eslint = config.eslint;
     if (eslint === undefined) {
         return undefined;
@@ -569,7 +597,7 @@ function houseConfigEnv(config: DefinedConfig): NodeJS.ProcessEnv | undefined {
     if (Object.keys(overrides).length === 0) {
         return undefined;
     }
-    return { ...processEnvironment(), ...overrides };
+    return { ...env.all(), ...overrides };
 }
 
 /**
@@ -626,36 +654,63 @@ async function repairEslint({
  * is lintable; otherwise runs the repo's config when present, else the baked
  * house config, and reports on a final no-fix pass.
  */
-export async function runEslintStep({
-    ctx,
-    trackedFiles,
-    scratchFiles = trackedFiles,
-    runner = run,
-    notifyFn = (line) => writeStderrLine({ line }),
-    today = todayIso(),
-}: {
+export async function runEslintStep(
+    input: EslintStepInput,
+): Promise<StepResult> {
+    return runEslintStepWithPorts({
+        ...input,
+        fs: input.fs ?? nodeFs,
+        env: input.env ?? nodeEnv,
+        clock: input.clock ?? nodeClock,
+        process: input.process ?? nodeProcess,
+    });
+}
+
+interface EslintStepInput {
     ctx: EslintRunContext;
     /** The content-check scope: the files eslint reports on. */
     trackedFiles: string[];
     /** The whole git inventory: working copy and consumer-config probe. */
     scratchFiles?: string[];
     runner?: Runner;
-    notifyFn?: (line: string) => void;
-    /** The run's ISO date for a migration deadline; injectable for tests. */
-    today?: string;
+    fs?: Pick<FileSystem, "readText" | "readTextSync">;
+    env?: Pick<Environment, "all">;
+    clock?: Pick<Clock, "todayIso">;
+    process?: Pick<ProcessHost, "writeStderrLine">;
+}
+
+async function runEslintStepWithPorts({
+    ctx,
+    trackedFiles,
+    scratchFiles = trackedFiles,
+    runner = run,
+    fs,
+    env,
+    clock,
+    process,
+}: {
+    ctx: EslintRunContext;
+    trackedFiles: string[];
+    scratchFiles?: string[];
+    runner?: Runner;
+    fs: Pick<FileSystem, "readText" | "readTextSync">;
+    env: Pick<Environment, "all">;
+    clock: Pick<Clock, "todayIso">;
+    process: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<StepResult> {
     const prepared = await prepareEslint({
         ctx,
         trackedFiles,
         scratchFiles,
-        notifyFn,
+        fs,
+        process,
     });
     if ("result" in prepared) {
         return prepared.result;
     }
     const { config, files, kind, workingRoot, inventory } = prepared;
     const configPath = standardsPath({ name: "eslint.config.mjs" });
-    const env = kind === "repo" ? undefined : houseConfigEnv(config);
+    const houseEnv = kind === "repo" ? undefined : houseConfigEnv(config, env);
     // Repair (#65): mutate only — eslint --fix. The lint check is the single
     // authoritative no-fix pass; a fix that leaves findings is caught there.
     // Files with a cached clean verdict skip the repair under the same identity.
@@ -673,7 +728,7 @@ export async function runEslintStep({
             files: uncleanEslintFiles({ files, workingRoot, cache }),
             workingRoot,
             runner,
-            env,
+            env: houseEnv,
         });
     }
     // Verification: one authoritative lint, per-file cached where the house
@@ -688,8 +743,9 @@ export async function runEslintStep({
         workingRoot,
         inventory,
         runner,
-        env,
-        today,
+        env: houseEnv,
+        fs,
+        today: clock.todayIso(),
         scope:
             files.length >= filterEslintFiles({ files: scratchFiles }).length
                 ? "whole"
@@ -748,14 +804,16 @@ async function prepareEslint({
     ctx,
     trackedFiles,
     scratchFiles,
-    notifyFn,
+    fs,
+    process,
 }: {
     ctx: EslintRunContext;
     trackedFiles: string[];
     scratchFiles: string[];
-    notifyFn: (line: string) => void;
+    fs: Pick<FileSystem, "readText">;
+    process: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<PreparedEslint | { result: StepResult }> {
-    const config = await loadConfig({ repoRoot: ctx.repoRoot });
+    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     if (config.eslint?.disable === true) {
         return {
             result: skipped({ notice: "eslint: disabled by .defined.json" }),
@@ -782,7 +840,8 @@ async function prepareEslint({
         mode: ctx.mode,
         kind: choice.kind,
         workingRoot,
-        notifyFn,
+        fs,
+        process,
     });
     return {
         config,
@@ -811,6 +870,7 @@ async function verifyEslint(pass: VerifyPass): Promise<StepResult> {
         cacheDir: pass.ctx.cacheDir,
         runner: pass.runner,
         env: pass.env,
+        fs: pass.fs,
     });
     if ("failure" in base) {
         return base.failure;
@@ -839,6 +899,7 @@ interface VerifyPass {
     inventory: string[];
     runner: Runner;
     env?: NodeJS.ProcessEnv;
+    fs: Pick<FileSystem, "readTextSync">;
     today: string;
     scope: "whole" | "narrowed";
 }
@@ -891,15 +952,19 @@ async function verifyWholeRun({
             check,
             kind: run.kind,
             workingRoot: run.workingRoot,
+            fs: run.fs,
         });
     }
     const findings =
-        check.status === 0 ? [] : parseFindings({ stdout: check.stdout });
+        check.status === 0
+            ? []
+            : parseFindings({ stdout: check.stdout, fs: run.fs });
     if (check.status === 1 && findings.length === 0) {
         return lintFailure({
             check,
             kind: run.kind,
             workingRoot: run.workingRoot,
+            fs: run.fs,
         });
     }
     return verdict({
@@ -943,6 +1008,7 @@ async function verifyCachedRun({
             hashes,
             missing,
             verdicts: cached,
+            fs: run.fs,
         });
         if (failure !== undefined) {
             return failure;
@@ -1023,6 +1089,7 @@ async function baseTreeFindings({
     cacheDir,
     runner,
     env,
+    fs,
 }: {
     enabled: boolean;
     configPath: string;
@@ -1030,6 +1097,7 @@ async function baseTreeFindings({
     cacheDir?: string;
     runner: Runner;
     env?: NodeJS.ProcessEnv;
+    fs: Pick<FileSystem, "readTextSync">;
 }): Promise<{ findings: StepDiagnostic[] } | { failure: StepResult }> {
     if (!enabled) {
         return { findings: [] };
@@ -1057,7 +1125,7 @@ async function baseTreeFindings({
         return { findings: [] };
     }
     const findings =
-        check.status === 1 ? parseFindings({ stdout: check.stdout }) : [];
+        check.status === 1 ? parseFindings({ stdout: check.stdout, fs }) : [];
     if (check.status !== 1 || findings.length === 0) {
         return {
             failure: errored({
@@ -1162,6 +1230,7 @@ function collectFindings({
     hashes,
     missing,
     verdicts,
+    fs,
 }: {
     check: CommandResult;
     kind: ConfigKind;
@@ -1170,14 +1239,15 @@ function collectFindings({
     hashes: Map<string, string>;
     missing: string[];
     verdicts: Map<string, StepDiagnostic[]>;
+    fs: Pick<FileSystem, "readTextSync">;
 }): StepResult | undefined {
     if (check.status !== 0 && check.status !== 1) {
-        return lintFailure({ check, kind, workingRoot });
+        return lintFailure({ check, kind, workingRoot, fs });
     }
     const findings =
-        check.status === 0 ? [] : parseFindings({ stdout: check.stdout });
+        check.status === 0 ? [] : parseFindings({ stdout: check.stdout, fs });
     if (check.status === 1 && findings.length === 0) {
-        return lintFailure({ check, kind, workingRoot });
+        return lintFailure({ check, kind, workingRoot, fs });
     }
     const byFile = groupDiagnostics({ findings, workingRoot });
     for (const file of missing) {
@@ -1430,10 +1500,12 @@ function lintFailure({
     check,
     kind,
     workingRoot,
+    fs,
 }: {
     check: CommandResult;
     kind: ConfigKind;
     workingRoot: string;
+    fs: Pick<FileSystem, "readTextSync">;
 }): StepResult {
     const label = KIND_LABEL[kind];
     const crash = crashReason({ result: check });
@@ -1451,7 +1523,7 @@ function lintFailure({
             })}`,
         });
     }
-    const findings = parseFindings({ stdout: check.stdout });
+    const findings = parseFindings({ stdout: check.stdout, fs });
     if (findings.length === 0) {
         return failed({
             notice: `eslint: lint failed (${label}): ${boundedTail({

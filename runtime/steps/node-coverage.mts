@@ -26,8 +26,8 @@
 
 import { join } from "node:path";
 
-import { existsSync, readFile } from "../lib/fs.mts";
-import { todayIso } from "../lib/host.mts";
+import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
     errored,
     failed,
@@ -720,18 +720,18 @@ function effectiveMinimums(
  */
 async function readReport({
     workingRoot,
-    readFileFn,
+    fs,
 }: {
     workingRoot: string;
-    readFileFn: typeof readFile;
+    fs: Pick<FileSystem, "existsSync" | "readText">;
 }): Promise<LcovReport | StepResult> {
     const lcovPath = join(workingRoot, LCOV_PATH);
-    if (!existsSync(lcovPath)) {
+    if (!fs.existsSync({ path: lcovPath })) {
         return failed({
             notice: `node-coverage: no coverage report at ${LCOV_PATH} — run coverage in a prior step or check command`,
         });
     }
-    const content = await readFileFn(lcovPath, "utf8");
+    const content = await fs.readText({ path: lcovPath });
     try {
         const report = parseLcovReport({ content });
         if (report.totals.linesFound === 0) {
@@ -1050,13 +1050,13 @@ async function readAndCheckAggregate({
     trackedFiles,
     coverage,
     runner,
-    readFileFn,
+    fs,
 }: {
     ctx: NodeCoverageRunContext;
     trackedFiles: string[];
     coverage: CoverageConfig;
     runner: Runner;
-    readFileFn: typeof readFile;
+    fs: Pick<FileSystem, "existsSync" | "readText">;
 }): Promise<ReadCoverageOutcome> {
     const { workingRoot, failure } = await runScopedCommand({
         mode: ctx.mode,
@@ -1072,7 +1072,7 @@ async function readAndCheckAggregate({
             notice: `node-coverage: coverage command failed: ${failure}`,
         });
     }
-    const parsed = await readReport({ workingRoot, readFileFn });
+    const parsed = await readReport({ workingRoot, fs });
     if (!isReport(parsed)) {
         return parsed;
     }
@@ -1092,7 +1092,7 @@ async function verifyCoverageReport({
     config,
     report,
     workingRoot,
-    readFileFn,
+    fs,
     today,
 }: {
     ctx: NodeCoverageRunContext;
@@ -1101,7 +1101,7 @@ async function verifyCoverageReport({
     config: DefinedConfig;
     report: LcovReport;
     workingRoot: string;
-    readFileFn: typeof readFile;
+    fs: Pick<FileSystem, "readText">;
     today: string;
 }): Promise<StepResult> {
     // The report's membership is consumer-controlled; the declared source
@@ -1120,7 +1120,7 @@ async function verifyCoverageReport({
     // stale migration. An absent working file is not a retirement signal.
     const workingConfig = await loadWorkingConfig({
         repoRoot: ctx.repoRoot,
-        readFileFn,
+        fs,
     });
     const { migrations, retirement, notices } = migrationsForRun({
         effective: config.legacyCodebase?.migrations,
@@ -1183,17 +1183,16 @@ export async function runNodeCoverageStep({
     ctx,
     trackedFiles,
     runner = run,
-    readFileFn = readFile,
-    today = todayIso(),
+    fs = nodeFs,
+    clock = nodeClock,
 }: {
     ctx: NodeCoverageRunContext;
     trackedFiles: string[];
     runner?: Runner;
-    readFileFn?: typeof readFile;
-    /** ISO date the gate is running, for a migration deadline. */
-    today?: string;
+    fs?: Pick<FileSystem, "existsSync" | "readText">;
+    clock?: Pick<Clock, "todayIso">;
 }): Promise<StepResult> {
-    const config = await loadConfig({ repoRoot: ctx.repoRoot, readFileFn });
+    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     if (!config.coverage?.node) {
         return skipped({
             notice: "node-coverage: no coverage.node entry in .defined.json",
@@ -1220,7 +1219,7 @@ export async function runNodeCoverageStep({
         trackedFiles,
         coverage: coverageConfig,
         runner,
-        readFileFn,
+        fs,
     });
     if (!("report" in outcome)) {
         return outcome;
@@ -1233,7 +1232,7 @@ export async function runNodeCoverageStep({
         config,
         report,
         workingRoot,
-        readFileFn,
-        today,
+        fs,
+        today: clock.todayIso(),
     });
 }

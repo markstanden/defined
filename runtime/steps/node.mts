@@ -45,7 +45,7 @@
 
 import { join } from "node:path";
 
-import { existsSync } from "../lib/fs.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
     errored,
     failed,
@@ -159,12 +159,14 @@ export function filterPrettierFiles({ files }: { files: string[] }): string[] {
  */
 export async function prettierIgnoreArgs({
     repoRoot,
+    fs = nodeFs,
 }: {
     repoRoot: string;
+    fs?: Pick<FileSystem, "existsSync">;
 }): Promise<string[]> {
     const basePath = gateConfigPath({ name: "prettierignore" });
     const args = ["--ignore-path", basePath];
-    if (existsSync(join(repoRoot, ".prettierignore"))) {
+    if (fs.existsSync({ path: join(repoRoot, ".prettierignore") })) {
         args.push("--ignore-path", join(repoRoot, ".prettierignore"));
     }
     return args;
@@ -184,10 +186,12 @@ export async function prettierIgnoreArgs({
  */
 export async function prettierConfigArgs({
     repoRoot,
+    fs = nodeFs,
 }: {
     repoRoot: string;
+    fs?: Pick<FileSystem, "existsSync">;
 }): Promise<string[]> {
-    const consumer = consumerPrettierConfigPath({ workingRoot: repoRoot });
+    const consumer = consumerPrettierConfigPath({ workingRoot: repoRoot, fs });
     return [
         "--config",
         consumer ?? gateConfigPath({ name: "prettier.config.mjs" }),
@@ -197,12 +201,14 @@ export async function prettierConfigArgs({
 /** The consumer prettier config prettier will load from `workingRoot`, if any. */
 function consumerPrettierConfigPath({
     workingRoot,
+    fs,
 }: {
     workingRoot: string;
+    fs: Pick<FileSystem, "existsSync">;
 }): string | undefined {
     for (const name of CONSUMER_PRETTIER_CONFIGS) {
         const candidate = join(workingRoot, name);
-        if (existsSync(candidate)) {
+        if (fs.existsSync({ path: candidate })) {
             return candidate;
         }
     }
@@ -250,6 +256,7 @@ export async function runNodeStep({
     trackedFiles,
     scratchFiles = trackedFiles,
     runner = run,
+    fs = nodeFs,
 }: {
     ctx: NodeRunContext;
     /** The content-check scope: the files prettier reports on. */
@@ -261,6 +268,7 @@ export async function runNodeStep({
      */
     scratchFiles?: string[];
     runner?: Runner;
+    fs?: Pick<FileSystem, "existsSync">;
 }): Promise<StepResult> {
     // What kind of project this is — Node, docs, or neither — is a whole-repo
     // fact, so both probes read the full inventory: a scope that names only
@@ -295,8 +303,8 @@ export async function runNodeStep({
         target: ctx.repoWritable === true ? "repo" : undefined,
     });
     const sharedArgs = [
-        ...(await prettierConfigArgs({ repoRoot: workingRoot })),
-        ...(await prettierIgnoreArgs({ repoRoot: workingRoot })),
+        ...(await prettierConfigArgs({ repoRoot: workingRoot, fs })),
+        ...(await prettierIgnoreArgs({ repoRoot: workingRoot, fs })),
     ];
 
     // Repair (#65): mutate only. prettier --write rewrites the tree; the check
@@ -310,6 +318,7 @@ export async function runNodeStep({
             workingRoot,
             trackedFiles: scratchFiles,
             runner,
+            fs,
         });
     }
 
@@ -322,6 +331,7 @@ export async function runNodeStep({
         workingRoot,
         trackedFiles: scratchFiles,
         runner,
+        fs,
         summary: `${manifests.length} package(s), ${markdownFiles.length} md, ${prettierFiles.length} parseable`,
     });
 }
@@ -334,6 +344,7 @@ async function repairNode({
     workingRoot,
     trackedFiles,
     runner,
+    fs,
 }: {
     ctx: NodeRunContext;
     prettierFiles: string[];
@@ -341,8 +352,9 @@ async function repairNode({
     workingRoot: string;
     trackedFiles: string[];
     runner: Runner;
+    fs: Pick<FileSystem, "existsSync">;
 }): Promise<StepResult> {
-    const cache = nodeFileCache({ ctx, trackedFiles, workingRoot });
+    const cache = nodeFileCache({ ctx, trackedFiles, workingRoot, fs });
     let repairFiles = prettierFiles;
     if (cache !== undefined) {
         const { cached } = partitionByHash<boolean>({
@@ -385,6 +397,7 @@ async function verifyNode({
     workingRoot,
     trackedFiles,
     runner,
+    fs,
     summary,
 }: {
     ctx: NodeRunContext;
@@ -393,10 +406,11 @@ async function verifyNode({
     workingRoot: string;
     trackedFiles: string[];
     runner: Runner;
+    fs: Pick<FileSystem, "existsSync">;
     /** Human counts for the notice: "N package(s), M md, K parseable". */
     summary: string;
 }): Promise<StepResult> {
-    const cache = nodeFileCache({ ctx, trackedFiles, workingRoot });
+    const cache = nodeFileCache({ ctx, trackedFiles, workingRoot, fs });
     if (cache === undefined) {
         return runPrettierCheck({
             files: prettierFiles,
@@ -535,15 +549,17 @@ function nodeFileCache({
     ctx,
     trackedFiles,
     workingRoot,
+    fs,
 }: {
     ctx: NodeRunContext;
     trackedFiles: string[];
     workingRoot: string;
+    fs: Pick<FileSystem, "existsSync">;
 }): FileCache<boolean> | undefined {
     if (ctx.cacheDir === undefined) {
         return undefined;
     }
-    const parts = prettierIdentityParts({ trackedFiles, workingRoot });
+    const parts = prettierIdentityParts({ trackedFiles, workingRoot, fs });
     if (parts === undefined) {
         return undefined;
     }
@@ -573,9 +589,11 @@ const ROOT_LOCKFILES = [
 function prettierIdentityParts({
     trackedFiles,
     workingRoot,
+    fs,
 }: {
     trackedFiles: string[];
     workingRoot: string;
+    fs: Pick<FileSystem, "existsSync">;
 }): Record<string, string> | undefined {
     const parts: Record<string, string> = {
         step: "prettier",
@@ -596,7 +614,7 @@ function prettierIdentityParts({
             fallback: "missing",
         }),
     };
-    const consumer = consumerPrettierConfigPath({ workingRoot });
+    const consumer = consumerPrettierConfigPath({ workingRoot, fs });
     if (consumer !== undefined) {
         const content = readTextFile({ path: consumer });
         if (

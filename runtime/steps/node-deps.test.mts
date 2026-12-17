@@ -10,6 +10,7 @@ import { afterEach, test } from "node:test";
 
 import { runNodeDepsStep } from "./node-deps.mts";
 import { runNodeStep } from "./node.mts";
+import { nodeFs } from "../lib/adapters/fs.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
     cleanupTempDirs,
@@ -449,12 +450,15 @@ test("runNodeDepsStep reinstalls when the warm copy changes mid-copy", async () 
             ctx: { mode: "no-fix", repoRoot: root, scratch },
             trackedFiles: ["package.json", "package-lock.json"],
             runner,
-            copyFn: (from, to) => {
-                cpSync(from, to, { recursive: true });
-                if (first) {
-                    first = false;
-                    appendFileSync(source, "rebuilt under the copy\n");
-                }
+            fs: {
+                ...nodeFs,
+                copyTreeSync: ({ from, to }) => {
+                    cpSync(from, to, { recursive: true });
+                    if (first) {
+                        first = false;
+                        appendFileSync(source, "rebuilt under the copy\n");
+                    }
+                },
             },
         });
 
