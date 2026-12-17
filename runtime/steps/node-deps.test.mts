@@ -511,6 +511,241 @@ test("staticTier restores only a config-triggered root, never a declared package
     }
 });
 
+test("staticTier restores no declared root when no consumer config triggers one", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-static-notrigger-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "package-lock.json": "{}\n",
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    install: "npm ci --ignore-scripts",
+                    checks: [{ name: "probe", command: "probe-check.sh" }],
+                },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+    const scratch = { dir: null };
+    try {
+        // Act
+        const result = await runNodeDepsStep({
+            ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
+            trackedFiles: ["package.json", "package-lock.json"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "skip");
+        assert.equal(result.notice, "node-deps: no dependencies to restore");
+        assert.equal(calls.length, 0);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("staticTier ignores an unresolvable dirless declaration and restores the triggered root", async () => {
+    // Arrange — two tracked manifests make a dirless declaration ambiguous,
+    // so it is not a declared root and the config-triggered root still restores.
+    const root = await makeTempDir("quality-node-deps-static-ambiguous-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "package-lock.json": "{}\n",
+        "prettier.config.mjs": "export default {};\n",
+        "lib/package.json": "{}\n",
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                {
+                    install: false,
+                    checks: [{ name: "probe", command: "probe-check.sh" }],
+                },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+    const scratch = { dir: null };
+    try {
+        // Act
+        const result = await runNodeDepsStep({
+            ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
+            trackedFiles: [
+                "package.json",
+                "package-lock.json",
+                "prettier.config.mjs",
+                "lib/package.json",
+            ],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0]?.args[1], "npm ci --no-audit --no-fund");
+        assert.equal(calls[0]?.cwd, scratch.dir);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("staticTier skips an ESLint-triggered root restore when ESLint is disabled", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-static-noeslint-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "eslint.config.mjs": "export default [];\n",
+    });
+    await writeConfig(root, { eslint: { disable: true } });
+    const { runner, calls } = recordingRunner();
+    const scratch = { dir: null };
+    try {
+        // Act
+        const result = await runNodeDepsStep({
+            ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
+            trackedFiles: ["package.json", "eslint.config.mjs"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "skip");
+        assert.equal(result.notice, "node-deps: no dependencies to restore");
+        assert.equal(calls.length, 0);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("staticTier honours a declared root install:false instead of restoring the config-triggered root", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-static-optout-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "package-lock.json": "{}\n",
+        "prettier.config.mjs": "export default {};\n",
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    install: false,
+                    checks: [{ name: "probe", command: "probe-check.sh" }],
+                },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+    const scratch = { dir: null };
+    try {
+        // Act
+        const result = await runNodeDepsStep({
+            ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
+            trackedFiles: [
+                "package.json",
+                "package-lock.json",
+                "prettier.config.mjs",
+            ],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "skip");
+        assert.equal(result.notice, "node-deps: no dependencies to restore");
+        assert.equal(calls.length, 0);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("staticTier honours a declared root custom install command", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-static-custom-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "package-lock.json": "{}\n",
+        "eslint.config.mjs": "export default [];\n",
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    install: "npm ci --ignore-scripts",
+                    checks: [{ name: "probe", command: "probe-check.sh" }],
+                },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+    const scratch = { dir: null };
+    try {
+        // Act
+        const result = await runNodeDepsStep({
+            ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
+            trackedFiles: [
+                "package.json",
+                "package-lock.json",
+                "eslint.config.mjs",
+            ],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0]?.args[1], "npm ci --ignore-scripts");
+        assert.equal(calls[0]?.cwd, scratch.dir);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("staticTier treats a dirless sole root package as the declared root and honours its install policy", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-deps-static-dirless-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "package-lock.json": "{}\n",
+        "prettier.config.mjs": "export default {};\n",
+    });
+    await writeConfig(root, {
+        node: {
+            packages: [
+                {
+                    install: "npm run custom-install",
+                    checks: [{ name: "probe", command: "probe-check.sh" }],
+                },
+            ],
+        },
+    });
+    const { runner, calls } = recordingRunner();
+    const scratch = { dir: null };
+    try {
+        // Act
+        const result = await runNodeDepsStep({
+            ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
+            trackedFiles: [
+                "package.json",
+                "package-lock.json",
+                "prettier.config.mjs",
+            ],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0]?.args[1], "npm run custom-install");
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
 test("no-fix with repoWritable restores in the repo, not a scratch copy", async () => {
     // Arrange — comply is write-capable, so the restore writes the repo tree.
     const root = await makeTempDir("quality-node-deps-repo-writable-");

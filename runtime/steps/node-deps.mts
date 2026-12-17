@@ -39,7 +39,9 @@ import { run } from "../../lib/proc.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
 import {
     packagesToRestore,
+    resolvePackageDir,
     type RestoreTarget,
+    type RootConfigKind,
 } from "../lib/node-package-plan.mts";
 import { restoreNodePackages } from "../lib/node-packages.mts";
 
@@ -50,7 +52,11 @@ export interface NodeDepsRunContext {
     repoRoot: string;
     /** Shared scratch box (no-fix): one copy serves the write-capable steps. */
     scratch?: Scratch;
-    /** True for `scan`: restore only a config-triggered root, never declared packages. */
+    /**
+     * True for `scan`: restore only a root package — a declared root under its
+     * own install policy when one exists, else a config-triggered root — never
+     * a declared nested package.
+     */
     staticTier?: boolean;
     /** Write-capable invocation: no-fix restores in the repo (comply). */
     repoWritable?: boolean;
@@ -58,6 +64,28 @@ export interface NodeDepsRunContext {
 
 type Runner = typeof run;
 type Exists = typeof existsSync;
+
+/**
+ * The declared packages rooted at the repo: under the static tier a declared
+ * root keeps its install policy, while declared nested packages belong to
+ * dynamic commands. A dirless declaration resolves to the sole tracked
+ * manifest, which is the root when that manifest is tracked there.
+ */
+function rootDeclaredTargets({
+    declared,
+    trackedFiles,
+}: {
+    declared: RestoreTarget[];
+    trackedFiles: string[];
+}): RestoreTarget[] {
+    return declared.filter((target) => {
+        const resolved = resolvePackageDir({
+            files: trackedFiles,
+            dir: target.dir,
+        });
+        return "dir" in resolved && resolved.dir === "";
+    });
+}
 
 /** The restore targets the consumer config implies; a disabled ESLint omits it. */
 function configRestoreTargets({
@@ -69,14 +97,22 @@ function configRestoreTargets({
     trackedFiles: string[];
     staticTier?: boolean;
 }): RestoreTarget[] {
-    return packagesToRestore({
-        declared: staticTier === true ? [] : (config.node?.packages ?? []),
+    const rootConfigs: RootConfigKind[] =
+        config.eslint?.disable === true ? ["prettier"] : ["prettier", "eslint"];
+    const declared = config.node?.packages ?? [];
+    if (staticTier !== true) {
+        return packagesToRestore({ declared, trackedFiles, rootConfigs });
+    }
+    const triggered = packagesToRestore({
+        declared: [],
         trackedFiles,
-        rootConfigs:
-            config.eslint?.disable === true
-                ? ["prettier"]
-                : ["prettier", "eslint"],
+        rootConfigs,
     });
+    if (triggered.length === 0) {
+        return [];
+    }
+    const declaredRoot = rootDeclaredTargets({ declared, trackedFiles });
+    return declaredRoot.length > 0 ? declaredRoot : triggered;
 }
 
 type RestoreSummary = {
