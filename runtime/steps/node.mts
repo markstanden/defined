@@ -551,6 +551,7 @@ function nodeFileCache({
         dir: ctx.cacheDir,
         step: "node",
         identity: identityHash({ parts }),
+        inventory: trackedFiles,
     });
 }
 

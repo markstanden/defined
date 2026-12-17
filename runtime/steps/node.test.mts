@@ -641,6 +641,46 @@ test("an unchanged scope is served from the cache with no prettier process", asy
     assert.deepEqual(notes, ["defined: cache node hit=2 miss=0"]);
 });
 
+test("a narrowed run keeps untouched node verdicts warm for the next full run", async () => {
+    // Arrange — prime a full clean cache, then flush through a narrowed selection.
+    const root = await makeTempDir("quality-node-cache-narrowed-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const cacheDir = await makeTempDir("quality-node-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    const full = checkedRunner(new Set());
+    await runNodeStep({
+        ctx,
+        trackedFiles: ["a.md", "b.md"],
+        runner: full.runner,
+    });
+    const narrowed = checkedRunner(new Set());
+    await runNodeStep({
+        ctx,
+        trackedFiles: ["a.md"],
+        scratchFiles: ["a.md", "b.md"],
+        runner: narrowed.runner,
+    });
+    const notes: string[] = [];
+    const second = checkedRunner(new Set());
+
+    // Act — run the whole scope again.
+    const result = await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["a.md", "b.md"],
+        runner: second.runner,
+    });
+
+    // Assert — both verdicts survived the narrowed run.
+    assert.equal(result.status, "pass");
+    assert.deepEqual(second.calls, [], "all files cached: no process");
+    assert.deepEqual(notes, ["defined: cache node hit=2 miss=0"]);
+});
+
 test("editing one file re-checks only that file", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-cache-edit-");

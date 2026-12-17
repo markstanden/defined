@@ -13,8 +13,8 @@
 // A read-only `verify` mounts the repo `:ro`, so the cache lives outside the
 // checkout: on the writable `DEFINED_CACHE_DIR` volume (default
 // `~/.cache/defined`). One manifest per step; entries are keyed by
-// `CACHE_FORMAT + identity + path + content hash`, and the manifest is rebuilt
-// each run so it tracks exactly the current scope (deleted files drop out).
+// `CACHE_FORMAT + identity + path + content hash` and carry their path so a
+// narrowed run keeps untouched files' verdicts while deleted files drop out.
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -26,7 +26,7 @@ import { sha256Hex } from "./cache-metrics.mts";
 export const CACHE_DIR_ENV = "DEFINED_CACHE_DIR";
 
 /** Manifest format version; bump when an entry's meaning changes. */
-export const CACHE_FORMAT = 2;
+export const CACHE_FORMAT = 3;
 
 /**
  * The cache root: `DEFINED_CACHE_DIR` when set, else `<home>/.cache/defined`.
@@ -122,7 +122,11 @@ export interface FileCache<T> {
     lookup({ path, hash }: { path: string; hash: string }): T | undefined;
     /** Record a verdict for a file at this content hash. */
     record({ path, hash }: { path: string; hash: string }, value: T): void;
-    /** Persist this run's entries; never throws (a cache failure is not a gate failure). */
+    /**
+     * Persist this run's entries; never throws (a cache failure is not a gate
+     * failure). With an inventory, prior entries for paths still in it survive
+     * and others are dropped; without one, nothing is pruned.
+     */
     flush(): void;
     /** Lookups satisfied by the cache this run. */
     readonly hits: number;
@@ -165,10 +169,16 @@ export function partitionByHash<T>({
     return { cached, missing, hashes };
 }
 
+/** One stored verdict plus the path its key hashes, used to prune deleted files. */
+interface ManifestEntry<T> {
+    path: string;
+    value: T;
+}
+
 interface Manifest<T> {
     format: number;
     identity: string;
-    entries: Record<string, T>;
+    entries: Record<string, ManifestEntry<T>>;
 }
 
 /** Parse a manifest, treating a missing/corrupt/stale one as empty. */
@@ -180,19 +190,30 @@ function loadManifest<T>({
     manifestPath: string;
     identity: string;
     readFileSyncFn: typeof readFileSync;
-}): Record<string, T> {
+}): Record<string, ManifestEntry<T>> {
+    const isManifestEntry = (
+        value: unknown,
+    ): value is ManifestEntry<unknown> => {
+        if (typeof value !== "object" || value === null) {
+            return false;
+        }
+        const entry = value as Record<string, unknown>;
+        return typeof entry.path === "string" && "value" in entry;
+    };
     try {
         const parsed = JSON.parse(readFileSyncFn(manifestPath, "utf8"));
-        const manifest = parsed as Manifest<T>;
+        const manifest = parsed as Partial<Manifest<T>> | null;
         if (
+            manifest === null ||
             manifest.format !== CACHE_FORMAT ||
             manifest.identity !== identity ||
             typeof manifest.entries !== "object" ||
-            manifest.entries === null
+            manifest.entries === null ||
+            !Object.values(manifest.entries).every(isManifestEntry)
         ) {
             return {};
         }
-        return manifest.entries;
+        return manifest.entries as Record<string, ManifestEntry<T>>;
     } catch {
         return {};
     }
@@ -206,7 +227,7 @@ function writeManifest<T>({
 }: {
     manifestPath: string;
     identity: string;
-    entries: Record<string, T>;
+    entries: Record<string, ManifestEntry<T>>;
 }): void {
     const manifest: Manifest<T> = { format: CACHE_FORMAT, identity, entries };
     const tmp = `${manifestPath}.${process.pid}.tmp`;
@@ -223,18 +244,22 @@ function writeManifest<T>({
 /**
  * Open the per-step manifest under `dir` and return a cache keyed by
  * (identity, path, content hash). A missing, unreadable, corrupt or
- * differently-identified manifest starts empty; entries not touched this run
- * are dropped on flush, so the manifest tracks exactly the current scope.
+ * differently-identified manifest starts empty. On flush, when `inventory` is
+ * given, prior entries whose path is still in it are retained (a narrowed run
+ * keeps untouched files' verdicts) and the rest are dropped; with no inventory
+ * nothing is pruned. Recorded entries are always written.
  */
 export function createFileCache<T>({
     dir,
     step,
     identity,
+    inventory,
     readFileSyncFn = readFileSync,
 }: {
     dir: string;
     step: string;
     identity: string;
+    inventory?: readonly string[];
     readFileSyncFn?: typeof readFileSync;
 }): FileCache<T> {
     const manifestPath = join(dir, `${step}.json`);
@@ -243,7 +268,7 @@ export function createFileCache<T>({
         identity,
         readFileSyncFn,
     });
-    const current = new Map<string, T>();
+    const current = new Map<string, ManifestEntry<T>>();
     let hits = 0;
     let misses = 0;
     const keyFor = ({ path, hash }: { path: string; hash: string }): string =>
@@ -254,24 +279,30 @@ export function createFileCache<T>({
     return {
         lookup({ path, hash }) {
             const key = keyFor({ path, hash });
-            const value = Object.hasOwn(loaded, key) ? loaded[key] : undefined;
-            if (value === undefined) {
+            const entry = Object.hasOwn(loaded, key) ? loaded[key] : undefined;
+            if (entry === undefined) {
                 misses += 1;
                 return undefined;
             }
             hits += 1;
-            current.set(key, value);
-            return value;
+            return entry.value;
         },
         record({ path, hash }, value) {
-            current.set(keyFor({ path, hash }), value);
+            current.set(keyFor({ path, hash }), { path, value });
         },
         flush() {
-            writeManifest({
-                manifestPath,
-                identity,
-                entries: Object.fromEntries(current),
-            });
+            const live =
+                inventory === undefined ? undefined : new Set(inventory);
+            const entries: Record<string, ManifestEntry<T>> = {};
+            for (const [key, entry] of Object.entries(loaded)) {
+                if (live === undefined || live.has(entry.path)) {
+                    entries[key] = entry;
+                }
+            }
+            for (const [key, entry] of current) {
+                entries[key] = entry;
+            }
+            writeManifest({ manifestPath, identity, entries });
         },
         get hits() {
             return hits;

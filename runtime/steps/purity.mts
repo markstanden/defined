@@ -607,10 +607,12 @@ function purityFileCache({
     ctx,
     policyJson,
     inventoryHash,
+    inventory,
 }: {
     ctx: PurityRunContext;
     policyJson: string;
     inventoryHash: string;
+    inventory: readonly string[];
 }): FileCache<PurityFinding[]> | undefined {
     if (ctx.mode !== "no-fix" || ctx.cacheDir === undefined) {
         return undefined;
@@ -623,6 +625,7 @@ function purityFileCache({
             policyHash: sha256Hex({ data: policyJson }),
             inventoryHash,
         }),
+        inventory,
     });
 }
 
@@ -645,6 +648,7 @@ function baseTreeCache({
     return createFileCache<PurityFinding[]>({
         dir: cacheDir,
         step: "purity-base",
+        inventory: [BASE_TREE_ENTRY.path],
         identity: identityHash({
             parts: {
                 step: "purity-base",
@@ -857,6 +861,7 @@ export async function runPurityStep({
             ctx,
             policyJson: prepared.policyJson,
             inventoryHash: prepared.inventoryHash,
+            inventory: scratchFiles,
         }),
         notify: ctx.notify,
     });
