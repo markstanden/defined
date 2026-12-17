@@ -1,0 +1,241 @@
+// Tests for runtime/lib/adapters/fs.mts: the FileSystem port and node adapter.
+// Run: node --test runtime/lib/adapters/fs.test.mts
+
+import assert from "node:assert/strict";
+import {
+    existsSync as fsExistsSync,
+    lstatSync,
+    mkdirSync,
+    readFileSync as fsReadFileSync,
+    readlinkSync,
+    statSync,
+    symlinkSync,
+    writeFileSync as fsWriteFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { afterEach, test } from "node:test";
+
+import { cleanupTempDirs, makeTempDir } from "../../test-helpers.mts";
+import {
+    copyTreeSync,
+    existsSync,
+    isFileSync,
+    list,
+    makeTempDir as makeAdapterTempDir,
+    makeTempDirSync,
+    readText,
+    readTextSync,
+    removeTree,
+    removeTreeSync,
+    writeText,
+    writeTextSync,
+} from "./fs.mts";
+
+afterEach(cleanupTempDirs);
+
+test("writeText writes UTF-8 text to the path", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-write-");
+    const path = join(root, "a.txt");
+
+    // Act
+    await writeText({ path, text: "hello\n" });
+
+    // Assert
+    assert.equal(fsReadFileSync(path, "utf8"), "hello\n");
+});
+
+test("readText returns the file's UTF-8 text", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-read-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "hello\n");
+
+    // Act
+    const text = await readText({ path });
+
+    // Assert
+    assert.equal(text, "hello\n");
+});
+
+test("writeTextSync writes text to the path", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-write-sync-");
+    const path = join(root, "a.txt");
+
+    // Act
+    writeTextSync({ path, text: "sync\n" });
+
+    // Assert
+    assert.equal(fsReadFileSync(path, "utf8"), "sync\n");
+});
+
+test("readTextSync returns the file's text", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-read-sync-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "sync\n");
+
+    // Act
+    const text = readTextSync({ path });
+
+    // Assert
+    assert.equal(text, "sync\n");
+});
+
+test("existsSync reports an existing path", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-exists-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "hello\n");
+
+    // Act
+    const exists = existsSync({ path });
+
+    // Assert
+    assert.equal(exists, true);
+});
+
+test("existsSync reports a missing path", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-missing-");
+    const path = join(root, "missing.txt");
+
+    // Act
+    const exists = existsSync({ path });
+
+    // Assert
+    assert.equal(exists, false);
+});
+
+test("isFileSync reports a regular file", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-file-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "hello\n");
+
+    // Act
+    const isFile = isFileSync({ path });
+
+    // Assert
+    assert.equal(isFile, true);
+});
+
+test("isFileSync rejects a directory", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-dir-");
+    const path = join(root, "sub");
+    mkdirSync(path);
+
+    // Act
+    const isFile = isFileSync({ path });
+
+    // Assert
+    assert.equal(isFile, false);
+});
+
+test("isFileSync rejects a missing path", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-no-file-");
+    const path = join(root, "missing.txt");
+
+    // Act
+    const isFile = isFileSync({ path });
+
+    // Assert
+    assert.equal(isFile, false);
+});
+
+test("list returns each entry's name and kind", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-list-");
+    mkdirSync(join(root, "sub"));
+    fsWriteFileSync(join(root, "a.txt"), "hello\n");
+
+    // Act
+    const entries = await list({ path: root });
+
+    // Assert
+    assert.deepEqual(
+        [...entries].sort((left, right) => (left.name < right.name ? -1 : 1)),
+        [
+            { name: "a.txt", isDirectory: false, isFile: true },
+            { name: "sub", isDirectory: true, isFile: false },
+        ],
+    );
+});
+
+test("makeTempDir creates a directory under the parent with the prefix", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-temp-");
+
+    // Act
+    const dir = await makeAdapterTempDir({ parent: root, prefix: "work-" });
+
+    // Assert
+    assert.equal(dirname(dir), root);
+    assert.match(basename(dir), /^work-/u);
+    assert.equal(statSync(dir).isDirectory(), true);
+});
+
+test("makeTempDirSync creates a directory under the parent with the prefix", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-temp-sync-");
+
+    // Act
+    const dir = makeTempDirSync({ parent: root, prefix: "work-" });
+
+    // Assert
+    assert.equal(dirname(dir), root);
+    assert.match(basename(dir), /^work-/u);
+    assert.equal(statSync(dir).isDirectory(), true);
+});
+
+test("removeTree removes a nested directory tree", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-remove-");
+    const dir = join(root, "work");
+    mkdirSync(join(dir, "nested"), { recursive: true });
+    fsWriteFileSync(join(dir, "nested", "a.txt"), "hello\n");
+
+    // Act
+    await removeTree({ path: dir });
+
+    // Assert
+    assert.equal(fsExistsSync(dir), false);
+});
+
+test("removeTreeSync removes a nested directory tree", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-remove-sync-");
+    const dir = join(root, "work");
+    mkdirSync(join(dir, "nested"), { recursive: true });
+    fsWriteFileSync(join(dir, "nested", "a.txt"), "hello\n");
+
+    // Act
+    removeTreeSync({ path: dir });
+
+    // Assert
+    assert.equal(fsExistsSync(dir), false);
+});
+
+test("copyTreeSync copies a tree and preserves symlinks verbatim", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-copy-");
+    const from = join(root, "from");
+    const to = join(root, "to");
+    mkdirSync(join(from, "nested"), { recursive: true });
+    fsWriteFileSync(join(from, "nested", "a.txt"), "hello\n");
+    symlinkSync("nested/a.txt", join(from, "link"));
+
+    // Act
+    copyTreeSync({ from, to });
+
+    // Assert
+    assert.equal(
+        fsReadFileSync(join(to, "nested", "a.txt"), "utf8"),
+        "hello\n",
+    );
+    assert.equal(lstatSync(join(to, "link")).isSymbolicLink(), true);
+    assert.equal(readlinkSync(join(to, "link")), "nested/a.txt");
+});

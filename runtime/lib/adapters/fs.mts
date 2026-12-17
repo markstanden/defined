@@ -1,0 +1,232 @@
+// adapters/fs.mts — the FileSystem port and its node:fs adapter.
+//
+// Thin wiring only: every named function reaches the "fs" capability, and the
+// port interface is co-located here so consumers import it with `import type`
+// without a type-only module.
+
+import {
+    cpSync,
+    existsSync as fsExistsSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+/** One directory entry returned by the filesystem port. */
+export interface DirEntry {
+    /** Entry name relative to the listed directory. */
+    name: string;
+    /** True when the entry is a directory. */
+    isDirectory: boolean;
+    /** True when the entry is a regular file. */
+    isFile: boolean;
+}
+
+/** The filesystem capability the gate's steps and shared adapters depend on. */
+export interface FileSystem {
+    /** Read a UTF-8 text file. */
+    readText(input: { path: string }): Promise<string>;
+    /** Read a UTF-8 text file synchronously. */
+    readTextSync(input: { path: string }): string;
+    /** Write UTF-8 text to a file. */
+    writeText(input: { path: string; text: string }): Promise<void>;
+    /** Write UTF-8 text to a file synchronously. */
+    writeTextSync(input: { path: string; text: string }): void;
+    /** Report whether a path exists. */
+    existsSync(input: { path: string }): boolean;
+    /** Report whether a path is an existing regular file. */
+    isFileSync(input: { path: string }): boolean;
+    /** List a directory's entries. */
+    list(input: { path: string }): Promise<DirEntry[]>;
+    /** Create a temporary directory under `parent` with `prefix`. */
+    makeTempDir(input: { parent: string; prefix: string }): Promise<string>;
+    /** Create a temporary directory synchronously under `parent`. */
+    makeTempDirSync(input: { parent: string; prefix: string }): string;
+    /** Remove a directory tree, tolerating a missing path. */
+    removeTree(input: { path: string }): Promise<void>;
+    /** Remove a directory tree synchronously, tolerating a missing path. */
+    removeTreeSync(input: { path: string }): void;
+    /** Copy a directory tree, preserving symlinks verbatim. */
+    copyTreeSync(input: { from: string; to: string }): void;
+}
+
+/**
+ * Read a UTF-8 text file.
+ *
+ * @param input The file to read.
+ * @param input.path Path of the file.
+ * @returns The file's text.
+ */
+export async function readText({ path }: { path: string }): Promise<string> {
+    return readFile(path, "utf8");
+}
+
+/**
+ * Read a UTF-8 text file synchronously.
+ *
+ * @param input The file to read.
+ * @param input.path Path of the file.
+ * @returns The file's text.
+ */
+export function readTextSync({ path }: { path: string }): string {
+    return readFileSync(path, "utf8");
+}
+
+/**
+ * Write UTF-8 text to a file.
+ *
+ * @param input The file to write.
+ * @param input.path Path of the file.
+ * @param input.text Text to write.
+ */
+export async function writeText({
+    path,
+    text,
+}: {
+    path: string;
+    text: string;
+}): Promise<void> {
+    await writeFile(path, text);
+}
+
+/**
+ * Write UTF-8 text to a file synchronously.
+ *
+ * @param input The file to write.
+ * @param input.path Path of the file.
+ * @param input.text Text to write.
+ */
+export function writeTextSync({
+    path,
+    text,
+}: {
+    path: string;
+    text: string;
+}): void {
+    writeFileSync(path, text);
+}
+
+/**
+ * Report whether a path exists.
+ *
+ * @param input The path to test.
+ * @param input.path Path to test.
+ * @returns True when the path exists.
+ */
+export function existsSync({ path }: { path: string }): boolean {
+    return fsExistsSync(path);
+}
+
+/**
+ * Report whether a path is an existing regular file.
+ *
+ * @param input The path to test.
+ * @param input.path Path to test.
+ * @returns True when the path exists and is a regular file.
+ */
+export function isFileSync({ path }: { path: string }): boolean {
+    return fsExistsSync(path) && statSync(path).isFile();
+}
+
+/**
+ * List a directory's entries.
+ *
+ * @param input The directory to list.
+ * @param input.path Path of the directory.
+ * @returns Each entry's name and file/directory kind.
+ */
+export async function list({ path }: { path: string }): Promise<DirEntry[]> {
+    const entries = await readdir(path, { withFileTypes: true });
+    return entries.map((entry) => ({
+        name: entry.name,
+        isDirectory: entry.isDirectory(),
+        isFile: entry.isFile(),
+    }));
+}
+
+/**
+ * Create a temporary directory under a parent directory.
+ *
+ * @param input The parent and name prefix.
+ * @param input.parent Parent directory.
+ * @param input.prefix Name prefix for the created directory.
+ * @returns The created directory's path.
+ */
+export async function makeTempDir({
+    parent,
+    prefix,
+}: {
+    parent: string;
+    prefix: string;
+}): Promise<string> {
+    return mkdtemp(join(parent, prefix));
+}
+
+/**
+ * Create a temporary directory synchronously under a parent directory.
+ *
+ * @param input The parent and name prefix.
+ * @param input.parent Parent directory.
+ * @param input.prefix Name prefix for the created directory.
+ * @returns The created directory's path.
+ */
+export function makeTempDirSync({
+    parent,
+    prefix,
+}: {
+    parent: string;
+    prefix: string;
+}): string {
+    return mkdtempSync(join(parent, prefix));
+}
+
+/**
+ * Remove a directory tree, tolerating a missing path.
+ *
+ * @param input The tree to remove.
+ * @param input.path Root path of the tree.
+ */
+export async function removeTree({ path }: { path: string }): Promise<void> {
+    await rm(path, { recursive: true, force: true });
+}
+
+/**
+ * Remove a directory tree synchronously, tolerating a missing path.
+ *
+ * @param input The tree to remove.
+ * @param input.path Root path of the tree.
+ */
+export function removeTreeSync({ path }: { path: string }): void {
+    rmSync(path, { recursive: true, force: true });
+}
+
+/**
+ * Copy a directory tree, preserving symlinks verbatim.
+ *
+ * @param input The source and destination paths.
+ * @param input.from Source path.
+ * @param input.to Destination path.
+ */
+export function copyTreeSync({ from, to }: { from: string; to: string }): void {
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+}
+
+/** The node:fs-backed FileSystem adapter. */
+export const nodeFs = {
+    readText,
+    readTextSync,
+    writeText,
+    writeTextSync,
+    existsSync,
+    isFileSync,
+    list,
+    makeTempDir,
+    makeTempDirSync,
+    removeTree,
+    removeTreeSync,
+    copyTreeSync,
+} satisfies FileSystem;
