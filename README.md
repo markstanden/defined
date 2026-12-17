@@ -78,8 +78,9 @@ _instead of_ `comply`, never after it. `defined explain comply` (or `verify`,
 the image's tools — `node`, `eslint`, `purity`, `architecture`,
 `test-hygiene`, `shell`, `yaml`, `workflow`, the `tofu` format check and the
 workflow-filename grammar. It restores dependencies only for a config-triggered
-repo root when a consumer Prettier or ESLint config needs them, never the
-packages a consumer command declares. It never creates `.editorconfig`,
+repo root when a consumer Prettier or ESLint config needs them, honouring a
+declared root package's install policy and never the packages a consumer
+command declares. It never creates `.editorconfig`,
 `.gitattributes`, `Directory.Build.props`, `tsconfig.json`, the gate workflow,
 an AGENTS block or a `.defined.json`, and it never writes to the checkout.
 
