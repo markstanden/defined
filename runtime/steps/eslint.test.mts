@@ -967,6 +967,48 @@ test("two findings in one file are grouped and both reported", async () => {
     );
 });
 
+test("a cached lint run reports an execution crash as an error", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-cache-crash-");
+    await writeTree(root, { "a.ts": "export const a = 1;\n" });
+    const cacheDir = await makeTempDir("quality-eslint-cache-crash-dir-");
+    const { runner } = recordingRunner({
+        eslint: { status: 2, stderr: "boom" },
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root }, cacheDir },
+        trackedFiles: ["a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /config\/parse error/u);
+});
+
+test("a cached lint run fails when exit 1 carries no parseable findings", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-cache-unparseable-");
+    await writeTree(root, { "a.ts": "export const a = 1;\n" });
+    const cacheDir = await makeTempDir("quality-eslint-cache-unparseable-dir-");
+    const { runner } = recordingRunner({
+        eslint: { status: 1, stdout: "not json", stderr: "eslint output" },
+    });
+
+    // Act
+    const result = await runEslintStep({
+        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root }, cacheDir },
+        trackedFiles: ["a.ts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /lint failed/u);
+});
+
 test("exit 2 is a config/parse error, distinct from a finding", async () => {
     // Arrange
     const root = await makeTempDir("quality-eslint-config-err-");

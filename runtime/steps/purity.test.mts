@@ -24,7 +24,7 @@ import {
 } from "../lib/base-session.mts";
 import type { DefinedConfig, LegacyMigration } from "../lib/config.mts";
 import type { CommandResult } from "../../lib/proc.mts";
-import { runPurityStep } from "./purity.mts";
+import { purityVerdict, runPurityStep } from "./purity.mts";
 import {
     cleanupTempDirs,
     makeTempDir,
@@ -98,6 +98,46 @@ function capturingPolicyRunner(
     }) as typeof runner;
     return { runner: capture, calls, policies, paths };
 }
+
+test("purityVerdict reads finding source lines through the injected filesystem", () => {
+    // Arrange
+    const result = eslintResult({
+        root: "/repo",
+        status: 1,
+        files: ["lib/a.ts"],
+        messages: {
+            "lib/a.ts": [
+                {
+                    severity: 2,
+                    ruleId: "defined/pure-module",
+                    line: 2,
+                    column: 1,
+                    message: "imports a built-in",
+                },
+            ],
+        },
+    });
+    const seen: string[] = [];
+    const fs = {
+        readTextSync: ({ path }: { path: string }) => {
+            seen.push(path);
+            return "first line\nsecond line\n";
+        },
+    };
+
+    // Act
+    const verdict = purityVerdict({
+        result,
+        selected: ["lib/a.ts"],
+        repoRoot: "/repo",
+        fs,
+    });
+
+    // Assert
+    assert.equal(verdict.status, "fail");
+    assert.deepEqual(seen, ["/repo/lib/a.ts"]);
+    assert.equal(verdict.errors?.[0]?.source, "second line");
+});
 
 test("purity skips in fix mode without loading the policy or invoking ESLint", async () => {
     // Arrange
