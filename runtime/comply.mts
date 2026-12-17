@@ -36,7 +36,9 @@ import {
     type StepMode,
 } from "./lib/ctx.mts";
 import { parseCommand, type ParsedCommand, type Verb } from "./lib/argv.mts";
-import { homedir } from "node:os";
+import { nodeClock } from "./lib/adapters/clock.mts";
+import { nodeEnv, type Environment } from "./lib/adapters/env.mts";
+import { nodeProcess, type ProcessHost } from "./lib/adapters/process.mts";
 import { trackedFiles, absoluteGitDir } from "../lib/git.mts";
 import { run } from "../lib/proc.mts";
 import { resolveCacheDir } from "./lib/cache.mts";
@@ -705,11 +707,15 @@ export function scanSelectionNotice({
  */
 export function resolveConcurrency({
     override,
-}: { override?: number } = {}): number {
+    env = nodeEnv,
+}: {
+    override?: number;
+    env?: Pick<Environment, "read">;
+} = {}): number {
     if (override !== undefined) {
         return Math.max(1, Math.floor(override));
     }
-    const raw = process.env[CONCURRENCY_ENV];
+    const raw = env.read({ name: CONCURRENCY_ENV });
     if (raw === undefined) {
         return DEFAULT_CONCURRENCY;
     }
@@ -1274,16 +1280,20 @@ export async function runPass({
 }
 
 /** Report the verbs: the three result verbs with flags, and the guidance verb. */
-export function printUsage(): void {
-    console.log(
-        [
+export function printUsage({
+    output = nodeProcess,
+}: {
+    output?: Pick<ProcessHost, "writeStdoutLine">;
+} = {}): void {
+    output.writeStdoutLine({
+        line: [
             "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule>",
             "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone",
             "  verify: read-only CI pipeline check; scan: read-only static-tier try-out that never adopts (run comply for the full verdict)",
             "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal.",
             "  defined explain comply | verify | scan explains the run modes in full.",
         ].join("\n"),
-    );
+    });
 }
 
 export interface RunGateDeps {
@@ -1502,10 +1512,13 @@ function resolveDeps(deps: RunGateDeps): Required<RunGateDeps> {
         checkSetupFn = checkSetup,
         runPassFn = runPass,
         trackedFilesFn = trackedFiles,
-        cacheDir = resolveCacheDir({ env: process.env, home: homedir() }),
-        printFn = (line) => console.log(line),
-        notifyFn = (line) => process.stderr.write(`${line}\n`),
-        exitFn = (code) => process.exit(code),
+        cacheDir = resolveCacheDir({
+            env: nodeEnv.all(),
+            home: nodeEnv.homedir(),
+        }),
+        printFn = (line) => nodeProcess.writeStdoutLine({ line }),
+        notifyFn = (line) => nodeProcess.writeStderrLine({ line }),
+        exitFn = (code) => nodeProcess.setExitCode({ code }),
         ratchetNotices = [],
     } = deps;
     return {
@@ -1666,8 +1679,8 @@ export async function acquireComplyLock({
     const {
         acquireLockFn = acquireLock,
         absoluteGitDirFn = absoluteGitDir,
-        printFn = (line) => console.log(line),
-        exitFn = (code) => process.exit(code),
+        printFn = (line) => nodeProcess.writeStdoutLine({ line }),
+        exitFn = (code) => nodeProcess.setExitCode({ code }),
     } = deps;
     const gitDir = await absoluteGitDirFn({ repoRoot });
     const acquired = acquireLockFn({
@@ -1675,8 +1688,8 @@ export async function acquireComplyLock({
         repoRoot,
         files,
         info: {
-            pid: process.pid,
-            startedAt: new Date().toISOString(),
+            pid: nodeProcess.pid(),
+            startedAt: nodeClock.now().toISOString(),
             checkout: repoRoot,
             command: "comply",
         },
@@ -1723,9 +1736,9 @@ export async function runExplain({
 }): Promise<void> {
     const {
         explainFn = explainTopic,
-        printFn = (line) => console.log(line),
-        errorFn = (line) => console.error(line),
-        exitFn = (code) => process.exit(code),
+        printFn = (line) => nodeProcess.writeStdoutLine({ line }),
+        errorFn = (line) => nodeProcess.writeStderrLine({ line }),
+        exitFn = (code) => nodeProcess.setExitCode({ code }),
     } = deps;
     try {
         const explanation = await explainFn({ topic, repoRoot });
@@ -1739,9 +1752,19 @@ export async function runExplain({
 
 /**
  * Assemble the run context, or report the usage error (a bad `--files` path
- * reached the context) and exit 2.
+ * reached the context) and set exit code 2.
+ *
+ * @param parsed The parsed command.
+ * @param process The process port; defaults to nodeProcess.
+ * @returns The context, or undefined after reporting an error.
  */
-async function createContextOrExit(parsed: ParsedCommand): Promise<RunContext> {
+export async function createContextOrExit(
+    parsed: ParsedCommand,
+    process: Pick<
+        ProcessHost,
+        "cwd" | "writeStderrLine" | "setExitCode"
+    > = nodeProcess,
+): Promise<RunContext | undefined> {
     try {
         return await createRunContext({
             verb: parsed.verb,
@@ -1751,8 +1774,9 @@ async function createContextOrExit(parsed: ParsedCommand): Promise<RunContext> {
             ...(parsed.files === undefined ? {} : { files: parsed.files }),
         });
     } catch (err) {
-        console.error(String(err));
-        process.exit(2);
+        process.writeStderrLine({ line: String(err) });
+        process.setExitCode({ code: 2 });
+        return undefined;
     }
 }
 
@@ -1767,7 +1791,7 @@ async function createContextOrExit(parsed: ParsedCommand): Promise<RunContext> {
  * @param exitCode - status for the shell; zero for a compliant run.
  */
 export function settleExit(exitCode: number): void {
-    process.exitCode = exitCode;
+    nodeProcess.setExitCode({ code: exitCode });
 }
 
 /**
@@ -1817,8 +1841,11 @@ function timingsSinkFor({
         : createTimings({ sink: diagnostics });
 }
 
-interface CliIo {
+/** Console sinks for the CLI entry point. */
+export interface CliIo {
+    /** Print one stdout line. */
     print: (line: string) => void;
+    /** Print one stderr line. */
     error: (line: string) => void;
 }
 
@@ -1831,10 +1858,12 @@ function failPreparation({
     prepared,
     presentation,
     io,
+    process,
 }: {
     prepared: Exclude<RunPreparation, { kind: "ready" }>;
     presentation: Presentation;
     io: CliIo;
+    process: Pick<ProcessHost, "setExitCode">;
 }): void {
     if (prepared.kind === "ratchet-failed") {
         io.print(
@@ -1843,11 +1872,11 @@ function failPreparation({
                 presentation,
             }),
         );
-        settleExit(1);
+        process.setExitCode({ code: 1 });
         return;
     }
     io.error(prepared.message);
-    settleExit(2);
+    process.setExitCode({ code: 2 });
 }
 
 /**
@@ -1905,27 +1934,121 @@ export async function prepareRun({
     }
 }
 
-async function main(): Promise<void> {
-    const positional = process.argv.slice(2);
-    const io = cliIo();
-
-    let parsed;
+function parseOrReport(
+    argv: string[],
+    io: CliIo,
+    process: Pick<ProcessHost, "writeStdoutLine" | "setExitCode">,
+): ParsedCommand | undefined {
     try {
-        parsed = parseCommand({ argv: positional });
+        return parseCommand({ argv });
     } catch (err) {
         io.error(String(err));
-        printUsage();
-        settleExit(2);
-        return;
+        printUsage({ output: process });
+        process.setExitCode({ code: 2 });
+        return undefined;
     }
-    if (parsed!.help) {
-        printUsage();
-        return;
-    }
+}
 
-    const ctx = await createContextOrExit(parsed!);
+/**
+ * Run the CLI entry point: parse argv, build the context, and dispatch the
+ * explain or gate flow.
+ *
+ * @param input The injectable standard streams and process port.
+ * @param input.process The process port; defaults to nodeProcess.
+ * @param input.io The stdout/stderr sinks; defaults to the production sinks.
+ */
+export async function main({
+    process = nodeProcess,
+    io = cliIo(),
+}: {
+    process?: ProcessHost;
+    io?: CliIo;
+} = {}): Promise<void> {
+    const parsed = parseOrReport(process.argv().slice(2), io, process);
+    if (parsed === undefined) {
+        return;
+    }
+    if (parsed.help) {
+        printUsage({ output: process });
+        return;
+    }
+    await runParsed(parsed, io, { process });
+}
+
+/** Injectable seams for {@link runParsed}. */
+export interface RunParsedDeps {
+    /** Process capability; defaults to nodeProcess. */
+    process?: ProcessHost;
+    /** Environment capability; defaults to nodeEnv. */
+    env?: Environment;
+    /** Context builder; defaults to createContextOrExit. */
+    createContextFn?: typeof createContextOrExit;
+    /** Ratchet and inventory preparation; defaults to prepareRun. */
+    prepareRunFn?: typeof prepareRun;
+    /** Gate execution; defaults to runGate. */
+    runGateFn?: typeof runGate;
+    /** Checkout lock; defaults to acquireComplyLock. */
+    acquireLockFn?: typeof acquireComplyLock;
+    /** Guidance runner; defaults to runExplain. */
+    runExplainFn?: typeof runExplain;
+}
+
+interface ResolvedRunParsedDeps {
+    process: ProcessHost;
+    env: Environment;
+    createContextFn: typeof createContextOrExit;
+    prepareRunFn: typeof prepareRun;
+    runGateFn: typeof runGate;
+    acquireLockFn: typeof acquireComplyLock;
+    runExplainFn: typeof runExplain;
+}
+
+function resolveRunParsedDeps(deps: RunParsedDeps): ResolvedRunParsedDeps {
+    return {
+        process: deps.process ?? nodeProcess,
+        env: deps.env ?? nodeEnv,
+        createContextFn: deps.createContextFn ?? createContextOrExit,
+        prepareRunFn: deps.prepareRunFn ?? prepareRun,
+        runGateFn: deps.runGateFn ?? runGate,
+        acquireLockFn: deps.acquireLockFn ?? acquireComplyLock,
+        runExplainFn: deps.runExplainFn ?? runExplain,
+    };
+}
+
+/**
+ * Execute one parsed result or explain command end to end.
+ *
+ * @param parsed The parsed command.
+ * @param io The stdout/stderr sinks.
+ * @param deps Injectable capabilities; production passes none.
+ */
+export async function runParsed(
+    parsed: ParsedCommand,
+    io: CliIo,
+    deps: RunParsedDeps = {},
+): Promise<void> {
+    return runParsedWithPorts(parsed, io, resolveRunParsedDeps(deps));
+}
+
+async function runParsedWithPorts(
+    parsed: ParsedCommand,
+    io: CliIo,
+    {
+        process,
+        env,
+        createContextFn,
+        prepareRunFn,
+        runGateFn,
+        acquireLockFn,
+        runExplainFn,
+    }: ResolvedRunParsedDeps,
+): Promise<void> {
+    const ctx = await createContextFn(parsed, process);
+    if (ctx === undefined) {
+        return;
+    }
     if (ctx.verb === "explain") {
-        await runExplain({ topic: parsed!.topic!, repoRoot: ctx.repoRoot });
+        await runExplainFn({ topic: parsed.topic!, repoRoot: ctx.repoRoot });
         return;
     }
     // `main` owns the timings sink so the work before `runGate` (the ratchet
@@ -1936,14 +2059,19 @@ async function main(): Promise<void> {
     // so every result verb opens it before any step runs. A missing base is a
     // blocked run, never a silent skip: otherwise a shallow checkout would
     // disable the anti-weakening guard without saying so.
-    const prepared = await prepareRun({
+    const prepared = await prepareRunFn({
         repoRoot: ctx.repoRoot,
-        env: process.env,
+        env: env.all(),
         ...(ctx.files === undefined ? {} : { selection: ctx.files }),
         timings: sink,
     });
     if (prepared.kind !== "ready") {
-        failPreparation({ prepared, presentation: ctx.presentation, io });
+        failPreparation({
+            prepared,
+            presentation: ctx.presentation,
+            io,
+            process,
+        });
         return;
     }
     const { session, files, reviewFiles } = prepared;
@@ -1952,8 +2080,8 @@ async function main(): Promise<void> {
     // exits non-zero rather than dying mid-run.
     const controller = new AbortController();
     const onSignal = (): void => controller.abort();
-    process.on("SIGINT", onSignal);
-    process.on("SIGTERM", onSignal);
+    process.onSignal({ signal: "SIGINT", listener: onSignal });
+    process.onSignal({ signal: "SIGTERM", listener: onSignal });
     // Serialise comply runs per checkout (#75): the lock is held across
     // bootstrap, repair and verification, so a second invocation on this
     // checkout reports busy rather than racing the same files. Read-only verify
@@ -1963,12 +2091,12 @@ async function main(): Promise<void> {
     let exitCode = 0;
     try {
         if (ctx.verb === "comply") {
-            lock = await acquireComplyLock({ repoRoot: ctx.repoRoot, files });
+            lock = await acquireLockFn({ repoRoot: ctx.repoRoot, files });
             if (lock === undefined) {
                 return;
             }
         }
-        await runGate({
+        await runGateFn({
             verb: ctx.verb,
             repoRoot: ctx.repoRoot,
             files,
@@ -1990,15 +2118,15 @@ async function main(): Promise<void> {
     } finally {
         await session.dispose();
         lock?.release();
-        process.off("SIGINT", onSignal);
-        process.off("SIGTERM", onSignal);
+        process.offSignal({ signal: "SIGINT", listener: onSignal });
+        process.offSignal({ signal: "SIGTERM", listener: onSignal });
     }
     // Set the exit code and let the event loop drain stdout naturally.
     // process.exit() would kill the process before a report larger than the
     // 64 KiB pipe buffer finishes writing, cutting the single JSON line
     // mid-string exactly when a repo has enough findings to matter. This also
     // keeps the lock-release ordering above intact (#75).
-    settleExit(exitCode);
+    process.setExitCode({ code: exitCode });
 }
 
 if (import.meta.main) {

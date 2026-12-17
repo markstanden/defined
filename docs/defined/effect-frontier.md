@@ -179,9 +179,10 @@ filesystem surface is the whole set the gate's steps use:
 | `copyTreeSync({ from, to })`                         | `cpSync(from, to, { recursive: true, verbatimSymlinks: true })`                              |
 
 `Clock` is `{ now(), todayIso() }`, `Environment` is
-`{ read({ name }), all(), tmpdir() }`, and `ProcessHost` is
-`{ writeStderrLine({ line }) }`. `writeStdoutLine`, `cwd` and `setExitCode`
-belong with the `runtime/comply.mts` slice when it calls them.
+`{ read({ name }), all(), tmpdir(), homedir() }`, and `ProcessHost` is
+`{ writeStderrLine({ line }), writeStdoutLine({ line }), cwd(), argv(), pid(),
+setExitCode({ code }), onSignal({ signal, listener }), offSignal({ signal,
+listener }) }`.
 
 ## The one-capability rule
 
