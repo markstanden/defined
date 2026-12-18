@@ -290,6 +290,14 @@ benchmark contract: image pull, a cold named-volume cache and a busy host all
 land in them. The cache `hit`/`miss` lines are the content-cache metrics
 described below.
 
+A timed result verb (`comply`, `verify` or `scan` with `--timings`) also writes
+its `defined:` channel lines followed by its stdout verdict line to
+`run-<verb>.log` in the gate's own cache directory (`DEFINED_CACHE_DIR`), so
+`defined reflect` can report the last measured run. Without `--timings` no
+record is written and an existing one is left alone; a busy run writes nothing;
+a failed record write prints one stderr notice and never changes the run's
+verdict or exit code.
+
 ### Content caches
 
 Repeated iterations over a large checkout mostly reconsider files that did not
@@ -459,6 +467,38 @@ governing house document verbatim; a step with no house document carries a
 one-line `notice` instead. An unknown topic is
 a concise error on stderr and exit 2, so a successful `explain` is always
 parseable. The gate's own launcher mounts the repo read-only for this verb.
+
+## Reflection report: `defined reflect`
+
+`defined reflect --effort <name> [--base <ref>]` renders the reflection report
+the doclake's defined template describes, read-only and offline:
+
+```bash
+defined reflect --effort timings-identity --base main > /tmp/reflect.md
+```
+
+stdout carries the Markdown document: scripted fields are filled from git
+(branch, base and head SHA, commits and their changed files, three-dot scope,
+publish state, tree dirtiness), from the last timed run record (`run-<verb>.log`
+in the cache volume: command, tested SHA, verdict, total/fix/no-fix timings,
+no-fix steps and cache counters) and from host facts (hostname forwarded as
+`DEFINED_HOST`, CPU model and logical cores from `node:os`). Judgement fields
+(what changed, reviews, rules read, circumventations, feedback incidents, open
+questions, final-state limits) stay backticked placeholders.
+
+A base ref resolves from `--base`, then `DEFINED_BASE_REF`, then `origin/HEAD`.
+A record whose identity SHA differs from HEAD is reported as stale, naming both
+SHAs. A missing record reports the gate measurements as `not measured` rather
+than failing. stderr carries a short fill guide for the placeholders (the
+template's instruction prose lives there, not in the rendered document). An
+unresolvable base ref exits 2; a git or record read failure exits 1.
+
+The verb mounts the repo and the content cache read-only and mounts no
+dependency volumes; the launcher forwards the checkout name as
+`DEFINED_REPO_NAME` and the launcher revision as `DEFINED_LAUNCHER_REV` so the
+report's boundary and gate-pin lines name the host checkout and gate identity.
+In the defined source repo, `runtime/comply.sh` forwards the same plus
+`DEFINED_LOCAL_RUNTIME=1` and renders the gate pin as the local source runtime.
 
 ## Adopt the gate in a consumer repo
 
