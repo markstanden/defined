@@ -44,6 +44,18 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   `no-fix/` prefix stripped, mirroring filled reports), and cache counters in
   fixed `node; purity; eslint` order. A missing record reports each measurement
   as `not measured`; the verb still exits 0.
+- Circumvention candidates are mechanical diff analysis
+  (`runtime/lib/circumvention-scan.mts`): added lines of `base...head` matched
+  against literal tables — disabled-rule markers (`eslint-disable`, `@ts-ignore`,
+  `SuppressMessage`, `noqa`), skip/focus markers in test files, deleted test
+  files, test files whose removed assertion tokens outnumber added ones,
+  gate-owned config changes (`.defined.json`, `eslint.config.*`,
+  `Directory.Build.*`, `sonar-project.properties`, `tsconfig.json`,
+  `.editorconfig`, `.gitattributes`, `defined--verify.yml`), added why-notes
+  and environment reads (`process.env`, `Environment.GetEnvironmentVariable`,
+  `os.environ`, `getenv(`). They are labelled candidates for the CIRCUMVENTIONS
+  section, never verdicts; the report states a diff cannot show
+  retry-until-green or a check not run.
 - Host facts come from the `Environment` port: `DEFINED_HOST` trimmed (never
   the container hostname, which is the container ID), CPU model fallback
   `unknown`, logical CPU count from `node:os` (`runtime/lib/adapters/env.mts`).
@@ -87,4 +99,5 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
 
 - PR state (`PR #n open`) is left to the agent (offline image has no `gh`).
 - An optional `explain reflect` topic waits until someone asks for it.
-- The circumvention diff scan is a planned second PR.
+- Printed `/tmp` notification is not exposed to the scan; the candidate list is
+  evidence only and cannot judge whether a suppression was justified.

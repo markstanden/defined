@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { run } from "../../lib/proc.mts";
 import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { loadWorkingConfig } from "./config.mts";
+import { scanCircumventions } from "./circumvention-scan.mts";
 import {
     BaseRefError,
     collectBoundaryFacts,
@@ -113,6 +114,7 @@ function harness(overrides: Partial<ReflectDeps> = {}): Harness {
             return verb === "comply" ? recordText() : null;
         },
         loadConfigFn: async () => ({ version: "abc12345def0" }),
+        scanCircumventionsFn: async () => [],
     };
     return {
         deps: { ...defaults, ...overrides },
@@ -566,6 +568,38 @@ test("resolveReflectDeps_empty_usesTheProductionDefaults", () => {
     assert.equal(resolved.collectFactsFn, collectBoundaryFacts);
     assert.equal(resolved.readRecordFn, readRunRecord);
     assert.equal(resolved.loadConfigFn, loadWorkingConfig);
+    assert.equal(resolved.scanCircumventionsFn, scanCircumventions);
+});
+
+test("reflectReport_scansTheBoundaryAndRendersCandidates", async () => {
+    // Arrange
+    const scanned: Array<{ repoRoot: string; base: string; head: string }> = [];
+    const h = harness({
+        scanCircumventionsFn: async ({ repoRoot, base, head }) => {
+            scanned.push({ repoRoot, base, head });
+            return [
+                {
+                    kind: "environment-detection",
+                    file: "runtime/a.ts",
+                    line: 3,
+                    detail: "if (process.env.CI)",
+                },
+            ];
+        },
+    });
+
+    // Act
+    const document = await documentFor(h.deps);
+
+    // Assert
+    assert.deepEqual(scanned, [
+        { repoRoot: "/work/defined", base: BASE, head: HEAD },
+    ]);
+    assert.ok(
+        document.includes(
+            "- `environment-detection` `runtime/a.ts:3` — `if (process.env.CI)`",
+        ),
+    );
 });
 
 test("resolveReflectDeps_withoutCacheDir_resolvesItFromTheEnvironment", () => {
