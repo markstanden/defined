@@ -1,10 +1,10 @@
-// Tests for lib/purity-migration.mts: which migrations the purity step stages.
-// Run: node --test runtime/lib/purity-migration.test.mts
+// Tests for core/purity-migration.mts: which migrations the purity step stages.
+// Run: node --test runtime/core/purity-migration.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { LegacyMigration } from "./config.mts";
+import type { LegacyMigration } from "../lib/config.mts";
 import { purityMigrations } from "./purity-migration.mts";
 
 function migration(rule: string): LegacyMigration {

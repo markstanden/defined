@@ -58,7 +58,7 @@ import { migrationsForRun } from "../lib/migrations.mts";
 import {
     purityMigrations,
     isPurityMigration,
-} from "../lib/purity-migration.mts";
+} from "../core/purity-migration.mts";
 import {
     compareStrings,
     hasPurityPolicy,
