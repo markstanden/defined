@@ -355,6 +355,16 @@ for (const row of [
         source: "/home/mark/repos/app",
         filename: "src/Core/Greeter.cs",
     },
+    {
+        label: "relative source root",
+        source: "src",
+        filename: "Core/Greeter.cs",
+    },
+    {
+        label: "empty source root",
+        source: "",
+        filename: "src/Core/Greeter.cs",
+    },
 ]) {
     test(`rebaseCoberturaFilenames rebases a ${row.label}`, () => {
         // Arrange
@@ -390,6 +400,42 @@ test("rebaseCoberturaFilenames leaves a report with no sources untouched", () =>
     assert.equal(result, xml);
 });
 
+test("rebaseCoberturaFilenames leaves an empty sources block untouched", () => {
+    // Arrange
+    const xml = sourcedClassReport({
+        source: "",
+        filename: "src/a.cs",
+        hits: [1],
+    }).replace("<sources><source></source></sources>", "<sources></sources>");
+
+    // Act
+    const result = rebaseCoberturaFilenames({
+        content: xml,
+        workingRoot: "/work/repo",
+    });
+
+    // Assert
+    assert.equal(result, xml);
+});
+
+test("rebaseCoberturaFilenames leaves a class without a filename untouched", () => {
+    // Arrange
+    const xml = sourcedClassReport({
+        source: "/",
+        filename: "ignored",
+        hits: [1],
+    }).replace(' filename="ignored"', "");
+
+    // Act
+    const result = rebaseCoberturaFilenames({
+        content: xml,
+        workingRoot: "/work/repo",
+    });
+
+    // Assert
+    assert.equal(result, xml);
+});
+
 test("rebaseCoberturaFilenames leaves a path outside the working root as written", () => {
     // Arrange
     const xml = sourcedClassReport({
@@ -412,7 +458,7 @@ test("rebaseCoberturaFilenames preserves XML-escaped filenames", () => {
     // Arrange
     const xml = sourcedClassReport({
         source: "/",
-        filename: "work/repo/src/A&amp;B/Core.cs",
+        filename: "work/repo/src/A&amp;B&quot;C&apos;D&lt;E&gt;F.cs",
         hits: [1],
     });
 
@@ -423,7 +469,7 @@ test("rebaseCoberturaFilenames preserves XML-escaped filenames", () => {
     });
 
     // Assert
-    assert.match(result, /filename="src\/A&amp;B\/Core\.cs"/u);
+    assert.match(result, /filename="src\/A&amp;B&quot;C'D&lt;E&gt;F\.cs"/u);
 });
 
 test("a coverlet root-relative report passes the source population check", async () => {
