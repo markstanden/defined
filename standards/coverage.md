@@ -17,6 +17,10 @@ locations, so the command must land its report there:
 
 The default paths travel with the image (`runtime/steps/`); a report written
 anywhere else is treated as missing unless `coverage.dotnet.reports` names it.
+A Cobertura report's class `filename` values are resolved against the report's
+first `<sources><source>` root and rebased on the working root when they land
+inside it, so coverlet's OS-root-relative paths and absolute MTP collector paths
+both reach the source population without a consumer-side normaliser.
 
 ## Configuration
 

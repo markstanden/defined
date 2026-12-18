@@ -25,7 +25,7 @@
 // and enforces line/branch minimums.
 // The runner is injected so tests need no host binaries.
 
-import { join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
@@ -218,6 +218,105 @@ function extractAttribute(xml: string, name: string): string | undefined {
     );
     const match = re.exec(xml);
     return match?.[1];
+}
+
+function decodeXml(value: string): string {
+    return value
+        .replaceAll("&quot;", '"')
+        .replaceAll("&apos;", "'")
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&amp;", "&");
+}
+
+function encodeXml(value: string): string {
+    return value
+        .replaceAll("&", "&amp;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+}
+
+/** The first `<sources><source>` root, or null when the report has none. */
+function firstCoberturaSourceRoot(content: string): string | null {
+    const sources = /<sources>([\s\S]*?)<\/sources>/u.exec(content);
+    if (sources === null) {
+        return null;
+    }
+    const source = /<source>([^<]*)<\/source>/u.exec(sources[1] as string);
+    return source === null ? null : decodeXml(source[1] as string);
+}
+
+function absoluteSourcePath({
+    fileName,
+    sourceRoot,
+    workingRoot,
+}: {
+    fileName: string;
+    sourceRoot: string;
+    workingRoot: string;
+}): string {
+    const forward = fileName.replaceAll("\\", "/");
+    if (forward.startsWith("file://")) {
+        return resolve(forward.slice("file://".length));
+    }
+    if (isAbsolute(forward) || /^[A-Za-z]:\//u.test(forward)) {
+        return resolve(forward);
+    }
+    const root = sourceRoot.replaceAll("\\", "/").replace(/^file:\/\//u, "");
+    if (root === "" || isAbsolute(root) || /^[A-Za-z]:\//u.test(root)) {
+        return resolve(root === "" ? workingRoot : root, forward);
+    }
+    return resolve(workingRoot, root, forward);
+}
+
+/**
+ * Rebase Cobertura class filenames onto the working root.
+ *
+ * A report that declares `\u003csources>\u003csource>…` may write class filenames
+ * relative to that root (coverlet's OS-root-relative form) or absolute; both
+ * are resolved and rewritten to a repo-relative path when inside
+ * `workingRoot`. Without a source root, or for a path outside the working
+ * root, the XML is returned untouched.
+ *
+ * @param input content and working root
+ * @param input.content Cobertura XML text
+ * @param input.workingRoot repo or scratch root the paths should be relative to
+ * @returns XML with in-root class filenames rebased on `workingRoot`
+ */
+export function rebaseCoberturaFilenames({
+    content,
+    workingRoot,
+}: {
+    content: string;
+    workingRoot: string;
+}): string {
+    const sourceRoot = firstCoberturaSourceRoot(content);
+    if (sourceRoot === null) {
+        return content;
+    }
+    return content.replace(/<class\b[^>]*>/gu, (tag) => {
+        const raw = extractAttribute(tag, "filename");
+        if (raw === undefined) {
+            return tag;
+        }
+        const absolute = absoluteSourcePath({
+            fileName: decodeXml(raw),
+            sourceRoot,
+            workingRoot,
+        });
+        const relativePath = relative(workingRoot, absolute).replaceAll(
+            "\\",
+            "/",
+        );
+        if (relativePath === "" || relativePath.startsWith("..")) {
+            return tag;
+        }
+        return tag.replace(
+            /(\bfilename=)(["'])[^"']*\2/u,
+            `$1"${encodeXml(relativePath)}"`,
+        );
+    });
 }
 
 /** One source file's line and branch counters, merged across its classes. */
@@ -945,7 +1044,12 @@ async function loadCoberturaSummary({
         const contents: string[] = [];
         for (const path of paths) {
             contents.push(
-                await fs.readText({ path: resolve(workingRoot, path) }),
+                rebaseCoberturaFilenames({
+                    content: await fs.readText({
+                        path: resolve(workingRoot, path),
+                    }),
+                    workingRoot,
+                }),
             );
         }
         const merged = parseCoberturaReports({ contents });
@@ -963,7 +1067,10 @@ async function loadCoberturaSummary({
         });
     }
 
-    const content = await fs.readText({ path: resolve(coberturaPath) });
+    const content = rebaseCoberturaFilenames({
+        content: await fs.readText({ path: resolve(coberturaPath) }),
+        workingRoot,
+    });
     const summary = parseCobertura({ content });
 
     if (summary.lineRate.value === 0n && summary.branchRate === undefined) {

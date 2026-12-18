@@ -15,6 +15,7 @@ import {
     parseCoberturaFiles,
     parseCoberturaReports,
     parseRate,
+    rebaseCoberturaFilenames,
     runDotNetCoverageStep,
     type CoberturaRate,
 } from "./dotnet-coverage.mts";
@@ -93,6 +94,22 @@ function classReport({
         )
         .join("");
     return `<coverage line-rate="${lineRate}" branch-rate="1"><packages><package name="P" line-rate="${lineRate}" branch-rate="1"><classes>${classXml}</classes></package></packages></coverage>`;
+}
+
+/** One class report with a `<sources>` root and an explicit class filename. */
+function sourcedClassReport({
+    source,
+    filename,
+    hits,
+}: {
+    source: string;
+    filename: string;
+    hits: number[];
+}): string {
+    const lines = hits
+        .map((hit, index) => `<line number="${index + 1}" hits="${hit}"/>`)
+        .join("");
+    return `<coverage line-rate="1" branch-rate="1"><sources><source>${source}</source></sources><packages><package name="P" line-rate="1" branch-rate="1"><classes><class name="A" filename="${filename}" line-rate="1" branch-rate="1"><lines>${lines}</lines></class></classes></package></packages></coverage>`;
 }
 
 const SAMPLE_XML = `<?xml version="1.0" encoding="utf-8"?><coverage line-rate="0.85" branch-rate="0.7" version="1.9" timestamp="1234" lines-covered="85" lines-valid="100" branches-covered="35" branches-valid="50">
@@ -312,6 +329,234 @@ test("parseCoberturaFiles tolerates a line with no number or hits", () => {
             branchesHit: 0,
         },
     ]);
+});
+
+// --- rebaseCoberturaFilenames ---
+
+// Why not use property here: each row is a distinct Cobertura path shape with its own resolution branch.
+for (const row of [
+    {
+        label: "root-relative coverlet path",
+        source: "/",
+        filename: "home/mark/repos/app/src/Core/Greeter.cs",
+    },
+    {
+        label: "absolute path",
+        source: "/",
+        filename: "/home/mark/repos/app/src/Core/Greeter.cs",
+    },
+    {
+        label: "file URL",
+        source: "/",
+        filename: "file:///home/mark/repos/app/src/Core/Greeter.cs",
+    },
+    {
+        label: "absolute source root with a relative filename",
+        source: "/home/mark/repos/app",
+        filename: "src/Core/Greeter.cs",
+    },
+    {
+        label: "relative source root",
+        source: "src",
+        filename: "Core/Greeter.cs",
+    },
+    {
+        label: "empty source root",
+        source: "",
+        filename: "src/Core/Greeter.cs",
+    },
+]) {
+    test(`rebaseCoberturaFilenames rebases a ${row.label}`, () => {
+        // Arrange
+        const xml = sourcedClassReport({
+            source: row.source,
+            filename: row.filename,
+            hits: [1],
+        });
+
+        // Act
+        const result = rebaseCoberturaFilenames({
+            content: xml,
+            workingRoot: "/home/mark/repos/app",
+        });
+
+        // Assert
+        assert.match(result, /filename="src\/Core\/Greeter\.cs"/u);
+    });
+}
+
+test("rebaseCoberturaFilenames leaves a report with no sources untouched", () => {
+    // Arrange
+    const xml =
+        '<coverage line-rate="1" branch-rate="1"><packages><package name="P" line-rate="1" branch-rate="1"><classes><class name="A" filename="src/a.cs" line-rate="1" branch-rate="1"><lines><line number="1" hits="1"/></lines></class></classes></package></packages></coverage>';
+
+    // Act
+    const result = rebaseCoberturaFilenames({
+        content: xml,
+        workingRoot: "/work/repo",
+    });
+
+    // Assert
+    assert.equal(result, xml);
+});
+
+test("rebaseCoberturaFilenames leaves an empty sources block untouched", () => {
+    // Arrange
+    const xml = sourcedClassReport({
+        source: "",
+        filename: "src/a.cs",
+        hits: [1],
+    }).replace("<sources><source></source></sources>", "<sources></sources>");
+
+    // Act
+    const result = rebaseCoberturaFilenames({
+        content: xml,
+        workingRoot: "/work/repo",
+    });
+
+    // Assert
+    assert.equal(result, xml);
+});
+
+test("rebaseCoberturaFilenames leaves a class without a filename untouched", () => {
+    // Arrange
+    const xml = sourcedClassReport({
+        source: "/",
+        filename: "ignored",
+        hits: [1],
+    }).replace(' filename="ignored"', "");
+
+    // Act
+    const result = rebaseCoberturaFilenames({
+        content: xml,
+        workingRoot: "/work/repo",
+    });
+
+    // Assert
+    assert.equal(result, xml);
+});
+
+test("rebaseCoberturaFilenames leaves a path outside the working root as written", () => {
+    // Arrange
+    const xml = sourcedClassReport({
+        source: "/",
+        filename: "other/src/a.cs",
+        hits: [1],
+    });
+
+    // Act
+    const result = rebaseCoberturaFilenames({
+        content: xml,
+        workingRoot: "/work/repo",
+    });
+
+    // Assert
+    assert.match(result, /filename="other\/src\/a\.cs"/u);
+});
+
+test("rebaseCoberturaFilenames preserves XML-escaped filenames", () => {
+    // Arrange
+    const xml = sourcedClassReport({
+        source: "/",
+        filename: "work/repo/src/A&amp;B&quot;C&apos;D&lt;E&gt;F.cs",
+        hits: [1],
+    });
+
+    // Act
+    const result = rebaseCoberturaFilenames({
+        content: xml,
+        workingRoot: "/work/repo",
+    });
+
+    // Assert
+    assert.match(result, /filename="src\/A&amp;B&quot;C'D&lt;E&gt;F\.cs"/u);
+});
+
+test("a coverlet root-relative report passes the source population check", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    minimums: { line: 100 },
+                    source: ["src/**/*.cs"],
+                },
+            },
+        },
+        reportPath: "coverage.cobertura.xml",
+        reportContent: sourcedClassReport({
+            source: "/",
+            filename: `${dir.slice(1)}/src/Core/Greeter.cs`,
+            hits: [1],
+        }),
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj", "src/Core/Greeter.cs"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+});
+
+test("reports with different source roots merge onto one repo-relative file", async () => {
+    // Arrange — each report covers one of src/a.cs's two lines; only the
+    // rebased merge reaches the 100% per-file floor.
+    const dir = await makeTempDir("quality-dc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    reports: ["reports/one.xml", "reports/two.xml"],
+                    minimums: { line: 80 },
+                    fileMinimums: { line: 100 },
+                },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    mkdirSync(join(dir, "reports"), { recursive: true });
+    writeFileSync(
+        join(dir, "reports/one.xml"),
+        sourcedClassReport({
+            source: "/",
+            filename: `${dir.slice(1)}/src/a.cs`,
+            hits: [1, 0],
+        }),
+    );
+    writeFileSync(
+        join(dir, "reports/two.xml"),
+        sourcedClassReport({
+            source: dir,
+            filename: "src/a.cs",
+            hits: [0, 1],
+        }),
+    );
+
+    // Act
+    const { result } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runnerOutcomes: { sh: { status: 0 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
 });
 
 // --- checkMinimums ---
