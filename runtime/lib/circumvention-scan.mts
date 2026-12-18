@@ -77,6 +77,9 @@ const GATE_VERIFY_WORKFLOW = ".github/workflows/defined--verify.yml";
 const ESLINT_CONFIG_FILE = /^eslint\.config\.[^/]+$/u;
 const TEST_FILE_PATH = /\.(?:test|spec)\.[^/]+$/u;
 const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
+const STRING_LITERAL =
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gu;
+const NON_CODE_EXTENSIONS = [".md", ".json"] as const;
 
 interface FileScan {
     oldPath: string | null;
@@ -131,6 +134,16 @@ function countAssertions({ lines }: { lines: readonly string[] }): number {
     return total;
 }
 
+/** Mask quoted string contents so marker names held as data do not match. */
+function maskStringLiterals({ text }: { text: string }): string {
+    return text.replace(STRING_LITERAL, '""');
+}
+
+/** True when per-line marker scanning applies to the file's extension. */
+function isMarkerFile({ path }: { path: string }): boolean {
+    return !NON_CODE_EXTENSIONS.some((extension) => path.endsWith(extension));
+}
+
 /** The marker classes one added line matches, in fixed kind order. */
 function markersFor({
     text,
@@ -167,8 +180,12 @@ function recordAddedLine({
     line: number;
     text: string;
 }): void {
+    if (!isMarkerFile({ path })) {
+        return;
+    }
+    const masked = maskStringLiterals({ text });
     for (const kind of markersFor({
-        text,
+        text: masked,
         isTest: isTestFile({ path }),
     })) {
         file.markers.push({ kind, file: path, line, detail: text.trim() });

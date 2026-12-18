@@ -162,6 +162,44 @@ for (const row of SKIP_FOCUS_ROWS) {
     });
 }
 
+test("analyseDiff_markerNameInStringLiteral_isIgnored", () => {
+    // Arrange — marker words held as data are not suppressions.
+    const diff = fileDiff({
+        path: "runtime/a.ts",
+        hunks: [
+            addedAt({
+                line: 3,
+                text: "const markers = ['noqa', \"eslint-disable\", `test.skip(`];",
+            }),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_markerMentionInMarkdownDoc_isIgnored", () => {
+    // Arrange — docs name the markers without suppressing anything.
+    const diff = fileDiff({
+        path: "README.md",
+        hunks: [
+            addedAt({
+                line: 490,
+                text: "eslint-disable markers, process.env reads and test.skip calls",
+            }),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
 test("analyseDiff_skipMarkerInNonTestFile_isIgnored", () => {
     // Arrange
     const diff = fileDiff({
