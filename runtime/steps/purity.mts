@@ -52,9 +52,9 @@ import {
     migrationNotices,
     migrationStatusSuffix,
     type LocatedFinding,
-} from "../lib/finding-migrations.mts";
+} from "../core/finding-migrations.mts";
 import { hasJsTsExtension } from "../core/js-files.mts";
-import { migrationsForRun } from "../lib/migrations.mts";
+import { migrationsForRun } from "../core/migrations.mts";
 import {
     purityMigrations,
     isPurityMigration,

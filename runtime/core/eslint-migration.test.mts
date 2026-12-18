@@ -1,11 +1,11 @@
-// Tests for lib/eslint-migration.mts: the per-finding base set an ESLint
+// Tests for core/eslint-migration.mts: the per-finding base set an ESLint
 // toggle migration stages. Pure: no filesystem, no process, no clock.
-// Run: node --test runtime/lib/eslint-migration.test.mts
+// Run: node --test runtime/core/eslint-migration.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { LegacyMigration } from "./config.mts";
+import type { LegacyMigration } from "../lib/config.mts";
 import {
     applyEslintMigrations,
     findingKey,

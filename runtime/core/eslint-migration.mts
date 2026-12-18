@@ -1,11 +1,11 @@
-// lib/eslint-migration.mts — which migrations the eslint step stages.
+// core/eslint-migration.mts — which migrations the eslint step stages.
 //
 // The per-finding engine (key, per-key counts, due date, staleness) is shared
 // with the purity step in `finding-migrations.mts`; this module owns only the
 // house-rule selection, so a coverage or purity migration never grandfathers an
 // ESLint finding. See the engine's header for the key and the ratchet rules.
 
-import type { LegacyMigration } from "./config.mts";
+import type { LegacyMigration } from "../lib/config.mts";
 import {
     applyMigrations,
     type LocatedFinding,

@@ -1,10 +1,10 @@
-// Tests for lib/migrations.mts: staged per-file coverage floors.
-// Run: node --test runtime/lib/migrations.test.mts
+// Tests for core/migrations.mts: staged per-file coverage floors.
+// Run: node --test runtime/core/migrations.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { LegacyMigration } from "./config.mts";
+import type { LegacyMigration } from "../lib/config.mts";
 import {
     coverageGap,
     coverageMigration,
@@ -56,6 +56,25 @@ test("migrationsForRun scopes retention and notices to the owned rules", () => {
             "retired migration coverage.fileMinimums.line in the working .defined.json — the base revision still carries it until merge",
         ],
     );
+});
+
+test("migrationsForRun defaults to owning every rule", () => {
+    // Arrange
+    const effective = [migration()];
+
+    // Act
+    const result = migrationsForRun({
+        effective,
+        workingConfig: {
+            version: "test",
+            legacyCodebase: { migrations: effective },
+        },
+    });
+
+    // Assert
+    assert.deepEqual(result.migrations, effective);
+    assert.equal(result.retirement, "");
+    assert.deepEqual(result.notices, []);
 });
 
 // Why use multi-statement-act here: one behaviour (the metric lookup), with the

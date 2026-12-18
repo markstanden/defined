@@ -1,4 +1,4 @@
-// lib/migrations.mts — apply a staged coverage migration to per-file floors.
+// core/migrations.mts — apply a staged coverage migration to per-file floors.
 //
 // A migration stages a raise to a stricter standard. New files meet the target
 // from day one; a file present at the base revision keeps the lower `from` floor
@@ -10,12 +10,8 @@ import type {
     CoverageMinimums,
     DefinedConfig,
     LegacyMigration,
-} from "./config.mts";
-import {
-    failed,
-    type StepNotice,
-    type StepResult,
-} from "../core/step-result.mts";
+} from "../lib/config.mts";
+import { failed, type StepNotice, type StepResult } from "./step-result.mts";
 
 /** The per-file coverage metrics a migration can stage. */
 export const COVERAGE_METRICS = ["line", "branch", "function"] as const;

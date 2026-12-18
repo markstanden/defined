@@ -74,7 +74,7 @@ import {
     migrationNotices,
     migrationStatusSuffix,
     type LocatedFinding,
-} from "../lib/eslint-migration.mts";
+} from "../core/eslint-migration.mts";
 import {
     conflictingEslintConfigs,
     hasConsumerEslintConfig,

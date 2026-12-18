@@ -64,7 +64,7 @@ import {
     migrationsForRun,
     staleMigrationFailure,
     type CoverageMetric,
-} from "../lib/migrations.mts";
+} from "../core/migrations.mts";
 
 export interface NodeCoverageRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */

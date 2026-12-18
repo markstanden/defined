@@ -1,4 +1,4 @@
-// lib/finding-migrations.mts — the per-finding legacy set shared by gated rules.
+// core/finding-migrations.mts — the per-finding legacy set shared by gated rules.
 //
 // A gated finding is a line of code, not a place: a base flag in `src/a.mts`
 // must not exempt a new flag beside it. A step lints the materialised base tree
@@ -19,9 +19,9 @@
 // schema before a step runs. `eslint-migration.mts` and `purity-migration.mts`
 // own which migrations each step stages.
 
-import type { LegacyMigration } from "./config.mts";
+import type { LegacyMigration } from "../lib/config.mts";
 import { isMigrationDue } from "./migrations.mts";
-import type { StepNotice } from "../core/step-result.mts";
+import type { StepNotice } from "./step-result.mts";
 
 /** The code text and rule that identify one finding across base and working. */
 export interface LocatedFinding {
