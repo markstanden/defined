@@ -28,10 +28,10 @@ import {
     type HostFacts,
     type Measurements,
 } from "./reflect-render.mts";
-import { readRunRecord } from "./run-record.mts";
+import { readLatestRunRecord } from "./run-record.mts";
 import { parseRunRecord, type RunRecord } from "./timing-grammar.mts";
 
-/** The verbs whose run records are searched, most common first. */
+/** The verbs whose run records are candidates for the last measured run. */
 const RECORD_VERBS: readonly ResultVerb[] = ["comply", "verify", "scan"];
 
 /** The env var the launcher/shim forward for the report's repo slot. */
@@ -75,8 +75,8 @@ export type ReflectOutcome =
 export interface ReflectDeps {
     /** Boundary-fact collector; defaults to collectBoundaryFacts. */
     collectFactsFn?: typeof collectBoundaryFacts;
-    /** Run-record reader; defaults to readRunRecord. */
-    readRecordFn?: typeof readRunRecord;
+    /** Latest run-record reader; defaults to readLatestRunRecord. */
+    readLatestRecordFn?: typeof readLatestRunRecord;
     /** Working-config reader; defaults to loadWorkingConfig. */
     loadConfigFn?: ReflectConfigReader;
     /** Circumvention diff scanner; defaults to scanCircumventions. */
@@ -148,29 +148,30 @@ function isStale({
     return sha !== "unknown" && sha !== head;
 }
 
-/** Find the first verb with a stored run record and parse it. */
+/** Parse the newest stored run record for a report, or report none. */
 async function measurementsFor({
-    readRecordFn,
+    readLatestRecordFn,
     cacheDir,
     head,
 }: {
-    readRecordFn: typeof readRunRecord;
+    readLatestRecordFn: typeof readLatestRunRecord;
     cacheDir: string;
     head: string;
 }): Promise<Measurements> {
-    for (const verb of RECORD_VERBS) {
-        const text = await readRecordFn({ dir: cacheDir, verb });
-        if (text !== null) {
-            const record = parseRunRecord({ text });
-            return {
-                kind: "record",
-                verb,
-                record,
-                stale: isStale({ record, head }),
-            };
-        }
+    const latest = await readLatestRecordFn({
+        dir: cacheDir,
+        verbs: RECORD_VERBS,
+    });
+    if (latest === null) {
+        return { kind: "no-record" };
     }
-    return { kind: "no-record" };
+    const record = parseRunRecord({ text: latest.text });
+    return {
+        kind: "record",
+        verb: latest.verb,
+        record,
+        stale: isStale({ record, head }),
+    };
 }
 
 /** The host name the launcher forwarded, or `unknown` when absent/blank. */
@@ -249,7 +250,7 @@ export function resolveReflectDeps(
             deps.cacheDir ??
             resolveCacheDir({ env: env.all(), home: env.homedir() }),
         collectFactsFn: deps.collectFactsFn ?? collectBoundaryFacts,
-        readRecordFn: deps.readRecordFn ?? readRunRecord,
+        readLatestRecordFn: deps.readLatestRecordFn ?? readLatestRunRecord,
         loadConfigFn: deps.loadConfigFn ?? loadWorkingConfig,
         scanCircumventionsFn: deps.scanCircumventionsFn ?? scanCircumventions,
     };
@@ -277,7 +278,7 @@ export async function reflectReport({
         runner,
         cacheDir,
         collectFactsFn,
-        readRecordFn,
+        readLatestRecordFn,
         loadConfigFn,
         scanCircumventionsFn,
     } = resolveReflectDeps(deps);
@@ -287,7 +288,7 @@ export async function reflectReport({
             collectInput({ repoRoot, baseRef, runner }),
         );
         const measurements = await measurementsFor({
-            readRecordFn,
+            readLatestRecordFn,
             cacheDir,
             head: facts.head,
         });

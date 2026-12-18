@@ -19,8 +19,10 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   result verb writes: `<cacheDir>/run-<verb>.log` (`runtime/lib/run-record.mts`),
   channel lines in order then the stdout verdict line, parsed by
   `parseRunRecord` in `runtime/lib/timing-grammar.mts`. Without `--timings` no
-  record is written; a busy run writes none; a write failure is one stderr
-  notice and never changes the run's outcome.
+  record is written; a busy or failed-preparation run writes none; a write is
+  staged through a sibling temp file and renamed, and a failure is one stderr
+  notice that never changes the run's outcome. The verb picks the newest record
+  by mtime across the three verbs.
 - `defined reflect --effort <name> [--base <ref>]` (`runtime/lib/argv.mts`,
   `runtime/comply.mts:runReflect`, `runtime/lib/reflect.mts`) is read-only and
   offline like `explain`: repo and content cache mounted `:ro`, no dependency
@@ -37,18 +39,22 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   `origin/HEAD`; an unresolvable base is a usage error (exit 2), a git failure
   exits 1.
 - Scripted from the record: command (`defined <verb> --timings`), tested SHA
-  with an honest `dirty: not recorded` note plus the current tree chip, stale
-  marker naming both SHAs when the recorded SHA differs from HEAD (an
-  `unknown` identity SHA is not stale), exact verdict line, total/fix pass/
+  with an honest `dirty: not recorded` note plus the current tree chip, recorded
+  identity host (falling back to forwarded `DEFINED_HOST` when the record has no
+  identity), stale marker naming both SHAs when the recorded SHA differs from
+  HEAD (an `unknown` identity SHA is not stale), exact verdict line, total/fix pass/
   no-fix pass timings, no-fix steps (phases verbatim, steps with the internal
   `no-fix/` prefix stripped, mirroring filled reports), and cache counters in
   fixed `node; purity; eslint` order. A missing record reports each measurement
   as `not measured`; the verb still exits 0.
 - Circumvention candidates are mechanical diff analysis
   (`runtime/lib/circumvention-scan.mts`): added lines of `base...head` matched
-  against literal tables — disabled-rule markers (`eslint-disable`, `@ts-ignore`,
-  `SuppressMessage`, `noqa`), skip/focus markers in test files, deleted test
-  files, test files whose removed assertion tokens outnumber added ones,
+  against literal patterns — disabled-rule markers (`eslint-disable`,
+  `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `SuppressMessage`, `noqa`,
+  `#pragma warning disable`, coverage-ignore comments,
+  `[ExcludeFromCodeCoverage]`), skip/focus markers in test files, deleted test
+  files, test files whose removed assertion tokens outnumber added ones (strings
+  and comments ignored),
   gate-owned config changes (`.defined.json`, `eslint.config.*`,
   `Directory.Build.*`, `sonar-project.properties`, `tsconfig.json`,
   `.editorconfig`, `.gitattributes`, `defined--verify.yml`), added why-notes

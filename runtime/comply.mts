@@ -1816,7 +1816,12 @@ export async function runReflect({
         ...(base === undefined ? {} : { base }),
     });
     if (outcome.kind === "ok") {
-        printFn(outcome.document);
+        // writeStdoutLine appends the line terminator, so strip the document's own.
+        printFn(
+            outcome.document.endsWith("\n")
+                ? outcome.document.slice(0, -1)
+                : outcome.document,
+        );
         errorFn(outcome.guide);
         return;
     }

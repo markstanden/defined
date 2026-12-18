@@ -293,10 +293,10 @@ described below.
 A timed result verb (`comply`, `verify` or `scan` with `--timings`) also writes
 its `defined:` channel lines followed by its stdout verdict line to
 `run-<verb>.log` in the gate's own cache directory (`DEFINED_CACHE_DIR`), so
-`defined reflect` can report the last measured run. Without `--timings` no
-record is written and an existing one is left alone; a busy run writes nothing;
-a failed record write prints one stderr notice and never changes the run's
-verdict or exit code.
+`defined reflect` can report the newest measured run. Without `--timings` no
+record is written and an existing one is left alone; a busy or failed-preparation
+run writes nothing; a failed record write prints one stderr notice and never
+changes the run's verdict or exit code.
 
 ### Content caches
 
@@ -479,18 +479,20 @@ defined reflect --effort timings-identity --base main > /tmp/reflect.md
 
 stdout carries the Markdown document: scripted fields are filled from git
 (branch, base and head SHA, commits and their changed files, three-dot scope,
-publish state, tree dirtiness), from the last timed run record (`run-<verb>.log`
-in the cache volume: command, tested SHA, verdict, total/fix/no-fix timings,
-no-fix steps and cache counters) and from host facts (hostname forwarded as
+publish state, tree dirtiness), from the newest timed run record (`run-<verb>.log`
+in the cache volume: command, tested SHA, recorded host, verdict, total/fix/no-fix
+timings, no-fix steps and cache counters) and from host facts (recorded host else
 `DEFINED_HOST`, CPU model and logical cores from `node:os`). Judgement fields
 (what changed, reviews, rules read, circumventations, feedback incidents, open
 questions, final-state limits) stay backticked placeholders.
 
 The report's Circumventions section lists mechanical candidates from the added
 lines of `base...head`: disabled-rule markers (`eslint-disable`, `@ts-ignore`,
-`SuppressMessage`, `noqa`), skip/focus markers in test files, deleted test
-files, test files with net-removed assertions, gate-owned config changes, added
-why-notes and environment detection. They are candidates the reviewer triages,
+`@ts-expect-error`, `@ts-nocheck`, `SuppressMessage`, `noqa`, `#pragma warning
+disable`, coverage-ignore comments and `[ExcludeFromCodeCoverage]`), skip/focus
+markers in test files, deleted test files, test files with net-removed
+assertions, gate-owned config changes, added why-notes and environment detection.
+They are candidates the reviewer triages,
 never verdicts; a diff cannot show retry-until-green or a check never run, and
 the report says so beside the list.
 
