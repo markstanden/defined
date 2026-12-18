@@ -1821,7 +1821,7 @@ test("prepareRun_withSelection_returnsNarrowedReviewFiles", async () => {
     const prepared = await prepareRun({
         repoRoot: "/repo",
         env: {},
-        selection: ["b.ts"],
+        selection: [{ path: "b.ts", directory: false }],
         deps: {
             openRatchetFn: async () => session,
             trackedFilesFn: async () => ["a.ts", "b.ts"],
@@ -1834,6 +1834,33 @@ test("prepareRun_withSelection_returnsNarrowedReviewFiles", async () => {
         session,
         files: ["a.ts", "b.ts"],
         reviewFiles: ["b.ts"],
+    });
+});
+
+test("prepareRun_withDirectorySelection_returnsItsInventoryFiles", async () => {
+    // Arrange
+    const session: RatchetSession = {
+        notices: [],
+        dispose: async () => {},
+    };
+
+    // Act
+    const prepared = await prepareRun({
+        repoRoot: "/repo",
+        env: {},
+        selection: [{ path: "lib", directory: true }],
+        deps: {
+            openRatchetFn: async () => session,
+            trackedFilesFn: async () => ["lib/a.ts", "other.ts"],
+        },
+    });
+
+    // Assert
+    assert.deepEqual(prepared, {
+        kind: "ready",
+        session,
+        files: ["lib/a.ts", "other.ts"],
+        reviewFiles: ["lib/a.ts"],
     });
 });
 
@@ -1880,7 +1907,7 @@ test("prepareRun_whenSelectionFails_disposesTheSession", async () => {
     const prepared = await prepareRun({
         repoRoot: "/repo",
         env: {},
-        selection: ["missing.ts"],
+        selection: [{ path: "missing.ts", directory: false }],
         deps: {
             openRatchetFn: async () => session,
             trackedFilesFn: async () => ["a.ts"],
@@ -3103,12 +3130,82 @@ test("runPass fails the scoped steps when the review files match no inventory", 
 test("selectReviewFiles keeps inventory order and drops duplicates", () => {
     // Act
     const selected = selectReviewFiles({
-        files: ["src/a.ts", "src/b.mts", "src/c.md"],
-        selection: ["src/c.md", "src/a.ts", "src/a.ts"],
+        files: ["src/c.md", "src/a.ts", "src/b.mts"],
+        selection: [
+            { path: "src/a.ts", directory: false },
+            { path: "src/c.md", directory: false },
+            { path: "src/a.ts", directory: false },
+        ],
     });
 
     // Assert
-    assert.deepEqual(selected, ["src/a.ts", "src/c.md"]);
+    assert.deepEqual(selected, ["src/c.md", "src/a.ts"]);
+});
+
+test("selectReviewFiles expands a directory to its inventory files", () => {
+    // Act
+    const selected = selectReviewFiles({
+        files: [
+            "lib/adapters/fs.test.mts",
+            "lib/adapters/clock.mts",
+            "lib/idle.mts",
+        ],
+        selection: [{ path: "lib/adapters", directory: true }],
+    });
+
+    // Assert
+    assert.deepEqual(selected, [
+        "lib/adapters/fs.test.mts",
+        "lib/adapters/clock.mts",
+    ]);
+});
+
+test("selectReviewFiles directory expansion stops at the path boundary", () => {
+    // Act
+    const selected = selectReviewFiles({
+        files: ["src/a.ts", "src2/b.ts"],
+        selection: [{ path: "src", directory: true }],
+    });
+
+    // Assert
+    assert.deepEqual(selected, ["src/a.ts"]);
+});
+
+test("selectReviewFiles deduplicates a file named both directly and through its directory", () => {
+    // Act
+    const selected = selectReviewFiles({
+        files: ["src/a.ts", "src/b.ts", "other.ts"],
+        selection: [
+            { path: "src", directory: true },
+            { path: "src/b.ts", directory: false },
+        ],
+    });
+
+    // Assert
+    assert.deepEqual(selected, ["src/a.ts", "src/b.ts"]);
+});
+
+test("selectReviewFiles expands the repository root to every inventory file", () => {
+    // Act
+    const selected = selectReviewFiles({
+        files: ["a.ts", "nested/b.ts"],
+        selection: [{ path: ".", directory: true }],
+    });
+
+    // Assert
+    assert.deepEqual(selected, ["a.ts", "nested/b.ts"]);
+});
+
+test("selectReviewFiles rejects a directory with no inventory file", () => {
+    // Act & Assert — dropping it would narrow the run behind the operator's back.
+    assert.throws(
+        () =>
+            selectReviewFiles({
+                files: ["src/a.ts"],
+                selection: [{ path: "ignored", directory: true }],
+            }),
+        /--files: directory matches no file in the git scope: ignored/u,
+    );
 });
 
 test("selectReviewFiles rejects a path outside the git inventory", () => {
@@ -3117,7 +3214,10 @@ test("selectReviewFiles rejects a path outside the git inventory", () => {
         () =>
             selectReviewFiles({
                 files: ["src/a.ts"],
-                selection: ["src/a.ts", "src/b.ts"],
+                selection: [
+                    { path: "src/a.ts", directory: false },
+                    { path: "src/b.ts", directory: false },
+                ],
             }),
         /--files: not in the git scope: src\/b\.ts/u,
     );

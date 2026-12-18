@@ -90,6 +90,13 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
   `.tf` file; `scan` runs `fmt` only. `files` and `scratchFiles` stay whole, so
   the scratch copy, dependency restore, manifest probes and purity's policy
   view keep the full inventory.
+- `scan --files` accepts directories (2026-12-18): `lib/ctx.mts` resolves each
+  argument to a `ScanPath` (`{ path, directory }`, `"."` for the repository
+  root), and `selectReviewFiles` expands a directory to every git-scope file
+  with that path prefix, recursively — tracked, untracked-but-not-ignored and
+  test files included. A directory matching no inventory file is a usage error
+  (`--files: directory matches no file in the git scope`, exit 2), matching the
+  ignored-file rule so a bad selection never silently narrows the run.
 
 ## Inferred
 

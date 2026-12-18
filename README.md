@@ -127,26 +127,29 @@ selection notice). With no config those steps report `skip`; `verify` and
 only.
 
 `scan` accepts `--files <paths…>` to narrow the static content checks to the
-named files, for a focused pass over what you just changed:
+named files and directories, for a focused pass over what you just changed:
 
 ```bash
 defined scan --files src/order.ts tests/order.test.ts
+defined scan --files lib/adapters
 ```
 
 The named files replace `scope.include` for that run and are handed to the
 eight static content steps (`node`, `eslint`, `purity`, `architecture`,
 `test-hygiene`, `shell`, `yaml`, `tofu`); they report the same static rule set
 as `verify`, so a narrowed pass checks fewer files without paying for the
-dynamic steps. `tofu` format-checks the named `.tf` files only — `scan` never
-runs `tflint`, `init` or `validate`, even when `.tf` files are named. The
-static repo-wide steps still judge the whole repository: `naming`'s
-workflow-filename grammar and `workflow` (actionlint, zizmor, gitleaks). The
-report carries one `selection` notice naming the skipped dynamic steps and, on
-a `--files` run, the narrowed steps and repo-wide checks, because the exit code
-keeps its whole-repository meaning: a narrowed run can still fail, or pass, on
-files you did not name. A path must be in the git scope (tracked, or untracked
-and not ignored); one that is not is a usage error, so a typo or an ignored
-file never silently narrows the run.
+dynamic steps. A named directory selects every git-scope file beneath it,
+recursively — test files included, ignored files excluded. `tofu`
+format-checks the named `.tf` files only — `scan` never runs `tflint`, `init`
+or `validate`, even when `.tf` files are named. The static repo-wide steps
+still judge the whole repository: `naming`'s workflow-filename grammar and
+`workflow` (actionlint, zizmor, gitleaks). The report carries one `selection`
+notice naming the skipped dynamic steps and, on a `--files` run, the narrowed
+steps and repo-wide checks, because the exit code keeps its whole-repository
+meaning: a narrowed run can still fail, or pass, on files you did not name. A
+named file must be in the git scope (tracked, or untracked and not ignored),
+and a named directory must contain at least one such file; otherwise it is a
+usage error, so a typo or an ignored path never silently narrows the run.
 
 `scan` needs an image that knows the verb: an unpinned repo rides `latest`
 (always current), while a repo pinned to an older gate image reports that

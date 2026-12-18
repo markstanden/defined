@@ -4,7 +4,7 @@
 // that touches the filesystem: it derives the repo root and resolves a
 // `scan --files` list against it. Never imports steps.
 
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { deriveRepoRoot } from "../../lib/paths.mts";
@@ -12,6 +12,14 @@ import type { Verb } from "./argv.mts";
 import type { Presentation } from "./report.mts";
 
 export type StepMode = "fix" | "no-fix";
+
+/** One resolved `scan --files` argument: a file or a directory to expand. */
+export interface ScanPath {
+    /** Repo-relative POSIX path; `"."` names the repository root. */
+    path: string;
+    /** True when the argument names a directory rather than a file. */
+    directory: boolean;
+}
 
 export interface RunContext {
     /** The parsed verb — comply, verify, scan or explain. */
@@ -22,8 +30,8 @@ export interface RunContext {
     presentation: Presentation;
     /** True when `--timings` was requested (stderr phase/step durations). */
     timings: boolean;
-    /** `scan --files` only: repo-relative paths the pass is narrowed to. */
-    files?: readonly string[];
+    /** `scan --files` only: resolved repo-relative paths the pass is narrowed to. */
+    files?: readonly ScanPath[];
 }
 
 /**
@@ -39,7 +47,7 @@ function repoFile({
     repoRoot: string;
     startDir: string;
     file: string;
-}): string {
+}): ScanPath {
     const absolute = resolve(startDir, file);
     if (!existsSync(absolute)) {
         throw new Error(`--files: no such file: ${file}`);
@@ -48,7 +56,10 @@ function repoFile({
     if (relativePath.startsWith("..") || isAbsolute(relativePath)) {
         throw new Error(`--files: no such file in the repository: ${file}`);
     }
-    return relativePath;
+    return {
+        path: relativePath === "" ? "." : relativePath,
+        directory: lstatSync(absolute).isDirectory(),
+    };
 }
 
 /**

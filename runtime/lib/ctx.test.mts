@@ -63,7 +63,44 @@ test("createRunContext_resolvesNamedFilesAgainstTheRepo", async () => {
     });
 
     // Assert
-    assert.deepEqual(ctx.files, ["tests/a.test.ts"]);
+    assert.deepEqual(ctx.files, [
+        { path: "tests/a.test.ts", directory: false },
+    ]);
+});
+
+test("createRunContext_resolvesANamedDirectoryAsADirectory", async () => {
+    // Arrange
+    const dir = await tempGitTree();
+    await mkdir(join(dir, "lib", "adapters"), { recursive: true });
+
+    // Act
+    const ctx = await createRunContext({
+        verb: "scan",
+        startDir: dir,
+        presentation: "min",
+        timings: false,
+        files: ["lib/adapters"],
+    });
+
+    // Assert
+    assert.deepEqual(ctx.files, [{ path: "lib/adapters", directory: true }]);
+});
+
+test("createRunContext_resolvesTheRepositoryRootAsDot", async () => {
+    // Arrange
+    const dir = await tempGitTree();
+
+    // Act
+    const ctx = await createRunContext({
+        verb: "scan",
+        startDir: dir,
+        presentation: "min",
+        timings: false,
+        files: ["."],
+    });
+
+    // Assert
+    assert.deepEqual(ctx.files, [{ path: ".", directory: true }]);
 });
 
 test("createRunContext_rejectsANamedFileOutsideTheRepository", async () => {

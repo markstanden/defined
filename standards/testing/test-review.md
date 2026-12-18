@@ -27,7 +27,8 @@ scope, never rules:
   narrowed run, because an orphan test outside the selection is still unrun.
 - `--files` is a run-wide content selection: the seven scoped steps (`node`,
   `eslint`, `purity`, `test-hygiene`, `shell`, `yaml`, `tofu`) receive exactly
-  the named files, replacing `.defined.json` `scope.include` for that run. Every
+  the resolved files — a named directory expands to every git-scope file
+  beneath it — replacing `.defined.json` `scope.include` for that run. Every
   other step still judges the repository, so the report carries a `selection`
   notice naming the steps that were not narrowed, and the exit code keeps
   describing the whole repository, not the selection.
