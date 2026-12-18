@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import type { run } from "../../lib/proc.mts";
 import {
+    BaseRefError,
     collectBoundaryFacts,
     parseCommitLog,
     resolveReflectBase,
@@ -175,7 +176,10 @@ test("resolveReflectBase_whenTheRefDoesNotResolve_rejectsNamingIt", async () => 
                 baseRef: "nope",
                 runner,
             }),
-        new Error('base ref "nope" does not resolve to a commit in /repo'),
+        (err: unknown) =>
+            err instanceof BaseRefError &&
+            err.message ===
+                'base ref "nope" does not resolve to a commit in /repo',
     );
 });
 

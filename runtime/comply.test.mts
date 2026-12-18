@@ -27,6 +27,7 @@ import {
     runGate,
     runParsed,
     runPass,
+    runReflect,
     type RunParsedDeps,
     runSmoke,
     SCOPED_STEP_IDS,
@@ -77,6 +78,8 @@ function fakeEnvironment(overrides: Partial<Environment> = {}): Environment {
         all: () => ({}),
         tmpdir: () => "/tmp",
         homedir: () => "/home",
+        cpuModel: () => "Test CPU",
+        logicalCores: () => 8,
         ...overrides,
     };
 }
@@ -1982,6 +1985,135 @@ test("runGate passes the diagnostics sink only when the caller supplies it", asy
     assert.deepEqual(received, [false, true]);
 });
 
+test("runReflect_ok_printsTheDocumentAndGuideWithoutExit", async () => {
+    // Arrange
+    const printed: string[] = [];
+    const errors: string[] = [];
+    const exits: number[] = [];
+
+    // Act
+    await runReflect({
+        effort: "reflect-verb",
+        repoRoot: "/repo",
+        deps: {
+            reflectFn: async () => ({
+                kind: "ok",
+                document: "# doc\n",
+                guide: "# guide",
+            }),
+            printFn: (line) => printed.push(line),
+            errorFn: (line) => errors.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    assert.deepEqual(printed, ["# doc\n"]);
+    assert.deepEqual(errors, ["# guide"]);
+    assert.deepEqual(exits, []);
+});
+
+test("runReflect_usageError_printsTheErrorAndExitsTwo", async () => {
+    // Arrange
+    const printed: string[] = [];
+    const errors: string[] = [];
+    const exits: number[] = [];
+
+    // Act
+    await runReflect({
+        effort: "e",
+        repoRoot: "/repo",
+        deps: {
+            reflectFn: async () => ({
+                kind: "usage-error",
+                message: 'base ref "nope" does not resolve',
+            }),
+            printFn: (line) => printed.push(line),
+            errorFn: (line) => errors.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    assert.deepEqual(printed, []);
+    assert.deepEqual(errors, ['reflect: base ref "nope" does not resolve']);
+    assert.deepEqual(exits, [2]);
+});
+
+test("runReflect_failure_printsTheErrorAndExitsOne", async () => {
+    // Arrange
+    const errors: string[] = [];
+    const exits: number[] = [];
+
+    // Act
+    await runReflect({
+        effort: "e",
+        repoRoot: "/repo",
+        deps: {
+            reflectFn: async () => ({
+                kind: "failure",
+                message: "git status failed",
+            }),
+            printFn: () => undefined,
+            errorFn: (line) => errors.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    assert.deepEqual(errors, ["reflect: git status failed"]);
+    assert.deepEqual(exits, [1]);
+});
+
+test("runReflect_withBase_forwardsItToTheCollector", async () => {
+    // Arrange
+    const seen: Array<{ effort: string; repoRoot: string; base?: string }> = [];
+
+    // Act
+    await runReflect({
+        effort: "reflect-verb",
+        repoRoot: "/repo",
+        base: "main",
+        deps: {
+            reflectFn: async (input) => {
+                seen.push(input);
+                return { kind: "ok", document: "", guide: "" };
+            },
+            printFn: () => undefined,
+            errorFn: () => undefined,
+            exitFn: () => undefined,
+        },
+    });
+
+    // Assert
+    assert.deepEqual(seen, [
+        { effort: "reflect-verb", repoRoot: "/repo", base: "main" },
+    ]);
+});
+
+test("runReflect_withoutBase_omitsTheBaseKey", async () => {
+    // Arrange
+    let hasBase = true;
+
+    // Act
+    await runReflect({
+        effort: "reflect-verb",
+        repoRoot: "/repo",
+        deps: {
+            reflectFn: async (input) => {
+                hasBase = "base" in input;
+                return { kind: "ok", document: "", guide: "" };
+            },
+            printFn: () => undefined,
+            errorFn: () => undefined,
+            exitFn: () => undefined,
+        },
+    });
+
+    // Assert
+    assert.equal(hasBase, false);
+});
+
 test("runExplain_printsOneJsonObjectAndDoesNotExit", async () => {
     // Arrange
     const printed: string[] = [];
@@ -2059,11 +2191,12 @@ test("printUsage prints the result-verb usage line with flags", () => {
     // Assert
     assert.deepEqual(lines, [
         [
-            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule>",
+            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule> | defined reflect --effort <name> [--base <ref>]",
             "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone",
             "  verify: read-only CI pipeline check; scan: read-only static-tier try-out that never adopts (run comply for the full verdict)",
             "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal.",
             "  defined explain comply | verify | scan explains the run modes in full.",
+            "  defined reflect renders the reflection report on stdout and its fill guide on stderr.",
         ].join("\n"),
     ]);
 });
@@ -3580,6 +3713,46 @@ test("runParsed returns when context creation fails", async () => {
 
     // Assert
     assert.equal(prepared, false);
+});
+
+test("runParsed reflect dispatches without ratchet, lock or gate", async () => {
+    // Arrange
+    const parsed = parseCommand({
+        argv: ["reflect", "--effort", "reflect-verb", "--base", "main"],
+    });
+    const seen: Array<{ effort: string; repoRoot: string; base?: string }> = [];
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process: fakeProcess(),
+            createContextFn: async () => ({
+                verb: "reflect",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: false,
+            }),
+            runReflectFn: async (input) => {
+                seen.push(input);
+            },
+            prepareRunFn: async () => {
+                throw new Error("reflect must not open the ratchet");
+            },
+            acquireLockFn: async () => {
+                throw new Error("reflect must not take the lock");
+            },
+            runGateFn: async () => {
+                throw new Error("reflect must not run the gate");
+            },
+        },
+    );
+
+    // Assert
+    assert.deepEqual(seen, [
+        { effort: "reflect-verb", repoRoot: "/repo", base: "main" },
+    ]);
 });
 
 test("runParsed explains through the injected guidance runner", async () => {

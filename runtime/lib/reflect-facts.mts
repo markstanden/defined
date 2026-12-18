@@ -15,6 +15,9 @@ import {
 /** The base ref `reflect` falls back to when no `--base` is named. */
 export const REFLECT_BASE_FALLBACK = "origin/HEAD";
 
+/** A `--base`/`DEFINED_BASE_REF` ref that does not resolve: a usage error. */
+export class BaseRefError extends Error {}
+
 /** One commit in the reflected range, with the files it changed. */
 export interface CommitFact {
     /** Abbreviated commit SHA as git prints it (`%h`). */
@@ -88,7 +91,7 @@ export async function resolveReflectBase({
     });
     const sha = result.stdout.trim();
     if (result.status !== 0 || sha === "") {
-        throw new Error(
+        throw new BaseRefError(
             `base ref "${ref}" does not resolve to a commit in ${repoRoot}`,
         );
     }

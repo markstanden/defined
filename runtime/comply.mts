@@ -40,7 +40,6 @@ import {
     parseCommand,
     type ParsedCommand,
     type ResultVerb,
-    type Verb,
 } from "./lib/argv.mts";
 import { nodeClock } from "./lib/adapters/clock.mts";
 import { nodeEnv, type Environment } from "./lib/adapters/env.mts";
@@ -101,6 +100,7 @@ import { resolveCommit } from "./lib/base-tree-git.mts";
 import { saveRunRecord } from "./lib/run-record.mts";
 import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";
+import { reflectReport } from "./lib/reflect.mts";
 import { renderExplanation } from "./lib/explain-render.mts";
 
 /** Child-process runner a pass injects into its steps (lib/proc.mts). */
@@ -1307,11 +1307,12 @@ export function printUsage({
 } = {}): void {
     output.writeStdoutLine({
         line: [
-            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule>",
+            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule> | defined reflect --effort <name> [--base <ref>]",
             "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone",
             "  verify: read-only CI pipeline check; scan: read-only static-tier try-out that never adopts (run comply for the full verdict)",
             "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal.",
             "  defined explain comply | verify | scan explains the run modes in full.",
+            "  defined reflect renders the reflection report on stdout and its fill guide on stderr.",
         ].join("\n"),
     });
 }
@@ -1565,7 +1566,7 @@ async function gatePass({
     notify,
     resolved,
 }: {
-    verb: Verb;
+    verb: ResultVerb;
     repoRoot: string;
     files: string[];
     reviewFiles?: readonly string[];
@@ -1623,7 +1624,7 @@ export async function runGate({
     signal,
     deps = {},
 }: {
-    verb: Verb;
+    verb: ResultVerb;
     repoRoot: string;
     files: string[];
     /** `scan --files` only: the exact files the pass is narrowed to. */
@@ -1768,6 +1769,59 @@ export async function runExplain({
         errorFn(`explain: ${message}`);
         exitFn(2);
     }
+}
+
+export interface RunReflectDeps {
+    /** Reflection collector; injected so tests need no checkout or record. */
+    reflectFn?: typeof reflectReport;
+    /** Output sink (stdout): the report document. */
+    printFn?: (line: string) => void;
+    /** Error sink (stderr): the filling guide, or the concise error. */
+    errorFn?: (line: string) => void;
+    /** Process exit; injected so tests observe the exit code. */
+    exitFn?: (code: number) => void;
+}
+
+/**
+ * `reflect --effort <name> [--base <ref>]`: render the reflection report on
+ * stdout and its placeholder filling guide on stderr. Exit 0 on success, 2 for
+ * a usage error (unresolvable base ref), 1 for a runtime failure.
+ *
+ * @param input The effort, checkout, optional base ref and injected deps.
+ * @param input.effort The effort name the report is filed under.
+ * @param input.repoRoot The checkout to describe.
+ * @param input.base Explicit base ref, when named.
+ * @param input.deps Injectable effects; production passes none.
+ */
+export async function runReflect({
+    effort,
+    repoRoot,
+    base,
+    deps = {},
+}: {
+    effort: string;
+    repoRoot: string;
+    base?: string;
+    deps?: RunReflectDeps;
+}): Promise<void> {
+    const {
+        reflectFn = reflectReport,
+        printFn = (line) => nodeProcess.writeStdoutLine({ line }),
+        errorFn = (line) => nodeProcess.writeStderrLine({ line }),
+        exitFn = (code) => nodeProcess.setExitCode({ code }),
+    } = deps;
+    const outcome = await reflectFn({
+        effort,
+        repoRoot,
+        ...(base === undefined ? {} : { base }),
+    });
+    if (outcome.kind === "ok") {
+        printFn(outcome.document);
+        errorFn(outcome.guide);
+        return;
+    }
+    errorFn(`reflect: ${outcome.message}`);
+    exitFn(outcome.kind === "usage-error" ? 2 : 1);
 }
 
 /**
@@ -2047,6 +2101,8 @@ export interface RunParsedDeps {
     acquireLockFn?: typeof acquireComplyLock;
     /** Guidance runner; defaults to runExplain. */
     runExplainFn?: typeof runExplain;
+    /** Reflection runner; defaults to runReflect. */
+    runReflectFn?: typeof runReflect;
     /** Run-record writer; defaults to saveRunRecord. */
     saveRunRecordFn?: typeof saveRunRecord;
     /** Cache directory for the run record; defaults to resolveCacheDir. */
@@ -2062,6 +2118,7 @@ interface ResolvedRunParsedDeps {
     runGateFn: typeof runGate;
     acquireLockFn: typeof acquireComplyLock;
     runExplainFn: typeof runExplain;
+    runReflectFn: typeof runReflect;
     saveRunRecordFn: typeof saveRunRecord;
     cacheDir: string;
 }
@@ -2073,20 +2130,67 @@ function defaultCacheDir(
     return cacheDir ?? resolveCacheDir({ env: env.all(), home: env.homedir() });
 }
 
-function resolveRunParsedDeps(deps: RunParsedDeps): ResolvedRunParsedDeps {
-    const env = deps.env ?? nodeEnv;
+function resolveGateDeps(deps: RunParsedDeps) {
     return {
         process: deps.process ?? nodeProcess,
-        env,
         createContextFn: deps.createContextFn ?? createContextOrExit,
         prepareRunFn: deps.prepareRunFn ?? prepareRun,
         timingIdentityFn: deps.timingIdentityFn ?? timingIdentityFor,
         runGateFn: deps.runGateFn ?? runGate,
         acquireLockFn: deps.acquireLockFn ?? acquireComplyLock,
+    };
+}
+
+function resolveRunParsedDeps(deps: RunParsedDeps): ResolvedRunParsedDeps {
+    const env = deps.env ?? nodeEnv;
+    return {
+        ...resolveGateDeps(deps),
+        env,
         runExplainFn: deps.runExplainFn ?? runExplain,
+        runReflectFn: deps.runReflectFn ?? runReflect,
         saveRunRecordFn: deps.saveRunRecordFn ?? saveRunRecord,
         cacheDir: defaultCacheDir(env, deps.cacheDir),
     };
+}
+
+/** The command input for `reflect`, omitting `base` when the flag was absent. */
+async function runReflectCommand({
+    parsed,
+    repoRoot,
+    runReflectFn,
+}: {
+    parsed: ParsedCommand;
+    repoRoot: string;
+    runReflectFn: typeof runReflect;
+}): Promise<void> {
+    await runReflectFn({
+        effort: parsed.effort!,
+        repoRoot,
+        ...(parsed.base === undefined ? {} : { base: parsed.base }),
+    });
+}
+
+/** The timing sink and its optional diagnostics sink for one gate run. */
+async function gateTiming({
+    capture,
+    repoRoot,
+    env,
+    timingIdentityFn,
+}: {
+    capture: TimedRunCapture;
+    repoRoot: string;
+    env: Environment;
+    timingIdentityFn: typeof timingIdentityFor;
+}): Promise<{
+    diagnostics: ((line: string) => void) | undefined;
+    sink: Timings | undefined;
+}> {
+    const diagnostics = capture.diagnostics;
+    const identity =
+        diagnostics === undefined
+            ? undefined
+            : await timingIdentityFn({ repoRoot, env });
+    return { diagnostics, sink: timingsSinkFor({ diagnostics, identity }) };
 }
 
 /** One timed run's captured channel lines and verdict, saved as its record. */
@@ -2171,6 +2275,7 @@ async function runParsedWithPorts(
         runGateFn,
         acquireLockFn,
         runExplainFn,
+        runReflectFn,
         saveRunRecordFn,
         cacheDir,
     }: ResolvedRunParsedDeps,
@@ -2183,6 +2288,14 @@ async function runParsedWithPorts(
         await runExplainFn({ topic: parsed.topic!, repoRoot: ctx.repoRoot });
         return;
     }
+    if (ctx.verb === "reflect") {
+        await runReflectCommand({
+            parsed,
+            repoRoot: ctx.repoRoot,
+            runReflectFn,
+        });
+        return;
+    }
     const verb: ResultVerb = ctx.verb;
     // `main` owns the timings sink so the work before `runGate` (the ratchet
     // and the inventory) is accounted for on the same channel as the passes.
@@ -2190,12 +2303,12 @@ async function runParsedWithPorts(
     const capture = ctx.timings
         ? timedRunCapture({ io, saveRunRecordFn, cacheDir, verb })
         : untimedCapture(io);
-    const diagnostics = capture.diagnostics;
-    const identity =
-        diagnostics === undefined
-            ? undefined
-            : await timingIdentityFn({ repoRoot: ctx.repoRoot, env });
-    const sink = timingsSinkFor({ diagnostics, identity });
+    const { diagnostics, sink } = await gateTiming({
+        capture,
+        repoRoot: ctx.repoRoot,
+        env,
+        timingIdentityFn,
+    });
     // The ratchet compares the base revision's config with the working tree,
     // so every result verb opens it before any step runs. A missing base is a
     // blocked run, never a silent skip: otherwise a shallow checkout would

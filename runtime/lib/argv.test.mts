@@ -183,6 +183,87 @@ test("parseCommand_rejectsTheRetiredFlags", () => {
     );
 });
 
+test("parseCommand_acceptsReflectWithEffort", () => {
+    // Act & Assert
+    assert.deepEqual(
+        parseCommand({ argv: ["reflect", "--effort", "reflect-verb"] }),
+        {
+            verb: "reflect",
+            help: false,
+            presentation: "min",
+            timings: false,
+            effort: "reflect-verb",
+        },
+    );
+});
+
+test("parseCommand_acceptsReflectWithBaseInEitherOrder", () => {
+    // Act & Assert
+    assert.deepEqual(
+        parseCommand({
+            argv: ["reflect", "--base", "main", "--effort", "reflect-verb"],
+        }),
+        {
+            verb: "reflect",
+            help: false,
+            presentation: "min",
+            timings: false,
+            effort: "reflect-verb",
+            base: "main",
+        },
+    );
+});
+
+test("parseCommand_rejectsReflectWithoutEffort", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["reflect"] }),
+        /reflect needs --effort <name> — e\.g\. 'defined reflect --effort timings-identity'/u,
+    );
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["reflect", "--base", "main"] }),
+        /reflect needs --effort <name>/u,
+    );
+});
+
+test("parseCommand_rejectsReflectFlagsWithoutValues", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["reflect", "--effort"] }),
+        /--effort needs a value/u,
+    );
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["reflect", "--effort", "x", "--base"] }),
+        /--base needs a value/u,
+    );
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["reflect", "--effort", "--base", "main"] }),
+        /--effort needs a value/u,
+    );
+});
+
+test("parseCommand_rejectsUnknownReflectArguments", () => {
+    // Act & Assert
+    assert.throws(
+        () =>
+            parseCommand({
+                argv: ["reflect", "--effort", "x", "--full"],
+            }),
+        /unexpected argument: --full/u,
+    );
+    // Act & Assert
+    assert.throws(
+        () =>
+            parseCommand({
+                argv: ["reflect", "--effort", "x", "extra"],
+            }),
+        /unexpected argument: extra/u,
+    );
+});
+
 test("parseCommand_rejectsTrailingArguments", () => {
     // Act & Assert
     assert.throws(
