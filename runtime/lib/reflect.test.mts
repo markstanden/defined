@@ -20,7 +20,7 @@ import {
     type ReflectDeps,
 } from "./reflect.mts";
 import { renderReflectGuide } from "./reflect-render.mts";
-import { readRunRecord } from "./run-record.mts";
+import { readLatestRunRecord } from "./run-record.mts";
 
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
@@ -69,14 +69,16 @@ function sampleFacts(overrides: Partial<BoundaryFacts> = {}): BoundaryFacts {
 function recordText({
     verb = "comply",
     sha = HEAD,
+    host = "stormtrooper",
     verdict = VERDICT,
 }: {
     verb?: string;
     sha?: string;
+    host?: string;
     verdict?: string;
 } = {}): string {
     return [
-        `defined: identity sha=${sha} host=stormtrooper`,
+        `defined: identity sha=${sha} host=${host}`,
         "defined: timing ratchet 60ms",
         `defined: timing ${verb} total 3200ms`,
         "defined: cache node hit=1 miss=0",
@@ -88,14 +90,12 @@ interface Harness {
     deps: ReflectDeps;
     baseRefs: Array<string | undefined>;
     baseRefAbsent: boolean[];
-    readVerbs: string[];
     readDirs: string[];
 }
 
 function harness(overrides: Partial<ReflectDeps> = {}): Harness {
     const baseRefs: Array<string | undefined> = [];
     const baseRefAbsent: boolean[] = [];
-    const readVerbs: string[] = [];
     const readDirs: string[] = [];
     const defaults: ReflectDeps = {
         env: fakeEnv({
@@ -108,10 +108,9 @@ function harness(overrides: Partial<ReflectDeps> = {}): Harness {
             baseRefAbsent.push(!("baseRef" in input));
             return sampleFacts();
         },
-        readRecordFn: async ({ dir, verb }) => {
+        readLatestRecordFn: async ({ dir }) => {
             readDirs.push(dir);
-            readVerbs.push(verb);
-            return verb === "comply" ? recordText() : null;
+            return { verb: "comply", text: recordText() };
         },
         loadConfigFn: async () => ({ version: "abc12345def0" }),
         scanCircumventionsFn: async () => [],
@@ -120,7 +119,6 @@ function harness(overrides: Partial<ReflectDeps> = {}): Harness {
         deps: { ...defaults, ...overrides },
         baseRefs,
         baseRefAbsent,
-        readVerbs,
         readDirs,
     };
 }
@@ -357,28 +355,27 @@ test("reflectReport_nonErrorThrow_returnsFailureWithStringMessage", async () => 
     assert.deepEqual(outcome, { kind: "failure", message: "boom" });
 });
 
-test("reflectReport_recordLookup_triesVerbsInOrderUntilFound", async () => {
+test("reflectReport_recordLookup_usesTheLatestRecordProviderResult", async () => {
     // Arrange
     const h = harness({
-        readRecordFn: async ({ verb }) => {
-            h.readVerbs.push(verb);
-            return verb === "verify" ? recordText({ verb: "verify" }) : null;
-        },
+        readLatestRecordFn: async () => ({
+            verb: "verify",
+            text: recordText({ verb: "verify" }),
+        }),
     });
 
     // Act
     const document = await documentFor(h.deps);
 
     // Assert
-    assert.deepEqual(h.readVerbs, ["comply", "verify"]);
     assert.ok(document.includes("- **Command:** `defined verify --timings`"));
 });
 
-test("reflectReport_noRecord_rendersNotMeasuredAndReportsAllVerbs", async () => {
+test("reflectReport_noRecord_rendersNotMeasured", async () => {
     // Arrange
     const h = harness({
-        readRecordFn: async ({ verb }) => {
-            h.readVerbs.push(verb);
+        readLatestRecordFn: async ({ dir }) => {
+            h.readDirs.push(dir);
             return null;
         },
     });
@@ -387,7 +384,6 @@ test("reflectReport_noRecord_rendersNotMeasuredAndReportsAllVerbs", async () => 
     const document = await documentFor(h.deps);
 
     // Assert
-    assert.deepEqual(h.readVerbs, ["comply", "verify", "scan"]);
     assert.ok(
         document.includes(
             "- **Command:** not measured: no timed run record in the cache volume",
@@ -399,7 +395,10 @@ test("reflectReport_noRecord_rendersNotMeasuredAndReportsAllVerbs", async () => 
 test("reflectReport_staleRecord_marksTheTestedShaStaleWithBothShas", async () => {
     // Arrange
     const h = harness({
-        readRecordFn: async () => recordText({ sha: OTHER_SHA }),
+        readLatestRecordFn: async () => ({
+            verb: "comply",
+            text: recordText({ sha: OTHER_SHA }),
+        }),
     });
 
     // Act
@@ -419,8 +418,10 @@ test("reflectReport_staleRecord_marksTheTestedShaStaleWithBothShas", async () =>
 test("reflectReport_unknownRecordSha_isNotStale", async () => {
     // Arrange
     const h = harness({
-        readRecordFn: async () =>
-            `defined: timing comply total 50ms\n${VERDICT}`,
+        readLatestRecordFn: async () => ({
+            verb: "comply",
+            text: `defined: timing comply total 50ms\n${VERDICT}`,
+        }),
     });
 
     // Act
@@ -434,6 +435,27 @@ test("reflectReport_unknownRecordSha_isNotStale", async () => {
     );
 });
 
+test("reflectReport_recordHost_overridesTheForwardedHost", async () => {
+    // Arrange
+    const h = harness({
+        env: fakeEnv({ DEFINED_HOST: "forwarded-host" }).env,
+        readLatestRecordFn: async () => ({
+            verb: "comply",
+            text: recordText({ host: "recorded-host" }),
+        }),
+    });
+
+    // Act
+    const document = await documentFor(h.deps);
+
+    // Assert
+    assert.ok(
+        document.includes(
+            "- **Host:** `recorded-host` · `Test CPU` · `8` logical cores",
+        ),
+    );
+});
+
 const HOST_CASES = [
     { name: "trimmed", host: " kylo ", expected: "kylo" },
     { name: "absent", host: undefined, expected: "unknown" },
@@ -442,9 +464,13 @@ const HOST_CASES = [
 
 for (const row of HOST_CASES) {
     test(`reflectReport_host_${row.name}_rendersTheHostName`, async () => {
-        // Arrange
+        // Arrange — a record with no identity line falls back to the forwarded host.
         const h = harness({
             env: fakeEnv({ DEFINED_HOST: row.host }).env,
+            readLatestRecordFn: async () => ({
+                verb: "comply",
+                text: `defined: timing comply total 50ms\n${VERDICT}`,
+            }),
         });
 
         // Act
@@ -566,7 +592,7 @@ test("resolveReflectDeps_empty_usesTheProductionDefaults", () => {
     assert.equal(resolved.env, nodeEnv);
     assert.equal(resolved.runner, run);
     assert.equal(resolved.collectFactsFn, collectBoundaryFacts);
-    assert.equal(resolved.readRecordFn, readRunRecord);
+    assert.equal(resolved.readLatestRecordFn, readLatestRunRecord);
     assert.equal(resolved.loadConfigFn, loadWorkingConfig);
     assert.equal(resolved.scanCircumventionsFn, scanCircumventions);
 });

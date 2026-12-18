@@ -99,11 +99,26 @@ const DISABLED_RULE_ROWS = [
         line: "// eslint-disable-next-line complexity",
     },
     { name: "tsIgnore", line: "// @ts-ignore" },
+    { name: "tsExpectError", line: "// @ts-expect-error" },
+    { name: "tsNocheck", line: "// @ts-nocheck" },
     {
         name: "suppressMessage",
         line: '[SuppressMessage("Design", "CA1062")]',
     },
     { name: "noqa", line: "# noqa: E501" },
+    { name: "pragmaWarningDisable", line: "#pragma warning disable CA1062" },
+    {
+        name: "coverageIgnore",
+        line: "/* c8 ignore next */ if (flag) return;",
+    },
+    {
+        name: "istanbulIgnore",
+        line: "/* istanbul ignore next */ if (flag) return;",
+    },
+    {
+        name: "excludeFromCoverage",
+        line: "[ExcludeFromCodeCoverage]",
+    },
 ] as const;
 
 for (const row of DISABLED_RULE_ROWS) {
@@ -137,6 +152,7 @@ const SKIP_FOCUS_ROWS = [
     { name: "xitCall", line: 'xit("works", () => {});' },
     { name: "fitCall", line: 'fit("works", () => {});' },
     { name: "xunitSkip", line: '[Fact(Skip = "flaky")]' },
+    { name: "xunitSkipTight", line: '[Fact(Skip="flaky")]' },
 ] as const;
 
 for (const row of SKIP_FOCUS_ROWS) {
@@ -170,6 +186,25 @@ test("analyseDiff_markerNameInStringLiteral_isIgnored", () => {
             addedAt({
                 line: 3,
                 text: "const markers = ['noqa', \"eslint-disable\", `test.skip(`];",
+            }),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_noqaLikeIdentifier_isIgnored", () => {
+    // Arrange — a longer identifier must not match the `noqa` marker.
+    const diff = fileDiff({
+        path: "runtime/a.ts",
+        hunks: [
+            addedAt({
+                line: 3,
+                text: "const noquality = 1;",
             }),
         ],
     });
@@ -334,6 +369,50 @@ test("analyseDiff_removedAssertionsInNonTestFile_areIgnored", () => {
 
     // Assert
     assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_assertionWordInRemovedComment_isIgnored", () => {
+    // Arrange — a commented assertion was never an assertion.
+    const diff = fileDiff({
+        path: "runtime/a.test.mts",
+        hunks: [
+            "@@ -4,2 +4,1 @@",
+            "-// assert.equal(a, 1);",
+            "-/* expect(a).toBe(1); */",
+            "+const x = 1;",
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_assertionWordInAddedString_doesNotMaskARemovedAssertion", () => {
+    // Arrange — a string mentioning an assertion is not an added assertion.
+    const diff = fileDiff({
+        path: "runtime/a.test.mts",
+        hunks: [
+            "@@ -4,1 +4,1 @@",
+            "-assert.equal(a, 1);",
+            '+const note = "should assert.equal";',
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "net-removed-assertions",
+            file: "runtime/a.test.mts",
+            line: 0,
+            detail: "net -1 assertions (removed 1, added 0)",
+        },
+    ]);
 });
 
 // Why not use property here: three named gate-owned config paths, a policy

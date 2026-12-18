@@ -3,12 +3,16 @@
 // Run: node --test runtime/lib/run-record.test.mts
 
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
-import { readRunRecord, saveRunRecord } from "./run-record.mts";
+import {
+    readLatestRunRecord,
+    readRunRecord,
+    saveRunRecord,
+} from "./run-record.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -112,5 +116,90 @@ test("saveRunRecord_whenTheDirectoryIsAFile_rejects", async () => {
     // Act & Assert
     await assert.rejects(
         saveRunRecord({ dir: blocker, verb: "comply", text: "x\n" }),
+    );
+});
+
+test("saveRunRecord_whenTheTempPathIsBlocked_keepsTheEarlierRecord", async () => {
+    // Arrange — a write that cannot stage must not truncate the committed record.
+    const dir = await makeTempDir();
+    await saveRunRecord({ dir, verb: "comply", text: "first\n" });
+    await mkdir(join(dir, "run-comply.log.tmp"));
+
+    // Act
+    await assert.rejects(
+        saveRunRecord({ dir, verb: "comply", text: "second\n" }),
+    );
+
+    // Assert
+    assert.equal(await readRunRecord({ dir, verb: "comply" }), "first\n");
+});
+
+test("saveRunRecord_whenRenameFails_cleansUpTheTempFile", async () => {
+    // Arrange — the committed path is a directory, so rename cannot replace it.
+    const dir = await makeTempDir();
+    await mkdir(join(dir, "run-comply.log"));
+
+    // Act
+    await assert.rejects(
+        saveRunRecord({ dir, verb: "comply", text: "second\n" }),
+    );
+
+    // Assert
+    await assert.rejects(readFile(join(dir, "run-comply.log.tmp"), "utf8"));
+});
+
+test("readLatestRunRecord_picksTheNewestAcrossVerbs", async () => {
+    // Arrange — comply is first in lookup order but verify is the later run.
+    const dir = await makeTempDir();
+    await saveRunRecord({ dir, verb: "comply", text: "comply\n" });
+    await saveRunRecord({ dir, verb: "verify", text: "verify\n" });
+    await utimes(join(dir, "run-comply.log"), 100, 100);
+    await utimes(join(dir, "run-verify.log"), 200, 200);
+
+    // Act
+    const latest = await readLatestRunRecord({
+        dir,
+        verbs: ["comply", "verify", "scan"],
+    });
+
+    // Assert
+    assert.deepEqual(latest, { verb: "verify", text: "verify\n" });
+});
+
+test("readLatestRunRecord_whenNoRecordExists_returnsNull", async () => {
+    // Arrange
+    const dir = await makeTempDir();
+
+    // Act
+    const latest = await readLatestRunRecord({
+        dir,
+        verbs: ["comply", "verify", "scan"],
+    });
+
+    // Assert
+    assert.equal(latest, null);
+});
+
+test("readLatestRunRecord_whenTheNewestPathIsUnreadable_rejects", async () => {
+    // Arrange — a broken record must fail loudly rather than fall back to an older one.
+    const dir = await makeTempDir();
+    await saveRunRecord({ dir, verb: "comply", text: "comply\n" });
+    await mkdir(join(dir, "run-verify.log"));
+
+    // Act & Assert
+    await assert.rejects(
+        readLatestRunRecord({ dir, verbs: ["comply", "verify"] }),
+    );
+});
+
+test("readLatestRunRecord_whenTheDirectoryIsAFile_rejects", async () => {
+    // Arrange — a stat failure other than absence is a broken cache, not empty.
+    const dir = await makeTempDir();
+    const blocker = join(dir, "not-a-directory");
+    await writeFile(blocker, "x");
+
+    // Act & Assert
+    await assert.rejects(
+        readLatestRunRecord({ dir: blocker, verbs: ["comply"] }),
     );
 });

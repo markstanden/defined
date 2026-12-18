@@ -30,19 +30,25 @@ export interface CircumventionCandidate {
     detail: string;
 }
 
-const DISABLED_RULE_MARKERS = [
-    "eslint-disable",
-    "@ts-ignore",
-    "SuppressMessage",
-    "noqa",
+const DISABLED_RULE_PATTERNS = [
+    /eslint-disable/u,
+    /@ts-ignore/u,
+    /@ts-expect-error/u,
+    /@ts-nocheck/u,
+    /\bSuppressMessage\b/u,
+    /\bnoqa\b/u,
+    /#pragma\s+warning\s+disable/u,
+    /\bc8\s+ignore\b/u,
+    /\bistanbul\s+ignore\b/u,
+    /\bExcludeFromCodeCoverage\b/u,
 ] as const;
 
-const SKIP_FOCUS_MARKERS = [
-    ".skip(",
-    ".only(",
-    "xit(",
-    "fit(",
-    "Skip =",
+const SKIP_FOCUS_PATTERNS = [
+    /\.skip\s*\(/u,
+    /\.only\s*\(/u,
+    /\bxit\s*\(/u,
+    /\bfit\s*\(/u,
+    /\bSkip\s*=/u,
 ] as const;
 
 const WHY_NOTE_PATTERN = /Why (?:not )?use [a-z0-9-]+ here:/u;
@@ -123,10 +129,26 @@ function diffPath({ line }: { line: string }): string | null {
     return raw.replace(/^[ab]\//u, "");
 }
 
+/** Strip a trailing `//` line comment without a backtracking regex. */
+function stripLineComment({ line }: { line: string }): string {
+    const index = line.indexOf("//");
+    return index === -1 ? line : line.slice(0, index);
+}
+
+/** Code text with strings and comments blanked for assertion counting. */
+function assertionText({ line }: { line: string }): string {
+    const masked = maskStringLiterals({ text: line }).replace(
+        /\/\*.*?\*\//gu,
+        "",
+    );
+    return stripLineComment({ line: masked });
+}
+
 /** Count assertion-like tokens across lines. */
 function countAssertions({ lines }: { lines: readonly string[] }): number {
     let total = 0;
-    for (const line of lines) {
+    for (const raw of lines) {
+        const line = assertionText({ line: raw });
         for (const marker of ASSERTION_MARKERS) {
             total += line.split(marker).length - 1;
         }
@@ -153,10 +175,10 @@ function markersFor({
     isTest: boolean;
 }): CircumventionKind[] {
     const kinds: CircumventionKind[] = [];
-    if (DISABLED_RULE_MARKERS.some((marker) => text.includes(marker))) {
+    if (DISABLED_RULE_PATTERNS.some((pattern) => pattern.test(text))) {
         kinds.push("disabled-rule");
     }
-    if (isTest && SKIP_FOCUS_MARKERS.some((marker) => text.includes(marker))) {
+    if (isTest && SKIP_FOCUS_PATTERNS.some((pattern) => pattern.test(text))) {
         kinds.push("skip-or-focus");
     }
     if (WHY_NOTE_PATTERN.test(text)) {

@@ -2030,8 +2030,8 @@ test("runReflect_ok_printsTheDocumentAndGuideWithoutExit", async () => {
         },
     });
 
-    // Assert
-    assert.deepEqual(printed, ["# doc\n"]);
+    // Assert — the document's trailing newline is the line terminator, not an extra line.
+    assert.deepEqual(printed, ["# doc"]);
     assert.deepEqual(errors, ["# guide"]);
     assert.deepEqual(exits, []);
 });

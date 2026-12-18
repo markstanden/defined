@@ -93,9 +93,22 @@ function commitFilesText({ files }: { files: readonly string[] }): string {
     return `${countNoun({ count: files.length, noun: "file" })}: ${summariseFiles({ files })}`;
 }
 
+/** Wrap text in a Markdown code span that survives embedded backticks. */
+function inlineCode({ text }: { text: string }): string {
+    let longest = 0;
+    for (const match of text.matchAll(/`+/gu)) {
+        longest = Math.max(longest, match[0].length);
+    }
+    const fence = "`".repeat(longest + 1);
+    const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
+    return `${fence}${pad}${text}${pad}${fence}`;
+}
+
 /** One commit entry: sha, subject and counted files. */
 function commitLine({ commit }: { commit: CommitFact }): string {
-    return `\`${commit.sha} ${commit.subject} (${commitFilesText({ files: commit.files })})\``;
+    return inlineCode({
+        text: `${commit.sha} ${commit.subject} (${commitFilesText({ files: commit.files })})`,
+    });
 }
 
 /** The Commits metadata line. */
@@ -163,6 +176,12 @@ function gateImageText({ gate }: { gate: GateIdentityFacts }): string {
         ? "local source runtime (runtime/comply.sh)"
         : `ghcr.io/markstanden/defined:${gate.pin ?? "latest"}`;
     return `${gatePinText({ gate })} / ${target}`;
+}
+
+/** The host recorded in the run's identity line, or undefined when absent. */
+function recordedHost({ record }: { record: RunRecord }): string | undefined {
+    const identity = record.entries.find((entry) => entry.kind === "identity");
+    return identity?.host;
 }
 
 /** The rendered host line shared by both measurement states. */
@@ -328,10 +347,13 @@ function measurementLines({
     }
     const { verb, record, stale } = measurements;
     const sha = recordedSha({ record });
+    const recorded = recordedHost({ record });
+    const hostForRecord =
+        recorded === undefined ? host : { ...host, hostname: recorded };
     return [
         `- **Command:** \`defined ${verb} --timings\``,
         `- **Tested SHA:** \`${sha}\` (${testedShaDetail({ stale, facts })})`,
-        hostLine({ host }),
+        hostLine({ host: hostForRecord }),
         pinLine,
         `- **Verdict:** ${verdictCell({ record })}`,
         timingsLine({ record, verb }),
@@ -433,7 +455,7 @@ function candidateLine({
 }: {
     candidate: CircumventionCandidate;
 }): string {
-    return `- \`${candidate.kind}\` \`${candidateLocation({ candidate })}\` — \`${candidate.detail}\``;
+    return `- ${inlineCode({ text: candidate.kind })} ${inlineCode({ text: candidateLocation({ candidate }) })} — ${inlineCode({ text: candidate.detail })}`;
 }
 
 /** The scripted scan summary sentence above the candidates. */
@@ -572,7 +594,7 @@ export const REFLECT_GUIDE = [
     "- Round one: code review verdict/findings/fix shas (pre-existing and out-of-scope separately); test review changed-test funnel and coverage line/branch/function.",
     "- Round two: priming list of rules, holes and circumvention classes; verdict.",
     "- Rules read: one row per item consulted before the first test-file edit. Source is exactly `doclake`, `global bundle`, `repo guidance` or `gate`. State `No test file written or edited` when true. Gaps: not evidenced, read late, or none.",
-    "- Circumventions: the scripted scan lists mechanical candidates from the added lines; triage each one, then keep `None found.` with the checks performed, or each rule id, what was done, why it was tempting, and the honest alternative. retry-until-green and a check not run are never visible to a diff, so confirm those in the thread.",
+    "- Circumventions: the scripted scan lists mechanical candidates from the added lines; triage each one, then replace the placeholder with `None found, with the checks performed` or each rule id, what was done, why it was tempting, and the honest alternative. retry-until-green and a check not run are never visible to a diff, so confirm those in the thread.",
     "- defined verdict: `useful`/`mixed`/`noise` plus reason; what helped and what cost with rule ids, commands and exact evidence.",
     "- Feedback incidents: `None — reason` or replace the line with this table:",
     "  | Key | Rule | Category | Observation and exact evidence | Proposed change / wording | Expected saving | Incidents | Benefit | Effort |",

@@ -459,6 +459,66 @@ test("renderReflection_recordWithoutIdentity_reportsUnknownSha", () => {
     );
 });
 
+test("renderReflection_recordHost_overridesTheCurrentHost", () => {
+    // Arrange
+    const input = sampleInput({
+        host: {
+            hostname: "current-host",
+            cpuModel: "CPU",
+            logicalCores: 4,
+        },
+        measurements: {
+            kind: "record",
+            verb: "comply",
+            stale: false,
+            record: {
+                entries: [
+                    { kind: "identity", sha: HEAD, host: "recorded-host" },
+                ],
+                verdict: '{"status":"compliant"}',
+            },
+        },
+    });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.equal(
+        lineStarting(document, "- **Host:**"),
+        "- **Host:** `recorded-host` · `CPU` · `4` logical cores",
+    );
+});
+
+test("renderReflection_recordWithoutIdentity_fallsBackToTheCurrentHost", () => {
+    // Arrange
+    const input = sampleInput({
+        host: {
+            hostname: "current-host",
+            cpuModel: "CPU",
+            logicalCores: 4,
+        },
+        measurements: {
+            kind: "record",
+            verb: "comply",
+            stale: false,
+            record: {
+                entries: [{ kind: "timing", label: "comply total", ms: 500 }],
+                verdict: '{"status":"compliant"}',
+            },
+        },
+    });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.equal(
+        lineStarting(document, "- **Host:**"),
+        "- **Host:** `current-host` · `CPU` · `4` logical cores",
+    );
+});
+
 test("renderReflection_nullVerdict_reportsNotMeasuredVerdictAndGate", () => {
     // Arrange
     const input = sampleInput({
@@ -624,6 +684,78 @@ test("renderReflection_oneCircumventionCandidate_usesSingularWording", () => {
     );
 });
 
+test("renderReflection_candidateWithBackticks_usesALongerCodeFence", () => {
+    // Arrange — an added template literal would otherwise close the code span.
+    const input = sampleInput({
+        circumventions: [
+            {
+                kind: "disabled-rule",
+                file: "runtime/a.ts",
+                line: 9,
+                detail: "const note = `eslint-disable`;",
+            },
+        ],
+    });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.ok(
+        document.includes(
+            "- `disabled-rule` `runtime/a.ts:9` — ``const note = `eslint-disable`;``",
+        ),
+    );
+});
+
+test("renderReflection_candidateStartingAndEndingWithBacktick_padsTheCodeSpan", () => {
+    // Arrange — a delimiter touching a backtick needs surrounding space.
+    const input = sampleInput({
+        circumventions: [
+            {
+                kind: "why-note",
+                file: "runtime/a.test.mts",
+                line: 3,
+                detail: "`quoted`",
+            },
+        ],
+    });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.ok(
+        document.includes(
+            "- `why-note` `runtime/a.test.mts:3` — `` `quoted` ``",
+        ),
+    );
+});
+
+test("renderReflection_commitSubjectWithBackticks_usesALongerCodeFence", () => {
+    // Arrange
+    const input = sampleInput({
+        facts: sampleFacts({
+            commits: [
+                {
+                    sha: "abc1234",
+                    subject: "adds `reflect`",
+                    files: ["a"],
+                },
+            ],
+        }),
+    });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.equal(
+        lineStarting(document, "- **Commits:**"),
+        "- **Commits:** `1` — ``abc1234 adds `reflect` (1 file: a)``",
+    );
+});
+
 test("renderReflection_finalTreeLine_usesTheBranchAndStatus", () => {
     // Arrange
     const input = sampleInput();
@@ -657,6 +789,7 @@ test("renderReflectGuide_coversTheFillContract", () => {
     );
     assert.ok(guide.includes("`[NEEDS DECISION]`"));
     assert.ok(guide.includes("mechanical candidates"));
+    assert.ok(guide.includes("None found, with the checks performed"));
     assert.ok(guide.includes("retry-until-green"));
     assert.ok(guide.includes("lake unsynced"));
     assert.ok(guide.includes("Do not add a `Date`"));
