@@ -917,6 +917,14 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     resident MSBuild server or worker nodes behind; a large solution that wants
     its build servers would need those defaults changed.
 
+    The step reads `global.json` in the directory it runs `dotnet` from (the
+    repo, or the scratch copy for read-only `verify`). When `test.runner` is
+    `Microsoft.Testing.Platform`, it runs `dotnet test --solution <workspace>`
+    or `--project <workspace>` (MTP mode rejects a positional solution); any
+    other value, or no file, keeps the default VSTest positional call. MTP mode
+    requires a `.sln`, `.slnx` or `.csproj` workspace, so a directory
+    `TOOL_WORKSPACE` fails before restore.
+
     The `tofu` step runs `fmt`, `tflint`, `init` and `validate` — `fmt` over the
     tracked `.tf` files, and the rest once per module directory (the top-most
     directories holding tracked `.tf`), so a module under `infrastructure/` is

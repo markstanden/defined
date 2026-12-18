@@ -257,6 +257,12 @@ const VALUE_FLAGS = new Set([
     "--verbosity",
 ]);
 
+/** The MTP options that name the test target instead of taking a positional path. */
+const TARGET_FLAGS = new Set(["--project", "--solution"]);
+
+const TARGET_EXPANSION_REASON =
+    "coverage.dotnet.command target uses shell expansion; .NET test discovery is unproven";
+
 /** The position of a readable `dotnet test` pair, or -1. */
 function dotnetTestPosition(words: readonly string[]): number {
     return words.findIndex(
@@ -283,14 +289,54 @@ function targetWord(
             continue;
         }
         if (EXPANSION_RE.test(word)) {
-            return {
-                unproven:
-                    "coverage.dotnet.command target uses shell expansion; .NET test discovery is unproven",
-            };
+            return { unproven: TARGET_EXPANSION_REASON };
         }
         return { word };
     }
     return {};
+}
+
+function optionValue(
+    flag: string,
+    value: string | undefined,
+): { target?: string; unproven: string | null } {
+    if (value === undefined || value === "") {
+        return {
+            unproven: `coverage.dotnet.command ${flag} option needs a target; .NET test discovery is unproven`,
+        };
+    }
+    if (EXPANSION_RE.test(value)) {
+        return { unproven: TARGET_EXPANSION_REASON };
+    }
+    return { target: value, unproven: null };
+}
+
+/**
+ * The target named by an explicit MTP `--project`/`--solution` option, in
+ * either separate or `=`-attached form. The option wins over a positional
+ * target; a `--` separator ends the option scan.
+ */
+function optionTarget(
+    words: readonly string[],
+    start: number,
+): { target?: string; unproven: string | null } {
+    for (let position = start; position < words.length; position++) {
+        const word = words[position] as string;
+        if (word === "--") {
+            return { unproven: null };
+        }
+        if (TARGET_FLAGS.has(word)) {
+            return optionValue(word, words[position + 1]);
+        }
+        const attached = /^--(project|solution)=(.*)$/u.exec(word);
+        if (attached !== null) {
+            return optionValue(`--${attached[1]}`, attached[2]);
+        }
+        if (VALUE_FLAGS.has(word)) {
+            position += 1;
+        }
+    }
+    return { unproven: null };
 }
 
 /** The target a `dotnet test` invocation names, or why there is none. */
@@ -304,6 +350,13 @@ function commandTarget(words: readonly string[]): {
             unproven:
                 "coverage.dotnet.command is opaque (no readable 'dotnet test'); .NET test discovery is unproven",
         };
+    }
+    const option = optionTarget(words, index + 2);
+    if (option.unproven !== null) {
+        return option;
+    }
+    if (option.target !== undefined) {
+        return option;
     }
     const found = targetWord(words, index + 2);
     if ("unproven" in found) {
