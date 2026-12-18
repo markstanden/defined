@@ -1,8 +1,8 @@
-// Tests for lib/fixture-files.mts: the deterministic maps the integration
+// Tests for core/fixture-files.mts: the deterministic maps the integration
 // fixtures are built from. The end-to-end behaviour lives in
 // runtime/fixture.test.mts; these tests keep the map itself reviewable without
 // a container.
-// Run: node --test runtime/lib/fixture-files.test.mts
+// Run: node --test runtime/core/fixture-files.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

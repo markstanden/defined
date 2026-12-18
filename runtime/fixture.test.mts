@@ -35,7 +35,7 @@ import {
     cleanFixtureFiles,
     brokenFixtureFiles,
     FIXTURE_TSCONFIG,
-} from "./lib/fixture-files.mts";
+} from "./core/fixture-files.mts";
 import { createBrokenFixture, createFixture } from "./lib/fixture.mts";
 import { run } from "../lib/proc.mts";
 import {

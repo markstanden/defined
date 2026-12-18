@@ -16,7 +16,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { run } from "../../lib/proc.mts";
-import { brokenFixtureFiles } from "./fixture-files.mts";
+import { brokenFixtureFiles } from "../core/fixture-files.mts";
 
 /**
  * Write a fixture repo from a file map into root, git-init it, and commit so

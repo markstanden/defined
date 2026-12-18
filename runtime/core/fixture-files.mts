@@ -1,4 +1,4 @@
-// lib/fixture-files.mts — the deterministic file maps behind the gate's
+// core/fixture-files.mts — the deterministic file maps behind the gate's
 // integration fixtures.
 //
 // Pure data: no filesystem, no process. lib/fixture.mts writes these into a
