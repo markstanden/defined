@@ -20,7 +20,7 @@ import type {
     StepDiagnostic,
     StepResult,
     StepStatus,
-} from "../lib/step-result.mts";
+} from "./step-result.mts";
 
 /** How much of the canonical result to render. */
 export type Presentation = "min" | "full";

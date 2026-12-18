@@ -40,7 +40,7 @@ import {
     passed,
     skipped,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 
 /** The rule id a cycle is reported under. */
 export const IMPORT_CYCLE_RULE = "defined/import-cycle";

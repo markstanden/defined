@@ -38,7 +38,7 @@ import { join } from "node:path";
 import { nodeEnv, type Environment } from "../lib/adapters/env.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import { escapeRegex } from "../core/regex-escape.mts";
-import { failed, passed, type StepResult } from "../lib/step-result.mts";
+import { failed, passed, type StepResult } from "../core/step-result.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import {

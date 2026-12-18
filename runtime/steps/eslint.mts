@@ -43,7 +43,7 @@ import {
     skipped,
     type StepDiagnostic,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
 import { nodeEnv, type Environment } from "../lib/adapters/env.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";

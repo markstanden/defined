@@ -27,7 +27,7 @@ import {
     passed,
     skipped,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { runScopedCommand } from "../lib/coverage.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import type { Scratch } from "../lib/scratch.mts";

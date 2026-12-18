@@ -17,7 +17,7 @@ import {
     skipped,
     type StepDiagnostic,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import type { Severity } from "../lib/severities.mts";

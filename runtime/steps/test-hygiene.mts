@@ -46,7 +46,7 @@ import {
     type StepDiagnostic,
     type StepNotice,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 
 /** The suffixes the rule engine can read, by stack. */
 export const TEST_HYGIENE_EXTENSIONS = [

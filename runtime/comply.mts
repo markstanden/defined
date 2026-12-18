@@ -83,7 +83,7 @@ import {
     skipped,
     type StepResult,
     type StepStatus,
-} from "./lib/step-result.mts";
+} from "./core/step-result.mts";
 import { cleanupScratch, type Scratch } from "./lib/scratch.mts";
 import { loadConfig } from "./lib/config.mts";
 import { openRatchet, type RatchetSession } from "./lib/ratchet-run.mts";

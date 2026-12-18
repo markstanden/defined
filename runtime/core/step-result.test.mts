@@ -1,5 +1,5 @@
-// Tests for lib/step-result.mts: the shared step-result constructors.
-// Run: node --test runtime/lib/step-result.test.mts
+// Tests for core/step-result.mts: the shared step-result constructors.
+// Run: node --test runtime/core/step-result.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -27,7 +27,7 @@ import {
     passed,
     skipped,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";

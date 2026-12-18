@@ -11,7 +11,11 @@ import type {
     DefinedConfig,
     LegacyMigration,
 } from "./config.mts";
-import { failed, type StepNotice, type StepResult } from "./step-result.mts";
+import {
+    failed,
+    type StepNotice,
+    type StepResult,
+} from "../core/step-result.mts";
 
 /** The per-file coverage metrics a migration can stage. */
 export const COVERAGE_METRICS = ["line", "branch", "function"] as const;

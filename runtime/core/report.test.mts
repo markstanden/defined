@@ -11,13 +11,7 @@ import {
     renderBusyResult,
     renderResult,
 } from "./report.mts";
-import {
-    blocked,
-    errored,
-    failed,
-    passed,
-    skipped,
-} from "../lib/step-result.mts";
+import { blocked, errored, failed, passed, skipped } from "./step-result.mts";
 import type { SetupCheck } from "../setup.mts";
 
 function cleanSetup(): SetupCheck {

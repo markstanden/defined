@@ -1,4 +1,4 @@
-// lib/step-result.mts — shared step contract types and constructors.
+// core/step-result.mts — shared step contract types and constructors.
 //
 // Every check returns a StepResult. Statuses distinguish a clean pass, a
 // skipped (inactive) ecosystem, a tool finding (`fail`), an execution or

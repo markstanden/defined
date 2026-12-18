@@ -21,7 +21,7 @@
 
 import type { LegacyMigration } from "./config.mts";
 import { isMigrationDue } from "./migrations.mts";
-import type { StepNotice } from "./step-result.mts";
+import type { StepNotice } from "../core/step-result.mts";
 
 /** The code text and rule that identify one finding across base and working. */
 export interface LocatedFinding {

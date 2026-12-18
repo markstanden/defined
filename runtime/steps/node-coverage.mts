@@ -36,7 +36,7 @@ import {
     skipped,
     type StepNotice,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import {
     formatPercent,
     normaliseCoveragePath,

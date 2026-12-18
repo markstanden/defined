@@ -35,7 +35,7 @@ import {
     skipped,
     type StepNotice,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { escapeRegex } from "../core/regex-escape.mts";
 import {
     formatPercent,

@@ -74,7 +74,7 @@ import {
     type StepDiagnostic,
     type StepNotice,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { resolveScope } from "../core/scope.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 
