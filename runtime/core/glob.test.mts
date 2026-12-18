@@ -1,5 +1,5 @@
-// Tests for lib/glob.mts: the shared consumer-selector glob dialect.
-// Run: node --test runtime/lib/glob.test.mts
+// Tests for core/glob.mts: the shared consumer-selector glob dialect.
+// Run: node --test runtime/core/glob.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

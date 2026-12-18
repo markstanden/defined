@@ -1,5 +1,5 @@
-// Tests for lib/scope.mts: narrowing the git inventory to a declared scope.
-// Run: node --test runtime/lib/scope.test.mts
+// Tests for core/scope.mts: narrowing the git inventory to a declared scope.
+// Run: node --test runtime/core/scope.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

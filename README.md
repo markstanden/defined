@@ -1296,7 +1296,8 @@ defined/
 │   ├── comply.sh                    # internal source-development shim
 │   ├── comply.mts                   # comply/verify orchestration
 │   ├── setup.mts                    # bootstrap/check implementation
-│   ├── lib/                         # gate-specific core (ctx, severities, blocks)
+│   ├── core/                        # pure gate logic — pureModules: ["runtime/core/**"]
+│   ├── lib/                         # effectful shell; adapters/ own one capability each
 │   ├── steps/                       # one module per ecosystem check
 │   └── config/                      # tool configs travelling in the image
 ├── lib/                             # shared building blocks (proc, paths, git)

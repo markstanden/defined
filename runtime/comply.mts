@@ -87,7 +87,7 @@ import {
 import { cleanupScratch, type Scratch } from "./lib/scratch.mts";
 import { loadConfig } from "./lib/config.mts";
 import { openRatchet, type RatchetSession } from "./lib/ratchet-run.mts";
-import { resolveScope } from "./lib/scope.mts";
+import { resolveScope } from "./core/scope.mts";
 import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";
 import { acquireLock, type LockHandle } from "./lib/lock.mts";
 import {

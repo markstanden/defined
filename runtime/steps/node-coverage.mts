@@ -42,9 +42,9 @@ import {
     normaliseCoveragePath,
     runScopedCommand,
 } from "../lib/coverage.mts";
-import { populationFailure } from "../lib/coverage-population.mts";
+import { populationFailure } from "../core/coverage-population.mts";
 import { defaultFileMinimums } from "../lib/ratchet.mts";
-import { globMatcher } from "../lib/glob.mts";
+import { globMatcher } from "../core/glob.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {

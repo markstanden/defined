@@ -1,4 +1,4 @@
-// lib/coverage-population.mts — the source population a coverage report must
+// core/coverage-population.mts — the source population a coverage report must
 // contain.
 //
 // The per-file floor only binds files the report already lists. A module no

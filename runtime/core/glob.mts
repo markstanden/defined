@@ -1,4 +1,4 @@
-// lib/glob.mts — the one documented glob dialect for consumer selectors.
+// core/glob.mts — the one documented glob dialect for consumer selectors.
 //
 // Selectors are repo-relative and anchored: `*` matches one path segment, `**`
 // matches zero or more whole segments, and `?` matches one non-separator

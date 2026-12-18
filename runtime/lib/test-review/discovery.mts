@@ -13,7 +13,7 @@
 //   // Why use test-discovery-parity here: the integration suite runs in its
 //   // own pipeline job.
 
-import { globMatcher, isGlob } from "../glob.mts";
+import { globMatcher, isGlob } from "../../core/glob.mts";
 import { isVacuous, readNote, resolveRule } from "./suppression.mts";
 
 /** The rule id this module emits. */

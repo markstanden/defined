@@ -1,4 +1,4 @@
-// lib/scope.mts — the content-check scope: a positive allowlist over the git
+// core/scope.mts — the content-check scope: a positive allowlist over the git
 // inventory.
 //
 // The repository is the gate's scope by default (decision #10), so an absent

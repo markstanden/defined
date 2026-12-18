@@ -75,7 +75,7 @@ import {
     type StepNotice,
     type StepResult,
 } from "../lib/step-result.mts";
-import { resolveScope } from "../lib/scope.mts";
+import { resolveScope } from "../core/scope.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 
 export interface PurityRunContext {
