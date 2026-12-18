@@ -3130,24 +3130,24 @@ test("runPass fails the scoped steps when the review files match no inventory", 
 test("selectReviewFiles keeps inventory order and drops duplicates", () => {
     // Act
     const selected = selectReviewFiles({
-        files: ["src/a.ts", "src/b.mts", "src/c.md"],
+        files: ["src/c.md", "src/a.ts", "src/b.mts"],
         selection: [
-            { path: "src/c.md", directory: false },
             { path: "src/a.ts", directory: false },
+            { path: "src/c.md", directory: false },
             { path: "src/a.ts", directory: false },
         ],
     });
 
     // Assert
-    assert.deepEqual(selected, ["src/a.ts", "src/c.md"]);
+    assert.deepEqual(selected, ["src/c.md", "src/a.ts"]);
 });
 
 test("selectReviewFiles expands a directory to its inventory files", () => {
     // Act
     const selected = selectReviewFiles({
         files: [
-            "lib/adapters/clock.mts",
             "lib/adapters/fs.test.mts",
+            "lib/adapters/clock.mts",
             "lib/idle.mts",
         ],
         selection: [{ path: "lib/adapters", directory: true }],
@@ -3155,8 +3155,8 @@ test("selectReviewFiles expands a directory to its inventory files", () => {
 
     // Assert
     assert.deepEqual(selected, [
-        "lib/adapters/clock.mts",
         "lib/adapters/fs.test.mts",
+        "lib/adapters/clock.mts",
     ]);
 });
 
