@@ -1,4 +1,4 @@
-// lib/property-seed-resolve.mts — the seed decision, without the channel.
+// core/property-seed-resolve.mts — the seed decision, without the channel.
 //
 // Pure: an injected environment and random draw in, the run's seed out.
 // lib/property-seed.mts reads the real process and configures fast-check;

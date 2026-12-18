@@ -1,5 +1,5 @@
-// Tests for lib/property-seed-resolve.mts: the seed decision.
-// Run: node --test runtime/lib/property-seed-resolve.test.mts
+// Tests for core/property-seed-resolve.mts: the seed decision.
+// Run: node --test runtime/core/property-seed-resolve.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

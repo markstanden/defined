@@ -1,6 +1,6 @@
 import fc from "fast-check";
 
-import { resolveSeed } from "./property-seed-resolve.mts";
+import { resolveSeed } from "../core/property-seed-resolve.mts";
 
 /**
  * This run's seed. Every property asserts with it; a failure is reproducible
