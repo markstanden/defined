@@ -1,5 +1,5 @@
-// Tests for runtime/lib/errno.mts: the shared error-code predicate.
-// Run: node --test runtime/lib/errno.test.mts
+// Tests for runtime/core/errno.mts: the shared error-code predicate.
+// Run: node --test runtime/core/errno.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

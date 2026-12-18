@@ -1,4 +1,4 @@
-// lib/errno.mts — the error-code predicate adapters share.
+// core/errno.mts — the error-code predicate adapters share.
 //
 // Pure and total: any thrown value may arrive in a catch, so a null or a
 // primitive is simply "no matching code" rather than a second throw.

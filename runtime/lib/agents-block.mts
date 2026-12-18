@@ -8,7 +8,7 @@
 
 import { readFile, writeFile } from "node:fs/promises";
 
-import { isErrno } from "./errno.mts";
+import { isErrno } from "../core/errno.mts";
 
 export const BLOCK_START = "<!-- defined:start -->";
 export const BLOCK_END = "<!-- defined:end -->";
