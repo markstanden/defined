@@ -70,7 +70,8 @@ const PASS_LABELS = new Set(["fix pass", "no-fix pass"]);
 
 /** `1 file` / `2 files`: the counted noun with its singular branch. */
 function countNoun({ count, noun }: { count: number; noun: string }): string {
-    return `${count} ${count === 1 ? noun : `${noun}s`}`;
+    const plural = count === 1 ? noun : `${noun}s`;
+    return `${count} ${plural}`;
 }
 
 /** Paths joined with a cap: five listed, then `+N more`. */
@@ -104,7 +105,7 @@ function commitsLine({ commits }: { commits: readonly CommitFact[] }): string {
 
 /** The branch slot of the boundary: the branch name or detached HEAD. */
 function branchText({ branch }: { branch: string | null }): string {
-    return branch === null ? "HEAD (detached)" : branch;
+    return branch ?? "HEAD (detached)";
 }
 
 /** The publish state: local only, unpushed count, or pushed. */
@@ -229,7 +230,10 @@ function timingsLine({
     record: RunRecord;
     verb: ResultVerb;
 }): string {
-    return `- **Timings:** total \`${timingValue({ record, label: `${verb} total` })}\`; fix pass \`${timingValue({ record, label: "fix pass" })}\`; no-fix pass \`${timingValue({ record, label: "no-fix pass" })}\``;
+    const total = timingValue({ record, label: `${verb} total` });
+    const fixPass = timingValue({ record, label: "fix pass" });
+    const noFixPass = timingValue({ record, label: "no-fix pass" });
+    return `- **Timings:** total \`${total}\`; fix pass \`${fixPass}\`; no-fix pass \`${noFixPass}\``;
 }
 
 /** Whether a timing entry is a no-fix step (not a pass, fix step or total). */

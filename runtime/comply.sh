@@ -21,6 +21,9 @@
 
 set -euo pipefail
 
+EXPLAIN="explain"
+REFLECT="reflect"
+
 # Map the default verb and the read-only/scan verbs to the runtime contract.
 # `explain` passes through with its topic and `reflect` with its flags as the
 # remaining arguments.
@@ -28,11 +31,11 @@ VERB="comply"
 if [[ "${1:-}" == "--check-only" ]]; then
     VERB="verify"
     shift
-elif [[ "${1:-}" == "explain" ]]; then
-    VERB="explain"
+elif [[ "${1:-}" == "${EXPLAIN}" ]]; then
+    VERB="${EXPLAIN}"
     shift
-elif [[ "${1:-}" == "reflect" ]]; then
-    VERB="reflect"
+elif [[ "${1:-}" == "${REFLECT}" ]]; then
+    VERB="${REFLECT}"
     shift
 elif [[ "${1:-}" == "scan" ]]; then
     VERB="scan"
@@ -127,7 +130,7 @@ fi
 DEPS_DIR="${REPO_ROOT}/node_modules"
 DEPS_ARGS=()
 MADE_DEPS_DIR=""
-if [[ "${VERB}" != "explain" && "${VERB}" != "reflect" ]]; then
+if [[ "${VERB}" != "${EXPLAIN}" && "${VERB}" != "${REFLECT}" ]]; then
     DEPS_ARGS=(-v "defined-node-${PINHASH}-${REPO_HASH}:/repo/node_modules")
     # Label the per-repo volumes with their path, exactly as cli/defined does,
     # so `defined prune` can attribute a leftover after a fixture's temp repo
@@ -167,11 +170,11 @@ fi
 # Reflect is read-only and needs only the content cache read-only, to read the
 # last timed run record; explain mounts no dependency volumes either.
 CACHE_ARGS=()
-if [[ "${VERB}" == "reflect" ]]; then
+if [[ "${VERB}" == "${REFLECT}" ]]; then
     CACHE_ARGS=(
         -v "defined-cache-${PINHASH}-${REPO_HASH}:/home/node/.cache/defined:ro"
     )
-elif [[ "${VERB}" != "explain" ]]; then
+elif [[ "${VERB}" != "${EXPLAIN}" ]]; then
     CACHE_ARGS=(
         -v "defined-npm:/home/node/.npm"
         -v "defined-nuget:/home/node/.nuget/packages"
@@ -182,7 +185,7 @@ fi
 
 # The read-only guidance and report verbs never write the checkout.
 REPO_MOUNT="${REPO_ROOT}:/repo"
-if [[ "${VERB}" == "explain" || "${VERB}" == "reflect" ]]; then
+if [[ "${VERB}" == "${EXPLAIN}" || "${VERB}" == "${REFLECT}" ]]; then
     REPO_MOUNT="${REPO_ROOT}:/repo:ro"
 fi
 
