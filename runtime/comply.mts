@@ -34,6 +34,7 @@
 import {
     createRunContext,
     type RunContext,
+    type ScanPath,
     type StepMode,
 } from "./lib/ctx.mts";
 import {
@@ -150,7 +151,8 @@ interface StepInput {
     /**
      * The files a content check may report on: the git inventory narrowed by
      * `.defined.json` `scope.include`, or, on a `scan --files` run, by the
-     * named files (the selection replaces the configured scope for that run).
+     * resolved selection — named files plus the git-scope files beneath named
+     * directories — replacing the configured scope for that run.
      * Everything that must see the whole tree (the scratch copy, config and
      * ignore discovery) uses `files` instead.
      */
@@ -607,25 +609,57 @@ function intersectInventory({
     return files.filter((file) => named.has(file));
 }
 
+function directorySelection({
+    files,
+    path,
+}: {
+    files: string[];
+    path: string;
+}): string[] {
+    const prefix = path === "." ? "" : `${path}/`;
+    const matches = files.filter((file) => file.startsWith(prefix));
+    if (matches.length === 0) {
+        throw new Error(
+            `--files: directory matches no file in the git scope: ${path}`,
+        );
+    }
+    return matches;
+}
+
 /**
  * Validate a `scan --files` selection against the git inventory and return the
- * narrowed list. A named path outside the inventory (ignored, or generated
- * after the inventory was taken) is a usage error: dropping it would narrow the
- * run behind the operator's back, and adding it would widen it.
+ * narrowed list. A named file must be in the inventory; a named directory
+ * expands to every inventory file beneath it, recursively (tracked and
+ * untracked-but-not-ignored). A path outside the inventory (ignored, or
+ * generated after the inventory was taken) and a directory matching no file
+ * are usage errors: dropping either would narrow the run behind the operator's
+ * back, and adding it would widen it.
  */
 export function selectReviewFiles({
     files,
     selection,
 }: {
     files: string[];
-    selection: readonly string[];
+    selection: readonly ScanPath[];
 }): string[] {
     const inventory = new Set(files);
-    const outside = selection.find((file) => !inventory.has(file));
-    if (outside !== undefined) {
-        throw new Error(`--files: not in the git scope: ${outside}`);
+    const selected = new Set<string>();
+    for (const entry of selection) {
+        if (entry.directory) {
+            for (const file of directorySelection({
+                files,
+                path: entry.path,
+            })) {
+                selected.add(file);
+            }
+            continue;
+        }
+        if (!inventory.has(entry.path)) {
+            throw new Error(`--files: not in the git scope: ${entry.path}`);
+        }
+        selected.add(entry.path);
     }
-    return intersectInventory({ files, selection });
+    return files.filter((file) => selected.has(file));
 }
 
 /**
@@ -2015,7 +2049,7 @@ export async function prepareRun({
 }: {
     repoRoot: string;
     env: NodeJS.ProcessEnv;
-    selection?: readonly string[];
+    selection?: readonly ScanPath[];
     timings?: Timings;
     deps?: PrepareRunDeps;
 }): Promise<RunPreparation> {
