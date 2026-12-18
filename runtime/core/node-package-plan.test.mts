@@ -1,6 +1,6 @@
-// Tests for lib/node-package-plan.mts: which packages a pass resolves and
+// Tests for core/node-package-plan.mts: which packages a pass resolves and
 // restores. Pure decisions; no filesystem.
-// Run: node --test runtime/lib/node-package-plan.test.mts
+// Run: node --test runtime/core/node-package-plan.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -143,4 +143,32 @@ test("packagesToRestore never duplicates a declared root and honours its opt-out
         }),
         declared,
     );
+});
+
+test("packagesToRestore dedupes declarations that resolve to the same directory", () => {
+    // Arrange
+    const declared: RestoreTarget[] = [{ dir: "" }, { dir: "" }];
+
+    // Act
+    const restored = packagesToRestore({
+        declared,
+        trackedFiles: ["package.json"],
+    });
+
+    // Assert
+    assert.deepEqual(restored, [{ dir: "" }]);
+});
+
+test("packagesToRestore keeps a target whose package cannot be resolved", () => {
+    // Arrange
+    const declared: RestoreTarget[] = [{ dir: undefined }];
+
+    // Act
+    const restored = packagesToRestore({
+        declared,
+        trackedFiles: ["package.json", "lib/package.json"],
+    });
+
+    // Assert
+    assert.deepEqual(restored, declared);
 });

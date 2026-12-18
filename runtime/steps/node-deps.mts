@@ -40,7 +40,7 @@ import {
     resolvePackageDir,
     type RestoreTarget,
     type RootConfigKind,
-} from "../lib/node-package-plan.mts";
+} from "../core/node-package-plan.mts";
 import { restoreNodePackages } from "../lib/node-packages.mts";
 
 export interface NodeDepsRunContext {

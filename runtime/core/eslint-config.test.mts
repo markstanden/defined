@@ -1,5 +1,5 @@
-// Tests for lib/eslint-config.mts: consumer ESLint config discovery.
-// Run: node --test runtime/lib/eslint-config.test.mts
+// Tests for core/eslint-config.mts: consumer ESLint config discovery.
+// Run: node --test runtime/core/eslint-config.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

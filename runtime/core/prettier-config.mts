@@ -1,4 +1,4 @@
-// lib/prettier-config.mts — consumer Prettier config discovery.
+// core/prettier-config.mts — consumer Prettier config discovery.
 //
 // The `node` formatting step prefers a consumer-owned Prettier config at the
 // repo root over the gate's travelling defaults. When that config declares

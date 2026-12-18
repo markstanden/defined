@@ -58,8 +58,8 @@ import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
-import { filterPackageJsons } from "../lib/node-package-plan.mts";
-import { CONSUMER_PRETTIER_CONFIGS } from "../lib/prettier-config.mts";
+import { filterPackageJsons } from "../core/node-package-plan.mts";
+import { CONSUMER_PRETTIER_CONFIGS } from "../core/prettier-config.mts";
 import {
     createFileCache,
     hashFileOr,

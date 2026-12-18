@@ -1,4 +1,4 @@
-// lib/node-package-plan.mts — which Node packages a pass resolves and restores.
+// core/node-package-plan.mts — which Node packages a pass resolves and restores.
 //
 // Pure: the tracked file list and the declared targets in, the resolved
 // package plan out. lib/node-packages.mts owns the effects (filesystem probes,

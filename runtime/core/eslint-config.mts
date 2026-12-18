@@ -1,4 +1,4 @@
-// lib/eslint-config.mts — consumer ESLint config discovery.
+// core/eslint-config.mts — consumer ESLint config discovery.
 //
 // Mirrors lib/prettier-config.mts: the `eslint` step prefers a repo-owned flat
 // config at the repo root over the gate's baked house config. When a consumer

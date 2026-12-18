@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
-import { ESLINT_EXAMPLE_NAME } from "./eslint-config.mts";
+import { ESLINT_EXAMPLE_NAME } from "../core/eslint-config.mts";
 import {
     excludeExample,
     pruneExampleExclusion,

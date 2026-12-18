@@ -36,7 +36,7 @@ import {
     type NodeCheck,
     type NodePackageConfig,
 } from "../lib/config.mts";
-import { packageLabel, resolvePackageDir } from "../lib/node-package-plan.mts";
+import { packageLabel, resolvePackageDir } from "../core/node-package-plan.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { runWithLocalBin } from "../lib/node-packages.mts";
 

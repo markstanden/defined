@@ -38,7 +38,7 @@ import { SEED_TOKENS, type SeedToken } from "./lib/config-parse.mts";
 import {
     hasConsumerEslintConfig,
     SEEDED_ESLINT_FILES,
-} from "./lib/eslint-config.mts";
+} from "./core/eslint-config.mts";
 import { removeExample } from "./lib/eslint-example.mts";
 import { configDrift, type DriftNotice } from "./core/ownership-drift.mts";
 import { trackedFiles } from "../lib/git.mts";

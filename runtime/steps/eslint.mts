@@ -79,7 +79,7 @@ import {
     conflictingEslintConfigs,
     hasConsumerEslintConfig,
     SEEDED_ESLINT_FILES,
-} from "../lib/eslint-config.mts";
+} from "../core/eslint-config.mts";
 import { removeExample, writeExample } from "../lib/eslint-example.mts";
 import { runWithLocalBin } from "../lib/node-packages.mts";
 import { filterJsTsFiles } from "../core/js-files.mts";

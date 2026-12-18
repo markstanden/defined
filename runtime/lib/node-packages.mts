@@ -28,7 +28,7 @@ import {
     packageLabel,
     resolvePackageDir,
     type RestoreTarget,
-} from "./node-package-plan.mts";
+} from "../core/node-package-plan.mts";
 import { snapshotTree } from "./scratch.mts";
 import { treeChanged } from "../core/tree-snapshot.mts";
 
