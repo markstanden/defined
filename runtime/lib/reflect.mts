@@ -14,6 +14,7 @@ import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { BASE_REF_ENV } from "./base-tree.mts";
 import { resolveCacheDir } from "./cache.mts";
 import { loadWorkingConfig } from "./config.mts";
+import { scanCircumventions } from "./circumvention-scan.mts";
 import {
     BaseRefError,
     collectBoundaryFacts,
@@ -78,6 +79,8 @@ export interface ReflectDeps {
     readRecordFn?: typeof readRunRecord;
     /** Working-config reader; defaults to loadWorkingConfig. */
     loadConfigFn?: ReflectConfigReader;
+    /** Circumvention diff scanner; defaults to scanCircumventions. */
+    scanCircumventionsFn?: typeof scanCircumventions;
     /** Environment and host port; defaults to nodeEnv. */
     env?: Environment;
     /** Git/tar command runner; defaults to lib/proc.mts's run. */
@@ -248,6 +251,7 @@ export function resolveReflectDeps(
         collectFactsFn: deps.collectFactsFn ?? collectBoundaryFacts,
         readRecordFn: deps.readRecordFn ?? readRunRecord,
         loadConfigFn: deps.loadConfigFn ?? loadWorkingConfig,
+        scanCircumventionsFn: deps.scanCircumventionsFn ?? scanCircumventions,
     };
 }
 
@@ -275,6 +279,7 @@ export async function reflectReport({
         collectFactsFn,
         readRecordFn,
         loadConfigFn,
+        scanCircumventionsFn,
     } = resolveReflectDeps(deps);
     const baseRef = baseArgument({ base, env });
     try {
@@ -287,6 +292,12 @@ export async function reflectReport({
             head: facts.head,
         });
         const gate = await gateFactsFor({ env, repoRoot, loadConfigFn });
+        const circumventions = await scanCircumventionsFn({
+            repoRoot,
+            base: facts.base,
+            head: facts.head,
+            runner,
+        });
         const document = renderReflection({
             effort,
             repo: repoNameFor({ env, repoRoot }),
@@ -294,6 +305,7 @@ export async function reflectReport({
             measurements,
             host: hostFactsFor({ env }),
             gate,
+            circumventions,
         });
         return { kind: "ok", document, guide: renderReflectGuide() };
     } catch (error) {

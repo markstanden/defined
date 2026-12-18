@@ -80,6 +80,7 @@ function sampleInput(
             pin: "abc12345def0",
             localRuntime: false,
         },
+        circumventions: [],
         ...overrides,
     };
 }
@@ -156,7 +157,9 @@ test("renderReflection_scriptedFields_renderTheWholeDocument", () => {
         "",
         "## Circumventions",
         "",
-        "`<none found, with the checks performed — or each rule id, what was done, why it was tempting, and the honest alternative>`",
+        "Scanned added lines in `{BASE}...{HEAD}`: no mechanical candidates found. The diff cannot show retry-until-green or a check not run; confirm those in the thread.",
+        "",
+        "`<None found, with the checks performed — or each rule id, what was done, why it was tempting, and the honest alternative>`",
         "",
         "## defined: useful or noise",
         "",
@@ -558,6 +561,69 @@ test("renderReflection_recordWithOnlyPassTimings_reportsNoFixStepsNotMeasured", 
     );
 });
 
+test("renderReflection_circumventionCandidates_listsEachWithItsLocation", () => {
+    // Arrange
+    const input = sampleInput({
+        circumventions: [
+            {
+                kind: "disabled-rule",
+                file: "runtime/a.ts",
+                line: 12,
+                detail: "// @ts-ignore",
+            },
+            {
+                kind: "net-removed-assertions",
+                file: "runtime/a.test.mts",
+                line: 0,
+                detail: "net -2 assertions (removed 3, added 1)",
+            },
+        ],
+    });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.equal(
+        lineStarting(document, "Scanned added lines in"),
+        `Scanned added lines in \`${BASE}...${HEAD}\`: 2 mechanical candidates to triage (the verdict is yours). The diff cannot show retry-until-green or a check not run; confirm those in the thread.`,
+    );
+    assert.ok(
+        document.includes(
+            "- `disabled-rule` `runtime/a.ts:12` — `// @ts-ignore`",
+        ),
+    );
+    assert.ok(
+        document.includes(
+            "- `net-removed-assertions` `runtime/a.test.mts` — `net -2 assertions (removed 3, added 1)`",
+        ),
+    );
+});
+
+test("renderReflection_oneCircumventionCandidate_usesSingularWording", () => {
+    // Arrange
+    const input = sampleInput({
+        circumventions: [
+            {
+                kind: "why-note",
+                file: "runtime/a.test.mts",
+                line: 5,
+                detail: "// Why use property here: one law",
+            },
+        ],
+    });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.ok(
+        lineStarting(document, "Scanned added lines in").includes(
+            "1 mechanical candidate to triage",
+        ),
+    );
+});
+
 test("renderReflection_finalTreeLine_usesTheBranchAndStatus", () => {
     // Arrange
     const input = sampleInput();
@@ -590,6 +656,8 @@ test("renderReflectGuide_coversTheFillContract", () => {
         ),
     );
     assert.ok(guide.includes("`[NEEDS DECISION]`"));
+    assert.ok(guide.includes("mechanical candidates"));
+    assert.ok(guide.includes("retry-until-green"));
     assert.ok(guide.includes("lake unsynced"));
     assert.ok(guide.includes("Do not add a `Date`"));
 });

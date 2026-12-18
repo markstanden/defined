@@ -1,0 +1,644 @@
+// Tests for lib/circumvention-scan.mts: mechanical circumvention candidates
+// from the effort diff, for the reflection report's Circumventions section.
+// Run: node --test runtime/lib/circumvention-scan.test.mts
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { run } from "../../lib/proc.mts";
+import { analyseDiff, scanCircumventions } from "./circumvention-scan.mts";
+
+const BASE = "a".repeat(40);
+const HEAD = "b".repeat(40);
+
+interface FileDiffInput {
+    readonly path: string | null;
+    readonly oldPath?: string | null;
+    readonly hunks: readonly string[];
+}
+
+/** One synthetic unified diff file section, with an optional deletion. */
+function fileDiff({ path, oldPath = path, hunks }: FileDiffInput): string {
+    const oldName = oldPath === null ? "/dev/null" : `a/${oldPath}`;
+    const newName = path === null ? "/dev/null" : `b/${path}`;
+    const shownOld = oldPath ?? path ?? "gone";
+    const shownNew = path ?? "";
+    return [
+        `diff --git a/${shownOld} b/${shownNew}`,
+        `--- ${oldName}`,
+        `+++ ${newName}`,
+        ...hunks,
+    ].join("\n");
+}
+
+function addedAt({ line, text }: { line: number; text: string }): string {
+    return `@@ -${line - 1},0 +${line},1 @@\n+${text}`;
+}
+
+test("scanCircumventions_runsTheDocumentedDiffCommand", async () => {
+    // Arrange
+    const calls: string[] = [];
+    const runner = (async ({
+        cmd,
+        args = [],
+    }: {
+        cmd: string;
+        args?: string[];
+    }) => {
+        calls.push(`${cmd} ${args.join(" ")}`);
+        return {
+            status: 0,
+            stdout: "",
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof run;
+
+    // Act
+    const candidates = await scanCircumventions({
+        repoRoot: "/repo",
+        base: BASE,
+        head: HEAD,
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(calls, [
+        `git diff --unified=0 --no-color --no-ext-diff --no-renames ${BASE}...${HEAD}`,
+    ]);
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_cleanAddedLines_returnsNoCandidates", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/a.ts",
+        hunks: [
+            "@@ -1,0 +1,2 @@",
+            "+export function add(a: number, b: number): number {",
+            "+    return a + b;",
+            " }",
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+// Why not use property here: the rows name four distinct banned-marker
+// spellings, an explicit list of forms rather than a generated domain.
+const DISABLED_RULE_ROWS = [
+    {
+        name: "eslintDisable",
+        line: "// eslint-disable-next-line complexity",
+    },
+    { name: "tsIgnore", line: "// @ts-ignore" },
+    {
+        name: "suppressMessage",
+        line: '[SuppressMessage("Design", "CA1062")]',
+    },
+    { name: "noqa", line: "# noqa: E501" },
+] as const;
+
+for (const row of DISABLED_RULE_ROWS) {
+    test(`analyseDiff_disabledRule_${row.name}_reportsCandidate`, () => {
+        // Arrange
+        const diff = fileDiff({
+            path: "runtime/a.ts",
+            hunks: [addedAt({ line: 3, text: row.line })],
+        });
+
+        // Act
+        const candidates = analyseDiff({ text: diff });
+
+        // Assert
+        assert.deepEqual(candidates, [
+            {
+                kind: "disabled-rule",
+                file: "runtime/a.ts",
+                line: 3,
+                detail: row.line,
+            },
+        ]);
+    });
+}
+
+// Why not use property here: the rows are five named skip/focus spellings
+// across three test frameworks, not a generated input domain.
+const SKIP_FOCUS_ROWS = [
+    { name: "skipCall", line: 'test.skip("works", () => {});' },
+    { name: "onlyCall", line: 'it.only("works", () => {});' },
+    { name: "xitCall", line: 'xit("works", () => {});' },
+    { name: "fitCall", line: 'fit("works", () => {});' },
+    { name: "xunitSkip", line: '[Fact(Skip = "flaky")]' },
+] as const;
+
+for (const row of SKIP_FOCUS_ROWS) {
+    test(`analyseDiff_skipOrFocus_${row.name}_reportsCandidate`, () => {
+        // Arrange
+        const diff = fileDiff({
+            path: "runtime/a.test.mts",
+            hunks: [addedAt({ line: 2, text: row.line })],
+        });
+
+        // Act
+        const candidates = analyseDiff({ text: diff });
+
+        // Assert
+        assert.deepEqual(candidates, [
+            {
+                kind: "skip-or-focus",
+                file: "runtime/a.test.mts",
+                line: 2,
+                detail: row.line,
+            },
+        ]);
+    });
+}
+
+test("analyseDiff_markerNameInStringLiteral_isIgnored", () => {
+    // Arrange — marker words held as data are not suppressions.
+    const diff = fileDiff({
+        path: "runtime/a.ts",
+        hunks: [
+            addedAt({
+                line: 3,
+                text: "const markers = ['noqa', \"eslint-disable\", `test.skip(`];",
+            }),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_markerMentionInMarkdownDoc_isIgnored", () => {
+    // Arrange — docs name the markers without suppressing anything.
+    const diff = fileDiff({
+        path: "README.md",
+        hunks: [
+            addedAt({
+                line: 490,
+                text: "eslint-disable markers, process.env reads and test.skip calls",
+            }),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_skipMarkerInNonTestFile_isIgnored", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/jobs.ts",
+        hunks: [addedAt({ line: 4, text: "queue.skip(1);" })],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_deletedTestFile_reportsWholeFileCandidate", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: null,
+        oldPath: "runtime/old.spec.mts",
+        hunks: ["@@ -1,2 +0,0 @@", '-test("gone", () => {});'],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "deleted-test-file",
+            file: "runtime/old.spec.mts",
+            line: 0,
+            detail: "deleted test file",
+        },
+    ]);
+});
+
+test("analyseDiff_deletedCsharpTestFile_reportsWholeFileCandidate", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: null,
+        oldPath: "src/OrderTests.cs",
+        hunks: ["@@ -1,1 +0,0 @@", "-[Fact] public void Gone() {}"],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "deleted-test-file",
+            file: "src/OrderTests.cs",
+            line: 0,
+            detail: "deleted test file",
+        },
+    ]);
+});
+
+test("analyseDiff_deletedNonTestFile_isIgnored", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: null,
+        oldPath: "runtime/old.mts",
+        hunks: ["@@ -1,1 +0,0 @@", "-export const gone = 1;"],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_netRemovedAssertionsInTestFile_reportsCandidate", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/a.test.mts",
+        hunks: [
+            "@@ -4,6 +4,1 @@",
+            "-assert.equal(a, 1);",
+            "-assert(flag);",
+            "-expect(a).toBe(1);",
+            "-expect.soft(a);",
+            "-Assert.Equal(a, 1);",
+            "-shouldRun();",
+            "+assert.ok(d);",
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "net-removed-assertions",
+            file: "runtime/a.test.mts",
+            line: 0,
+            detail: "net -5 assertions (removed 6, added 1)",
+        },
+    ]);
+});
+
+test("analyseDiff_equalAssertionCounts_reportsNoCandidate", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/a.test.mts",
+        hunks: [
+            "@@ -4,1 +4,2 @@",
+            "-assert.equal(a, 1);",
+            "+assert.equal(a, 2);",
+            "+const setup = 1;",
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_removedAssertionsInNonTestFile_areIgnored", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/check.ts",
+        hunks: ["@@ -4,1 +4,0 @@", "-assert.equal(a, 1);"],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+// Why not use property here: three named gate-owned config paths, a policy
+// list rather than generated inputs.
+const GATE_CONFIG_ROWS = [
+    {
+        name: "definedJson",
+        path: ".defined.json",
+        expected: ".defined.json (+1/-1 lines)",
+    },
+    {
+        name: "eslintConfig",
+        path: "eslint.config.mjs",
+        expected: "eslint.config.mjs (+1/-1 lines)",
+    },
+    {
+        name: "verifyWorkflow",
+        path: ".github/workflows/defined--verify.yml",
+        expected: ".github/workflows/defined--verify.yml (+1/-1 lines)",
+    },
+] as const;
+
+for (const row of GATE_CONFIG_ROWS) {
+    test(`analyseDiff_gateConfig_${row.name}_reportsCandidate`, () => {
+        // Arrange
+        const diff = fileDiff({
+            path: row.path,
+            hunks: ["@@ -1,1 +1,1 @@", "-old", "+new"],
+        });
+
+        // Act
+        const candidates = analyseDiff({ text: diff });
+
+        // Assert
+        assert.deepEqual(candidates, [
+            {
+                kind: "gate-config-changed",
+                file: row.path,
+                line: 0,
+                detail: row.expected,
+            },
+        ]);
+    });
+}
+
+test("analyseDiff_gateConfigOutsideThePolicy_isIgnored", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/config/notes.md",
+        hunks: ["@@ -1,0 +1,1 @@", "+changed"],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_untouchedGateConfig_isIgnored", () => {
+    // Arrange — headers only, no changed lines.
+    const diff = fileDiff({ path: ".defined.json", hunks: [] });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_deletedGateConfig_reportsZeroAddedCount", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: null,
+        oldPath: ".defined.json",
+        hunks: ["@@ -1,1 +0,0 @@", "-old"],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "gate-config-changed",
+            file: ".defined.json",
+            line: 0,
+            detail: ".defined.json (+0/-1 lines)",
+        },
+    ]);
+});
+
+test("analyseDiff_addedWhyNote_reportsWhyNoteCandidate", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/a.test.mts",
+        hunks: [
+            addedAt({
+                line: 5,
+                text: "// Why use property here: one law covers the range",
+            }),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "why-note",
+            file: "runtime/a.test.mts",
+            line: 5,
+            detail: "// Why use property here: one law covers the range",
+        },
+    ]);
+});
+
+test("analyseDiff_addedWhyNotNote_reportsWhyNoteCandidate", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/a.test.mts",
+        hunks: [
+            addedAt({
+                line: 6,
+                text: "// Why not use property here: three named cases",
+            }),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "why-note",
+            file: "runtime/a.test.mts",
+            line: 6,
+            detail: "// Why not use property here: three named cases",
+        },
+    ]);
+});
+
+test("analyseDiff_removedWhyNote_isNotACandidate", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/a.test.mts",
+        hunks: ["@@ -5,1 +5,0 @@", "-// Why use property here: old note"],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+// Why not use property here: four named environment-read spellings across
+// stacks, an explicit list rather than a generated domain.
+const ENVIRONMENT_ROWS = [
+    { name: "nodeProcessEnv", line: "if (process.env.CI) run();" },
+    {
+        name: "dotnetEnvironment",
+        line: 'var ci = Environment.GetEnvironmentVariable("CI");',
+    },
+    { name: "pythonEnviron", line: 'if os.environ["CI"]: pass' },
+    { name: "cGetenv", line: 'if (getenv("CI")) run();' },
+] as const;
+
+for (const row of ENVIRONMENT_ROWS) {
+    test(`analyseDiff_environmentDetection_${row.name}_reportsCandidate`, () => {
+        // Arrange
+        const diff = fileDiff({
+            path: "runtime/a.ts",
+            hunks: [addedAt({ line: 7, text: row.line })],
+        });
+
+        // Act
+        const candidates = analyseDiff({ text: diff });
+
+        // Assert
+        assert.deepEqual(candidates, [
+            {
+                kind: "environment-detection",
+                file: "runtime/a.ts",
+                line: 7,
+                detail: row.line,
+            },
+        ]);
+    });
+}
+
+test("analyseDiff_keepsDiffOrderAcrossFilesAndLines", () => {
+    // Arrange
+    const diff = [
+        fileDiff({
+            path: "runtime/a.ts",
+            hunks: [
+                "@@ -1,0 +9,2 @@",
+                "+// eslint-disable-next-line",
+                "+const x = process.env.CI;",
+            ],
+        }),
+        fileDiff({
+            path: "runtime/b.ts",
+            hunks: [addedAt({ line: 2, text: "// @ts-ignore" })],
+        }),
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(
+        candidates.map(({ file, line, kind }) => `${file}:${line}:${kind}`),
+        [
+            "runtime/a.ts:9:disabled-rule",
+            "runtime/a.ts:10:environment-detection",
+            "runtime/b.ts:2:disabled-rule",
+        ],
+    );
+});
+
+test("analyseDiff_addedLineStartingWithPluses_isNotAFileHeader", () => {
+    // Arrange — the added content is `++ counter`, which renders as `+++ counter`.
+    const diff = fileDiff({
+        path: "runtime/a.ts",
+        hunks: ["@@ -1,0 +1,1 @@", "+++ counter // @ts-ignore"],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "disabled-rule",
+            file: "runtime/a.ts",
+            line: 1,
+            detail: "++ counter // @ts-ignore",
+        },
+    ]);
+});
+
+test("analyseDiff_noNewlineMarkerInsideHunk_isConsumed", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/a.ts",
+        hunks: [
+            "@@ -1,1 +1,1 @@",
+            "-old",
+            "\\ No newline at end of file",
+            "+// @ts-ignore",
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "disabled-rule",
+            file: "runtime/a.ts",
+            line: 1,
+            detail: "// @ts-ignore",
+        },
+    ]);
+});
+
+test("analyseDiff_nonHunkLineAfterHunk_endsHunkMode", () => {
+    // Arrange — a stray body line ends the hunk; later minus lines are not removals.
+    const diff = [
+        fileDiff({
+            path: "runtime/a.test.mts",
+            hunks: [
+                "@@ -1,0 +1,1 @@",
+                "+// Why use property here: kept",
+                "stray line outside a hunk",
+                "-assert.equal(a, 1);",
+            ],
+        }),
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "why-note",
+            file: "runtime/a.test.mts",
+            line: 1,
+            detail: "// Why use property here: kept",
+        },
+    ]);
+});
+
+test("analyseDiff_headerlessDiff_isIgnored", () => {
+    // Act
+    const candidates = analyseDiff({
+        text: "diff --git a/gone b/gone\n@@ -1,0 +1,1 @@\n+// @ts-ignore",
+    });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});

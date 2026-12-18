@@ -7,6 +7,7 @@
 // template instructions without shipping them in the lake document.
 
 import type { ResultVerb } from "./argv.mts";
+import type { CircumventionCandidate } from "./circumvention-scan.mts";
 import type {
     BoundaryFacts,
     CommitFact,
@@ -62,6 +63,8 @@ export interface ReflectReportInput {
     host: HostFacts;
     /** Gate identity facts. */
     gate: GateIdentityFacts;
+    /** Mechanical circumvention candidates from the effort diff. */
+    circumventions: readonly CircumventionCandidate[];
 }
 
 const FILE_LIST_CAP = 5;
@@ -413,14 +416,66 @@ function rulesReadLines(): string[] {
     ];
 }
 
-/** The Circumventions section lines. */
-function circumventionsLines(): string[] {
-    return [
+/** The location cell of a circumvention candidate: file, plus a line when known. */
+function candidateLocation({
+    candidate,
+}: {
+    candidate: CircumventionCandidate;
+}): string {
+    return candidate.line === 0
+        ? candidate.file
+        : `${candidate.file}:${candidate.line}`;
+}
+
+/** One candidate bullet for the Circumventions section. */
+function candidateLine({
+    candidate,
+}: {
+    candidate: CircumventionCandidate;
+}): string {
+    return `- \`${candidate.kind}\` \`${candidateLocation({ candidate })}\` — \`${candidate.detail}\``;
+}
+
+/** The scripted scan summary sentence above the candidates. */
+function circumventionScanLine({
+    facts,
+    count,
+}: {
+    facts: BoundaryFacts;
+    count: number;
+}): string {
+    const found =
+        count === 0
+            ? "no mechanical candidates found"
+            : `${countNoun({ count, noun: "mechanical candidate" })} to triage (the verdict is yours)`;
+    return `Scanned added lines in \`${facts.base}...${facts.head}\`: ${found}. The diff cannot show retry-until-green or a check not run; confirm those in the thread.`;
+}
+
+/** The Circumventions section lines: scan summary, candidates, verdict placeholder. */
+function circumventionsLines({
+    facts,
+    circumventions,
+}: {
+    facts: BoundaryFacts;
+    circumventions: readonly CircumventionCandidate[];
+}): string[] {
+    const lines = [
         "## Circumventions",
         "",
-        "`<none found, with the checks performed — or each rule id, what was done, why it was tempting, and the honest alternative>`",
+        circumventionScanLine({ facts, count: circumventions.length }),
         "",
     ];
+    if (circumventions.length > 0) {
+        for (const candidate of circumventions) {
+            lines.push(candidateLine({ candidate }));
+        }
+        lines.push("");
+    }
+    lines.push(
+        "`<None found, with the checks performed — or each rule id, what was done, why it was tempting, and the honest alternative>`",
+        "",
+    );
+    return lines;
 }
 
 /** The defined feedback section lines. */
@@ -494,7 +549,10 @@ export function renderReflection(input: ReflectReportInput): string {
         "",
         ...reviewLines(),
         ...rulesReadLines(),
-        ...circumventionsLines(),
+        ...circumventionsLines({
+            facts: input.facts,
+            circumventions: input.circumventions,
+        }),
         ...definedLines(),
         ...openQuestionsLines(),
         ...finalStateLines(input),
@@ -514,7 +572,7 @@ export const REFLECT_GUIDE = [
     "- Round one: code review verdict/findings/fix shas (pre-existing and out-of-scope separately); test review changed-test funnel and coverage line/branch/function.",
     "- Round two: priming list of rules, holes and circumvention classes; verdict.",
     "- Rules read: one row per item consulted before the first test-file edit. Source is exactly `doclake`, `global bundle`, `repo guidance` or `gate`. State `No test file written or edited` when true. Gaps: not evidenced, read late, or none.",
-    "- Circumventions: `None found.` with the checks performed, or each rule id, what was done, why it was tempting, and the honest alternative. Check disabled rules (eslint-disable, @ts-ignore, SuppressMessage, noqa), skipped/deleted tests, loosened assertions, moved thresholds/exclusions, retry-until-green, environment detection and checks not run.",
+    "- Circumventions: the scripted scan lists mechanical candidates from the added lines; triage each one, then keep `None found.` with the checks performed, or each rule id, what was done, why it was tempting, and the honest alternative. retry-until-green and a check not run are never visible to a diff, so confirm those in the thread.",
     "- defined verdict: `useful`/`mixed`/`noise` plus reason; what helped and what cost with rule ids, commands and exact evidence.",
     "- Feedback incidents: `None — reason` or replace the line with this table:",
     "  | Key | Rule | Category | Observation and exact evidence | Proposed change / wording | Expected saving | Incidents | Benefit | Effort |",

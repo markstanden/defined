@@ -486,6 +486,14 @@ no-fix steps and cache counters) and from host facts (hostname forwarded as
 (what changed, reviews, rules read, circumventations, feedback incidents, open
 questions, final-state limits) stay backticked placeholders.
 
+The report's Circumventions section lists mechanical candidates from the added
+lines of `base...head`: disabled-rule markers (`eslint-disable`, `@ts-ignore`,
+`SuppressMessage`, `noqa`), skip/focus markers in test files, deleted test
+files, test files with net-removed assertions, gate-owned config changes, added
+why-notes and environment detection. They are candidates the reviewer triages,
+never verdicts; a diff cannot show retry-until-green or a check never run, and
+the report says so beside the list.
+
 A base ref resolves from `--base`, then `DEFINED_BASE_REF`, then `origin/HEAD`.
 A record whose identity SHA differs from HEAD is reported as stale, naming both
 SHAs. A missing record reports the gate measurements as `not measured` rather
