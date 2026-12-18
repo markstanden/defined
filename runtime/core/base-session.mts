@@ -1,4 +1,4 @@
-// lib/base-session.mts — the base revision as registered for one gate run.
+// core/base-session.mts — the base revision as registered for one gate run.
 //
 // Run-scoped state, no effects: the extracted base tree, the base revision's
 // tracked files and its validated config. The CLI registers them once before
@@ -8,7 +8,7 @@
 // Kept apart from lib/config.mts on purpose: the reader touches the filesystem,
 // this state does not, so an adapter-surface check can tell the two apart.
 
-import type { DefinedConfig } from "./config.mts";
+import type { DefinedConfig } from "../lib/config.mts";
 
 /** The base revision's config registered for this run; `undefined` = adoption. */
 let baseConfig: DefinedConfig | undefined;

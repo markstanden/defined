@@ -27,7 +27,7 @@ import {
     currentBaseConfig,
     isBaseApplied,
     baseFileInventory,
-} from "./base-session.mts";
+} from "../core/base-session.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 import { ratchetConfig } from "./ratchet.mts";
 

@@ -28,7 +28,7 @@ import {
     baseCommit,
     baseFileInventory,
     baseTreeDir,
-} from "../lib/base-session.mts";
+} from "../core/base-session.mts";
 import {
     createFileCache,
     hashFileOr,

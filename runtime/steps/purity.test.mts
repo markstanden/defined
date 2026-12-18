@@ -21,7 +21,7 @@ import {
     resetBaseConfig,
     resetBaseFiles,
     resetBaseTreeDir,
-} from "../lib/base-session.mts";
+} from "../core/base-session.mts";
 import type { DefinedConfig, LegacyMigration } from "../lib/config.mts";
 import type { CommandResult } from "../../lib/proc.mts";
 import { purityVerdict, runPurityStep } from "./purity.mts";

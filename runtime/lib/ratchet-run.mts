@@ -29,7 +29,7 @@ import {
     resetBaseConfig,
     resetBaseFiles,
     resetBaseTreeDir,
-} from "./base-session.mts";
+} from "../core/base-session.mts";
 import type { DriftNotice } from "./ownership-drift.mts";
 
 /** One open ratchet: the applied base config and its post-run cleanup. */

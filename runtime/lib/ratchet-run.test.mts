@@ -14,7 +14,7 @@ import {
     makeGitFixture,
     makeTempDir,
 } from "../test-helpers.mts";
-import { baseCommit } from "./base-session.mts";
+import { baseCommit } from "../core/base-session.mts";
 import { loadConfig } from "./config.mts";
 import { openRatchet } from "./ratchet-run.mts";
 

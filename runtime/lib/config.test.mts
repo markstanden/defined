@@ -13,7 +13,7 @@ import {
     applyBaseFiles,
     resetBaseConfig,
     resetBaseFiles,
-} from "./base-session.mts";
+} from "../core/base-session.mts";
 import { cleanupTempDirs, makeTempDir, TEST_SHA } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);

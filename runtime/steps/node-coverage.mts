@@ -55,7 +55,7 @@ import {
     type DefinedConfig,
     type LegacyMigration,
 } from "../lib/config.mts";
-import { isBaseFile } from "../lib/base-session.mts";
+import { isBaseFile } from "../core/base-session.mts";
 import {
     fileFloorsForFile,
     isCoverageMigration,
