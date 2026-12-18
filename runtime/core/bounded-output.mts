@@ -1,4 +1,4 @@
-// lib/bounded-output.mts — a tool result's last words, bounded for a notice.
+// core/bounded-output.mts — a tool result's last words, bounded for a notice.
 //
 // A failure notice names its cause at the end of a stream (a stack trace, a
 // summary), so the tail is kept and the whole capped by line count and bytes.

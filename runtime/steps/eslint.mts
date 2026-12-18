@@ -56,7 +56,7 @@ import {
     boundText,
     outputBlock,
     TAIL_CHARS,
-} from "../lib/bounded-output.mts";
+} from "../core/bounded-output.mts";
 import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
 import {
     loadConfig,

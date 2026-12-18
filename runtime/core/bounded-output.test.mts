@@ -1,5 +1,5 @@
-// Tests for lib/bounded-output.mts: a failure notice keeps the tail, bounded.
-// Run: node --test runtime/lib/bounded-output.test.mts
+// Tests for core/bounded-output.mts: a failure notice keeps the tail, bounded.
+// Run: node --test runtime/core/bounded-output.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
