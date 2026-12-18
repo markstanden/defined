@@ -29,7 +29,7 @@ import {
     type Measurements,
 } from "../core/reflect-render.mts";
 import { readLatestRunRecord } from "./run-record.mts";
-import { parseRunRecord, type RunRecord } from "./timing-grammar.mts";
+import { parseRunRecord, type RunRecord } from "../core/timing-grammar.mts";
 
 /** The verbs whose run records are candidates for the last measured run. */
 const RECORD_VERBS: readonly ResultVerb[] = ["comply", "verify", "scan"];

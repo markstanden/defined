@@ -14,11 +14,7 @@ import type {
     DirtyState,
     PublishState,
 } from "../lib/reflect-facts.mts";
-import type {
-    CacheEntry,
-    RunRecord,
-    TimingEntry,
-} from "../lib/timing-grammar.mts";
+import type { CacheEntry, RunRecord, TimingEntry } from "./timing-grammar.mts";
 
 /** The machine facts the Gate measurements host line reports. */
 export interface HostFacts {

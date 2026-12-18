@@ -1,11 +1,11 @@
-// lib/timing-grammar.mts — the pure grammar of the opt-in `--timings` channel.
+// core/timing-grammar.mts — the pure grammar of the opt-in `--timings` channel.
 //
 // `lib/timings.mts` owns the effectful sinks (stderr and the monotonic clock)
 // and re-exports this parser so callers keep one import home. Keeping the
 // parser in a pure sibling keeps the adapter-surface rule satisfied and lets
 // the benchmark harness test the grammar without touching effects.
 
-import type { ResultVerb } from "../core/argv.mts";
+import type { ResultVerb } from "./argv.mts";
 
 /** One parsed `defined: timing <label> <ms>ms` line. */
 export interface TimingEntry {

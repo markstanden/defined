@@ -11,7 +11,7 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { ResultVerb } from "../core/argv.mts";
-import { runRecordFileName } from "./timing-grammar.mts";
+import { runRecordFileName } from "../core/timing-grammar.mts";
 
 /**
  * Write the verb's run record into `dir`, creating the directory when absent.
