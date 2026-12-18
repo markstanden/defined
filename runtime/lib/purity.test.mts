@@ -274,6 +274,18 @@ test("selectPurityPolicy keeps test files out of the effect frontier", () => {
     assert.deepEqual(policy.effects?.scope, ["lib/a.mts", "lib/proc.mts"]);
 });
 
+test("selectPurityPolicy keeps test files out of pure modules", () => {
+    // Arrange
+    const config: PurityConfig = { pureModules: ["runtime/core/**"] };
+    const files = ["runtime/core/glob.mts", "runtime/core/glob.test.mts"];
+
+    // Act
+    const policy = selectPurityPolicy({ config, files });
+
+    // Assert
+    assert.deepEqual(policy.pure, ["runtime/core/glob.mts"]);
+});
+
 test("selectPurityPolicy rejects a frontier selector matching no supported file", () => {
     // Arrange
     const config: PurityConfig = {

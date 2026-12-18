@@ -45,7 +45,9 @@ The short version:
 - `pureModules` is a list of **positive** repo-relative paths or globs:
   `*` matches within one segment, `**` spans zero or more whole segments, `?`
   matches one non-separator character. Every selector must match at least one
-  supported in-scope JS/TS file; overlap is deduped.
+  supported in-scope JS/TS file; overlap is deduped. Test files (`*.test.*`,
+  `*.spec.*`) are never selected, so a directory glob may cover a folder of
+  colocated tests.
 - `commands`/`queries` name exact repo-relative JS/TS files and local top-level
   binding names. Both strings and the file extension are validated.
 - Omission opts out. An empty object opts out. The same `file` + `name` cannot

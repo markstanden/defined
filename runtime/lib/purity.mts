@@ -163,7 +163,11 @@ export function selectPureModules({
     });
 }
 
-/** Resolve `pureModules` against the gated files, throwing on a stale selector. */
+/**
+ * Resolve `pureModules` against the non-test gated files, throwing on a stale
+ * selector. Test files are never judged as pure modules, as they are never
+ * part of the frontier.
+ */
 function resolvePureModules({
     config,
     supported,
@@ -175,8 +179,8 @@ function resolvePureModules({
 }): string[] {
     return selectFiles({
         selectors: config.pureModules ?? [],
-        supported,
-        supportedAll,
+        supported: supported.filter((file) => !isTestFile({ file })),
+        supportedAll: supportedAll.filter((file) => !isTestFile({ file })),
         label: "pureModules",
     });
 }

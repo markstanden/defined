@@ -202,6 +202,11 @@ const RED_FILES: Record<string, string> = {
         'export function load() { return readText("x"); }',
         "",
     ].join("\n"),
+    "lib/pure/colocated.test.mts": [
+        'import { test } from "node:test";',
+        "export const keep = test;",
+        "",
+    ].join("\n"),
     "lib/adapters/io.mts": [
         'import { readFile } from "node:fs/promises";',
         'export async function readText(path: string) { return readFile(path, "utf8"); }',
@@ -448,6 +453,8 @@ test(
             assert.equal(byFile("lib/pure/type-only.mts").length, 0);
             assert.equal(byFile("lib/pure/helper.mts").length, 0);
             assert.equal(byFile("lib/pure/wrapper.mts").length, 0);
+            // A colocated test under a pure directory glob is never selected.
+            assert.equal(byFile("lib/pure/colocated.test.mts").length, 0);
             // A selector with spaces is real, not a glob accident.
             assert.equal(byFile("lib/pure/view.tsx").length, 0);
             assert.equal(byFile("lib/pure/view.jsx").length, 0);

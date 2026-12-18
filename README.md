@@ -821,7 +821,9 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     erased and never extend a chain, and a file inside `effects.scope` but not
     `pureModules` is an orchestrator that may call an adapter. The selectors
     resolve over the git inventory, so a narrowed selection judges only the
-    chains it can see.
+    chains it can see. Test files (`*.test.*`, `*.spec.*`) are never selected
+    by `pureModules`, as they are never part of the frontier, so a directory
+    glob may cover a folder of colocated tests.
 
     Declarations that would silently judge nothing are policy errors rather
     than findings, because a check that passes by selecting no file reads
