@@ -8,7 +8,7 @@ import { existsSync, lstatSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { deriveRepoRoot } from "../../lib/paths.mts";
-import type { Verb } from "./argv.mts";
+import type { Verb } from "../core/argv.mts";
 import type { Presentation } from "./report.mts";
 
 export type StepMode = "fix" | "no-fix";

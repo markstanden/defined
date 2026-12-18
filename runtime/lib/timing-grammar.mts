@@ -5,7 +5,7 @@
 // parser in a pure sibling keeps the adapter-surface rule satisfied and lets
 // the benchmark harness test the grammar without touching effects.
 
-import type { ResultVerb } from "./argv.mts";
+import type { ResultVerb } from "../core/argv.mts";
 
 /** One parsed `defined: timing <label> <ms>ms` line. */
 export interface TimingEntry {

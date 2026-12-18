@@ -10,7 +10,7 @@
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { ResultVerb } from "./argv.mts";
+import type { ResultVerb } from "../core/argv.mts";
 import { runRecordFileName } from "./timing-grammar.mts";
 
 /**

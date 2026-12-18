@@ -1,5 +1,5 @@
-// Tests for lib/argv.mts: command-line parsing.
-// Run: node --test runtime/lib/argv.test.mts
+// Tests for core/argv.mts: command-line parsing.
+// Run: node --test runtime/core/argv.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

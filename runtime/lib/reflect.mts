@@ -9,7 +9,7 @@
 import { basename } from "node:path";
 
 import { run } from "../../lib/proc.mts";
-import type { ResultVerb } from "./argv.mts";
+import type { ResultVerb } from "../core/argv.mts";
 import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { BASE_REF_ENV } from "./base-tree.mts";
 import { resolveCacheDir } from "./cache.mts";

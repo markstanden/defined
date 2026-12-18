@@ -6,7 +6,7 @@
 // backticked placeholder the agent replaces, so the guide can carry the
 // template instructions without shipping them in the lake document.
 
-import type { ResultVerb } from "./argv.mts";
+import type { ResultVerb } from "../core/argv.mts";
 import type { CircumventionCandidate } from "./circumvention-scan.mts";
 import type {
     BoundaryFacts,

@@ -41,7 +41,7 @@ import {
     parseCommand,
     type ParsedCommand,
     type ResultVerb,
-} from "./lib/argv.mts";
+} from "./core/argv.mts";
 import { nodeClock } from "./lib/adapters/clock.mts";
 import { nodeEnv, type Environment } from "./lib/adapters/env.mts";
 import { nodeProcess, type ProcessHost } from "./lib/adapters/process.mts";

@@ -39,7 +39,7 @@ import {
     timingIdentityFor,
     WHOLE_REPO_STEP_IDS,
 } from "./comply.mts";
-import { parseCommand } from "./lib/argv.mts";
+import { parseCommand } from "./core/argv.mts";
 import type { Environment } from "./lib/adapters/env.mts";
 import type { ProcessHost } from "./lib/adapters/process.mts";
 import { STEP_IDS as EXPLAIN_STEP_IDS } from "./lib/explain-topics.mts";

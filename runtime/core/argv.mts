@@ -1,4 +1,4 @@
-// lib/argv.mts — command-line parsing for the gate's three result verbs plus
+// core/argv.mts — command-line parsing for the gate's three result verbs plus
 // `explain`.
 //
 // Pure: argv in, a parsed command out. No filesystem, no environment, no
@@ -21,7 +21,7 @@
 // unknown verbs, the old public `setup`, and the retired `--fix` / `--no-fix` /
 // `--silent` flags — is a concise usage error with a non-zero exit.
 
-import type { Presentation } from "./report.mts";
+import type { Presentation } from "../lib/report.mts";
 
 export type Verb = "comply" | "verify" | "scan" | "explain" | "reflect";
 
