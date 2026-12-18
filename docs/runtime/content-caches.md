@@ -121,7 +121,7 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
 
 - The stdout contract is one JSON result line, and a step's `notice` is
   only rendered when a failing step has no diagnostics of its own
-  (`runtime/lib/report.mts`), so cache counts cannot ride it.
+  (`runtime/core/report.mts`), so cache counts cannot ride it.
 - Cache metrics therefore ride the same opt-in `--timings` stderr sink:
   `defined: cache <step> hit=<n> miss=<m>` (`reportCacheMetric`,
   `runtime/lib/cache.mts:257`). The sink is threaded as `StepInput.notify` and
@@ -179,7 +179,7 @@ pruning, corrupt manifest shapes tolerated, unwritable flush swallowed,
   helper extraction. Budget for extraction when adding branches to a step.
 - Cache metrics must not go in `notice`: for a passing or skipped step it
   is not rendered, and only a failing step with no diagnostics surfaces it
-  (`runtime/lib/report.mts`).
+  (`runtime/core/report.mts`).
 - House rules are file-local, which is what makes per-file reuse
   sound. A future eslint rule that lints one file in the context of others (an
   import graph, a project-wide budget) would make per-file caching unsound without

@@ -1,5 +1,5 @@
-// Tests for lib/report.mts: the canonical result and its JSON presentations.
-// Run: node --test runtime/lib/report.test.mts
+// Tests for core/report.mts: the canonical result and its JSON presentations.
+// Run: node --test runtime/core/report.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -11,7 +11,13 @@ import {
     renderBusyResult,
     renderResult,
 } from "./report.mts";
-import { blocked, errored, failed, passed, skipped } from "./step-result.mts";
+import {
+    blocked,
+    errored,
+    failed,
+    passed,
+    skipped,
+} from "../lib/step-result.mts";
 import type { SetupCheck } from "../setup.mts";
 
 function cleanSetup(): SetupCheck {
@@ -241,6 +247,44 @@ test("buildResult_bootstrapAbsenceAndDrift_leadTheErrorsAndFailBootstrap", () =>
             check: BOOTSTRAP_CHECK,
             kind: "finding",
             message: "AGENTS.md: defined block corrupt",
+            file: "AGENTS.md",
+        },
+    ]);
+});
+
+test("buildResult_agentsAbsent_reportsTheMissingDefinedBlock", () => {
+    // Act
+    const result = buildResult({
+        setup: { files: [], agents: "absent", drift: [] },
+        steps: [{ id: "node", result: passed({}) }],
+    });
+
+    // Assert
+    assert.equal(result.results.bootstrap, "fail");
+    assert.deepEqual(result.errors, [
+        {
+            check: BOOTSTRAP_CHECK,
+            kind: "finding",
+            message: "AGENTS.md: defined block absent",
+            file: "AGENTS.md",
+        },
+    ]);
+});
+
+test("buildResult_agentsDrift_reportsTheDriftedDefinedBlock", () => {
+    // Act
+    const result = buildResult({
+        setup: { files: [], agents: "drift", drift: [] },
+        steps: [{ id: "node", result: passed({}) }],
+    });
+
+    // Assert
+    assert.equal(result.results.bootstrap, "fail");
+    assert.deepEqual(result.errors, [
+        {
+            check: BOOTSTRAP_CHECK,
+            kind: "finding",
+            message: "AGENTS.md: defined block drifted",
             file: "AGENTS.md",
         },
     ]);

@@ -16,7 +16,7 @@
 //
 // Exit is 0 only when the canonical result is `compliant`, 1 otherwise; the
 // exit code derives from the result, never from the rendered text. Output is a
-// single JSON line (lib/report.mts): `--min` (default) carries `status` and
+// single JSON line (core/report.mts): `--min` (default) carries `status` and
 // `errors` whenever any occurred; `--full` adds the per-check `results`.
 // `--timings` is orthogonal: tested SHA and host identity metadata, cache
 // metrics and monotonic phase/step durations on stderr (#71), never touching
@@ -58,7 +58,7 @@ import {
     type GateResult,
     type Presentation,
     type ReportedStep,
-} from "./lib/report.mts";
+} from "./core/report.mts";
 import { runDotNetStep } from "./steps/dotnet.mts";
 import { runDotNetCoverageStep } from "./steps/dotnet-coverage.mts";
 import { runEslintStep } from "./steps/eslint.mts";

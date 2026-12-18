@@ -21,7 +21,7 @@
 // unknown verbs, the old public `setup`, and the retired `--fix` / `--no-fix` /
 // `--silent` flags — is a concise usage error with a non-zero exit.
 
-import type { Presentation } from "../lib/report.mts";
+import type { Presentation } from "./report.mts";
 
 export type Verb = "comply" | "verify" | "scan" | "explain" | "reflect";
 

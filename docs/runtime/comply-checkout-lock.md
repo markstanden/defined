@@ -72,7 +72,7 @@ and make each other's verdicts unreproducible. Claim sections follow
 
 - A second invocation does not wait. When `liveHolder` returns a live holder,
   `acquireLock` returns `{ kind: "busy", lock, newerThanRun }`;
-  `acquireComplyLock` prints `renderBusyResult` (`runtime/lib/report.mts`) and
+  `acquireComplyLock` prints `renderBusyResult` (`runtime/core/report.mts`) and
   exits 1 (`runtime/comply.mts`).
 - `busy` is a third top-level status alongside `compliant` / `not_compliant`,
   carrying the holder's `lock` and `newerThanRun` — the git-scope files whose

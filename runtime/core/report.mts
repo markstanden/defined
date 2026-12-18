@@ -1,4 +1,4 @@
-// lib/report.mts — the gate's canonical result and JSON output contract (#72).
+// core/report.mts — the gate's canonical result and JSON output contract (#72).
 //
 // One canonical GateResult is assembled from the bootstrap check and the step
 // results, then rendered for a presentation. Every presentation always carries
@@ -13,14 +13,14 @@
 // rendered text — so both presentations agree by construction.
 
 import type { SetupCheck } from "../setup.mts";
-import type { LockInfo } from "./lock.mts";
-import type { DriftNotice } from "../core/ownership-drift.mts";
+import type { LockInfo } from "../lib/lock.mts";
+import type { DriftNotice } from "./ownership-drift.mts";
 import type {
     DiagnosticKind,
     StepDiagnostic,
     StepResult,
     StepStatus,
-} from "./step-result.mts";
+} from "../lib/step-result.mts";
 
 /** How much of the canonical result to render. */
 export type Presentation = "min" | "full";

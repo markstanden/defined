@@ -46,7 +46,7 @@ import { STEP_IDS as EXPLAIN_STEP_IDS } from "./lib/explain-topics.mts";
 import type { AcquireLockResult, LockInfo } from "./lib/lock.mts";
 import type { RatchetSession } from "./lib/ratchet-run.mts";
 import { failed, passed, type StepResult } from "./lib/step-result.mts";
-import type { GateResult } from "./lib/report.mts";
+import type { GateResult } from "./core/report.mts";
 import {
     createTimings,
     parseTimingLines,
