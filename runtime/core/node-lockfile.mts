@@ -1,4 +1,4 @@
-// lib/node-lockfile.mts — pure npm lockfile freshness comparison.
+// core/node-lockfile.mts — pure npm lockfile freshness comparison.
 //
 // Paired with node-packages.mts, which owns the file reads; this module owns
 // the lockfile shape and comparison so the effect adapter stays wiring.

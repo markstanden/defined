@@ -23,7 +23,7 @@ import { join } from "node:path";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
-import { npmLockfileIsCurrent } from "./node-lockfile.mts";
+import { npmLockfileIsCurrent } from "../core/node-lockfile.mts";
 import {
     packageLabel,
     resolvePackageDir,
