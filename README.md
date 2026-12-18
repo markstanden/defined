@@ -985,7 +985,16 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
       (`CoverletOutput=TestResults/` in the csproj); the `find` stages the
       per-project report to the gate's fixed path. The SDK's
       `--collect:"XPlat Code Coverage"` works too but writes under a GUID
-      subfolder, so staging is still required. For several suites, declare
+      subfolder, so staging is still required. Under MTP mode, the Microsoft
+      collector instead runs `dotnet test --project <test.csproj> --coverage
+--coverage-output-format cobertura --coverage-output
+"$(pwd)/TestResults/coverage.cobertura.xml"` (add the
+      `Microsoft.Testing.Extensions.CodeCoverage` package, keep the output path
+      absolute, and omit `--coverage-output` when several test projects share
+      one run). Cobertura class filenames are resolved against the report's
+      first `<source>` root and rebased on the working root when inside it, so
+      coverlet's root-relative paths and absolute collector paths need no
+      normaliser. For several suites, declare
       `"reports": ["TestResults/**/*.cobertura.xml"]` on `coverage.dotnet`: the
       step merges the matched files by filename as a line-level union (each line
       and branch outcome counted once) before the aggregate and per-file floors.
