@@ -1185,8 +1185,12 @@ main() {
     # name for `--timings` identity metadata.
     local host_name="${DEFINED_HOST:-${HOSTNAME:-unknown}}"
     local -a host_args=(-e "DEFINED_HOST=${host_name}")
-    # The baked launcher revision lets `reflect` name the gate identity.
-    local -a launcher_args=(-e "DEFINED_LAUNCHER_REV=${LAUNCHER_REV}")
+    # The baked launcher revision and host checkout name let `reflect` name
+    # the gate identity and the report's repo slot.
+    local -a launcher_args=(
+        -e "DEFINED_LAUNCHER_REV=${LAUNCHER_REV}"
+        -e "DEFINED_REPO_NAME=$(basename "${root}")"
+    )
 
     # Not exec: the mount point is cleaned up whichever way the run ends, and
     # the engine's status is the launcher's status.

@@ -191,11 +191,13 @@ fi
 HOST_NAME="${DEFINED_HOST:-${HOSTNAME:-unknown}}"
 HOST_ARGS=(-e "DEFINED_HOST=${HOST_NAME}")
 
-# The shim runs the local checkout runtime: name both in the report's gate pin.
+# The shim runs the local checkout runtime: name it in the report's gate pin
+# and forward the host checkout name for the report's repo slot.
 LAUNCHER_REV="$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || true)"
 LOCAL_RUNTIME_ARGS=(
     -e "DEFINED_LAUNCHER_REV=${LAUNCHER_REV}"
     -e "DEFINED_LOCAL_RUNTIME=1"
+    -e "DEFINED_REPO_NAME=$(basename "${REPO_ROOT}")"
 )
 
 # Not exec: an empty mount point is removed whichever way the run ends, and the

@@ -33,6 +33,9 @@ import { parseRunRecord, type RunRecord } from "./timing-grammar.mts";
 /** The verbs whose run records are searched, most common first. */
 const RECORD_VERBS: readonly ResultVerb[] = ["comply", "verify", "scan"];
 
+/** The env var the launcher/shim forward for the report's repo slot. */
+const REPO_NAME_ENV = "DEFINED_REPO_NAME";
+
 /** The part of `.defined.json` the gate pin line reads. */
 export interface ReflectConfig {
     /** The image pin written in `.defined.json`; empty when omitted. */
@@ -179,6 +182,20 @@ function launcherRevFor({ env }: { env: Environment }): string | null {
     return value === "" ? null : value;
 }
 
+/** The checkout name the launcher forwarded, else the mount directory name. */
+function repoNameFor({
+    env,
+    repoRoot,
+}: {
+    env: Environment;
+    repoRoot: string;
+}): string {
+    const fromEnv = env.read({ name: REPO_NAME_ENV })?.trim();
+    return fromEnv === undefined || fromEnv === ""
+        ? basename(repoRoot)
+        : fromEnv;
+}
+
 /** Host facts from the environment port. */
 function hostFactsFor({ env }: { env: Environment }): HostFacts {
     return {
@@ -272,7 +289,7 @@ export async function reflectReport({
         const gate = await gateFactsFor({ env, repoRoot, loadConfigFn });
         const document = renderReflection({
             effort,
-            repo: basename(repoRoot),
+            repo: repoNameFor({ env, repoRoot }),
             facts,
             measurements,
             host: hostFactsFor({ env }),

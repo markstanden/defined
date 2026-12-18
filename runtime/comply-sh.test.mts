@@ -365,6 +365,7 @@ test("forwards local runtime and launcher revision for reflect", async () => {
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "reflect must invoke the engine");
         assert.match(run!, /-e DEFINED_LOCAL_RUNTIME=1( |$)/u);
+        assert.match(run!, /-e DEFINED_REPO_NAME=repo( |$)/u);
         assert.match(
             run!,
             /-e DEFINED_LAUNCHER_REV=0123456789abcdef0123456789abcdef01234567( |$)/u,

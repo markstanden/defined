@@ -655,6 +655,7 @@ test("mounts the repo read-only with the content cache only for reflect", async 
             "reflect mounts no npm store",
         );
         assert.doesNotMatch(run!, /defined-nuget:/, "reflect mounts no nuget");
+        assert.match(run!, /-e DEFINED_REPO_NAME=repo( |$)/);
         assert.ok(
             run!.endsWith(
                 `${IMAGE_REPO}:abc12345 reflect --effort reflect-verb --base main`,

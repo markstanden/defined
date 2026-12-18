@@ -563,6 +563,54 @@ test("resolveReflectDeps_withoutCacheDir_resolvesItFromTheEnvironment", () => {
     assert.equal(resolved.cacheDir, "/home/.cache/defined");
 });
 
+test("reflectReport_repoNameEnv_overridesTheCheckoutDirectoryName", async () => {
+    // Arrange
+    const h = harness({
+        env: fakeEnv({
+            DEFINED_HOST: "stormtrooper",
+            DEFINED_REPO_NAME: " defined ",
+        }).env,
+    });
+
+    // Act
+    const outcome = await reflectReport({
+        effort: "e",
+        repoRoot: "/repo",
+        deps: h.deps,
+    });
+
+    // Assert
+    assert.equal(outcome.kind, "ok");
+    const document = outcome.kind === "ok" ? outcome.document : "";
+    assert.ok(
+        document.includes("- **Effort boundary:** `defined · branch main"),
+    );
+});
+
+test("reflectReport_blankRepoNameEnv_fallsBackToTheCheckoutName", async () => {
+    // Arrange
+    const h = harness({
+        env: fakeEnv({
+            DEFINED_HOST: "stormtrooper",
+            DEFINED_REPO_NAME: "   ",
+        }).env,
+    });
+
+    // Act
+    const outcome = await reflectReport({
+        effort: "e",
+        repoRoot: "/work/defined",
+        deps: h.deps,
+    });
+
+    // Assert
+    assert.equal(outcome.kind, "ok");
+    const document = outcome.kind === "ok" ? outcome.document : "";
+    assert.ok(
+        document.includes("- **Effort boundary:** `defined · branch main"),
+    );
+});
+
 test("reflectReport_repoName_usesTheCheckoutDirectoryName", async () => {
     // Arrange
     const h = harness();
