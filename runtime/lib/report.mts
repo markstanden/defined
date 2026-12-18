@@ -14,7 +14,7 @@
 
 import type { SetupCheck } from "../setup.mts";
 import type { LockInfo } from "./lock.mts";
-import type { DriftNotice } from "./ownership-drift.mts";
+import type { DriftNotice } from "../core/ownership-drift.mts";
 import type {
     DiagnosticKind,
     StepDiagnostic,

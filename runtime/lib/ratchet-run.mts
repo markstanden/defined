@@ -30,7 +30,7 @@ import {
     resetBaseFiles,
     resetBaseTreeDir,
 } from "../core/base-session.mts";
-import type { DriftNotice } from "./ownership-drift.mts";
+import type { DriftNotice } from "../core/ownership-drift.mts";
 
 /** One open ratchet: the applied base config and its post-run cleanup. */
 export interface RatchetSession {

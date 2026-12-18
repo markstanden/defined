@@ -1,11 +1,11 @@
-// Tests for lib/ownership-drift.mts: advisory notices for consumer overrides
+// Tests for core/ownership-drift.mts: advisory notices for consumer overrides
 // that weaken the house floor.
-// Run: node --test runtime/lib/ownership-drift.test.mts
+// Run: node --test runtime/core/ownership-drift.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { DefinedConfig } from "./config.mts";
+import type { DefinedConfig } from "../lib/config.mts";
 import { configDrift } from "./ownership-drift.mts";
 
 const EMPTY_CONFIG: DefinedConfig = { version: "" };

@@ -5,7 +5,7 @@
 // neither the gate's status nor its exit code ever changes because of them.
 // Opted-in artefacts are checked by the bootstrap phase, not here.
 
-import type { DefinedConfig } from "./config.mts";
+import type { DefinedConfig } from "../lib/config.mts";
 
 /** The house default line-coverage minimum; a consumer may tighten, not lower. */
 export const HOUSE_COVERAGE_LINE_MINIMUM = 80;
