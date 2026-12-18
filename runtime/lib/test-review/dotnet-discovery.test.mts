@@ -518,3 +518,100 @@ test("a testProjects entry naming a non-test project reports at the config", () 
     );
     assert.equal(result.omitted, undefined);
 });
+
+const SUBDIR_SOLUTION = [
+    "<Solution>",
+    '  <Project Path="../tests/Unit/Unit.csproj" />',
+    "</Solution>",
+].join("\n");
+
+function subdirSolutionInput(command: string) {
+    return {
+        trackedFiles: ["build/App.slnx", "tests/Unit/Unit.csproj"],
+        command,
+        fileContents: new Map([
+            ["build/App.slnx", SUBDIR_SOLUTION],
+            ["tests/Unit/Unit.csproj", TEST_PROJECT],
+        ]),
+    };
+}
+
+test("a flag-first MTP command reaches the --solution target", () => {
+    // Act
+    const result = reviewDotnetDiscovery(
+        subdirSolutionInput(
+            "dotnet test --coverage --coverage-output-format cobertura --coverage-output /w/TestResults/coverage.cobertura.xml --solution build/App.slnx",
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(result, { findings: [], unproven: null });
+});
+
+test("an attached --solution= target reaches the solution projects", () => {
+    // Act
+    const result = reviewDotnetDiscovery(
+        subdirSolutionInput("dotnet test --solution=build/App.slnx"),
+    );
+
+    // Assert
+    assert.deepEqual(result, { findings: [], unproven: null });
+});
+
+test("a --project target reaches its project", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["tests/Unit/Unit.csproj"],
+        command: "dotnet test --project tests/Unit/Unit.csproj",
+        fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
+    });
+
+    // Assert
+    assert.deepEqual(result, { findings: [], unproven: null });
+});
+
+test("a --solution option without a value is unproven", () => {
+    // Act
+    const result = reviewDotnetDiscovery(
+        subdirSolutionInput("dotnet test --solution"),
+    );
+
+    // Assert
+    assert.deepEqual(result.findings, []);
+    assert.match(result.unproven ?? "", /--solution/u);
+});
+
+test("a --project option value with shell expansion is unproven", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["tests/Unit/Unit.csproj"],
+        command: 'dotnet test --project "$PROJ"',
+        fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
+    });
+
+    // Assert
+    assert.deepEqual(result.findings, []);
+    assert.match(result.unproven ?? "", /shell expansion/u);
+});
+
+test("an attached --solution= option with no value is unproven", () => {
+    // Act
+    const result = reviewDotnetDiscovery(
+        subdirSolutionInput("dotnet test --solution="),
+    );
+
+    // Assert
+    assert.deepEqual(result.findings, []);
+    assert.match(result.unproven ?? "", /--solution/u);
+});
+
+test("a target option after the -- separator is not read as a target", () => {
+    // Act
+    const result = reviewDotnetDiscovery(
+        subdirSolutionInput("dotnet test -- --solution build/App.slnx"),
+    );
+
+    // Assert
+    assert.deepEqual(result.findings, []);
+    assert.match(result.unproven ?? "", /root holds no solution or project/u);
+});

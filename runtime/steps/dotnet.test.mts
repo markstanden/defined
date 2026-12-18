@@ -12,6 +12,7 @@ import {
     filterDotNetFiles,
     discoverWorkspace,
     runDotNetStep,
+    testArgs,
 } from "./dotnet.mts";
 import {
     baseCtx,
@@ -606,5 +607,200 @@ test("declared workspaces restore and format each in fix mode", async () => {
     assert.deepEqual(
         calls.map(([cmd, verb]) => `${cmd} ${verb}`),
         ["dotnet restore", "dotnet format", "dotnet restore", "dotnet format"],
+    );
+});
+
+const MTP_GLOBAL_JSON = JSON.stringify({
+    test: { runner: "Microsoft.Testing.Platform" },
+});
+
+test("MTP global.json runs a solution workspace with --solution", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-dotnet-mtp-");
+    await writeFile(join(repoRoot, "App.slnx"), "<Solution />");
+    await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: ["App.slnx", "global.json"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        const scratchDir = scratch.dir;
+        assert.ok(scratchDir !== null);
+        assert.deepEqual(calls[3], [
+            "dotnet",
+            "test",
+            "--solution",
+            join(scratchDir, "App.slnx"),
+            "--no-build",
+            "--no-restore",
+            scratchDir,
+        ]);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("MTP global.json runs a project workspace with --project", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: ["MyProj.csproj", "global.json"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        const scratchDir = scratch.dir;
+        assert.ok(scratchDir !== null);
+        assert.deepEqual(calls[3], [
+            "dotnet",
+            "test",
+            "--project",
+            join(scratchDir, "MyProj.csproj"),
+            "--no-build",
+            "--no-restore",
+            scratchDir,
+        ]);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("MTP global.json uses --solution then --project for declared workspaces", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-dotnet-mtp-");
+    await mkdir(join(repoRoot, "a"), { recursive: true });
+    await mkdir(join(repoRoot, "b"), { recursive: true });
+    await writeFile(join(repoRoot, "a/A.slnx"), "<Solution />");
+    await writeFile(
+        join(repoRoot, "b/B.csproj"),
+        '<Project Sdk="Microsoft.NET.Sdk"/>',
+    );
+    await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
+    await writeConfig(repoRoot, {
+        dotnet: { workspaces: ["a/A.slnx", "b/B.csproj"] },
+    });
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: [
+                "a/A.slnx",
+                "b/B.csproj",
+                "global.json",
+                ".defined.json",
+            ],
+            runner,
+        });
+
+        // Assert
+        const scratchDir = scratch.dir;
+        assert.ok(scratchDir !== null);
+        assert.equal(result.status, "pass");
+        const testTargets = calls
+            .filter((call) => call[1] === "test")
+            .map((call) => call.slice(2, 4));
+        assert.deepEqual(testTargets, [
+            ["--solution", join(scratchDir, "a/A.slnx")],
+            ["--project", join(scratchDir, "b/B.csproj")],
+        ]);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("MTP global.json rejects a directory TOOL_WORKSPACE before any dotnet call", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    const env = {
+        read: ({ name }: { name: string }) =>
+            name === "TOOL_WORKSPACE" ? "/repo/tools" : undefined,
+    };
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: ["MyProj.csproj", "global.json"],
+            runner,
+            env,
+        });
+
+        // Assert
+        assert.equal(result.status, "fail");
+        assert.equal(
+            result.notice,
+            "dotnet: TOOL_WORKSPACE names a directory and global.json selects Microsoft.Testing.Platform — name the .sln, .slnx or .csproj file, or declare dotnet.workspaces",
+        );
+        assert.deepEqual(calls, []);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+// Why not use property here: each row is a distinct global.json document shape with its own parse outcome, not a value sweep.
+for (const row of [
+    { label: "no test key", content: "{}" },
+    { label: "no runner", content: '{"test":{}}' },
+    { label: "null test", content: '{"test":null}' },
+    { label: "unparseable JSON", content: "not json" },
+    { label: "null document", content: "null" },
+    { label: "non-object document", content: '"x"' },
+    { label: "another runner", content: '{"test":{"runner":"VSTest"}}' },
+]) {
+    test(`global.json ${row.label} keeps the VSTest positional test call`, async () => {
+        // Arrange
+        const repoRoot = await makeDotnetRepo();
+        await writeFile(join(repoRoot, "global.json"), row.content);
+        const scratch = { dir: null as string | null };
+        const { runner, calls } = fakeRunner({}, true);
+        try {
+            // Act
+            const result = await runDotNetStep({
+                ctx: { mode: "no-fix", repoRoot, scratch },
+                trackedFiles: ["MyProj.csproj", "global.json"],
+                runner,
+            });
+
+            // Assert
+            const scratchDir = scratch.dir;
+            assert.ok(scratchDir !== null);
+            assert.equal(result.status, "pass");
+            assert.deepEqual(calls[3], [
+                "dotnet",
+                "test",
+                join(scratchDir, "MyProj.csproj"),
+                "--no-build",
+                "--no-restore",
+                scratchDir,
+            ]);
+        } finally {
+            cleanupScratch(scratch);
+        }
+    });
+}
+
+test("testArgs rejects a directory workspace under MTP", () => {
+    // Act & Assert
+    assert.throws(
+        () => testArgs({ workspace: "/repo/tools", platform: "mtp" }),
+        /MTP requires a \.sln, \.slnx or \.csproj workspace/u,
     );
 });

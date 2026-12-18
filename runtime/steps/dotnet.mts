@@ -31,6 +31,7 @@ import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
 import { nodeEnv, type Environment } from "../lib/adapters/env.mts";
+import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import { join } from "node:path";
 
 export interface DotNetRunContext {
@@ -45,6 +46,90 @@ export interface DotNetRunContext {
 }
 
 type Runner = typeof run;
+
+/** Which `dotnet test` CLI mode the workspace opts into. */
+export type TestPlatform = "vstest" | "mtp";
+
+/**
+ * Decide which `dotnet test` CLI mode a workspace uses.
+ *
+ * Reads only `global.json` in `workspaceRoot`, the directory the SDK starts
+ * its lookup from; an absent, unparseable or non-MTP document keeps the default
+ * VSTest shape.
+ *
+ * @param input the filesystem and working root to inspect
+ * @param input.fs filesystem port; injectable for tests
+ * @param input.workspaceRoot the directory `dotnet` runs in
+ * @returns `"mtp"` when the workspace opts into Microsoft.Testing.Platform
+ */
+export function resolveTestPlatform({
+    fs,
+    workspaceRoot,
+}: {
+    fs: Pick<FileSystem, "existsSync" | "readTextSync">;
+    workspaceRoot: string;
+}): TestPlatform {
+    const path = join(workspaceRoot, "global.json");
+    if (!fs.existsSync({ path })) {
+        return "vstest";
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(fs.readTextSync({ path }));
+    } catch {
+        return "vstest";
+    }
+    if (parsed === null || typeof parsed !== "object") {
+        return "vstest";
+    }
+    const test = (parsed as { test?: unknown }).test;
+    if (test === null || typeof test !== "object") {
+        return "vstest";
+    }
+    return (test as { runner?: unknown }).runner ===
+        "Microsoft.Testing.Platform"
+        ? "mtp"
+        : "vstest";
+}
+
+/** The MTP option naming a workspace file, or null for a directory. */
+function mtpTargetOption(workspace: string): "--solution" | "--project" | null {
+    if (/\.slnx?$/u.test(workspace)) {
+        return "--solution";
+    }
+    if (workspace.endsWith(".csproj")) {
+        return "--project";
+    }
+    return null;
+}
+
+/**
+ * Build the `dotnet test` arguments for one workspace.
+ *
+ * @param input workspace path and resolved test platform
+ * @param input.workspace solution or project path
+ * @param input.platform CLI mode from {@link resolveTestPlatform}
+ * @returns arguments after `dotnet`
+ * @throws when MTP mode is asked to run a directory
+ */
+export function testArgs({
+    workspace,
+    platform,
+}: {
+    workspace: string;
+    platform: TestPlatform;
+}): string[] {
+    if (platform === "vstest") {
+        return ["test", workspace, "--no-build", "--no-restore"];
+    }
+    const option = mtpTargetOption(workspace);
+    if (option === null) {
+        throw new Error(
+            `MTP requires a .sln, .slnx or .csproj workspace, got ${workspace}`,
+        );
+    }
+    return ["test", option, workspace, "--no-build", "--no-restore"];
+}
 
 /**
  * The .NET-relevant subset of the tracked file list: manifests and solutions.
@@ -195,11 +280,13 @@ async function runVerifyPhase({
     runner,
     workspace,
     workspaceRoot,
+    platform,
     label = "",
 }: {
     runner: Runner;
     workspace: string;
     workspaceRoot: string;
+    platform: TestPlatform;
     /** Suffix naming the workspace when several are gated at once. */
     label?: string;
 }): Promise<StepResult | null> {
@@ -227,7 +314,7 @@ async function runVerifyPhase({
 
     const test = await runDotNetCommand(
         runner,
-        ["test", workspace, "--no-build", "--no-restore"],
+        testArgs({ workspace, platform }),
         workspaceRoot,
     );
     if (test.status !== 0) {
@@ -308,10 +395,12 @@ async function runVerifyPhases({
     runner,
     workspaces,
     workspaceRoot,
+    platform,
 }: {
     runner: Runner;
     workspaces: string[];
     workspaceRoot: string;
+    platform: TestPlatform;
 }): Promise<StepResult | null> {
     const named = workspaces.length > 1;
     for (const workspace of workspaces) {
@@ -319,6 +408,7 @@ async function runVerifyPhases({
             runner,
             workspace,
             workspaceRoot,
+            platform,
             label: workspaceLabel({ workspace, workspaceRoot, named }),
         });
         if (failure !== null) {
@@ -430,6 +520,92 @@ function resolveWorkspaceList({
     };
 }
 
+/** The failure for an MTP directory workspace, or null when all are files. */
+function unsupportedMtpWorkspace({
+    platform,
+    workspaces,
+}: {
+    platform: TestPlatform;
+    workspaces: string[];
+}): StepResult | null {
+    if (
+        platform === "mtp" &&
+        workspaces.some((workspace) => mtpTargetOption(workspace) === null)
+    ) {
+        return failed({
+            notice: "dotnet: TOOL_WORKSPACE names a directory and global.json selects Microsoft.Testing.Platform — name the .sln, .slnx or .csproj file, or declare dotnet.workspaces",
+        });
+    }
+    return null;
+}
+
+/** Resolve the workspaces and reject an MTP directory workspace before setup. */
+function resolveGateWorkspaces({
+    configured,
+    trackedFiles,
+    workspaceRoot,
+    env,
+    platform,
+}: {
+    configured: string[] | undefined;
+    trackedFiles: string[];
+    workspaceRoot: string;
+    env: Pick<Environment, "read">;
+    platform: TestPlatform;
+}): { workspaces: string[] } | { failure: StepResult } {
+    const resolved = resolveWorkspaceList({
+        configured,
+        trackedFiles,
+        workspaceRoot,
+        env,
+    });
+    if ("failure" in resolved) {
+        return resolved;
+    }
+    const unsupported = unsupportedMtpWorkspace({
+        platform,
+        workspaces: resolved.workspaces,
+    });
+    return unsupported === null
+        ? { workspaces: resolved.workspaces }
+        : { failure: unsupported };
+}
+
+/** Finish the step after setup: report repair, or run verify and report. */
+async function finishDotNetStep({
+    runner,
+    workspaces,
+    workspaceRoot,
+    platform,
+    mode,
+    summary,
+}: {
+    runner: Runner;
+    workspaces: string[];
+    workspaceRoot: string;
+    platform: TestPlatform;
+    mode: DotNetRunContext["mode"];
+    summary: string;
+}): Promise<StepResult> {
+    if (mode === "fix") {
+        return passed({
+            notice: `dotnet: restored and formatted (${summary})`,
+        });
+    }
+    const verifyFailure = await runVerifyPhases({
+        runner,
+        workspaces,
+        workspaceRoot,
+        platform,
+    });
+    if (verifyFailure !== null) {
+        return verifyFailure;
+    }
+    return passed({
+        notice: `dotnet: format/build/test clean (${summary})`,
+    });
+}
+
 /**
  * Run the .NET step over the discovered or declared workspaces. Repair (fix)
  * mode runs only restore + format; no-fix mode is the single authoritative
@@ -443,6 +619,7 @@ export async function runDotNetStep({
     scratchFiles = trackedFiles,
     runner = run,
     env = nodeEnv,
+    fs = nodeFs,
 }: {
     ctx: DotNetRunContext;
     trackedFiles: string[];
@@ -450,6 +627,7 @@ export async function runDotNetStep({
     scratchFiles?: string[];
     runner?: Runner;
     env?: Pick<Environment, "read">;
+    fs?: Pick<FileSystem, "existsSync" | "readTextSync">;
 }): Promise<StepResult> {
     const config = await loadConfig({ repoRoot: ctx.repoRoot });
     const configured = config.dotnet?.workspaces;
@@ -464,11 +642,13 @@ export async function runDotNetStep({
     }
 
     const workspaceRoot = resolveWorkspaceRoot({ ctx, scratchFiles });
-    const resolved = resolveWorkspaceList({
+    const platform = resolveTestPlatform({ fs, workspaceRoot });
+    const resolved = resolveGateWorkspaces({
         configured,
         trackedFiles,
         workspaceRoot,
         env,
+        platform,
     });
     if ("failure" in resolved) {
         return resolved.failure;
@@ -489,23 +669,12 @@ export async function runDotNetStep({
     if (setupFailure !== null) {
         return setupFailure;
     }
-    // Repair ended with a clean mutation: report that, do not verify.
-    if (ctx.mode === "fix") {
-        return passed({
-            notice: `dotnet: restored and formatted (${summary})`,
-        });
-    }
-
-    const verifyFailure = await runVerifyPhases({
+    return finishDotNetStep({
         runner,
         workspaces,
         workspaceRoot,
-    });
-    if (verifyFailure !== null) {
-        return verifyFailure;
-    }
-
-    return passed({
-        notice: `dotnet: format/build/test clean (${summary})`,
+        platform,
+        mode: ctx.mode,
+        summary,
     });
 }
