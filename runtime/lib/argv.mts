@@ -22,7 +22,10 @@
 
 import type { Presentation } from "./report.mts";
 
-export type Verb = "comply" | "verify" | "scan" | "explain";
+export type Verb = "comply" | "verify" | "scan" | "explain" | "reflect";
+
+/** A result verb: the timed gate run, never the guidance or report verb. */
+export type ResultVerb = Exclude<Verb, "explain" | "reflect">;
 
 /** Concise output is the default; `--full` opts into the results map. */
 const DEFAULT_PRESENTATION: Presentation = "min";
@@ -40,6 +43,10 @@ export interface ParsedCommand {
     topic?: string;
     /** `scan` only: exactly the files the pass is narrowed to. */
     files?: readonly string[];
+    /** `reflect` only: the effort name the report is filed under. */
+    effort?: string;
+    /** `reflect` only: the base ref the boundary is measured from. */
+    base?: string;
 }
 
 /** Retired public surface: the one-line reason it went away. */
@@ -65,6 +72,56 @@ function parseExplain({ argv }: { argv: string[] }): ParsedCommand {
         presentation: DEFAULT_PRESENTATION,
         timings: false,
         topic,
+    };
+}
+
+/** The value after a reflect flag, rejecting a missing or flag-like value. */
+function reflectFlagValue({
+    argv,
+    index,
+    flag,
+}: {
+    argv: string[];
+    index: number;
+    flag: string;
+}): string {
+    const value = argv[index + 1];
+    if (value === undefined || value.startsWith("-")) {
+        throw new Error(`${flag} needs a value`);
+    }
+    return value;
+}
+
+/** Parse `reflect --effort <name> [--base <ref>]`. */
+function parseReflect({ argv }: { argv: string[] }): ParsedCommand {
+    let effort: string | undefined;
+    let base: string | undefined;
+    for (let index = 1; index < argv.length; index += 1) {
+        const arg = argv[index]!;
+        if (arg === "--effort") {
+            effort = reflectFlagValue({ argv, index, flag: "--effort" });
+            index += 1;
+            continue;
+        }
+        if (arg === "--base") {
+            base = reflectFlagValue({ argv, index, flag: "--base" });
+            index += 1;
+            continue;
+        }
+        throw new Error(`unexpected argument: ${arg}`);
+    }
+    if (effort === undefined) {
+        throw new Error(
+            "reflect needs --effort <name> — e.g. 'defined reflect --effort timings-identity'",
+        );
+    }
+    return {
+        verb: "reflect",
+        help: false,
+        presentation: DEFAULT_PRESENTATION,
+        timings: false,
+        effort,
+        ...(base === undefined ? {} : { base }),
     };
 }
 
@@ -159,9 +216,6 @@ function parseFileFlags({ argv }: { argv: string[] }): {
     return { flags };
 }
 
-/** A result verb: everything except `explain` and the help pseudo-verb. */
-type ResultVerb = Exclude<Verb, "explain">;
-
 /** Parse a result verb's files and output flags. */
 function parseResultVerb({
     verb,
@@ -202,12 +256,15 @@ export function parseCommand({ argv }: { argv: string[] }): ParsedCommand {
     if (verb === "explain") {
         return parseExplain({ argv });
     }
+    if (verb === "reflect") {
+        return parseReflect({ argv });
+    }
     if (verb !== "comply" && verb !== "verify" && verb !== "scan") {
         if (RETIRED[verb] !== undefined) {
             throw new Error(RETIRED[verb]!);
         }
         throw new Error(
-            `unknown command '${verb}' — expected 'comply', 'verify', 'scan' or 'explain'`,
+            `unknown command '${verb}' — expected 'comply', 'verify', 'scan', 'explain' or 'reflect'`,
         );
     }
     return parseResultVerb({ verb, argv: argv.slice(1) });

@@ -3,7 +3,11 @@
 // Thin wiring only: reads and snapshots the process environment and returns
 // the OS temporary directory.
 
-import { homedir as osHomedir, tmpdir as osTmpdir } from "node:os";
+import {
+    cpus as osCpus,
+    homedir as osHomedir,
+    tmpdir as osTmpdir,
+} from "node:os";
 
 /** The environment capability the gate depends on. */
 export interface Environment {
@@ -15,6 +19,10 @@ export interface Environment {
     tmpdir(): string;
     /** The current user's home directory. */
     homedir(): string;
+    /** The first CPU model the OS reports, or `unknown` when none. */
+    cpuModel(): string;
+    /** The number of logical CPU cores the OS reports. */
+    logicalCores(): number;
 }
 
 /**
@@ -55,5 +63,34 @@ export function homedir(): string {
     return osHomedir();
 }
 
+/**
+ * Read the first CPU model the OS reports.
+ *
+ * @param input The CPU source; production uses node:os's cpus.
+ * @param input.cpus Returns the platform's CPU list; injectable for tests.
+ * @returns The CPU model string, or `unknown` when the source reports no CPUs.
+ */
+export function cpuModel({
+    cpus = osCpus,
+}: { cpus?: typeof osCpus } = {}): string {
+    return cpus()[0]?.model ?? "unknown";
+}
+
+/**
+ * Count the logical CPU cores the OS reports.
+ *
+ * @returns The logical core count.
+ */
+export function logicalCores(): number {
+    return osCpus().length;
+}
+
 /** The process:os-backed Environment adapter. */
-export const nodeEnv = { read, all, tmpdir, homedir } satisfies Environment;
+export const nodeEnv = {
+    read,
+    all,
+    tmpdir,
+    homedir,
+    cpuModel,
+    logicalCores,
+} satisfies Environment;

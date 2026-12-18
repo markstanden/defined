@@ -2,10 +2,14 @@
 // Run: node --test runtime/lib/adapters/env.test.mts
 
 import assert from "node:assert/strict";
-import { homedir as osHomedir, tmpdir as osTmpdir } from "node:os";
+import {
+    cpus as osCpus,
+    homedir as osHomedir,
+    tmpdir as osTmpdir,
+} from "node:os";
 import { test } from "node:test";
 
-import { all, homedir, read, tmpdir } from "./env.mts";
+import { all, cpuModel, homedir, logicalCores, read, tmpdir } from "./env.mts";
 
 const NAME = "DEFINED_ADAPTER_ENV_TEST";
 
@@ -98,4 +102,30 @@ test("homedir returns the current user's home directory", () => {
 
     // Assert
     assert.equal(dir, osHomedir());
+});
+
+// Why use ambient-environment here: the Environment adapter reads the host CPU description; the test pins the value to the same platform query.
+test("cpuModel returns the first CPU model the OS reports", () => {
+    // Act
+    const model = cpuModel();
+
+    // Assert
+    assert.equal(model, osCpus()[0]?.model ?? "unknown");
+});
+
+test("cpuModel when the source reports no CPUs returns unknown", () => {
+    // Act
+    const model = cpuModel({ cpus: () => [] });
+
+    // Assert
+    assert.equal(model, "unknown");
+});
+
+// Why use ambient-environment here: the Environment adapter reads the host logical core count; the test pins it to the same platform query.
+test("logicalCores returns the OS logical CPU count", () => {
+    // Act
+    const cores = logicalCores();
+
+    // Assert
+    assert.equal(cores, osCpus().length);
 });

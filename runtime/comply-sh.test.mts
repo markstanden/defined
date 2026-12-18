@@ -115,6 +115,10 @@ if [[ "$*" == *"rev-parse --show-toplevel"* ]]; then
     echo "${repo}"
     exit 0
 fi
+if [[ "$*" == *"rev-parse HEAD"* ]]; then
+    echo "0123456789abcdef0123456789abcdef01234567"
+    exit 0
+fi
 exit 1
 `;
     const path = join(bin, "git");
@@ -306,6 +310,80 @@ test("mounts no deps volume and creates no mount point for explain", async () =>
             !r.log.some((line) => line.startsWith("volume create")),
             "explain creates no volumes",
         );
+        assert.deepEqual(r.observed, ["absent:0:0"]);
+        await assert.rejects(stat(deps));
+    });
+});
+
+test("mounts the repo read-only with the content cache only for reflect", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin, {});
+
+        // Act
+        const r = await runShim(fixture, ["reflect", "--effort", "e"]);
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.ok(run, "reflect must invoke the engine");
+        assert.match(
+            run!,
+            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
+        );
+        assert.match(
+            run!,
+            new RegExp(
+                `-v defined-cache-${escapeRegex(pinHash())}-${escapeRegex(repoHash(fixture.repo))}:/home/node/\\.cache/defined:ro`,
+            ),
+        );
+        assert.doesNotMatch(run!, /defined-node-/u, "reflect mounts no deps");
+        assert.doesNotMatch(
+            run!,
+            /defined-npm:/u,
+            "reflect mounts no npm store",
+        );
+        assert.doesNotMatch(run!, /defined-nuget:/u, "reflect mounts no nuget");
+        assert.match(run!, /reflect --effort e$/u);
+        assert.ok(
+            !r.log.some((line) => line.startsWith("volume create")),
+            "reflect creates no volumes",
+        );
+    });
+});
+
+test("forwards local runtime and launcher revision for reflect", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin, {});
+
+        // Act
+        const r = await runShim(fixture, ["reflect", "--effort", "e"]);
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.ok(run, "reflect must invoke the engine");
+        assert.match(run!, /-e DEFINED_LOCAL_RUNTIME=1( |$)/u);
+        assert.match(run!, /-e DEFINED_REPO_NAME=repo( |$)/u);
+        assert.match(
+            run!,
+            /-e DEFINED_LAUNCHER_REV=0123456789abcdef0123456789abcdef01234567( |$)/u,
+        );
+    });
+});
+
+test("creates no mount point for reflect", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        const deps = join(fixture.repo, "node_modules");
+        await fakeEngine(fixture.bin, { FAKE_RUN_OBSERVE: deps });
+
+        // Act
+        const r = await runShim(fixture, ["reflect", "--effort", "e"]);
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
         assert.deepEqual(r.observed, ["absent:0:0"]);
         await assert.rejects(stat(deps));
     });

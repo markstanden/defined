@@ -27,10 +27,13 @@ export interface TimingIdentity {
 // `runtime/lib/timings.mts` stays the one home for the timing channel API.
 import { writeStderrLine } from "./adapters/process.mts";
 export {
+    parseRunRecord,
     parseTimingLines,
+    runRecordFileName,
     type CacheEntry,
     type IdentityEntry,
     type ParsedTimingLine,
+    type RunRecord,
     type TimingEntry,
 } from "./timing-grammar.mts";
 

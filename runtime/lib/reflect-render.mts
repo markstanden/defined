@@ -1,0 +1,534 @@
+// runtime/lib/reflect-render.mts — the reflection report document and guide.
+//
+// Pure: facts, the last run record, host facts and gate identity in; the
+// Markdown report goes to stdout and the short filling guide to stderr. Every
+// scripted field is filled from evidence; every judgement field stays a
+// backticked placeholder the agent replaces, so the guide can carry the
+// template instructions without shipping them in the lake document.
+
+import type { ResultVerb } from "./argv.mts";
+import type {
+    BoundaryFacts,
+    CommitFact,
+    DirtyState,
+    PublishState,
+} from "./reflect-facts.mts";
+import type { CacheEntry, RunRecord, TimingEntry } from "./timing-grammar.mts";
+
+/** The machine facts the Gate measurements host line reports. */
+export interface HostFacts {
+    /** Host machine name forwarded by the launcher, or `unknown`. */
+    hostname: string;
+    /** First CPU model the OS reports. */
+    cpuModel: string;
+    /** Logical CPU cores the OS reports. */
+    logicalCores: number;
+}
+
+/** The gate identity the report names: launcher revision, image pin, runtime. */
+export interface GateIdentityFacts {
+    /** Launcher revision SHA, or null when unknown. */
+    launcherRev: string | null;
+    /** The `.defined.json` image pin, or null for the default image. */
+    pin: string | null;
+    /** True when the source-development shim ran the local checkout runtime. */
+    localRuntime: boolean;
+}
+
+/** The gate-measurement evidence: a recorded run, or none. */
+export type Measurements =
+    | { kind: "no-record" }
+    | {
+          kind: "record";
+          /** The verb whose record was found. */
+          verb: ResultVerb;
+          /** The parsed record. */
+          record: RunRecord;
+          /** True when the recorded identity SHA differs from HEAD. */
+          stale: boolean;
+      };
+
+/** Everything the reflection document is rendered from. */
+export interface ReflectReportInput {
+    /** Effort name, e.g. `timings-identity`. */
+    effort: string;
+    /** Checkout directory name used as the boundary's repo slot. */
+    repo: string;
+    /** Git boundary facts. */
+    facts: BoundaryFacts;
+    /** Gate measurements from the last timed run record. */
+    measurements: Measurements;
+    /** Host machine facts. */
+    host: HostFacts;
+    /** Gate identity facts. */
+    gate: GateIdentityFacts;
+}
+
+const FILE_LIST_CAP = 5;
+const CACHE_STEPS = ["node", "purity", "eslint"] as const;
+const PASS_LABELS = new Set(["fix pass", "no-fix pass"]);
+
+/** `1 file` / `2 files`: the counted noun with its singular branch. */
+function countNoun({ count, noun }: { count: number; noun: string }): string {
+    const plural = count === 1 ? noun : `${noun}s`;
+    return `${count} ${plural}`;
+}
+
+/** Paths joined with a cap: five listed, then `+N more`. */
+function summariseFiles({ files }: { files: readonly string[] }): string {
+    const listed = files.slice(0, FILE_LIST_CAP);
+    const extra = files.length - listed.length;
+    const joined = listed.join(", ");
+    return extra > 0 ? `${joined}, +${extra} more` : joined;
+}
+
+/** The counted files clause of one commit line. */
+function commitFilesText({ files }: { files: readonly string[] }): string {
+    if (files.length === 0) {
+        return "0 files";
+    }
+    return `${countNoun({ count: files.length, noun: "file" })}: ${summariseFiles({ files })}`;
+}
+
+/** One commit entry: sha, subject and counted files. */
+function commitLine({ commit }: { commit: CommitFact }): string {
+    return `\`${commit.sha} ${commit.subject} (${commitFilesText({ files: commit.files })})\``;
+}
+
+/** The Commits metadata line. */
+function commitsLine({ commits }: { commits: readonly CommitFact[] }): string {
+    if (commits.length === 0) {
+        return "- **Commits:** `0` — none";
+    }
+    return `- **Commits:** \`${commits.length}\` — ${commits.map((commit) => commitLine({ commit })).join("; ")}`;
+}
+
+/** The branch slot of the boundary: the branch name or detached HEAD. */
+function branchText({ branch }: { branch: string | null }): string {
+    return branch ?? "HEAD (detached)";
+}
+
+/** The publish state: local only, unpushed count, or pushed. */
+function statusText({ publish }: { publish: PublishState }): string {
+    if (publish.upstream === null) {
+        return "local only";
+    }
+    if (publish.ahead > 0) {
+        return `local only (${publish.ahead} unpushed)`;
+    }
+    return "pushed";
+}
+
+/** The tree chip: clean, or dirty with the changed file names. */
+function treeChip({ tree }: { tree: DirtyState }): string {
+    if (!tree.dirty) {
+        return "clean";
+    }
+    return `dirty (${countNoun({ count: tree.count, noun: "file" })}: ${summariseFiles({ files: tree.files })})`;
+}
+
+/** The Effort boundary line with its out-of-scope placeholder. */
+function boundaryLine({
+    repo,
+    facts,
+}: {
+    repo: string;
+    facts: BoundaryFacts;
+}): string {
+    const scope = `${countNoun({ count: facts.commits.length, noun: "commit" })}, ${countNoun({ count: facts.scopeFiles.length, noun: "file" })} in scope`;
+    return `- **Effort boundary:** \`${repo} · branch ${branchText({ branch: facts.branch })} · base ${facts.base} · head ${facts.head}\`; \`${scope}\`; \`<explicitly out of scope>\``;
+}
+
+/** The Status and Tree metadata line. */
+function statusTreeLine({ facts }: { facts: BoundaryFacts }): string {
+    return `- **Status:** \`${statusText({ publish: facts.publish })}\` · **Tree:** \`${treeChip({ tree: facts.tree })}\``;
+}
+
+/** The launcher revision rendered to seven characters, or `unknown`. */
+function launcherRevShort({ rev }: { rev: string | null }): string {
+    return rev === null ? "unknown" : rev.slice(0, 7);
+}
+
+/** The gate pin as the launcher and image name it: `defined <rev>`. */
+function gatePinText({ gate }: { gate: GateIdentityFacts }): string {
+    return `defined ${launcherRevShort({ rev: gate.launcherRev })}`;
+}
+
+/** The Gate pin / image metadata line's value. */
+function gateImageText({ gate }: { gate: GateIdentityFacts }): string {
+    const target = gate.localRuntime
+        ? "local source runtime (runtime/comply.sh)"
+        : `ghcr.io/markstanden/defined:${gate.pin ?? "latest"}`;
+    return `${gatePinText({ gate })} / ${target}`;
+}
+
+/** The rendered host line shared by both measurement states. */
+function hostLine({ host }: { host: HostFacts }): string {
+    return `- **Host:** \`${host.hostname}\` · \`${host.cpuModel}\` · \`${host.logicalCores}\` logical cores`;
+}
+
+/**
+ * The recorded identity SHA, or `unknown` when the record carries none.
+ *
+ * @param input The parsed run record.
+ * @param input.record The record to read.
+ * @returns The identity SHA, or `unknown`.
+ */
+export function recordedSha({ record }: { record: RunRecord }): string {
+    const identity = record.entries.find((entry) => entry.kind === "identity");
+    return identity?.sha ?? "unknown";
+}
+
+/** Timing entries of a record, in emission order. */
+function timingEntries({ record }: { record: RunRecord }): TimingEntry[] {
+    return record.entries.filter(
+        (entry): entry is TimingEntry => entry.kind === "timing",
+    );
+}
+
+/** One labelled timing as `<n>ms`, or `not measured` when absent. */
+function timingValue({
+    record,
+    label,
+}: {
+    record: RunRecord;
+    label: string;
+}): string {
+    const entry = timingEntries({ record }).find(
+        (candidate) => candidate.label === label,
+    );
+    return entry === undefined ? "not measured" : `${entry.ms}ms`;
+}
+
+/** The tested-SHA parenthetical: staleness, dirty marker, current tree. */
+function testedShaDetail({
+    stale,
+    facts,
+}: {
+    stale: boolean;
+    facts: BoundaryFacts;
+}): string {
+    const treeNow = facts.tree.dirty
+        ? `dirty (${countNoun({ count: facts.tree.count, noun: "file" })})`
+        : "clean";
+    if (stale) {
+        return `stale — current HEAD is \`${facts.head}\`; dirty: not recorded; tree now: ${treeNow}`;
+    }
+    return `dirty: not recorded; tree now: ${treeNow}`;
+}
+
+/** The Verdict cell: the recorded JSON line, or `not measured`. */
+function verdictCell({ record }: { record: RunRecord }): string {
+    return record.verdict === null ? "not measured" : `\`${record.verdict}\``;
+}
+
+/** The Timings line: total, fix pass and no-fix pass. */
+function timingsLine({
+    record,
+    verb,
+}: {
+    record: RunRecord;
+    verb: ResultVerb;
+}): string {
+    const total = timingValue({ record, label: `${verb} total` });
+    const fixPass = timingValue({ record, label: "fix pass" });
+    const noFixPass = timingValue({ record, label: "no-fix pass" });
+    return `- **Timings:** total \`${total}\`; fix pass \`${fixPass}\`; no-fix pass \`${noFixPass}\``;
+}
+
+/** Whether a timing entry is a no-fix step (not a pass, fix step or total). */
+function isNoFixStep({
+    entry,
+    verb,
+}: {
+    entry: TimingEntry;
+    verb: ResultVerb;
+}): boolean {
+    const excluded =
+        entry.label === `${verb} total` ||
+        PASS_LABELS.has(entry.label) ||
+        entry.label.startsWith("fix/");
+    return !excluded;
+}
+
+/** One no-fix step with the internal `no-fix/` prefix stripped. */
+function noFixStepText({ label, ms }: { label: string; ms: number }): string {
+    const stripped = label.startsWith("no-fix/")
+        ? label.slice("no-fix/".length)
+        : label;
+    return `\`${stripped} ${ms}ms\``;
+}
+
+/** The No-fix steps line from the record's timing entries. */
+function noFixStepsLine({
+    record,
+    verb,
+}: {
+    record: RunRecord;
+    verb: ResultVerb;
+}): string {
+    const steps = timingEntries({ record })
+        .filter((entry) => isNoFixStep({ entry, verb }))
+        .map((entry) => noFixStepText({ label: entry.label, ms: entry.ms }));
+    return `- **No-fix steps:** ${steps.length === 0 ? "not measured" : steps.join(", ")}`;
+}
+
+/** One cache counter as `step hit=<n> miss=<m>`, or `step not measured`. */
+function cacheText({
+    entries,
+    step,
+}: {
+    entries: readonly CacheEntry[];
+    step: string;
+}): string {
+    const entry = entries.find((candidate) => candidate.step === step);
+    return entry === undefined
+        ? `${step} not measured`
+        : `${step} hit=${entry.hits} miss=${entry.misses}`;
+}
+
+/** The Cache counters line in the fixed node, purity, eslint order. */
+function cacheCountersLine({ record }: { record: RunRecord }): string {
+    const entries = record.entries.filter(
+        (entry): entry is CacheEntry => entry.kind === "cache",
+    );
+    const parts = CACHE_STEPS.map(
+        (step) => `\`${cacheText({ entries, step })}\``,
+    );
+    return `- **Cache counters:** ${parts.join("; ")}`;
+}
+
+/** The Gate measurements section lines for either record state. */
+function measurementLines({
+    measurements,
+    facts,
+    host,
+    gate,
+}: {
+    measurements: Measurements;
+    facts: BoundaryFacts;
+    host: HostFacts;
+    gate: GateIdentityFacts;
+}): string[] {
+    const pinLine = `- **Gate pin:** \`${gatePinText({ gate })}\``;
+    if (measurements.kind === "no-record") {
+        return [
+            "- **Command:** not measured: no timed run record in the cache volume",
+            "- **Tested SHA:** not measured",
+            hostLine({ host }),
+            pinLine,
+            "- **Verdict:** not measured",
+            "- **Timings:** not measured",
+            "- **No-fix steps:** not measured",
+            "- **Cache counters:** not measured",
+        ];
+    }
+    const { verb, record, stale } = measurements;
+    const sha = recordedSha({ record });
+    return [
+        `- **Command:** \`defined ${verb} --timings\``,
+        `- **Tested SHA:** \`${sha}\` (${testedShaDetail({ stale, facts })})`,
+        hostLine({ host }),
+        pinLine,
+        `- **Verdict:** ${verdictCell({ record })}`,
+        timingsLine({ record, verb }),
+        noFixStepsLine({ record, verb }),
+        cacheCountersLine({ record }),
+    ];
+}
+
+/** The final-state Gate line: verdict on the recorded SHA, or not measured. */
+function finalGateLine({
+    measurements,
+}: {
+    measurements: Measurements;
+}): string {
+    if (measurements.kind === "no-record") {
+        return "- **Gate:** not measured";
+    }
+    const { record } = measurements;
+    if (record.verdict === null) {
+        return "- **Gate:** not measured";
+    }
+    return `- **Gate:** \`${record.verdict}\` on \`${recordedSha({ record })}\``;
+}
+
+/** The final-state Tree line. */
+function finalTreeLine({ facts }: { facts: BoundaryFacts }): string {
+    return `- **Tree:** ${treeChip({ tree: facts.tree })} on \`${branchText({ branch: facts.branch })}\` at \`${facts.head}\`; ${statusText({ publish: facts.publish })}`;
+}
+
+/** The Facts section lines. */
+function factsLines(input: ReflectReportInput): string[] {
+    const { repo, facts, gate } = input;
+    return [
+        "## Facts",
+        "",
+        "### Effort metadata",
+        "",
+        boundaryLine({ repo, facts }),
+        commitsLine({ commits: facts.commits }),
+        statusTreeLine({ facts }),
+        "- **Operator decisions:** `<YYYY-MM-DD, decision ids and short rationale; or None>`",
+        `- **Gate pin / image:** \`${gateImageText({ gate })}\``,
+        "",
+        "### Change and evidence",
+        "",
+        "- **What changed and why:** `<mechanism, files, operator decisions; numerical values with units>`",
+        '- **Tests and verification:** `<commands in backticks and exact results: pass/fail counts, property laws, mutation killed/total, changed-line coverage; state "not measured" where absent>`',
+        "- **Staging / corpus evidence (if used):** `<command, baseline, before/after counts, exit status, elapsed; no estimates>`",
+        "",
+    ];
+}
+
+/** The Review and fixes section lines. */
+function reviewLines(): string[] {
+    return [
+        "## Review and fixes",
+        "",
+        "### Round one",
+        "",
+        "- **Code review:** `<verdict; in-scope findings and fix commit shas, or pre-existing/out-of-scope findings>`",
+        "- **Test review:** `<verdict; changed-test funnel result; coverage evidence line/branch/function and uncovered changed lines>`",
+        "",
+        "### Round two",
+        "",
+        "- **Priming list:** `<rules, holes and circumvention classes applied in round two>`",
+        "- **Verdict:** `<findings and fix commit shas, or clean>`",
+        "",
+    ];
+}
+
+/** The Rules-read section lines. */
+function rulesReadLines(): string[] {
+    return [
+        "## Rules read before the first test",
+        "",
+        "| Source            | Document / command      | What rule it supplied  |",
+        "| ----------------- | ----------------------- | ---------------------- |",
+        "| `<source class>`  | `<document or command>` | `<rule it supplied>`   |",
+        "",
+        "- **Gaps:** `<not evidenced / read late / none — name the document and what would have changed>`",
+        "",
+    ];
+}
+
+/** The Circumventions section lines. */
+function circumventionsLines(): string[] {
+    return [
+        "## Circumventions",
+        "",
+        "`<none found, with the checks performed — or each rule id, what was done, why it was tempting, and the honest alternative>`",
+        "",
+    ];
+}
+
+/** The defined feedback section lines. */
+function definedLines(): string[] {
+    return [
+        "## defined: useful or noise",
+        "",
+        "**Verdict:** `<useful | mixed | noise> — <one-line reason>`",
+        "",
+        "### What helped",
+        "",
+        "- `<rule id or command>` — `<what it caught/removed; exact evidence (command, file:line, diagnostic)>`",
+        "",
+        "### What cost",
+        "",
+        "- `<rule id or command>` — `<what happened; exact diagnostic/searchable wording in backticks; cycles or time lost; occurrence count>`",
+        "",
+        "### Feedback incidents",
+        "",
+        "`<None — reason, or the incident table from the stderr guide>`",
+        "",
+    ];
+}
+
+/** The Open questions section lines. */
+function openQuestionsLines(): string[] {
+    return [
+        "## Open questions",
+        "",
+        "- `[NEEDS DECISION]` `<question>` — owner `<owner>`; blocks `<what it blocks>`; options `<options>`",
+        "",
+    ];
+}
+
+/** The Final state section lines. */
+function finalStateLines(input: ReflectReportInput): string[] {
+    const { facts, measurements } = input;
+    return [
+        "## Final state",
+        "",
+        finalGateLine({ measurements }),
+        finalTreeLine({ facts }),
+        "- **Extra checks:** `<mutation, Sonar, staging/corpus scan results; or not run + reason>`",
+        "- **Lake / docs:** `<files added or changed>; <sync closing line>` — or `lake unsynced: <reason>`",
+        "- **Limits:** `<what could not be measured or fixed; open questions carried forward>`",
+    ];
+}
+
+/**
+ * Render the reflection report document: scripted facts filled in, judgement
+ * fields left as backticked placeholders.
+ *
+ * @param input The effort name, boundary facts, measurements, host and gate.
+ * @returns The complete Markdown document, newline-terminated.
+ */
+export function renderReflection(input: ReflectReportInput): string {
+    const { effort } = input;
+    const lines = [
+        "---",
+        "Area: defined",
+        `Keywords: defined, reflection, ${effort}`,
+        "Summary: <one-line outcome>",
+        "---",
+        "",
+        `# Reflection: ${effort} — <one-line outcome>`,
+        "",
+        ...factsLines(input),
+        "## Gate measurements",
+        "",
+        ...measurementLines(input),
+        "",
+        ...reviewLines(),
+        ...rulesReadLines(),
+        ...circumventionsLines(),
+        ...definedLines(),
+        ...openQuestionsLines(),
+        ...finalStateLines(input),
+    ];
+    return `${lines.join("\n")}\n`;
+}
+
+/** The stderr filling guide that replaces the template's instruction prose. */
+export const REFLECT_GUIDE = [
+    "# defined reflect — fill every backticked <placeholder>; leave scripted fields alone",
+    "- Summary/H1: one-line outcome of the effort. Do not add a `Date` front-matter field (git derives it).",
+    "- Effort boundary `<explicitly out of scope>`: what stayed out and why (or `none`).",
+    "- Operator decisions: `YYYY-MM-DD, decision ids and short rationale; or None`.",
+    "- What changed and why: mechanism, files, operator decisions, numbers with units.",
+    "- Tests and verification: commands in backticks and exact results (pass/fail counts, property laws, mutation killed/total, changed-line coverage); `not measured` where absent.",
+    "- Staging / corpus evidence: command, baseline, before/after counts, exit status, elapsed; `not measured` when unused.",
+    "- Round one: code review verdict/findings/fix shas (pre-existing and out-of-scope separately); test review changed-test funnel and coverage line/branch/function.",
+    "- Round two: priming list of rules, holes and circumvention classes; verdict.",
+    "- Rules read: one row per item consulted before the first test-file edit. Source is exactly `doclake`, `global bundle`, `repo guidance` or `gate`. State `No test file written or edited` when true. Gaps: not evidenced, read late, or none.",
+    "- Circumventions: `None found.` with the checks performed, or each rule id, what was done, why it was tempting, and the honest alternative. Check disabled rules (eslint-disable, @ts-ignore, SuppressMessage, noqa), skipped/deleted tests, loosened assertions, moved thresholds/exclusions, retry-until-green, environment detection and checks not run.",
+    "- defined verdict: `useful`/`mixed`/`noise` plus reason; what helped and what cost with rule ids, commands and exact evidence.",
+    "- Feedback incidents: `None — reason` or replace the line with this table:",
+    "  | Key | Rule | Category | Observation and exact evidence | Proposed change / wording | Expected saving | Incidents | Benefit | Effort |",
+    "  | --- | --- | --- | --- | --- | --- | ---: | :---: | ---: |",
+    "  Key: stable kebab-case (reuse keys from 2026-12-17_defined-gate-feedback-report.md where they match). Rule: exact emitted id or `none`. Category: `coverage`, `test-hygiene`, `purity`, `architecture`, `ratchet/migration`, `workflow`, `performance/cache`, `cli`, `docs/remedy` or `other`. Incidents: observed/total (e.g. `2/7 comply runs`). Benefit: A large/repeated cost removed or strong defect improvement, B saves a cycle or manual lookup, C wording polish or rare case, D low return. Effort: S under 2 h, M 2–5 h, L over 5 h.",
+    "- Open questions: `[NEEDS DECISION]` question, owner, blocks, options; or `None`.",
+    "- Final state: extra checks (mutation, Sonar, staging), lake files and sync closing line (or `lake unsynced: <reason>`), and limits on what could not be measured or fixed.",
+].join("\n");
+
+/**
+ * Return the stderr filling guide for the reflection placeholders.
+ *
+ * @returns The guide text.
+ */
+export function renderReflectGuide(): string {
+    return REFLECT_GUIDE;
+}
