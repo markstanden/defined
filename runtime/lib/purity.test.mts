@@ -286,6 +286,20 @@ test("selectPurityPolicy keeps test files out of pure modules", () => {
     assert.deepEqual(policy.pure, ["runtime/core/glob.mts"]);
 });
 
+test("selectPurityPolicy rejects a pureModules selector matching only a test file", () => {
+    // Arrange
+    const config: PurityConfig = {
+        pureModules: ["runtime/core/glob.test.mts"],
+    };
+    const files = ["runtime/core/glob.mts", "runtime/core/glob.test.mts"];
+
+    // Act & Assert
+    assert.throws(
+        () => selectPurityPolicy({ config, files }),
+        /purity: pureModules selector "runtime\/core\/glob\.test\.mts" matches only test files \(e\.g\. "runtime\/core\/glob\.test\.mts"\) — test files are never selected; remove the selector/u,
+    );
+});
+
 test("selectPurityPolicy rejects a frontier selector matching no supported file", () => {
     // Arrange
     const config: PurityConfig = {

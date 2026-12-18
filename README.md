@@ -827,14 +827,15 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
 
     Declarations that would silently judge nothing are policy errors rather
     than findings, because a check that passes by selecting no file reads
-    green: a `pureModules` selector matching no supported file, an
-    `effects.scope` selector matching none, an `effects.allow` entry outside
-    the scope or absent from the git scope, and a CQS target naming a file
-    purity cannot judge. The error says which case it is — a stale path
-    (nothing in the repository matches) or a live one pointing outside a
-    declared `scope.include`, in which case it names an example match and the
-    two ways to resolve it (widen the scope, or move the declaration inside
-    it). On a `scan --files` run the named JS/TS files are linted instead of
+    green: a `pureModules` selector matching no supported file or only test
+    files, an `effects.scope` selector matching none, an `effects.allow` entry
+    outside the scope or absent from the git scope, and a CQS target naming a
+    file purity cannot judge. The error says which case it is — a stale path
+    (nothing in the repository matches), a test-only selector (test files are
+    never selected), or a live one pointing outside a declared
+    `scope.include`, in which case it names an example match and the two ways
+    to resolve it (widen the scope, or move the declaration inside it). On a
+    `scan --files` run the named JS/TS files are linted instead of
     the policy files: a named pure module is still judged, an undeclared file
     simply has no rule to break, and config selectors are validated against the
     whole inventory rather than the selection.

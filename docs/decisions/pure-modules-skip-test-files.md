@@ -20,8 +20,8 @@ boundaries and layers; pure modules now use the same rule.
   `*.spec.*`). The rule itself still gates on `policy.pure.includes(file)` with
   no change (`runtime/config/purity-rules.mjs:553`), and the architecture chain
   check shares the resolver.
-- A selector that matches only test files is now the existing "matches no
-  supported file" policy error, not a silent pass.
+- A selector that matches only test files is a policy error naming the test
+  exclusion, not a silent pass or a misleading missing-file message.
 - `runtime/lib/purity.test.mts:277-288` pins the behaviour red-first: with
   `pureModules: ["runtime/core/**"]` and files
   `["runtime/core/glob.mts", "runtime/core/glob.test.mts"]`, `policy.pure` is
