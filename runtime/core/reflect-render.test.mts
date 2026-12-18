@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { BoundaryFacts } from "../lib/reflect-facts.mts";
+import type { BoundaryFacts } from "./reflect-facts.mts";
 import {
     renderReflectGuide,
     renderReflection,

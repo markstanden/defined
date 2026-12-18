@@ -16,7 +16,7 @@ import {
     materialiseBaseTree,
     resolveBaseRef,
 } from "./base-tree.mts";
-import type { BaseTreeRunner } from "./base-tree-git.mts";
+import type { BaseTreeRunner } from "../core/base-tree-git.mts";
 import { loadWorkingConfig, type DefinedConfig } from "./config.mts";
 import { parseConfigText } from "./config-parse.mts";
 import { ignoredRatchetConfig } from "./ratchet.mts";

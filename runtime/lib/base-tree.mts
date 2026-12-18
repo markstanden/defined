@@ -35,7 +35,7 @@ import {
     resolveCommit,
     runGit,
     type BaseTreeRunner,
-} from "./base-tree-git.mts";
+} from "../core/base-tree-git.mts";
 
 /** The environment variable that names the base revision in CI. */
 export const BASE_REF_ENV = "DEFINED_BASE_REF";

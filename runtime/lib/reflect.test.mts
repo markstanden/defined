@@ -13,7 +13,7 @@ import {
     BaseRefError,
     collectBoundaryFacts,
     type BoundaryFacts,
-} from "./reflect-facts.mts";
+} from "../core/reflect-facts.mts";
 import {
     reflectReport,
     resolveReflectDeps,

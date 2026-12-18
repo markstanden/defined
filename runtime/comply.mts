@@ -97,7 +97,7 @@ import {
     type Timings,
     type TimingIdentity,
 } from "./lib/timings.mts";
-import { resolveCommit } from "./lib/base-tree-git.mts";
+import { resolveCommit } from "./core/base-tree-git.mts";
 import { saveRunRecord } from "./lib/run-record.mts";
 import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";

@@ -1,6 +1,6 @@
-// Tests for lib/reflect-facts.mts: git boundary facts for `defined reflect`,
+// Tests for core/reflect-facts.mts: git boundary facts for `defined reflect`,
 // driven by a scripted runner over the exact git commands the module issues.
-// Run: node --test runtime/lib/reflect-facts.test.mts
+// Run: node --test runtime/core/reflect-facts.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
