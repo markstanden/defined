@@ -1,6 +1,6 @@
 // core/eslint-config.mts — consumer ESLint config discovery.
 //
-// Mirrors lib/prettier-config.mts: the `eslint` step prefers a repo-owned flat
+// Mirrors core/prettier-config.mts: the `eslint` step prefers a repo-owned flat
 // config at the repo root over the gate's baked house config. When a consumer
 // config is present the gate runs *theirs* (from the repo, so their plugins and
 // ESLint version resolve) and writes the house default alongside as

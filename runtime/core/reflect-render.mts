@@ -1,4 +1,4 @@
-// runtime/lib/reflect-render.mts — the reflection report document and guide.
+// runtime/core/reflect-render.mts — the reflection report document and guide.
 //
 // Pure: facts, the last run record, host facts and gate identity in; the
 // Markdown report goes to stdout and the short filling guide to stderr. Every

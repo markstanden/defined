@@ -29,7 +29,7 @@ import {
 } from "./purity-rules.mjs";
 
 // Every advertised JS/TS extension is configured explicitly (the step filters
-// the git inventory to the same set in lib/js-files.mts).
+// the git inventory to the same set in core/js-files.mts).
 const PURITY_FILES = [
     "**/*.js",
     "**/*.mjs",

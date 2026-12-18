@@ -1,4 +1,4 @@
-// runtime/lib/base-tree-git.mts — the git commands a materialised base tree runs.
+// runtime/core/base-tree-git.mts — the git commands a materialised base tree runs.
 //
 // Pure command construction and output parsing over an injected runner: no
 // spawn, no filesystem, no clock. lib/proc.mts's `run` is the production

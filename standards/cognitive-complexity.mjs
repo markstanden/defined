@@ -7,7 +7,7 @@
 // The metric is G. Ann Campbell's published specification, "Cognitive
 // Complexity — a new way of measuring understandability" v1.7, Appendix B.
 // The paper's Appendix C worked examples are the corpus contract
-// (runtime/lib/cognitive-corpus.mts). Deliberately dominance over parity with
+// (runtime/core/cognitive-corpus.mts). Deliberately dominance over parity with
 // Sonar: this implementation never scores a unit lower than the reference, so
 // passing at a threshold can never hide a Sonar finding above it.
 //

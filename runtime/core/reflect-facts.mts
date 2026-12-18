@@ -1,4 +1,4 @@
-// runtime/lib/reflect-facts.mts — the git facts a reflection report states.
+// runtime/core/reflect-facts.mts — the git facts a reflection report states.
 //
 // Pure command construction and output parsing over an injected runner: no
 // spawn, no filesystem, no clock. `lib/proc.mts`'s `run` is the production

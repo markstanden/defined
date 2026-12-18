@@ -10,7 +10,7 @@
 // a file behind the host .prettierignore is never touched.
 //
 // This module is the writer (fs + subprocess); the file maps it writes live in
-// lib/fixture-files.mts and carry no effects of their own.
+// core/fixture-files.mts and carry no effects of their own.
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";

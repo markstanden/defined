@@ -1,6 +1,6 @@
 // lib/ctx.mts — run-context assembly for the gate.
 //
-// argv parsing is pure and lives in lib/argv.mts; this module is the adapter
+// argv parsing is pure and lives in core/argv.mts; this module is the adapter
 // that touches the filesystem: it derives the repo root and resolves a
 // `scan --files` list against it. Never imports steps.
 

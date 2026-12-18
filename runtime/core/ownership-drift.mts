@@ -1,4 +1,4 @@
-// runtime/lib/ownership-drift.mts — advisory config-drift notices.
+// runtime/core/ownership-drift.mts — advisory config-drift notices.
 //
 // One source: a consumer `.defined.json` override that weakens the house
 // floor. The notices are advisory — the report renders them as `notices`, and
