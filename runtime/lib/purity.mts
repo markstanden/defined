@@ -163,7 +163,11 @@ export function selectPureModules({
     });
 }
 
-/** Resolve `pureModules` against the gated files, throwing on a stale selector. */
+/**
+ * Resolve `pureModules` against the non-test gated files, throwing on a stale
+ * selector. Test files are never judged as pure modules, as they are never
+ * part of the frontier.
+ */
 function resolvePureModules({
     config,
     supported,
@@ -175,8 +179,9 @@ function resolvePureModules({
 }): string[] {
     return selectFiles({
         selectors: config.pureModules ?? [],
-        supported,
-        supportedAll,
+        supported: supported.filter((file) => !isTestFile({ file })),
+        supportedAll: supportedAll.filter((file) => !isTestFile({ file })),
+        testFiles: supportedAll.filter((file) => isTestFile({ file })),
         label: "pureModules",
     });
 }
@@ -189,15 +194,24 @@ function selectFiles({
     selectors,
     supported,
     supportedAll,
+    testFiles = [],
     label,
 }: {
     selectors: string[];
     supported: string[];
     supportedAll: string[];
+    /** Excluded test files, named in the diagnostic when a selector matches only them. */
+    testFiles?: string[];
     label: string;
 }): string[] {
     for (const selector of selectors) {
-        requireSelectorInScope({ selector, supported, supportedAll, label });
+        requireSelectorInScope({
+            selector,
+            supported,
+            supportedAll,
+            testFiles,
+            label,
+        });
     }
     return supported.filter((file) =>
         selectors.some((selector) => selectorMatches({ selector, file })),
@@ -397,23 +411,35 @@ function requireAdapter({
 
 /**
  * Throw unless `selector` matches at least one supported file purity judges.
- * A selector matching only outside the gated files names an example and the
- * two fixes; one matching nothing anywhere is stale.
+ * One matching only test files names the exclusion; one matching only outside
+ * the gated files names an example and the two fixes; one matching nothing
+ * anywhere is stale.
  */
 function requireSelectorInScope({
     selector,
     supported,
     supportedAll,
+    testFiles = [],
     label = "pureModules",
 }: {
     selector: string;
     supported: string[];
     supportedAll: string[];
+    /** Excluded test files, named in the diagnostic when a selector matches only them. */
+    testFiles?: string[];
     /** Which policy list the selector came from, for the diagnostic. */
     label?: string;
 }): void {
     if (supported.some((file) => selectorMatches({ selector, file }))) {
         return;
+    }
+    const testFile = testFiles.find((file) =>
+        selectorMatches({ selector, file }),
+    );
+    if (testFile !== undefined) {
+        throw new Error(
+            `purity: ${label} selector "${selector}" matches only test files (e.g. "${testFile}") — test files are never selected; remove the selector`,
+        );
     }
     const outside = supportedAll.find((file) =>
         selectorMatches({ selector, file }),
