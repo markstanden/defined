@@ -6,7 +6,7 @@
 // resolves metadata, spawns the gate and prints the rendered report.
 // No filesystem, environment, subprocess or clock access.
 
-import type { ParsedTimingLine } from "./timing-grammar.mts";
+import type { ParsedTimingLine } from "../core/timing-grammar.mts";
 
 /** The result verbs the harness can benchmark. */
 export type BenchVerb = "comply" | "verify" | "scan";

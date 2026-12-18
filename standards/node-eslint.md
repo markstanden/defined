@@ -116,7 +116,7 @@ The rule is ours: `standards/cognitive-complexity.mjs` imports nothing, so it
 loads in the image and in a seeded consumer without a new package. The
 `eslintConfig` seed token installs it beside the config. Its contract is the
 paper's published worked examples plus a table of construct cases
-(`runtime/lib/cognitive-corpus.mts`), and `runtime/cognitive-fixture.test.mts`
+(`runtime/core/cognitive-corpus.mts`), and `runtime/cognitive-fixture.test.mts`
 asserts the score of every row through a real container lint.
 
 **Dominance, not parity.** The rule is designed to score at or above Sonar's

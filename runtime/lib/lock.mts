@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { isErrno } from "./errno.mts";
+import { isErrno } from "../core/errno.mts";
 
 /** The lock file name inside the checkout's git dir. */
 export const LOCK_FILE = "defined.lock";

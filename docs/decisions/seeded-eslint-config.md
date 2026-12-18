@@ -18,7 +18,7 @@ choice (own and refresh it). This closes the exception.
   and the CI workflow. The ESLint config was baked at
   `runtime/config/eslint.config.mjs` and written into a repo only as the
   git-excluded sidecar `eslint.config.defined.mjs`
-  (`runtime/lib/eslint-config.mts:24-30`, `runtime/lib/eslint-example.mts`).
+  (`runtime/core/eslint-config.mts:24-30`, `runtime/lib/eslint-example.mts`).
 - `eslintConfig` is now a token and `SEED_FILES` installs
   `standards/eslint.config.mjs` at the repo root. `standards/` is the
   installer's only source (`runtime/setup.mts:139-143`,

@@ -36,10 +36,10 @@ import {
     skipped,
     type StepDiagnostic,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
-import { boundedTail } from "../lib/bounded-output.mts";
+import { boundedTail } from "../core/bounded-output.mts";
 import { loadConfig } from "../lib/config.mts";
 
 export interface TypecheckRunContext {

@@ -9,7 +9,7 @@
 import { basename } from "node:path";
 
 import { run } from "../../lib/proc.mts";
-import type { ResultVerb } from "./argv.mts";
+import type { ResultVerb } from "../core/argv.mts";
 import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { BASE_REF_ENV } from "./base-tree.mts";
 import { resolveCacheDir } from "./cache.mts";
@@ -19,7 +19,7 @@ import {
     BaseRefError,
     collectBoundaryFacts,
     type BoundaryFacts,
-} from "./reflect-facts.mts";
+} from "../core/reflect-facts.mts";
 import {
     recordedSha,
     renderReflectGuide,
@@ -27,9 +27,9 @@ import {
     type GateIdentityFacts,
     type HostFacts,
     type Measurements,
-} from "./reflect-render.mts";
+} from "../core/reflect-render.mts";
 import { readLatestRunRecord } from "./run-record.mts";
-import { parseRunRecord, type RunRecord } from "./timing-grammar.mts";
+import { parseRunRecord, type RunRecord } from "../core/timing-grammar.mts";
 
 /** The verbs whose run records are candidates for the last measured run. */
 const RECORD_VERBS: readonly ResultVerb[] = ["comply", "verify", "scan"];

@@ -21,7 +21,7 @@ import {
     resetBaseConfig,
     resetBaseFiles,
     resetBaseTreeDir,
-} from "../lib/base-session.mts";
+} from "../core/base-session.mts";
 import type { DefinedConfig, LegacyMigration } from "../lib/config.mts";
 import type { CommandResult } from "../../lib/proc.mts";
 import { purityVerdict, runPurityStep } from "./purity.mts";
@@ -215,6 +215,39 @@ test("purity reports a stale selector as an error before invoking ESLint", async
     assert.equal(result.status, "error");
     assert.match(result.notice ?? "", /matches no supported file/u);
     assert.equal(calls.length, 0);
+});
+
+test("purity drops a stale base pureModules selector after the file moves", async () => {
+    // Arrange — the base named the old path; the branch moved it under a glob.
+    const dir = await makeRepo({
+        purity: { pureModules: ["runtime/core/**"] },
+    });
+    applyBaseConfig({
+        version: "",
+        purity: { pureModules: ["runtime/lib/severities.mts"] },
+    });
+    const { runner, policies } = capturingPolicyRunner({
+        eslint: {
+            status: 0,
+            stdout: eslintResult({
+                root: dir,
+                files: ["runtime/core/severities.mts"],
+            }).stdout,
+        },
+    });
+
+    // Act
+    const result = await runPurityStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["runtime/core/severities.mts"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.deepEqual((policies[0] as { pure: string[] }).pure, [
+        "runtime/core/severities.mts",
+    ]);
 });
 
 test("purity names a selector pointing outside the content scope", async () => {

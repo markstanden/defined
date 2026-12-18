@@ -72,7 +72,7 @@ and make each other's verdicts unreproducible. Claim sections follow
 
 - A second invocation does not wait. When `liveHolder` returns a live holder,
   `acquireLock` returns `{ kind: "busy", lock, newerThanRun }`;
-  `acquireComplyLock` prints `renderBusyResult` (`runtime/lib/report.mts`) and
+  `acquireComplyLock` prints `renderBusyResult` (`runtime/core/report.mts`) and
   exits 1 (`runtime/comply.mts`).
 - `busy` is a third top-level status alongside `compliant` / `not_compliant`,
   carrying the holder's `lock` and `newerThanRun` — the git-scope files whose
@@ -128,7 +128,7 @@ and make each other's verdicts unreproducible. Claim sections follow
   (exclusion, release/cleanup, stale reclaim, malformed reclaim, heartbeat
   refresh, `newerThanRun`), `lib/git.test.mts` (`absoluteGitDir`, incl. the
   non-repo throw), `runtime/comply.test.mts` (`acquireComplyLock` busy/acquired
-  wiring), `runtime/lib/report.test.mts` (`renderBusyResult`).
+  wiring), `runtime/core/report.test.mts` (`renderBusyResult`).
 - `node --test runtime/fixture.test.mts` → 3 pass, 0 fail (the podman e2e, which
   is what caught the `process.exit` trap).
 - `./runtime/comply.sh` → `{"status":"compliant"}`; no `defined.lock` remains in

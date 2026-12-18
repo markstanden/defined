@@ -51,7 +51,7 @@ workflow every consumer runs.
 - The `workflow` step actionlints `filterWorkflowFiles`
   (`.github/workflows/*.yml`) and zizmors `filterWorkflowAuditFiles` (the same plus
   `.github/dependabot.yml`) — `runtime/steps/workflow.mts:190`-`230`,
-  `runtime/lib/workflow-files.mts:21`-`41`. The source of truth,
+  `runtime/core/workflow-files.mts:21`-`41`. The source of truth,
   `standards/workflows/defined--verify.yml`, sits **outside** that glob.
 
 ### Inferred

@@ -73,7 +73,7 @@ Verified: the fork binary accepts the converted copy (`actionlint.kjanat.dev
 
 ## Decision 2 — zizmor safe autofixes run in `comply`'s repair pass
 
-**Files:** `runtime/steps/workflow.mts`, `runtime/lib/workflow-files.mts`,
+**Files:** `runtime/steps/workflow.mts`, `runtime/core/workflow-files.mts`,
 `runtime/setup.mts`
 
 In fix mode, `zizmor --fix` runs **first**, its output and exit status
@@ -121,7 +121,7 @@ breakage can never read as success.
 ## Status
 
 - [x] Decision 1 — actionlint fork (pin + Containerfile) — `runtime/tool-versions.env`, `runtime/Containerfile`
-- [x] Decision 2 — safe-only zizmor autofix — `steps/workflow.mts`, `lib/workflow-files.mts`, `setup.mts`
+- [x] Decision 2 — safe-only zizmor autofix — `steps/workflow.mts`, `runtime/core/workflow-files.mts`, `setup.mts`
 - [x] Tests — `steps/workflow.test.mts` (fix ordering, status-ignored, re-check verdict, managed exclusion, dependabot-only)
 - [x] Gate green: `node --test` (317) and `./runtime/comply.sh`
 - [ ] Publish image, repin the Astro site, adopt `$/`

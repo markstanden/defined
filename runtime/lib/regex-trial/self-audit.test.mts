@@ -67,7 +67,7 @@ function sourceFiles(dir = ROOT, prefix = ""): string[] {
  * different candidate.
  */
 const EXEMPT: ReadonlyArray<readonly [string, string]> = [
-    ["runtime/lib/glob.mts", "source"],
+    ["runtime/core/glob.mts", "source"],
     ["runtime/steps/naming.mts", "SEGMENT, SEGMENT, SEGMENT"],
     ["runtime/steps/workflow.mts", "String.fromCharCode(0x1b)"],
     ["runtime/steps/workflow.property.test.mts", "literal"],

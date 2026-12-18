@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { escapeRegex } from "../runtime/lib/regex-escape.mts";
+import { escapeRegex } from "../runtime/core/regex-escape.mts";
 
 const CLI_DIR = import.meta.dirname;
 const LAUNCHER = resolve(CLI_DIR, "defined");

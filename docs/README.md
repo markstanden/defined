@@ -30,7 +30,8 @@ verification is the gate's own suite plus the self-host gate.
   `yamllint.yml`, the purity configs, the AGENTS block); plugins must install
   under the `/opt/defined` prefix. The house ESLint config lives in `standards/`
   because it is also a seeded artefact.
-- `runtime/lib/` gate internals, `lib/` shared host modules, `cli/` launcher.
+- `runtime/core/` pure gate logic, `runtime/lib/` effectful shell and adapters,
+  `lib/` shared host modules, `cli/` launcher.
 - `runtime/tool-versions.env` — the single pin source; its sha256 (first 12) IS
   the local image tag and the published tag.
 - `standards/` — opt-in gate-owned defaults + house doctrine (installed only

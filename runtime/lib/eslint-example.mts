@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { ESLINT_EXAMPLE_NAME } from "./eslint-config.mts";
+import { ESLINT_EXAMPLE_NAME } from "../core/eslint-config.mts";
 
 /**
  * Add the sidecar to `.git/info/exclude`; false when git or the entry is

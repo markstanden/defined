@@ -36,15 +36,15 @@ import {
     skipped,
     type StepNotice,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import {
     formatPercent,
     normaliseCoveragePath,
     runScopedCommand,
 } from "../lib/coverage.mts";
-import { populationFailure } from "../lib/coverage-population.mts";
+import { populationFailure } from "../core/coverage-population.mts";
 import { defaultFileMinimums } from "../lib/ratchet.mts";
-import { globMatcher } from "../lib/glob.mts";
+import { globMatcher } from "../core/glob.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import {
@@ -55,7 +55,7 @@ import {
     type DefinedConfig,
     type LegacyMigration,
 } from "../lib/config.mts";
-import { isBaseFile } from "../lib/base-session.mts";
+import { isBaseFile } from "../core/base-session.mts";
 import {
     fileFloorsForFile,
     isCoverageMigration,
@@ -64,7 +64,7 @@ import {
     migrationsForRun,
     staleMigrationFailure,
     type CoverageMetric,
-} from "../lib/migrations.mts";
+} from "../core/migrations.mts";
 
 export interface NodeCoverageRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */

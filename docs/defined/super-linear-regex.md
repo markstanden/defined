@@ -30,7 +30,7 @@ Two moves, in order:
    performance patch.
 2. **Escape the data, never the grammar.** A captured name or identifier
    interpolated into a pattern goes through
-   [`runtime/lib/regex-escape.mts`](../../runtime/lib/regex-escape.mts):
+   [`runtime/core/regex-escape.mts`](../../runtime/core/regex-escape.mts):
    `escapeRegex(value)` for a fragment, `identifierPattern(value)` for a whole
    identifier. `$` is an identifier character but not a word character, so
    `\b$name\b` never matches — use the helper.
@@ -81,7 +81,7 @@ const pattern = new RegExp(`^${identifierPattern(name)}$`, "u");
 
 ## Tested
 
-- `runtime/lib/regex-escape.test.mts` covers every metacharacter and the
+- `runtime/core/regex-escape.test.mts` covers every metacharacter and the
   identifier boundary including `$` at the start, middle and end.
 - The census self-audit test fails when a new unescaped shipping interpolation
   appears; the 2026-12-11 decision records the five site fixtures.

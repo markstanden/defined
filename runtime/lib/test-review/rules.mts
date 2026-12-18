@@ -202,7 +202,7 @@ import {
     precedingAttributes,
     scanTestDeclarations,
 } from "./declarations.mts";
-import { escapeRegex, identifierPattern } from "../regex-escape.mts";
+import { escapeRegex, identifierPattern } from "../../core/regex-escape.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
 import { createLineIndex, type LineIndex } from "./line-index.mts";
 import { maskTestSource } from "./mask.mts";

@@ -16,7 +16,7 @@
 //
 // Exit is 0 only when the canonical result is `compliant`, 1 otherwise; the
 // exit code derives from the result, never from the rendered text. Output is a
-// single JSON line (lib/report.mts): `--min` (default) carries `status` and
+// single JSON line (core/report.mts): `--min` (default) carries `status` and
 // `errors` whenever any occurred; `--full` adds the per-check `results`.
 // `--timings` is orthogonal: tested SHA and host identity metadata, cache
 // metrics and monotonic phase/step durations on stderr (#71), never touching
@@ -41,7 +41,7 @@ import {
     parseCommand,
     type ParsedCommand,
     type ResultVerb,
-} from "./lib/argv.mts";
+} from "./core/argv.mts";
 import { nodeClock } from "./lib/adapters/clock.mts";
 import { nodeEnv, type Environment } from "./lib/adapters/env.mts";
 import { nodeProcess, type ProcessHost } from "./lib/adapters/process.mts";
@@ -58,7 +58,7 @@ import {
     type GateResult,
     type Presentation,
     type ReportedStep,
-} from "./lib/report.mts";
+} from "./core/report.mts";
 import { runDotNetStep } from "./steps/dotnet.mts";
 import { runDotNetCoverageStep } from "./steps/dotnet-coverage.mts";
 import { runEslintStep } from "./steps/eslint.mts";
@@ -83,12 +83,12 @@ import {
     skipped,
     type StepResult,
     type StepStatus,
-} from "./lib/step-result.mts";
+} from "./core/step-result.mts";
 import { cleanupScratch, type Scratch } from "./lib/scratch.mts";
 import { loadConfig } from "./lib/config.mts";
 import { openRatchet, type RatchetSession } from "./lib/ratchet-run.mts";
-import { resolveScope } from "./lib/scope.mts";
-import { configDrift, type DriftNotice } from "./lib/ownership-drift.mts";
+import { resolveScope } from "./core/scope.mts";
+import { configDrift, type DriftNotice } from "./core/ownership-drift.mts";
 import { acquireLock, type LockHandle } from "./lib/lock.mts";
 import {
     createTimings,
@@ -97,12 +97,12 @@ import {
     type Timings,
     type TimingIdentity,
 } from "./lib/timings.mts";
-import { resolveCommit } from "./lib/base-tree-git.mts";
+import { resolveCommit } from "./core/base-tree-git.mts";
 import { saveRunRecord } from "./lib/run-record.mts";
 import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";
 import { reflectReport } from "./lib/reflect.mts";
-import { renderExplanation } from "./lib/explain-render.mts";
+import { renderExplanation } from "./core/explain-render.mts";
 
 /** Child-process runner a pass injects into its steps (lib/proc.mts). */
 type Runner = typeof run;

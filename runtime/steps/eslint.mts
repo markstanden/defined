@@ -43,7 +43,7 @@ import {
     skipped,
     type StepDiagnostic,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
 import { nodeEnv, type Environment } from "../lib/adapters/env.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
@@ -56,7 +56,7 @@ import {
     boundText,
     outputBlock,
     TAIL_CHARS,
-} from "../lib/bounded-output.mts";
+} from "../core/bounded-output.mts";
 import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
 import {
     loadConfig,
@@ -67,22 +67,22 @@ import {
     baseCommit,
     baseFileInventory,
     baseTreeDir,
-} from "../lib/base-session.mts";
+} from "../core/base-session.mts";
 import {
     applyEslintMigrations,
     houseMigrations,
     migrationNotices,
     migrationStatusSuffix,
     type LocatedFinding,
-} from "../lib/eslint-migration.mts";
+} from "../core/eslint-migration.mts";
 import {
     conflictingEslintConfigs,
     hasConsumerEslintConfig,
     SEEDED_ESLINT_FILES,
-} from "../lib/eslint-config.mts";
+} from "../core/eslint-config.mts";
 import { removeExample, writeExample } from "../lib/eslint-example.mts";
 import { runWithLocalBin } from "../lib/node-packages.mts";
-import { filterJsTsFiles } from "../lib/js-files.mts";
+import { filterJsTsFiles } from "../core/js-files.mts";
 import {
     createFileCache,
     hashFile,
@@ -117,7 +117,7 @@ export interface EslintRunContext {
 type Runner = typeof run;
 
 /** Extensions the house config lints; mirrors LINT_FILES in that config. */
-export { JS_TS_EXTENSIONS as ESLINT_EXTENSIONS } from "../lib/js-files.mts";
+export { JS_TS_EXTENSIONS as ESLINT_EXTENSIONS } from "../core/js-files.mts";
 
 /** Which config a pass runs: the baked house default, the repo's own, or the
  * gate-owned copy the consumer seeded at its root. */

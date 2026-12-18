@@ -21,7 +21,7 @@ import { join } from "node:path";
 
 import { loadConfig } from "./config.mts";
 import { standardsDir } from "./config-path.mts";
-import { CONSUMER_ESLINT_CONFIGS } from "./eslint-config.mts";
+import { CONSUMER_ESLINT_CONFIGS } from "../core/eslint-config.mts";
 import type { Owner, OwnerContext } from "./explain-topics.mts";
 import { resolveTopic, unknownTopic } from "./explain-topics.mts";
 

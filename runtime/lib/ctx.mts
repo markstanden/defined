@@ -1,6 +1,6 @@
 // lib/ctx.mts — run-context assembly for the gate.
 //
-// argv parsing is pure and lives in lib/argv.mts; this module is the adapter
+// argv parsing is pure and lives in core/argv.mts; this module is the adapter
 // that touches the filesystem: it derives the repo root and resolves a
 // `scan --files` list against it. Never imports steps.
 
@@ -8,8 +8,8 @@ import { existsSync, lstatSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { deriveRepoRoot } from "../../lib/paths.mts";
-import type { Verb } from "./argv.mts";
-import type { Presentation } from "./report.mts";
+import type { Verb } from "../core/argv.mts";
+import type { Presentation } from "../core/report.mts";
 
 export type StepMode = "fix" | "no-fix";
 

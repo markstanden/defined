@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { snippetDrift, snippetsFrom } from "./snippet-guard.mts";
+import { snippetDrift, snippetsFrom } from "../core/snippet-guard.mts";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..");
 const PAGE = join(

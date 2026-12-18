@@ -18,19 +18,19 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   identity, timing and cache lines). `reflect` therefore reads a record a timed
   result verb writes: `<cacheDir>/run-<verb>.log` (`runtime/lib/run-record.mts`),
   channel lines in order then the stdout verdict line, parsed by
-  `parseRunRecord` in `runtime/lib/timing-grammar.mts`. Without `--timings` no
+  `parseRunRecord` in `runtime/core/timing-grammar.mts`. Without `--timings` no
   record is written; a busy or failed-preparation run writes none; a write is
   staged through a sibling temp file and renamed, and a failure is one stderr
   notice that never changes the run's outcome. The verb picks the newest record
   by mtime across the three verbs.
-- `defined reflect --effort <name> [--base <ref>]` (`runtime/lib/argv.mts`,
+- `defined reflect --effort <name> [--base <ref>]` (`runtime/core/argv.mts`,
   `runtime/comply.mts:runReflect`, `runtime/lib/reflect.mts`) is read-only and
   offline like `explain`: repo and content cache mounted `:ro`, no dependency
   volumes or mount point, no ratchet session, no checkout lock, no gate run.
-  stdout is the Markdown document (`runtime/lib/reflect-render.mts`); stderr is
+  stdout is the Markdown document (`runtime/core/reflect-render.mts`); stderr is
   a concise fill guide that replaces the template's instruction prose, so the
   lake document needs nothing deleted after copy.
-- Scripted from git (`runtime/lib/reflect-facts.mts`): branch (or
+- Scripted from git (`runtime/core/reflect-facts.mts`): branch (or
   `HEAD (detached)`), base and head SHAs, `base..HEAD` commits oldest first with
   their changed files, three-dot `base...HEAD` scope counts, upstream/ahead
   publish state (`local only`, `local only (N unpushed)`, `pushed`; PR state is

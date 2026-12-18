@@ -30,7 +30,7 @@
 // C# verbatim/interpolated strings may end early. Upgrade to a parser if exotic
 // styles ever earn the dependency.
 
-import { escapeRegex } from "../regex-escape.mts";
+import { escapeRegex } from "../../core/regex-escape.mts";
 import { createLineIndex, type LineIndex } from "./line-index.mts";
 import { maskTestSource } from "./mask.mts";
 

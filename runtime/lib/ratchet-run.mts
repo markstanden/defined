@@ -10,13 +10,14 @@
 // guard. First adoption (the base tracks no `.defined.json`) is the one
 // legitimate absence, and it reports a notice so the baseline is visible.
 
+import { trackedFiles } from "../../lib/git.mts";
 import { run } from "../../lib/proc.mts";
 import {
     BASE_REF_ENV,
     materialiseBaseTree,
     resolveBaseRef,
 } from "./base-tree.mts";
-import type { BaseTreeRunner } from "./base-tree-git.mts";
+import type { BaseTreeRunner } from "../core/base-tree-git.mts";
 import { loadWorkingConfig, type DefinedConfig } from "./config.mts";
 import { parseConfigText } from "./config-parse.mts";
 import { ignoredRatchetConfig } from "./ratchet.mts";
@@ -29,8 +30,8 @@ import {
     resetBaseConfig,
     resetBaseFiles,
     resetBaseTreeDir,
-} from "./base-session.mts";
-import type { DriftNotice } from "./ownership-drift.mts";
+} from "../core/base-session.mts";
+import type { DriftNotice } from "../core/ownership-drift.mts";
 
 /** One open ratchet: the applied base config and its post-run cleanup. */
 export interface RatchetSession {
@@ -55,12 +56,19 @@ function ignoredConfigNotices({
     base,
     working,
     baseFiles,
+    workingFiles,
 }: {
     base: DefinedConfig;
     working: DefinedConfig;
     baseFiles: readonly string[];
+    workingFiles: readonly string[];
 }): DriftNotice[] {
-    const ignored = ignoredRatchetConfig({ base, working, baseFiles });
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles,
+        workingFiles,
+    });
     const notices: DriftNotice[] = [];
     if (ignored.sections.length > 0) {
         notices.push({
@@ -100,6 +108,7 @@ function parseBaseConfig(content: string): DefinedConfig {
  * @param input.env The environment naming `DEFINED_BASE_REF` (the CLI passes
  *   the process environment; it stays the caller's effect, not this module's).
  * @param input.runner The git/tar runner; defaults to the real one.
+ * @param input.trackedFilesFn The working inventory reader; defaults to git.
  * @returns The open session; the caller must `dispose` it.
  * @throws When no base revision resolves, or the base config is malformed.
  */
@@ -107,10 +116,12 @@ export async function openRatchet({
     repoRoot,
     env,
     runner = run,
+    trackedFilesFn = trackedFiles,
 }: {
     repoRoot: string;
     env: NodeJS.ProcessEnv;
     runner?: BaseTreeRunner;
+    trackedFilesFn?: typeof trackedFiles;
 }): Promise<RatchetSession> {
     const ref = await resolveBaseRef({ repoRoot, env, runner });
     if (ref === null) {
@@ -141,6 +152,7 @@ export async function openRatchet({
                           base,
                           working,
                           baseFiles: tree.files,
+                          workingFiles: await trackedFilesFn({ repoRoot }),
                       });
         }
         applyBaseCommit(tree.commit);

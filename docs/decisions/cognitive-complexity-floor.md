@@ -51,7 +51,7 @@ function may trip both.
   `eslint.config.mjs` and `cognitive-complexity.mjs`. Both are drift-judged on
   their own content, so a hand-edit to either is reported. No new `seed` token
   and no schema migration for consumers.
-- **The corpus is the contract.** `runtime/lib/cognitive-corpus.mts` holds 50
+- **The corpus is the contract.** `runtime/core/cognitive-corpus.mts` holds 50
   rows: the paper's Appendix C worked examples, generated nesting matrices, one
   row per construct, and copies of this repo's own functions.
   `runtime/cognitive-fixture.test.mts` writes them into one temp repo, lints

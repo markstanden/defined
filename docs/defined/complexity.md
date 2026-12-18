@@ -87,7 +87,7 @@ price(order);
 ## Tested
 
 - The cognitive rule is pinned by the published worked examples plus the
-  construct corpus in `runtime/lib/cognitive-corpus.mts`, and by
+  construct corpus in `runtime/core/cognitive-corpus.mts`, and by
   `runtime/cognitive-fixture.test.mts`.
 - This doc's nudges resolve through
   [`runtime/lib/explain-docs.test.mts`](../../runtime/lib/explain-docs.test.mts).

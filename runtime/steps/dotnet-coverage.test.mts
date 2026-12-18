@@ -25,7 +25,7 @@ import {
     applyBaseFiles,
     resetBaseConfig,
     resetBaseFiles,
-} from "../lib/base-session.mts";
+} from "../core/base-session.mts";
 import {
     cleanupTempDirs,
     makeTempDir,

@@ -7,13 +7,13 @@ import { afterEach, test } from "node:test";
 
 import { loadConfig, loadWorkingConfig } from "./config.mts";
 import { SEED_TOKENS } from "./config-parse.mts";
-import { escapeRegex } from "./regex-escape.mts";
+import { escapeRegex } from "../core/regex-escape.mts";
 import {
     applyBaseConfig,
     applyBaseFiles,
     resetBaseConfig,
     resetBaseFiles,
-} from "./base-session.mts";
+} from "../core/base-session.mts";
 import { cleanupTempDirs, makeTempDir, TEST_SHA } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
@@ -2152,6 +2152,31 @@ test("loadWorkingConfig leaves the working config unmerged under a base", async 
 
     // Assert
     assert.equal(config?.coverage?.node?.minimums?.line, 70);
+});
+
+test("loadConfig drops a stale base pureModules selector with the working inventory", async () => {
+    // Arrange — the branch moved the file and widened the selector.
+    applyBaseConfig({
+        version: "",
+        purity: { pureModules: ["runtime/lib/severities.mts"] },
+    });
+    const dir = await makeTempDir("quality-config-");
+    await writeConfig(
+        dir,
+        JSON.stringify({
+            version: SHA,
+            purity: { pureModules: ["runtime/core/**"] },
+        }),
+    );
+
+    // Act
+    const config = await loadConfig({
+        repoRoot: dir,
+        workingFiles: ["runtime/core/severities.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(config.purity?.pureModules, ["runtime/core/**"]);
 });
 
 test("loadConfig honours a new allow entry for a path absent from the base inventory", async () => {

@@ -28,7 +28,7 @@ import {
     baseCommit,
     baseFileInventory,
     baseTreeDir,
-} from "../lib/base-session.mts";
+} from "../core/base-session.mts";
 import {
     createFileCache,
     hashFileOr,
@@ -52,13 +52,13 @@ import {
     migrationNotices,
     migrationStatusSuffix,
     type LocatedFinding,
-} from "../lib/finding-migrations.mts";
-import { hasJsTsExtension } from "../lib/js-files.mts";
-import { migrationsForRun } from "../lib/migrations.mts";
+} from "../core/finding-migrations.mts";
+import { hasJsTsExtension } from "../core/js-files.mts";
+import { migrationsForRun } from "../core/migrations.mts";
 import {
     purityMigrations,
     isPurityMigration,
-} from "../lib/purity-migration.mts";
+} from "../core/purity-migration.mts";
 import {
     compareStrings,
     hasPurityPolicy,
@@ -74,8 +74,8 @@ import {
     type StepDiagnostic,
     type StepNotice,
     type StepResult,
-} from "../lib/step-result.mts";
-import { resolveScope } from "../lib/scope.mts";
+} from "../core/step-result.mts";
+import { resolveScope } from "../core/scope.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 
 export interface PurityRunContext {
@@ -918,7 +918,11 @@ async function runPurityStepWithPorts({
             notice: "purity: read-only; checked in the verification pass",
         });
     }
-    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
+    const config = await loadConfig({
+        repoRoot: ctx.repoRoot,
+        fs,
+        workingFiles: scratchFiles,
+    });
     const policy = declaredPurityPolicy(config.purity);
     if ("notice" in policy) {
         return skipped({ notice: policy.notice });

@@ -6,7 +6,7 @@
 // cannot show retry-until-green or a check that never ran, so the report says
 // so beside the list.
 
-import { runGit, type BaseTreeRunner } from "./base-tree-git.mts";
+import { runGit, type BaseTreeRunner } from "../core/base-tree-git.mts";
 
 /** The mechanical candidate classes the scan reports. */
 export type CircumventionKind =

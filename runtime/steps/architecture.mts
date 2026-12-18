@@ -32,7 +32,7 @@ import {
     type PureModuleViolation,
     type SourceModule,
 } from "../lib/import-graph.mts";
-import { hasJsTsExtension, isTestFile } from "../lib/js-files.mts";
+import { hasJsTsExtension, isTestFile } from "../core/js-files.mts";
 import { selectLayers, selectPureModules } from "../lib/purity.mts";
 import {
     errored,
@@ -40,7 +40,7 @@ import {
     passed,
     skipped,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 
 /** The rule id a cycle is reported under. */
 export const IMPORT_CYCLE_RULE = "defined/import-cycle";
@@ -156,7 +156,11 @@ async function resolvePolicy({
     fs: Pick<FileSystem, "readText">;
 }): Promise<{ policy: ArchitecturePolicy } | { failure: StepResult }> {
     try {
-        const config = await loadConfig({ repoRoot, fs });
+        const config = await loadConfig({
+            repoRoot,
+            fs,
+            workingFiles: inventoryFiles,
+        });
         const purity = config.purity;
         if (purity === undefined) {
             return {

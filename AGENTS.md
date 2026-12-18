@@ -20,6 +20,10 @@ Where to look:
 
 ## Non-obvious structure
 
+- Pure gate logic lives in `runtime/core/`, declared by `pureModules` with
+  selectors `runtime/core/**` and closed by a `purity.boundaries` rule; new
+  pure logic goes there, never into `runtime/lib/` or an adapter. `runtime/lib/`
+  is the effectful shell; `runtime/lib/adapters/` owns one capability per file.
 - `cli/defined` is the installed host launcher — bash, needs only git +
   podman/docker, carries no gate behaviour. `cli/install.sh` embeds its
   `LAUNCHER_SHA256`, so editing the launcher means updating the checksum (a test

@@ -18,9 +18,9 @@ import type {
     PurityEffect,
     PurityTarget,
 } from "./config.mts";
-import { matchesGlob } from "./glob.mts";
+import { matchesGlob } from "../core/glob.mts";
 import type { LayerRanking } from "./import-graph.mts";
-import { hasJsTsExtension, isTestFile } from "./js-files.mts";
+import { hasJsTsExtension, isTestFile } from "../core/js-files.mts";
 
 /** One file's command/query declarations, as the baked rule sees them. */
 export interface PurityFilePolicy {
@@ -69,7 +69,7 @@ export function compareStrings(left: string, right: string): number {
  * True when the repo-relative `file` matches the positive `selector`.
  * Exact selectors compare literally; `*` never crosses `/`, `**` spans zero or
  * more whole segments, and `?` matches one non-separator character. The dialect
- * itself lives in lib/glob.mts, shared with `scope.include`.
+ * itself lives in core/glob.mts, shared with `scope.include`.
  */
 export function selectorMatches({
     selector,

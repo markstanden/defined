@@ -23,14 +23,14 @@ import { join } from "node:path";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
-import { npmLockfileIsCurrent } from "./node-lockfile.mts";
+import { npmLockfileIsCurrent } from "../core/node-lockfile.mts";
 import {
     packageLabel,
     resolvePackageDir,
     type RestoreTarget,
-} from "./node-package-plan.mts";
+} from "../core/node-package-plan.mts";
 import { snapshotTree } from "./scratch.mts";
-import { treeChanged } from "./tree-snapshot.mts";
+import { treeChanged } from "../core/tree-snapshot.mts";
 
 type Runner = typeof run;
 type ExistsFs = Pick<FileSystem, "existsSync">;

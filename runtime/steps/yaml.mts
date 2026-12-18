@@ -19,7 +19,7 @@ import {
     skipped,
     type StepDiagnostic,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { run } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { gateConfigPath } from "../lib/config-path.mts";

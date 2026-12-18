@@ -17,10 +17,10 @@ import {
     skipped,
     type StepDiagnostic,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
-import type { Severity } from "../lib/severities.mts";
+import type { Severity } from "../core/severities.mts";
 
 // Floor 'style' = every shellcheck finding gates (error < warning < info
 // < style). Raised from the original 'error' default per decision #18;

@@ -31,7 +31,7 @@ import {
     passed,
     skipped,
     type StepResult,
-} from "../lib/step-result.mts";
+} from "../core/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
@@ -40,7 +40,7 @@ import {
     resolvePackageDir,
     type RestoreTarget,
     type RootConfigKind,
-} from "../lib/node-package-plan.mts";
+} from "../core/node-package-plan.mts";
 import { restoreNodePackages } from "../lib/node-packages.mts";
 
 export interface NodeDepsRunContext {

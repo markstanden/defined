@@ -35,7 +35,7 @@ export {
     type ParsedTimingLine,
     type RunRecord,
     type TimingEntry,
-} from "./timing-grammar.mts";
+} from "../core/timing-grammar.mts";
 
 /** Monotonic milliseconds since process start; never a wall clock. */
 export function now(): number {

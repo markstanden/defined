@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { escapeRegex } from "../runtime/lib/regex-escape.mts";
+import { escapeRegex } from "../runtime/core/regex-escape.mts";
 
 const LAUNCHER = resolve(import.meta.dirname, "defined");
 const INSTALL_SH = resolve(import.meta.dirname, "install.sh");

@@ -50,13 +50,13 @@ The knowledge-lake record is `decisions/migration-identity-by-source-line-not-po
 
 ## Tested
 
-- `runtime/lib/eslint-migration.test.mts`: an insertion above, a re-indent, an
+- `runtime/core/eslint-migration.test.mts`: an insertion above, a re-indent, an
   edited line, the same line in another file, two rules on one line, a second
   identical copy, per-file counts, past-due and stale.
 - `runtime/steps/eslint.test.mts`: the same properties through the step seam,
   including the failing diagnostic's `source`, with base and working trees
   written as real files.
-- `runtime/lib/report.test.mts`: a long `source` is clamped to 160 characters in
+- `runtime/core/report.test.mts`: a long `source` is clamped to 160 characters in
   the rendered JSON.
 
 ## Failed approaches

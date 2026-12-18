@@ -1,7 +1,7 @@
 // Integration test: the in-house cognitive-complexity rule against the baked
 // house config, over a committed corpus.
 //
-// Every row of runtime/lib/cognitive-corpus.mts lands in one temp git repo as
+// Every row of runtime/core/cognitive-corpus.mts lands in one temp git repo as
 // `lib/<n>-<name>.mts`; one `comply --check-only` pass with the rule's door
 // pinned to 1 makes every function report, and the fixture asserts the score in
 // each `house/cognitive-complexity` message equals the corpus's expected value.
@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { run } from "../lib/proc.mts";
-import { COGNITIVE_CORPUS } from "./lib/cognitive-corpus.mts";
+import { COGNITIVE_CORPUS } from "./core/cognitive-corpus.mts";
 import {
     gateShim,
     hasContainerEngine,

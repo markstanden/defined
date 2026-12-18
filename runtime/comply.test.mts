@@ -39,14 +39,14 @@ import {
     timingIdentityFor,
     WHOLE_REPO_STEP_IDS,
 } from "./comply.mts";
-import { parseCommand } from "./lib/argv.mts";
+import { parseCommand } from "./core/argv.mts";
 import type { Environment } from "./lib/adapters/env.mts";
 import type { ProcessHost } from "./lib/adapters/process.mts";
 import { STEP_IDS as EXPLAIN_STEP_IDS } from "./lib/explain-topics.mts";
 import type { AcquireLockResult, LockInfo } from "./lib/lock.mts";
 import type { RatchetSession } from "./lib/ratchet-run.mts";
-import { failed, passed, type StepResult } from "./lib/step-result.mts";
-import type { GateResult } from "./lib/report.mts";
+import { failed, passed, type StepResult } from "./core/step-result.mts";
+import type { GateResult } from "./core/report.mts";
 import {
     createTimings,
     parseTimingLines,

@@ -35,15 +35,15 @@ import {
     skipped,
     type StepNotice,
     type StepResult,
-} from "../lib/step-result.mts";
-import { escapeRegex } from "../lib/regex-escape.mts";
+} from "../core/step-result.mts";
+import { escapeRegex } from "../core/regex-escape.mts";
 import {
     formatPercent,
     normaliseCoveragePath,
     runScopedCommand,
 } from "../lib/coverage.mts";
-import { populationFailure } from "../lib/coverage-population.mts";
-import { globMatcher, isGlob } from "../lib/glob.mts";
+import { populationFailure } from "../core/coverage-population.mts";
+import { globMatcher, isGlob } from "../core/glob.mts";
 import { compareStrings } from "../lib/purity.mts";
 import { cappedLineFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
@@ -56,7 +56,7 @@ import {
     type DefinedConfig,
     type LegacyMigration,
 } from "../lib/config.mts";
-import { isBaseFile } from "../lib/base-session.mts";
+import { isBaseFile } from "../core/base-session.mts";
 import {
     coverageMigration,
     fileFloorsForFile,
@@ -66,7 +66,7 @@ import {
     migrationsForRun,
     staleMigrationFailure,
     type CoverageMetric,
-} from "../lib/migrations.mts";
+} from "../core/migrations.mts";
 
 export interface DotNetCoverageRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */

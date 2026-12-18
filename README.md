@@ -840,6 +840,12 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     simply has no rule to break, and config selectors are validated against the
     whole inventory rather than the selection.
 
+    When the base-commit ratchet unions a base `pureModules` selector whose
+    file has moved out of the working tree, that stale base selector is dropped,
+    so a branch can move a declared pure module and widen its selector in the
+    same PR. Working selectors are still validated and a stale one stays a
+    policy error.
+
     Import cycles are always on, with no key to declare: each file's relative
     imports are parsed with the image's TypeScript, and every strongly connected
     component is reported once at the import that closes it. Type-only imports,
@@ -1296,7 +1302,8 @@ defined/
 │   ├── comply.sh                    # internal source-development shim
 │   ├── comply.mts                   # comply/verify orchestration
 │   ├── setup.mts                    # bootstrap/check implementation
-│   ├── lib/                         # gate-specific core (ctx, severities, blocks)
+│   ├── core/                        # pure gate logic — pureModules: ["runtime/core/**"]
+│   ├── lib/                         # effectful shell; adapters/ own one capability each
 │   ├── steps/                       # one module per ecosystem check
 │   └── config/                      # tool configs travelling in the image
 ├── lib/                             # shared building blocks (proc, paths, git)

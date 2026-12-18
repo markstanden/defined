@@ -5,7 +5,7 @@
 // the way CI reads it; `env: {}` keeps an ambient DEFINED_BASE_REF out.
 
 import assert from "node:assert/strict";
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
@@ -14,7 +14,7 @@ import {
     makeGitFixture,
     makeTempDir,
 } from "../test-helpers.mts";
-import { baseCommit } from "./base-session.mts";
+import { baseCommit } from "../core/base-session.mts";
 import { loadConfig } from "./config.mts";
 import { openRatchet } from "./ratchet-run.mts";
 
@@ -318,6 +318,41 @@ test("openRatchet notices working entries the base-commit ratchet ignored", asyn
                     "working .defined.json entries ignored by the base-commit ratchet until pushed (coverage) — commit and push them, or set DEFINED_BASE_REF=HEAD to ratchet against HEAD",
             },
         ]);
+    } finally {
+        await session.dispose();
+    }
+});
+
+test("openRatchet does not notice a purity change after a declared pure file moves", async () => {
+    // Arrange — the base declares one pure file; the branch moves it and widens the selector.
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-moved-pure-",
+        originHead: true,
+        files: {
+            ".defined.json": configText({
+                purity: { pureModules: ["runtime/lib/severities.mts"] },
+            }),
+            "runtime/lib/severities.mts": "export const rank = 1;\n",
+        },
+    });
+    await rm(join(fixture.dir, "runtime/lib/severities.mts"));
+    await mkdir(join(fixture.dir, "runtime/core"), { recursive: true });
+    await writeFile(
+        join(fixture.dir, "runtime/core/severities.mts"),
+        "export const rank = 1;\n",
+    );
+    await writeFile(
+        join(fixture.dir, ".defined.json"),
+        configText({
+            purity: { pureModules: ["runtime/core/**"] },
+        }),
+    );
+
+    // Act
+    const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
+    try {
+        // Assert
+        assert.deepEqual(session.notices, []);
     } finally {
         await session.dispose();
     }

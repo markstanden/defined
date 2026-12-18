@@ -53,7 +53,7 @@ nothing, or add "workflow" to "seed" to install the gate workflow`. On
   `Directory.Build.props` although `diff` showed only XML comment text
   differed: `withoutCosmetics` skipped lines that _start_ with `<!--`, so a
   multi-line comment's continuation lines counted as settings. The heuristic is
-  deleted; only `configDrift` remains (`runtime/lib/ownership-drift.mts`).
+  deleted; only `configDrift` remains (`runtime/core/ownership-drift.mts`).
 - The broken fixture now ships `"seed": ["editorconfig", "dotnetProps"]` and
   its class library declares no `TargetFramework`, so the opt-in house props is
   what makes it build (`runtime/lib/fixture.mts`). Its e2e check-only pass
@@ -94,12 +94,12 @@ nothing, or add "workflow" to "seed" to install the gate workflow`. On
   `dotnet.disable` pairing and the retired key.
 - `node --test runtime/lib/managed-files.test.mts` — 10 pass, 0 fail: a
   differing file is overwritten and reported `updated`, and the pass continues.
-- `node --test runtime/setup.test.mts runtime/lib/report.test.mts
+- `node --test runtime/setup.test.mts runtime/core/report.test.mts
 runtime/lib/explain.test.mts` — 68 pass, 0 fail: installs nothing without
   `seed`, installs exactly what each token names, replaces a differing opted-in
   file and names it on the advisory sink (quiet on install/unchanged), leaves
   un-opted files untouched, and checks nothing when nothing is opted in.
-- `node --test runtime/lib/ownership-drift.test.mts` — 8 pass, 0 fail, all
+- `node --test runtime/core/ownership-drift.test.mts` — 8 pass, 0 fail, all
   through `configDrift` with no filesystem.
 - `node --test runtime/fixture.test.mts` — 7 pass, 0 fail, 0 skipped against the
   real container: the opted-in fixture keeps every verdict, including the

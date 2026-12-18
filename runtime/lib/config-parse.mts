@@ -28,7 +28,7 @@ import type {
     TofuConfig,
     TypecheckConfig,
 } from "./config.mts";
-import { hasJsTsExtension } from "./js-files.mts";
+import { hasJsTsExtension } from "../core/js-files.mts";
 import { migrationDirection } from "./ratchet.mts";
 
 /** The effect vocabulary, in the order validation reports it. */

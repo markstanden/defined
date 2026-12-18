@@ -16,7 +16,7 @@ the knowledge lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
 - **Do not add a regex policy gate rule.** The existing floors stay:
   `house/regex-density`, `regexp/no-super-linear-backtracking` and
   `regexp/no-super-linear-move`.
-- **Adopt one shared escaper.** `runtime/lib/regex-escape.mts` exports
+- **Adopt one shared escaper.** `runtime/core/regex-escape.mts` exports
   `escapeRegex(value)` and `identifierPattern(value)`; `runtime/steps/workflow.mts`
   re-uses the former for `escapeRegexPath`, and the nine shipping sites that
   interpolate a name or captured identifier route the fragment through one of
@@ -41,7 +41,7 @@ the knowledge lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
   `^\d+$`-shaped). A path allowlist (R2) would flag all 90 and buy nothing.
 - **The real defect is unescaped interpolation.** R1 found 12 shipping
   constructors. Ten interpolate data and two interpolate compiled grammar:
-  `runtime/lib/glob.mts` (glob source) and `runtime/steps/naming.mts`
+  `runtime/core/glob.mts` (glob source) and `runtime/steps/naming.mts`
   (`SEGMENT`). The tenth data fragment is the literal ESC character in
   `runtime/steps/workflow.mts`: it is data, not grammar, but escaping it is a
   no-op because ESC has no regex meaning. Nine of the ten data sites needed the
@@ -105,7 +105,7 @@ the knowledge lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
 
 ## Tested
 
-- `node --test runtime/lib/regex-escape.test.mts` — 36 tests (every
+- `node --test runtime/core/regex-escape.test.mts` — 36 tests (every
   metacharacter, self-match, plain text, empty, and the identifier boundary
   including `$` at the start, middle and end).
 - Five site fixtures in `rules.test.mts` carry a `$`-bearing name; four failed

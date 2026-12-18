@@ -21,8 +21,8 @@ import {
     resetBaseCommit,
     resetBaseFiles,
     resetBaseTreeDir,
-} from "../lib/base-session.mts";
-import { ESLINT_EXAMPLE_NAME } from "../lib/eslint-config.mts";
+} from "../core/base-session.mts";
+import { ESLINT_EXAMPLE_NAME } from "../core/eslint-config.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
     baseCtx,
