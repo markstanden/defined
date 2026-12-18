@@ -102,7 +102,7 @@ import { saveRunRecord } from "./lib/run-record.mts";
 import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";
 import { reflectReport } from "./lib/reflect.mts";
-import { renderExplanation } from "./lib/explain-render.mts";
+import { renderExplanation } from "./core/explain-render.mts";
 
 /** Child-process runner a pass injects into its steps (lib/proc.mts). */
 type Runner = typeof run;

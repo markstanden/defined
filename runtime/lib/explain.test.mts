@@ -8,7 +8,7 @@ import { test } from "node:test";
 
 import { explainTopic } from "./explain.mts";
 import { isKnownTopic, STEP_IDS, unknownTopic } from "./explain-topics.mts";
-import { renderExplanation } from "./explain-render.mts";
+import { renderExplanation } from "../core/explain-render.mts";
 import {
     DEFECT_RULES,
     INTENT_LEAD_RULES,
