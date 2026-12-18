@@ -156,7 +156,11 @@ async function resolvePolicy({
     fs: Pick<FileSystem, "readText">;
 }): Promise<{ policy: ArchitecturePolicy } | { failure: StepResult }> {
     try {
-        const config = await loadConfig({ repoRoot, fs });
+        const config = await loadConfig({
+            repoRoot,
+            fs,
+            workingFiles: inventoryFiles,
+        });
         const purity = config.purity;
         if (purity === undefined) {
             return {

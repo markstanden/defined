@@ -36,7 +36,10 @@
 //   dotnet.workspaces           union; a present list adds to discovery
 //   dotnet.testProjects         union; base entries kept, a list adds to the
 //                               judged test projects
-//   purity.pureModules          union
+//   purity.pureModules          union; a base selector matching no working
+//                               non-test JS/TS file is dropped so a moved or
+//                               deleted path leaves no stale selector, while a
+//                               working selector stays checked
 //   purity.effects.scope        union
 //   purity.boundaries           union, deduped
 //   purity.layers               union by rank, selectors deduped
@@ -61,6 +64,9 @@
 // gate never uses it.
 
 import { isDeepStrictEqual } from "node:util";
+
+import { matchesGlob } from "../core/glob.mts";
+import { hasJsTsExtension, isTestFile } from "../core/js-files.mts";
 
 import type {
     CoverageConfig,
@@ -733,14 +739,61 @@ function mergeEffects(
     };
 }
 
+/** True when `selector` matches a working non-test JS/TS file. */
+function selectorHasWorkingFile({
+    selector,
+    workingFiles,
+}: {
+    selector: string;
+    workingFiles: readonly string[];
+}): boolean {
+    return workingFiles.some(
+        (file) =>
+            hasJsTsExtension({ file }) &&
+            !isTestFile({ file }) &&
+            matchesGlob({ selector, file }),
+    );
+}
+
+/**
+ * The union of base and working `pureModules` selectors. A base selector with
+ * no matching working file is stale after a move or deletion and is dropped;
+ * a working selector is always kept so the purity step still rejects its own
+ * stale entry. Without a working inventory the base selectors are kept.
+ */
+function mergePureModules({
+    base,
+    working,
+    workingFiles,
+}: {
+    base: string[] | undefined;
+    working: string[] | undefined;
+    workingFiles: readonly string[] | null | undefined;
+}): string[] {
+    const baseSelectors = base ?? [];
+    const keptBase =
+        workingFiles == null
+            ? baseSelectors
+            : baseSelectors.filter((selector) =>
+                  selectorHasWorkingFile({ selector, workingFiles }),
+              );
+    return unionLists(keptBase, working);
+}
+
 /** The purity list fields that merge by union, each omitted when empty. */
 function mergePurityLists(
     left: PurityConfig,
     right: PurityConfig,
+    workingFiles: readonly string[] | null | undefined,
 ): PurityConfig {
     const merged: PurityConfig = {};
+    const pureModules = mergePureModules({
+        base: left.pureModules,
+        working: right.pureModules,
+        workingFiles,
+    });
     const fields = [
-        ["pureModules", unionLists(left.pureModules, right.pureModules)],
+        ["pureModules", pureModules],
         ["commands", unionTargets(left.commands, right.commands)],
         ["queries", unionTargets(left.queries, right.queries)],
         ["boundaries", unionBoundaries(left.boundaries, right.boundaries)],
@@ -758,13 +811,14 @@ function mergePurity(
     base: PurityConfig | undefined,
     working: PurityConfig | undefined,
     baseFiles: readonly string[] | null | undefined,
+    workingFiles: readonly string[] | null | undefined,
 ): PurityConfig | undefined {
     if (bothAbsent(base, working)) {
         return undefined;
     }
     const left = base ?? {};
     const right = working ?? {};
-    const merged = mergePurityLists(left, right);
+    const merged = mergePurityLists(left, right, workingFiles);
     const effects = mergeEffects(left.effects, right.effects, baseFiles);
     if (effects !== undefined) {
         merged.effects = effects;
@@ -996,19 +1050,32 @@ const IGNORED_SECTIONS = [
  * @param input.base The validated base config.
  * @param input.working The validated working config.
  * @param input.baseFiles The base revision's tracked paths.
+ * @param input.workingFiles The working tree's tracked paths.
  * @returns The ignored section names and removed node checks.
  */
 export function ignoredRatchetConfig({
     base,
     working,
     baseFiles = null,
+    workingFiles = null,
 }: {
     base: DefinedConfig;
     working: DefinedConfig;
     baseFiles?: readonly string[] | null;
+    workingFiles?: readonly string[] | null;
 }): IgnoredRatchetConfig {
-    const effective = ratchetConfig({ base, working, baseFiles });
-    const workingOnly = ratchetConfig({ base: working, working, baseFiles });
+    const effective = ratchetConfig({
+        base,
+        working,
+        baseFiles,
+        workingFiles,
+    });
+    const workingOnly = ratchetConfig({
+        base: working,
+        working,
+        baseFiles,
+        workingFiles,
+    });
     const removedNodeChecks = removedNodeChecksFor({ base, working });
     const sections = IGNORED_SECTIONS.filter((section) => {
         if (section === "node" && removedNodeChecks.length > 0) {
@@ -1031,6 +1098,9 @@ export function ignoredRatchetConfig({
  * @param input.baseFiles The base revision's tracked paths; an allow entry for
  *   a path absent from it applies, while a null or omitted inventory ignores
  *   every working-only entry.
+ * @param input.workingFiles The working tree's inventory; when present, a base
+ *   `pureModules` selector matching no supported non-test file is dropped.
+ *   Null or omitted keeps every base selector.
  * @returns The effective config; treat it as read-only (sections with no merge
  *   rule may share objects with an input).
  * @throws When a working migration stages a coverage check the base lacks.
@@ -1039,10 +1109,12 @@ export function ratchetConfig({
     base,
     working,
     baseFiles = null,
+    workingFiles = null,
 }: {
     base?: DefinedConfig;
     working: DefinedConfig;
     baseFiles?: readonly string[] | null;
+    workingFiles?: readonly string[] | null;
 }): DefinedConfig {
     if (base === undefined) {
         return working;
@@ -1057,7 +1129,12 @@ export function ratchetConfig({
         typecheck: mergeTypecheck(base.typecheck, working.typecheck),
         seed: mergeSeed(base.seed, working.seed),
         dotnet: mergeDotnet(base.dotnet, working.dotnet),
-        purity: mergePurity(base.purity, working.purity, baseFiles),
+        purity: mergePurity(
+            base.purity,
+            working.purity,
+            baseFiles,
+            workingFiles,
+        ),
         scope: mergeScope(base.scope, working.scope),
         legacyCodebase: mergeLegacyCodebase({
             base: base.legacyCodebase,

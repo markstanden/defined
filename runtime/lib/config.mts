@@ -458,15 +458,19 @@ export async function loadWorkingConfig({
  * @param input The repo root and the injected reader.
  * @param input.repoRoot Root holding `.defined.json`.
  * @param input.fs Filesystem port slice for the config read; defaults to nodeFs.
+ * @param input.workingFiles The working tree's inventory, for callers that
+ *   resolve `pureModules` selectors; omitted keeps base selectors unfiltered.
  * @returns The effective config: the working file, ratcheted against the base
  *   when one is registered.
  */
 export async function loadConfig({
     repoRoot,
     fs = nodeFs,
+    workingFiles = null,
 }: {
     repoRoot: string;
     fs?: Pick<FileSystem, "readText">;
+    workingFiles?: readonly string[] | null;
 }): Promise<DefinedConfig> {
     const working = (await loadWorkingConfig({ repoRoot, fs })) ?? EMPTY;
     return isBaseApplied()
@@ -474,6 +478,7 @@ export async function loadConfig({
               base: currentBaseConfig(),
               working,
               baseFiles: baseFileInventory(),
+              workingFiles,
           })
         : working;
 }

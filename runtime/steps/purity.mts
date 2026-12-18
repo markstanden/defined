@@ -918,7 +918,11 @@ async function runPurityStepWithPorts({
             notice: "purity: read-only; checked in the verification pass",
         });
     }
-    const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
+    const config = await loadConfig({
+        repoRoot: ctx.repoRoot,
+        fs,
+        workingFiles: scratchFiles,
+    });
     const policy = declaredPurityPolicy(config.purity);
     if ("notice" in policy) {
         return skipped({ notice: policy.notice });

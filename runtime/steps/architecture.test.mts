@@ -6,10 +6,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
+import { applyBaseConfig, resetBaseConfig } from "../core/base-session.mts";
 import { runArchitectureStep } from "./architecture.mts";
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
+afterEach(resetBaseConfig);
 
 /** A temp repo holding the given files. */
 async function makeRepo(files: Record<string, string>): Promise<string> {
@@ -469,6 +471,30 @@ test("architecture resolves pureModules over the whole inventory", async () => {
     // Assert
     assert.equal(result.status, "pass");
     assert.match(result.notice ?? "", /1 file\(s\) clean/u);
+});
+
+test("architecture drops a stale base pureModules selector after the file moves", async () => {
+    // Arrange — the base named the old path; the branch moved it under a glob.
+    applyBaseConfig({
+        version: "",
+        purity: { pureModules: ["runtime/lib/severities.mts"] },
+    });
+    const repoRoot = await makeRepo({
+        ".defined.json": JSON.stringify({
+            purity: { pureModules: ["runtime/core/**"] },
+        }),
+        "runtime/core/severities.mts": "export const rank = 1;\n",
+    });
+
+    // Act
+    const result = await runArchitectureStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["runtime/core/severities.mts"],
+        inventoryFiles: ["runtime/core/severities.mts"],
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
 });
 
 test("architecture follows a chain only through judged helpers", async () => {

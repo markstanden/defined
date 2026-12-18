@@ -573,6 +573,77 @@ test("ratchetConfig unions pure modules", () => {
     assert.deepEqual(effective.purity?.pureModules, ["src/a.ts", "src/b.ts"]);
 });
 
+test("ratchetConfig drops a base pureModules selector whose file moved", () => {
+    // Arrange — the branch moved the file and widened the selector.
+    const base = config({
+        purity: { pureModules: ["runtime/lib/severities.mts"] },
+    });
+    const working = config({
+        purity: { pureModules: ["runtime/core/**"] },
+    });
+
+    // Act
+    const effective = ratchetConfig({
+        base,
+        working,
+        workingFiles: ["runtime/core/severities.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(effective.purity?.pureModules, ["runtime/core/**"]);
+});
+
+test("ratchetConfig keeps a base pureModules selector still matching a working file", () => {
+    // Arrange
+    const base = config({ purity: { pureModules: ["lib/**"] } });
+    const working = config({ purity: { pureModules: ["core/**"] } });
+
+    // Act
+    const effective = ratchetConfig({
+        base,
+        working,
+        workingFiles: ["lib/a.mts", "core/b.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(effective.purity?.pureModules, ["lib/**", "core/**"]);
+});
+
+test("ratchetConfig drops a base pureModules selector matching only tests or non-JS files", () => {
+    // Arrange — the base glob now matches only an excluded test and a markdown file.
+    const base = config({ purity: { pureModules: ["src/**"] } });
+    const working = config({});
+
+    // Act
+    const effective = ratchetConfig({
+        base,
+        working,
+        workingFiles: ["src/a.test.mts", "README.md"],
+    });
+
+    // Assert
+    assert.equal(effective.purity?.pureModules, undefined);
+});
+
+test("ratchetConfig keeps a stale working pureModules selector for the purity step to reject", () => {
+    // Arrange
+    const base = config({ purity: { pureModules: ["src/a.ts"] } });
+    const working = config({ purity: { pureModules: ["src/missing.ts"] } });
+
+    // Act
+    const effective = ratchetConfig({
+        base,
+        working,
+        workingFiles: ["src/a.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(effective.purity?.pureModules, [
+        "src/a.ts",
+        "src/missing.ts",
+    ]);
+});
+
 test("ratchetConfig unions purity boundaries without duplicates", () => {
     // Arrange
     const rule = { from: ["lib/**"], deny: ["runtime/**"] };
