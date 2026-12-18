@@ -22,7 +22,7 @@ recorded reopen trigger. No new image deps, no new step, no ruleset.
 Reasoning against the issue's three asks:
 
 - **Class order house-wide via baked prettier plugin?** No. The node step
-  prefers a consumer prettier config (`runtime/lib/prettier-config.mts`), and
+  prefers a consumer prettier config (`runtime/core/prettier-config.mts`), and
   sorting accuracy needs the repo's own Tailwind context (config, version,
   tokens) — a baked default sorts worse than the consumer plugin it would
   displace. Sorting is already served: an Astro site's `prettier.config.mjs` +

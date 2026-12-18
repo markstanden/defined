@@ -128,7 +128,7 @@ and make each other's verdicts unreproducible. Claim sections follow
   (exclusion, release/cleanup, stale reclaim, malformed reclaim, heartbeat
   refresh, `newerThanRun`), `lib/git.test.mts` (`absoluteGitDir`, incl. the
   non-repo throw), `runtime/comply.test.mts` (`acquireComplyLock` busy/acquired
-  wiring), `runtime/lib/report.test.mts` (`renderBusyResult`).
+  wiring), `runtime/core/report.test.mts` (`renderBusyResult`).
 - `node --test runtime/fixture.test.mts` → 3 pass, 0 fail (the podman e2e, which
   is what caught the `process.exit` trap).
 - `./runtime/comply.sh` → `{"status":"compliant"}`; no `defined.lock` remains in

@@ -124,11 +124,11 @@ claim actionlint ran.
 
 `workflow.mts` and `naming.mts` now both export `filterWorkflowFiles` with
 _different_ semantics — a genuine footgun. Either rename the workflow one to
-`filterWorkflowAuditFiles`, or lift a shared `lib/workflow-files.mts` exporting
+`filterWorkflowAuditFiles`, or lift a shared `runtime/core/workflow-files.mts` exporting
 the workflow-only set and the audit set, imported by both steps. **Recommendation:
 the shared lib** — it kills the divergence permanently.
 
-**Resolved** — implemented as `runtime/lib/workflow-files.mts` (decision #42):
+**Resolved** — implemented as `runtime/core/workflow-files.mts` (decision #42):
 `filterWorkflowFiles` (workflow definitions) and `filterWorkflowAuditFiles`
 (plus `dependabot.yml`).
 
@@ -221,7 +221,7 @@ is an output fix, not a severity change — the consumer findings still fail.
 
 ## Status
 
-- [x] Fix 1 — actionlint file scope (`lib/workflow-files.mts` + `steps/workflow.mts` + tests)
+- [x] Fix 1 — actionlint file scope (`runtime/core/workflow-files.mts` + `steps/workflow.mts` + tests)
 - [x] Shared workflow-files helper (settled as the shared lib)
 - [x] Fix 2 — per-directory tofu (`steps/tofu.mts` + `lib/config.mts` + tests)
 - [x] `PLAN.md` decisions and gaps updated
@@ -232,7 +232,7 @@ Recorded as decisions **#42** (actionlint/zizmor view split) and **#43**
 
 ## Implementation notes
 
-- Fix 1 landed as `runtime/lib/workflow-files.mts`: `filterWorkflowFiles`
+- Fix 1 landed as `runtime/core/workflow-files.mts`: `filterWorkflowFiles`
   (workflow definitions — naming + actionlint) and `filterWorkflowAuditFiles`
   (plus `dependabot.yml` — zizmor). The duplicated, naming-divergent filters are
   gone; the open decision is settled in favour of the shared lib.

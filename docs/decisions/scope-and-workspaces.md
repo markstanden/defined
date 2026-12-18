@@ -60,7 +60,7 @@ Summary: A repository can narrow the content checks to a declared allowlist (`sc
 - `configDrift` is exported and computed for `scan`, so a narrowed scope is
   visible on the verb a consumer repo runs. `buildResult` merges it through a new
   `notices` input; comply/verify output is unchanged.
-- The glob dialect moved to `runtime/lib/glob.mts`; purity imports it and keeps
+- The glob dialect moved to `runtime/core/glob.mts`; purity imports it and keeps
   exporting `selectorMatches`, so its documented behaviour is unchanged.
 - Purity distinguishes its two policy errors: a `pureModules` selector or CQS
   target that matches nothing in the whole inventory is stale ("in the git

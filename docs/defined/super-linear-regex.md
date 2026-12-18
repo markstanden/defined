@@ -81,7 +81,7 @@ const pattern = new RegExp(`^${identifierPattern(name)}$`, "u");
 
 ## Tested
 
-- `runtime/lib/regex-escape.test.mts` covers every metacharacter and the
+- `runtime/core/regex-escape.test.mts` covers every metacharacter and the
   identifier boundary including `$` at the start, middle and end.
 - The census self-audit test fails when a new unescaped shipping interpolation
   appears; the 2026-12-11 decision records the five site fixtures.
