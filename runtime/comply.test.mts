@@ -27,6 +27,7 @@ import {
     runGate,
     runParsed,
     runPass,
+    type RunParsedDeps,
     runSmoke,
     SCOPED_STEP_IDS,
     selectReviewFiles,
@@ -1515,6 +1516,7 @@ test("runParsed_withTimings_writesIdentityLineBeforeOtherTimingLines", async () 
                 files: ["a.ts"],
             }),
             runGateFn: async () => undefined,
+            saveRunRecordFn: async () => undefined,
         },
     );
 
@@ -1554,6 +1556,198 @@ test("runParsed_withoutTimings_doesNotResolveIdentity", async () => {
 
     // Assert
     assert.equal(resolved, false);
+});
+
+/** RunParsed deps for a timed result verb that reaches the gate. */
+function timedRunDeps(overrides: Partial<RunParsedDeps> = {}): RunParsedDeps {
+    const sha = "e".repeat(40);
+    return {
+        process: fakeProcess(),
+        env: fakeEnvironment({ homedir: () => "/home" }),
+        createContextFn: async () => ({
+            verb: "scan",
+            repoRoot: "/repo",
+            presentation: "min",
+            timings: true,
+        }),
+        timingIdentityFn: async () => ({ sha, host: "stormtrooper" }),
+        prepareRunFn: async () => ({
+            kind: "ready",
+            session: { notices: [], dispose: async () => {} },
+            files: ["a.ts"],
+        }),
+        runGateFn: async ({ deps }) => {
+            deps?.printFn?.('{"status":"compliant"}');
+        },
+        saveRunRecordFn: async () => undefined,
+        ...overrides,
+    };
+}
+
+test("runParsed_withTimings_writesTimingsThenVerdictToTheRunRecord", async () => {
+    // Arrange
+    const saved: Array<{ dir: string; verb: string; text: string }> = [];
+    const errors: string[] = [];
+
+    // Act
+    await runParsed(
+        parseCommand({ argv: ["scan", "--timings"] }),
+        { print: () => undefined, error: (line) => errors.push(line) },
+        timedRunDeps({
+            saveRunRecordFn: async (input) => {
+                saved.push(input);
+            },
+        }),
+    );
+
+    // Assert
+    assert.deepEqual(saved, [
+        {
+            dir: "/home/.cache/defined",
+            verb: "scan",
+            text: `defined: identity sha=${"e".repeat(40)} host=stormtrooper\n{"status":"compliant"}\n`,
+        },
+    ]);
+    assert.deepEqual(errors, [
+        `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
+    ]);
+});
+
+test("runParsed_withTimings_usesTheDefinedCacheDirOverride", async () => {
+    // Arrange
+    const saved: Array<{ dir: string }> = [];
+    const deps = timedRunDeps({
+        env: fakeEnvironment({
+            all: () => ({ DEFINED_CACHE_DIR: "/caches/x" }),
+        }),
+        saveRunRecordFn: async (input) => {
+            saved.push(input);
+        },
+    });
+
+    // Act
+    await runParsed(
+        parseCommand({ argv: ["scan", "--timings"] }),
+        { print: () => undefined, error: () => undefined },
+        deps,
+    );
+
+    // Assert
+    assert.deepEqual(
+        saved.map(({ dir }) => dir),
+        ["/caches/x"],
+    );
+});
+
+test("runParsed_withTimings_prefersAnExplicitCacheDir", async () => {
+    // Arrange
+    const saved: Array<{ dir: string }> = [];
+    const deps = timedRunDeps({
+        cacheDir: "/explicit/cache",
+        saveRunRecordFn: async (input) => {
+            saved.push(input);
+        },
+    });
+
+    // Act
+    await runParsed(
+        parseCommand({ argv: ["scan", "--timings"] }),
+        { print: () => undefined, error: () => undefined },
+        deps,
+    );
+
+    // Assert
+    assert.deepEqual(
+        saved.map(({ dir }) => dir),
+        ["/explicit/cache"],
+    );
+});
+
+test("runParsed_withoutTimings_writesNoRunRecord", async () => {
+    // Arrange
+    let saved = false;
+    const deps = timedRunDeps({
+        createContextFn: async () => ({
+            verb: "scan",
+            repoRoot: "/repo",
+            presentation: "min",
+            timings: false,
+        }),
+        saveRunRecordFn: async () => {
+            saved = true;
+        },
+    });
+
+    // Act
+    await runParsed(
+        parseCommand({ argv: ["scan"] }),
+        { print: () => undefined, error: () => undefined },
+        deps,
+    );
+
+    // Assert
+    assert.equal(saved, false);
+});
+
+test("runParsed_whenTheRecordWriteFails_reportsANoticeAndKeepsTheRun", async () => {
+    // Arrange
+    const errors: string[] = [];
+    const exits: number[] = [];
+    let printed = false;
+    const deps = timedRunDeps({
+        process: fakeProcess({
+            setExitCode: ({ code }) => exits.push(code),
+        }),
+        runGateFn: async ({ deps }) => {
+            printed = true;
+            deps?.printFn?.('{"status":"compliant"}');
+        },
+        saveRunRecordFn: async () => {
+            throw new Error("disk full");
+        },
+    });
+
+    // Act
+    await runParsed(
+        parseCommand({ argv: ["scan", "--timings"] }),
+        { print: () => undefined, error: (line) => errors.push(line) },
+        deps,
+    );
+
+    // Assert
+    assert.equal(printed, true);
+    assert.deepEqual(errors, [
+        `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
+        "defined: could not write run record: disk full",
+    ]);
+    assert.deepEqual(exits, [0]);
+});
+
+test("runParsed_whenTheComplyLockIsBusy_writesNoRunRecord", async () => {
+    // Arrange
+    let saved = false;
+    const deps = timedRunDeps({
+        createContextFn: async () => ({
+            verb: "comply",
+            repoRoot: "/repo",
+            presentation: "min",
+            timings: true,
+        }),
+        acquireLockFn: async () => undefined,
+        saveRunRecordFn: async () => {
+            saved = true;
+        },
+    });
+
+    // Act
+    await runParsed(
+        parseCommand({ argv: ["comply", "--timings"] }),
+        { print: () => undefined, error: () => undefined },
+        deps,
+    );
+
+    // Assert
+    assert.equal(saved, false);
 });
 
 test("prepareRun_timesRatchetThenInventory", async () => {
@@ -3529,6 +3723,7 @@ test("runParsed runs the gate and propagates its exit and cleanup", async () => 
                 gateVerb = verb;
                 deps?.exitFn?.(1);
             },
+            saveRunRecordFn: async () => undefined,
         },
     );
 

@@ -9,7 +9,9 @@ import {
     createTimings,
     measure,
     now,
+    parseRunRecord,
     parseTimingLines,
+    runRecordFileName,
     type ParsedTimingLine,
     type Timings,
 } from "./timings.mts";
@@ -241,3 +243,92 @@ test("parseTimingLines_RoundTripsReportCacheMetricOutput", () => {
         { kind: "cache", step: "eslint", hits: 41, misses: 3 },
     ]);
 });
+
+test("parseRunRecord_separatesEntriesFromTheVerdictLine", () => {
+    // Arrange
+    const text = [
+        "defined: identity sha=unknown host=unknown",
+        "defined: timing ratchet 60ms",
+        "defined: timing no-fix/node 12ms",
+        "defined: cache node hit=3 miss=1",
+        '{"status":"compliant"}',
+    ].join("\n");
+
+    // Act
+    const record = parseRunRecord({ text });
+
+    // Assert
+    assert.deepEqual(record, {
+        entries: [
+            { kind: "identity", sha: "unknown", host: "unknown" },
+            { kind: "timing", label: "ratchet", ms: 60 },
+            { kind: "timing", label: "no-fix/node", ms: 12 },
+            { kind: "cache", step: "node", hits: 3, misses: 1 },
+        ],
+        verdict: '{"status":"compliant"}',
+    });
+});
+
+test("parseRunRecord_withoutAVerdictLine_reportsNullVerdict", () => {
+    // Arrange
+    const text = "defined: timing ratchet 60ms\n";
+
+    // Act
+    const record = parseRunRecord({ text });
+
+    // Assert
+    assert.deepEqual(record, {
+        entries: [{ kind: "timing", label: "ratchet", ms: 60 }],
+        verdict: null,
+    });
+});
+
+test("parseRunRecord_withTrailingBlankLines_keepsTheVerdictTrimmed", () => {
+    // Arrange
+    const text = 'defined: timing ratchet 5ms\n{"status":"not_compliant"}\n\n';
+
+    // Act
+    const record = parseRunRecord({ text });
+
+    // Assert
+    assert.equal(record.verdict, '{"status":"not_compliant"}');
+});
+
+test("parseRunRecord_withEmptyText_reportsAnEmptyRecord", () => {
+    // Act
+    const record = parseRunRecord({ text: "" });
+
+    // Assert
+    assert.deepEqual(record, { entries: [], verdict: null });
+});
+
+test("parseRunRecord_ignoresNonChannelLinesAmongTheEntries", () => {
+    // Arrange
+    const text = [
+        "defined: timing ratchet 5ms",
+        "some stderr notice",
+        '{"status":"compliant"}',
+    ].join("\n");
+
+    // Act
+    const record = parseRunRecord({ text });
+
+    // Assert
+    assert.deepEqual(record, {
+        entries: [{ kind: "timing", label: "ratchet", ms: 5 }],
+        verdict: '{"status":"compliant"}',
+    });
+});
+
+const RECORD_FILE_CASES = [
+    { verb: "comply", file: "run-comply.log" },
+    { verb: "verify", file: "run-verify.log" },
+    { verb: "scan", file: "run-scan.log" },
+] as const;
+
+for (const row of RECORD_FILE_CASES) {
+    test(`runRecordFileName_${row.verb}_ReturnsTheVerbRecordName`, () => {
+        // Act & Assert
+        assert.equal(runRecordFileName({ verb: row.verb }), row.file);
+    });
+}

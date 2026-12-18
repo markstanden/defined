@@ -36,7 +36,12 @@ import {
     type RunContext,
     type StepMode,
 } from "./lib/ctx.mts";
-import { parseCommand, type ParsedCommand, type Verb } from "./lib/argv.mts";
+import {
+    parseCommand,
+    type ParsedCommand,
+    type ResultVerb,
+    type Verb,
+} from "./lib/argv.mts";
 import { nodeClock } from "./lib/adapters/clock.mts";
 import { nodeEnv, type Environment } from "./lib/adapters/env.mts";
 import { nodeProcess, type ProcessHost } from "./lib/adapters/process.mts";
@@ -93,6 +98,7 @@ import {
     type TimingIdentity,
 } from "./lib/timings.mts";
 import { resolveCommit } from "./lib/base-tree-git.mts";
+import { saveRunRecord } from "./lib/run-record.mts";
 import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";
 import { renderExplanation } from "./lib/explain-render.mts";
@@ -2041,6 +2047,10 @@ export interface RunParsedDeps {
     acquireLockFn?: typeof acquireComplyLock;
     /** Guidance runner; defaults to runExplain. */
     runExplainFn?: typeof runExplain;
+    /** Run-record writer; defaults to saveRunRecord. */
+    saveRunRecordFn?: typeof saveRunRecord;
+    /** Cache directory for the run record; defaults to resolveCacheDir. */
+    cacheDir?: string;
 }
 
 interface ResolvedRunParsedDeps {
@@ -2052,18 +2062,85 @@ interface ResolvedRunParsedDeps {
     runGateFn: typeof runGate;
     acquireLockFn: typeof acquireComplyLock;
     runExplainFn: typeof runExplain;
+    saveRunRecordFn: typeof saveRunRecord;
+    cacheDir: string;
+}
+
+function defaultCacheDir(
+    env: Environment,
+    cacheDir: string | undefined,
+): string {
+    return cacheDir ?? resolveCacheDir({ env: env.all(), home: env.homedir() });
 }
 
 function resolveRunParsedDeps(deps: RunParsedDeps): ResolvedRunParsedDeps {
+    const env = deps.env ?? nodeEnv;
     return {
         process: deps.process ?? nodeProcess,
-        env: deps.env ?? nodeEnv,
+        env,
         createContextFn: deps.createContextFn ?? createContextOrExit,
         prepareRunFn: deps.prepareRunFn ?? prepareRun,
         timingIdentityFn: deps.timingIdentityFn ?? timingIdentityFor,
         runGateFn: deps.runGateFn ?? runGate,
         acquireLockFn: deps.acquireLockFn ?? acquireComplyLock,
         runExplainFn: deps.runExplainFn ?? runExplain,
+        saveRunRecordFn: deps.saveRunRecordFn ?? saveRunRecord,
+        cacheDir: defaultCacheDir(env, deps.cacheDir),
+    };
+}
+
+/** One timed run's captured channel lines and verdict, saved as its record. */
+interface TimedRunCapture {
+    /** Stderr sink: forwards each timing line and keeps it; absent when untimed. */
+    diagnostics?: (line: string) => void;
+    /** Stdout sink: forwards the verdict line and keeps it when timed. */
+    printFn: (line: string) => void;
+    /** Write the kept lines to the run record, reporting a failure as a notice. */
+    save: () => Promise<void>;
+}
+
+/** The untimed counterpart: stdout passes straight through and nothing is kept. */
+function untimedCapture(io: CliIo): TimedRunCapture {
+    return {
+        printFn: io.print,
+        save: async () => undefined,
+    };
+}
+
+function timedRunCapture({
+    io,
+    saveRunRecordFn,
+    cacheDir,
+    verb,
+}: {
+    io: CliIo;
+    saveRunRecordFn: typeof saveRunRecord;
+    cacheDir: string;
+    verb: ResultVerb;
+}): TimedRunCapture {
+    const timingLines: string[] = [];
+    const printedLines: string[] = [];
+    return {
+        diagnostics: (line) => {
+            timingLines.push(line);
+            io.error(line);
+        },
+        printFn: (line) => {
+            printedLines.push(line);
+            io.print(line);
+        },
+        async save() {
+            const text = [...timingLines, ...printedLines]
+                .map((line) => `${line}\n`)
+                .join("");
+            try {
+                await saveRunRecordFn({ dir: cacheDir, verb, text });
+            } catch (err) {
+                const message =
+                    err instanceof Error ? err.message : String(err);
+                io.error(`defined: could not write run record: ${message}`);
+            }
+        },
     };
 }
 
@@ -2094,6 +2171,8 @@ async function runParsedWithPorts(
         runGateFn,
         acquireLockFn,
         runExplainFn,
+        saveRunRecordFn,
+        cacheDir,
     }: ResolvedRunParsedDeps,
 ): Promise<void> {
     const ctx = await createContextFn(parsed, process);
@@ -2104,9 +2183,14 @@ async function runParsedWithPorts(
         await runExplainFn({ topic: parsed.topic!, repoRoot: ctx.repoRoot });
         return;
     }
+    const verb: ResultVerb = ctx.verb;
     // `main` owns the timings sink so the work before `runGate` (the ratchet
     // and the inventory) is accounted for on the same channel as the passes.
-    const diagnostics = ctx.timings ? io.error : undefined;
+    // A timed run also keeps its channel lines and verdict for `reflect`.
+    const capture = ctx.timings
+        ? timedRunCapture({ io, saveRunRecordFn, cacheDir, verb })
+        : untimedCapture(io);
+    const diagnostics = capture.diagnostics;
     const identity =
         diagnostics === undefined
             ? undefined
@@ -2154,7 +2238,7 @@ async function runParsedWithPorts(
             }
         }
         await runGateFn({
-            verb: ctx.verb,
+            verb,
             repoRoot: ctx.repoRoot,
             files,
             ...reviewFilesInput(reviewFiles),
@@ -2169,6 +2253,7 @@ async function runParsedWithPorts(
                 exitFn: (code) => {
                     exitCode = code;
                 },
+                printFn: capture.printFn,
                 ratchetNotices: session.notices,
             },
         });
@@ -2178,6 +2263,7 @@ async function runParsedWithPorts(
         process.offSignal({ signal: "SIGINT", listener: onSignal });
         process.offSignal({ signal: "SIGTERM", listener: onSignal });
     }
+    await capture.save();
     // Set the exit code and let the event loop drain stdout naturally.
     // process.exit() would kill the process before a report larger than the
     // 64 KiB pipe buffer finishes writing, cutting the single JSON line

@@ -5,6 +5,8 @@
 // parser in a pure sibling keeps the adapter-surface rule satisfied and lets
 // the benchmark harness test the grammar without touching effects.
 
+import type { ResultVerb } from "./argv.mts";
+
 /** One parsed `defined: timing <label> <ms>ms` line. */
 export interface TimingEntry {
     /** Discriminator for a duration line. */
@@ -39,6 +41,14 @@ export interface IdentityEntry {
 
 /** One recognised line from the opt-in `--timings` channel. */
 export type ParsedTimingLine = TimingEntry | CacheEntry | IdentityEntry;
+
+/** A persisted `--timings` run record: channel entries and the stdout verdict. */
+export interface RunRecord {
+    /** Recognised `defined:` channel lines, in the order they were emitted. */
+    entries: ParsedTimingLine[];
+    /** The single stdout result line the run printed, or null when absent. */
+    verdict: string | null;
+}
 
 const TIMING_LINE = /^defined: timing (.+) (\d+)ms$/u;
 const CACHE_LINE = /^defined: cache (.+) hit=(\d+) miss=(\d+)$/u;
@@ -90,4 +100,34 @@ export function parseTimingLines({
         }
     }
     return parsed;
+}
+
+/**
+ * Parse a persisted run record: the `defined:` channel lines the run emitted
+ * on stderr plus its single stdout result line. The verdict is the last
+ * non-empty line when it is not itself a channel line; a record with no
+ * verdict line reports `null` rather than inventing one.
+ *
+ * @param input The recorded text.
+ * @param input.text The file contents.
+ * @returns The parsed channel entries in order and the verdict line.
+ */
+export function parseRunRecord({ text }: { text: string }): RunRecord {
+    const entries = parseTimingLines({ text });
+    const lines = text.split(/\r?\n/u).filter((line) => line.trim() !== "");
+    const last = lines.at(-1)?.trim();
+    const verdict =
+        last === undefined || last.startsWith("defined: ") ? null : last;
+    return { entries, verdict };
+}
+
+/**
+ * The cache-volume filename that holds one verb's last timed run.
+ *
+ * @param input The verb the record belongs to.
+ * @param input.verb The recorded verb.
+ * @returns The flat filename inside the cache directory.
+ */
+export function runRecordFileName({ verb }: { verb: ResultVerb }): string {
+    return `run-${verb}.log`;
 }

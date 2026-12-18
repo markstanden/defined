@@ -24,6 +24,9 @@ import type { Presentation } from "./report.mts";
 
 export type Verb = "comply" | "verify" | "scan" | "explain";
 
+/** A result verb: the timed gate run, never the guidance verb. */
+export type ResultVerb = Exclude<Verb, "explain">;
+
 /** Concise output is the default; `--full` opts into the results map. */
 const DEFAULT_PRESENTATION: Presentation = "min";
 
@@ -158,9 +161,6 @@ function parseFileFlags({ argv }: { argv: string[] }): {
     }
     return { flags };
 }
-
-/** A result verb: everything except `explain` and the help pseudo-verb. */
-type ResultVerb = Exclude<Verb, "explain">;
 
 /** Parse a result verb's files and output flags. */
 function parseResultVerb({

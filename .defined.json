@@ -82,6 +82,7 @@
                 "runtime/lib/managed-files.mts": ["fs"],
                 "runtime/lib/node-packages.mts": ["fs", "env"],
                 "runtime/lib/property-seed.mts": ["env", "random", "console"],
+                "runtime/lib/run-record.mts": ["fs"],
                 "runtime/lib/scratch.mts": ["fs", "env"],
                 "runtime/lib/timings.mts": ["clock"],
                 "standards/eslint-env.mjs": ["env"]
