@@ -2808,7 +2808,7 @@ runtime/lib/regex-trial/detectors.mts,212,13,Survived,AssignmentOperator,"depth 
 runtime/lib/regex-trial/detectors.mts,211,20,Survived,ConditionalExpression,"false"
 runtime/lib/regex-trial/detectors.mts,211,34,Survived,StringLiteral,""""""
 runtime/lib/regex-trial/detectors.mts,213,41,Survived,ConditionalExpression,"true"
-runtime/lib/severities.mts,49,12,Survived,EqualityOperator,"rankOf({\n  severity: requested\n}) >= rankOf({\n  severity: current\n})"
+runtime/core/severities.mts,49,12,Survived,EqualityOperator,"rankOf({\n  severity: requested\n}) >= rankOf({\n  severity: current\n})"
 runtime/core/step-result.mts,91,42,Survived,ObjectLiteral,"{}"
 runtime/core/step-result.mts,91,13,Survived,ConditionalExpression,"true"
 runtime/lib/test-review/discovery.mts,23,22,Survived,Regex,"/\.(?:test|spec)\.[cm]?[jt]sx?/u"

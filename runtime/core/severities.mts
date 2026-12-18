@@ -1,4 +1,4 @@
-// lib/severities.mts — raises-only severity-floor maths.
+// core/severities.mts — raises-only severity-floor maths.
 //
 // The rankable `as const` object is deliberately reserved for this module
 // alone (decision #7): severity comparison is the one place ordering maths

@@ -1,5 +1,5 @@
-// Tests for lib/severities.mts: raises-only severity-floor maths.
-// Run: node --test runtime/lib/severities.test.mts
+// Tests for core/severities.mts: raises-only severity-floor maths.
+// Run: node --test runtime/core/severities.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
