@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { run } from "../lib/proc.mts";
-import { COGNITIVE_CORPUS } from "./lib/cognitive-corpus.mts";
+import { COGNITIVE_CORPUS } from "./core/cognitive-corpus.mts";
 import {
     gateShim,
     hasContainerEngine,
