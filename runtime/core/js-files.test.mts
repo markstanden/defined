@@ -1,5 +1,5 @@
-// Tests for lib/js-files.mts: the shared JS/TS extension boundary.
-// Run: node --test runtime/lib/js-files.test.mts
+// Tests for core/js-files.mts: the shared JS/TS extension boundary.
+// Run: node --test runtime/core/js-files.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

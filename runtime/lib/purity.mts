@@ -20,7 +20,7 @@ import type {
 } from "./config.mts";
 import { matchesGlob } from "../core/glob.mts";
 import type { LayerRanking } from "./import-graph.mts";
-import { hasJsTsExtension, isTestFile } from "./js-files.mts";
+import { hasJsTsExtension, isTestFile } from "../core/js-files.mts";
 
 /** One file's command/query declarations, as the baked rule sees them. */
 export interface PurityFilePolicy {

@@ -1,4 +1,4 @@
-// lib/js-files.mts — the JS/TS extensions the gate can parse.
+// core/js-files.mts — the JS/TS extensions the gate can parse.
 //
 // One list shared by the eslint step, the purity step and .defined.json
 // validation: a file the gate advertises as lintable is a file a purity policy

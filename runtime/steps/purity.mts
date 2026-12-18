@@ -53,7 +53,7 @@ import {
     migrationStatusSuffix,
     type LocatedFinding,
 } from "../lib/finding-migrations.mts";
-import { hasJsTsExtension } from "../lib/js-files.mts";
+import { hasJsTsExtension } from "../core/js-files.mts";
 import { migrationsForRun } from "../lib/migrations.mts";
 import {
     purityMigrations,

@@ -82,7 +82,7 @@ import {
 } from "../lib/eslint-config.mts";
 import { removeExample, writeExample } from "../lib/eslint-example.mts";
 import { runWithLocalBin } from "../lib/node-packages.mts";
-import { filterJsTsFiles } from "../lib/js-files.mts";
+import { filterJsTsFiles } from "../core/js-files.mts";
 import {
     createFileCache,
     hashFile,
@@ -117,7 +117,7 @@ export interface EslintRunContext {
 type Runner = typeof run;
 
 /** Extensions the house config lints; mirrors LINT_FILES in that config. */
-export { JS_TS_EXTENSIONS as ESLINT_EXTENSIONS } from "../lib/js-files.mts";
+export { JS_TS_EXTENSIONS as ESLINT_EXTENSIONS } from "../core/js-files.mts";
 
 /** Which config a pass runs: the baked house default, the repo's own, or the
  * gate-owned copy the consumer seeded at its root. */
