@@ -1,12 +1,12 @@
-// Tests for lib/reflect-render.mts: the reflection Markdown document and the
+// Tests for core/reflect-render.mts: the reflection Markdown document and the
 // stderr filling guide. Scripted fields are pinned by whole-document equality
 // plus one test per decision that can vary independently.
-// Run: node --test runtime/lib/reflect-render.test.mts
+// Run: node --test runtime/core/reflect-render.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { BoundaryFacts } from "./reflect-facts.mts";
+import type { BoundaryFacts } from "../lib/reflect-facts.mts";
 import {
     renderReflectGuide,
     renderReflection,

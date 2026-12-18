@@ -19,7 +19,7 @@ import {
     resolveReflectDeps,
     type ReflectDeps,
 } from "./reflect.mts";
-import { renderReflectGuide } from "./reflect-render.mts";
+import { renderReflectGuide } from "../core/reflect-render.mts";
 import { readLatestRunRecord } from "./run-record.mts";
 
 const BASE = "a".repeat(40);

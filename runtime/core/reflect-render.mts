@@ -6,15 +6,19 @@
 // backticked placeholder the agent replaces, so the guide can carry the
 // template instructions without shipping them in the lake document.
 
-import type { ResultVerb } from "../core/argv.mts";
-import type { CircumventionCandidate } from "./circumvention-scan.mts";
+import type { ResultVerb } from "./argv.mts";
+import type { CircumventionCandidate } from "../lib/circumvention-scan.mts";
 import type {
     BoundaryFacts,
     CommitFact,
     DirtyState,
     PublishState,
-} from "./reflect-facts.mts";
-import type { CacheEntry, RunRecord, TimingEntry } from "./timing-grammar.mts";
+} from "../lib/reflect-facts.mts";
+import type {
+    CacheEntry,
+    RunRecord,
+    TimingEntry,
+} from "../lib/timing-grammar.mts";
 
 /** The machine facts the Gate measurements host line reports. */
 export interface HostFacts {

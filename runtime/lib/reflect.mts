@@ -27,7 +27,7 @@ import {
     type GateIdentityFacts,
     type HostFacts,
     type Measurements,
-} from "./reflect-render.mts";
+} from "../core/reflect-render.mts";
 import { readLatestRunRecord } from "./run-record.mts";
 import { parseRunRecord, type RunRecord } from "./timing-grammar.mts";
 
