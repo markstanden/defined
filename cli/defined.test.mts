@@ -627,6 +627,86 @@ test("mounts read-only with no cache volumes for explain", async () => {
     });
 });
 
+test("mounts the repo read-only with the content cache only for reflect", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["reflect", "--effort", "reflect-verb", "--base", "main"],
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.ok(run, "reflect must invoke the engine");
+        assert.match(
+            run!,
+            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
+        );
+        assert.match(
+            run!,
+            /-v defined-cache-abc12345-[0-9a-f]{12}:\/home\/node\/\.cache\/defined:ro( |$)/u,
+        );
+        assert.doesNotMatch(run!, /defined-node-/, "reflect mounts no deps");
+        assert.doesNotMatch(
+            run!,
+            /defined-npm:/,
+            "reflect mounts no npm store",
+        );
+        assert.doesNotMatch(run!, /defined-nuget:/, "reflect mounts no nuget");
+        assert.ok(
+            run!.endsWith(
+                `${IMAGE_REPO}:abc12345 reflect --effort reflect-verb --base main`,
+            ),
+            `the reflect flags must reach the container, got: ${run}`,
+        );
+    });
+});
+
+test("creates no mount point for reflect, which mounts no deps volume", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const deps = join(fixture.repo, "node_modules");
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["reflect", "--effort", "e"],
+            env: { FAKE_RUN_OBSERVE: deps },
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.deepEqual(r.observed, ["absent:0:0"]);
+        await assert.rejects(stat(deps));
+    });
+});
+
+test("forwards the baked launcher revision for the report gate pin", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        const rev = "0123456789abcdef0123456789abcdef01234567";
+        const launcher = await bakeLauncher(fixture, rev);
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["reflect", "--effort", "e"],
+            launcher,
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.ok(run, "reflect must invoke the engine");
+        assert.match(
+            run!,
+            new RegExp(`-e DEFINED_LAUNCHER_REV=${escapeRegex(rev)}( |$)`),
+        );
+    });
+});
+
 test("mounts the content cache volume outside the read-only checkout", async () => {
     // Arrange
     await withFixture("abc12345", async (fixture) => {
@@ -1942,6 +2022,39 @@ test("runs the local runtime for comply and verify in the source repo", async ()
         assert.equal(scan.status, 0);
         assert.equal(scan.stdout.trim(), "shim:scan --full");
         assert.deepEqual(scan.log, [], "no engine runs in the source repo");
+    });
+});
+
+test("runs the local runtime for reflect in the source repo", async () => {
+    await withFixture(PIN, async (fixture) => {
+        // Arrange
+        const shimDir = join(fixture.repo, "runtime");
+        await mkdir(shimDir, { recursive: true });
+        const shim = join(shimDir, "comply.sh");
+        await writeFile(
+            shim,
+            "#!/usr/bin/env bash\nprintf 'shim:%s\\n' \"$*\"\n",
+        );
+        await chmod(shim, 0o755);
+
+        // Act
+        const reflect = await runLauncher({
+            fixture,
+            args: ["reflect", "--effort", "e", "--base", "main"],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "git@github.com:markstanden/defined.git",
+            },
+        });
+
+        // Assert
+        assert.equal(reflect.status, 0);
+        assert.match(reflect.stderr, /source repo/u);
+        assert.equal(
+            reflect.stdout.trim(),
+            "shim:reflect --effort e --base main",
+        );
+        assert.deepEqual(reflect.log, [], "no engine runs in the source repo");
     });
 });
 

@@ -22,13 +22,17 @@
 set -euo pipefail
 
 # Map the default verb and the read-only/scan verbs to the runtime contract.
-# `explain` passes through with its topic as the remaining argument.
+# `explain` passes through with its topic and `reflect` with its flags as the
+# remaining arguments.
 VERB="comply"
 if [[ "${1:-}" == "--check-only" ]]; then
     VERB="verify"
     shift
 elif [[ "${1:-}" == "explain" ]]; then
     VERB="explain"
+    shift
+elif [[ "${1:-}" == "reflect" ]]; then
+    VERB="reflect"
     shift
 elif [[ "${1:-}" == "scan" ]]; then
     VERB="scan"
@@ -123,7 +127,7 @@ fi
 DEPS_DIR="${REPO_ROOT}/node_modules"
 DEPS_ARGS=()
 MADE_DEPS_DIR=""
-if [[ "${VERB}" != "explain" ]]; then
+if [[ "${VERB}" != "explain" && "${VERB}" != "reflect" ]]; then
     DEPS_ARGS=(-v "defined-node-${PINHASH}-${REPO_HASH}:/repo/node_modules")
     # Label the per-repo volumes with their path, exactly as cli/defined does,
     # so `defined prune` can attribute a leftover after a fixture's temp repo
@@ -160,28 +164,55 @@ if [[ -n "${DEFINED_CONCURRENCY:-}" ]]; then
     CONCURRENCY_ARGS=(-e "DEFINED_CONCURRENCY=${DEFINED_CONCURRENCY}")
 fi
 
+# Reflect is read-only and needs only the content cache read-only, to read the
+# last timed run record; explain mounts no dependency volumes either.
+CACHE_ARGS=()
+if [[ "${VERB}" == "reflect" ]]; then
+    CACHE_ARGS=(
+        -v "defined-cache-${PINHASH}-${REPO_HASH}:/home/node/.cache/defined:ro"
+    )
+elif [[ "${VERB}" != "explain" ]]; then
+    CACHE_ARGS=(
+        -v "defined-npm:/home/node/.npm"
+        -v "defined-nuget:/home/node/.nuget/packages"
+        -v "defined-cache-${PINHASH}-${REPO_HASH}:/home/node/.cache/defined"
+        -e "NUGET_PACKAGES=/home/node/.nuget/packages"
+    )
+fi
+
+# The read-only guidance and report verbs never write the checkout.
+REPO_MOUNT="${REPO_ROOT}:/repo"
+if [[ "${VERB}" == "explain" || "${VERB}" == "reflect" ]]; then
+    REPO_MOUNT="${REPO_ROOT}:/repo:ro"
+fi
+
 # The container hostname is its container ID, so forward the host machine name
 # for `--timings` identity metadata.
 HOST_NAME="${DEFINED_HOST:-${HOSTNAME:-unknown}}"
 HOST_ARGS=(-e "DEFINED_HOST=${HOST_NAME}")
+
+# The shim runs the local checkout runtime: name both in the report's gate pin.
+LAUNCHER_REV="$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || true)"
+LOCAL_RUNTIME_ARGS=(
+    -e "DEFINED_LAUNCHER_REV=${LAUNCHER_REV}"
+    -e "DEFINED_LOCAL_RUNTIME=1"
+)
 
 # Not exec: an empty mount point is removed whichever way the run ends, and the
 # gate's status is the shim's status.
 STATUS=0
 "${ENGINE}" run --rm \
     "${USER_ARGS[@]}" \
-    -v "${REPO_ROOT}:/repo" \
+    -v "${REPO_MOUNT}" \
     -v "${RUNTIME_DIR}:/opt/defined/runtime:ro" \
     -v "${LIB_DIR}:/opt/defined/lib:ro" \
     -v "${STANDARDS_DIR}:/opt/defined/standards:ro" \
     "${DEPS_ARGS[@]}" \
-    -v "defined-npm:/home/node/.npm" \
-    -v "defined-nuget:/home/node/.nuget/packages" \
-    -v "defined-cache-${PINHASH}-${REPO_HASH}:/home/node/.cache/defined" \
-    -e "NUGET_PACKAGES=/home/node/.nuget/packages" \
+    "${CACHE_ARGS[@]}" \
     "${BASE_ARGS[@]}" \
     "${CONCURRENCY_ARGS[@]}" \
     "${HOST_ARGS[@]}" \
+    "${LOCAL_RUNTIME_ARGS[@]}" \
     --workdir /repo \
     "${IMAGE}" "${VERB}" "$@" || STATUS=$?
 

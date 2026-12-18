@@ -6,7 +6,8 @@
 # repair + verify); `verify` is the read-only check the pipeline runs and
 # nothing else; `scan` is the install-less read-only check (same no-fix pass,
 # bootstrap check skipped — it never adopts, so no gate-owned artefact is
-# written or demanded). Reads
+# written or demanded). `explain` serves offline guidance and `reflect`
+# renders the reflection report from git and the last timed run record. Reads
 # the consumer's committed .defined.json `version` (omitted → current default
 # image), picks a container engine (podman preferred), ensures the exact image
 # is present, then runs it — mounting the repo read-write for comply,
@@ -71,11 +72,12 @@ UPDATE_WORK=""
 LAUNCHER_REV=""
 
 usage() {
-    echo "usage: ${PROGRAM} comply [--min|--full] [--timings] | ${PROGRAM} verify [--min|--full] [--timings] | ${PROGRAM} scan [--min|--full] [--timings] | ${PROGRAM} explain <step-or-rule> | ${PROGRAM} version | ${PROGRAM} update [<sha>|latest] | ${PROGRAM} prune [--dry-run] | ${PROGRAM} --version" >&2
+    echo "usage: ${PROGRAM} comply [--min|--full] [--timings] | ${PROGRAM} verify [--min|--full] [--timings] | ${PROGRAM} scan [--min|--full] [--timings] | ${PROGRAM} explain <step-or-rule> | ${PROGRAM} reflect --effort <name> [--base <ref>] | ${PROGRAM} version | ${PROGRAM} update [<sha>|latest] | ${PROGRAM} prune [--dry-run] | ${PROGRAM} --version" >&2
     echo "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone" >&2
     echo "  verify: read-only CI pipeline check; scan: read-only install-less try-out that never adopts" >&2
     echo "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal." >&2
     echo "  ${PROGRAM} explain comply | verify | scan explains the run modes in full." >&2
+    echo "  ${PROGRAM} reflect --effort <name> [--base <ref>] renders the reflection report on stdout and its fill guide on stderr." >&2
     return 0
 }
 
@@ -1021,7 +1023,7 @@ main() {
         run_prune "${2:-}"
         return 0
     fi
-    if [[ "${verb}" != "comply" && "${verb}" != "verify" && "${verb}" != "scan" && "${verb}" != "explain" ]]; then
+    if [[ "${verb}" != "comply" && "${verb}" != "verify" && "${verb}" != "scan" && "${verb}" != "explain" && "${verb}" != "reflect" ]]; then
         usage
         return 2
     fi
@@ -1059,6 +1061,10 @@ main() {
             echo "${PROGRAM}: defined source repo — running the local runtime (${shim} explain)" >&2
             exec "${shim}" explain "${forward[@]}"
         fi
+        if [[ "${verb}" == "reflect" ]]; then
+            echo "${PROGRAM}: defined source repo — running the local runtime (${shim} reflect)" >&2
+            exec "${shim}" reflect "${forward[@]}"
+        fi
         echo "${PROGRAM}: defined source repo — running the local runtime (${shim})" >&2
         exec "${shim}" "${forward[@]}"
     fi
@@ -1084,12 +1090,18 @@ main() {
     repo_hash="$(repo_hash_of "${root}")"
     # `explain` only reads the pinned image and the repo's .defined.json, so it
     # mounts read-only and needs no dependency caches (unlike comply/verify/scan).
+    # `reflect` is read-only too and needs only the content cache read-only, to
+    # read the last timed run record.
     mount_arg="-v ${root}:/repo"
-    if [[ "${verb}" == "verify" || "${verb}" == "scan" || "${verb}" == "explain" ]]; then
+    if [[ "${verb}" == "verify" || "${verb}" == "scan" || "${verb}" == "explain" || "${verb}" == "reflect" ]]; then
         mount_arg="-v ${root}:/repo:ro"
     fi
     local -a cache_args=()
-    if [[ "${verb}" != "explain" ]]; then
+    if [[ "${verb}" == "reflect" ]]; then
+        cache_args=(
+            -v "defined-cache-${pin}-${repo_hash}:/home/node/.cache/defined:ro"
+        )
+    elif [[ "${verb}" != "explain" ]]; then
         cache_args=(
             -v "defined-node-${pin}-${repo_hash}:/repo/node_modules"
             -v "defined-npm:/home/node/.npm"
@@ -1142,7 +1154,7 @@ main() {
     # as the invoking user instead — an existing dir is left exactly as it is —
     # and drop it again after the run when it was ours and the run left it empty.
     local deps_dir="${root}/node_modules" made_deps_dir=""
-    if [[ "${verb}" != "explain" ]]; then
+    if [[ "${verb}" != "explain" && "${verb}" != "reflect" ]]; then
         if [[ ! -e "${deps_dir}" ]]; then
             if mkdir -p "${deps_dir}"; then
                 made_deps_dir=1
@@ -1173,6 +1185,8 @@ main() {
     # name for `--timings` identity metadata.
     local host_name="${DEFINED_HOST:-${HOSTNAME:-unknown}}"
     local -a host_args=(-e "DEFINED_HOST=${host_name}")
+    # The baked launcher revision lets `reflect` name the gate identity.
+    local -a launcher_args=(-e "DEFINED_LAUNCHER_REV=${LAUNCHER_REV}")
 
     # Not exec: the mount point is cleaned up whichever way the run ends, and
     # the engine's status is the launcher's status.
@@ -1186,6 +1200,7 @@ main() {
         "${base_args[@]}" \
         "${concurrency_args[@]}" \
         "${host_args[@]}" \
+        "${launcher_args[@]}" \
         --workdir /repo \
         "${image}" "${verb}" "${forward[@]}" || status=$?
 

@@ -26,7 +26,7 @@ set -euo pipefail
 # The sha256 of cli/defined as committed alongside this file. A launcher edit
 # must update this constant in the same commit; cli/scan.test.mts fails the
 # gate if the two drift apart.
-LAUNCHER_SHA256="9529ad8093f0de43c7f5a01fbe5064497c7bd9ccf9c824f5f46124f2d26cd09e"
+LAUNCHER_SHA256="7a068bf8a9987316a379ec7a38d587016af9d43011db8acd8ccfdee71dfb06cf"
 
 # The public repository, used for the launcher download.
 LAUNCHER_URL="https://raw.githubusercontent.com/markstanden/defined/main/cli/defined"
