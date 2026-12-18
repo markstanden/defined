@@ -1,5 +1,5 @@
-// Tests for lib/regex-escape.mts: the one shared escaper for interpolated data.
-// Run: node --test runtime/lib/regex-escape.test.mts
+// Tests for core/regex-escape.mts: the one shared escaper for interpolated data.
+// Run: node --test runtime/core/regex-escape.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

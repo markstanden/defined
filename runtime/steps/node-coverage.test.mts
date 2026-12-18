@@ -15,7 +15,7 @@ import {
     resetBaseConfig,
     resetBaseFiles,
 } from "../core/base-session.mts";
-import { escapeRegex } from "../lib/regex-escape.mts";
+import { escapeRegex } from "../core/regex-escape.mts";
 import { normaliseCoveragePath } from "../lib/coverage.mts";
 import {
     checkFileMinimums,

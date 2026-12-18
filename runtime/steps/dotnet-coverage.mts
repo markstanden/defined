@@ -36,7 +36,7 @@ import {
     type StepNotice,
     type StepResult,
 } from "../lib/step-result.mts";
-import { escapeRegex } from "../lib/regex-escape.mts";
+import { escapeRegex } from "../core/regex-escape.mts";
 import {
     formatPercent,
     normaliseCoveragePath,

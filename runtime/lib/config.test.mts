@@ -7,7 +7,7 @@ import { afterEach, test } from "node:test";
 
 import { loadConfig, loadWorkingConfig } from "./config.mts";
 import { SEED_TOKENS } from "./config-parse.mts";
-import { escapeRegex } from "./regex-escape.mts";
+import { escapeRegex } from "../core/regex-escape.mts";
 import {
     applyBaseConfig,
     applyBaseFiles,

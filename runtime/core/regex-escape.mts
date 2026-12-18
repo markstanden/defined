@@ -1,4 +1,4 @@
-// runtime/lib/regex-escape.mts — escape a value for a constructed RegExp.
+// runtime/core/regex-escape.mts — escape a value for a constructed RegExp.
 //
 // A name interpolated into a constructed pattern is data, not grammar: an
 // identifier may contain `$`, and a captured name can contain any metacharacter

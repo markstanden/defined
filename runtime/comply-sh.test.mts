@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { escapeRegex } from "./lib/regex-escape.mts";
+import { escapeRegex } from "./core/regex-escape.mts";
 
 const SHIM = resolve(import.meta.dirname, "comply.sh");
 

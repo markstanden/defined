@@ -30,7 +30,7 @@ Two moves, in order:
    performance patch.
 2. **Escape the data, never the grammar.** A captured name or identifier
    interpolated into a pattern goes through
-   [`runtime/lib/regex-escape.mts`](../../runtime/lib/regex-escape.mts):
+   [`runtime/core/regex-escape.mts`](../../runtime/core/regex-escape.mts):
    `escapeRegex(value)` for a fragment, `identifierPattern(value)` for a whole
    identifier. `$` is an identifier character but not a word character, so
    `\b$name\b` never matches — use the helper.
