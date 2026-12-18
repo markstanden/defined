@@ -41,7 +41,7 @@ around.
 | `runtime/config/eslint.config.mjs` | import astro plugin; new config object for `**/*.astro` (parser + curated rules); header dates the addition |
 | `runtime/steps/eslint.mts`         | `ESLINT_EXTENSIONS` gains `"astro"` (mirrors the config)                                                    |
 | `standards/node-eslint.md`         | document the `.astro` surface: what runs, what the parser covers                                            |
-| tests                              | `runtime/steps/eslint.test.mts` + `runtime/core/eslint-config.test.mts` cases                                |
+| tests                              | `runtime/steps/eslint.test.mts` + `runtime/core/eslint-config.test.mts` cases                               |
 
 No explain change: the eslint step already maps to `node-eslint.md`; the doc
 content carries the new surface.
