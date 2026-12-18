@@ -1,4 +1,4 @@
-// lib/workflow-files.mts — the gate's two views of .github/ YAML (issue #42).
+// core/workflow-files.mts — the gate's two views of .github/ YAML (issue #42).
 //
 // Two distinct sets are needed, and used to be duplicated between steps/naming
 // and steps/workflow with *different* semantics — a genuine footgun:

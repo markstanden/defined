@@ -42,7 +42,7 @@ import {
 import { removeExample } from "./lib/eslint-example.mts";
 import { configDrift, type DriftNotice } from "./core/ownership-drift.mts";
 import { trackedFiles } from "../lib/git.mts";
-import { MANAGED_WORKFLOW_FILE } from "./lib/workflow-files.mts";
+import { MANAGED_WORKFLOW_FILE } from "./core/workflow-files.mts";
 import { deriveRepoRoot } from "../lib/paths.mts";
 
 /**

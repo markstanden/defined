@@ -45,7 +45,7 @@ import {
     filterFixableFiles,
     filterWorkflowAuditFiles,
     filterWorkflowFiles,
-} from "../lib/workflow-files.mts";
+} from "../core/workflow-files.mts";
 
 export interface WorkflowRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */

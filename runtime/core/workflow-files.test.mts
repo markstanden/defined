@@ -1,5 +1,5 @@
-// Tests for lib/workflow-files.mts: the workflow-only and audit views.
-// Run: node --test runtime/lib/workflow-files.test.mts
+// Tests for core/workflow-files.mts: the workflow-only and audit views.
+// Run: node --test runtime/core/workflow-files.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

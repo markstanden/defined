@@ -33,7 +33,7 @@ import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import { loadConfig, type NamingConfig } from "../lib/config.mts";
-import { filterWorkflowFiles } from "../lib/workflow-files.mts";
+import { filterWorkflowFiles } from "../core/workflow-files.mts";
 
 export interface NamingRunContext {
     /** Repair (fix) or authoritative verification (no-fix) — see comply #65. */

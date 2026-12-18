@@ -19,7 +19,7 @@ import { nodeFs } from "../lib/adapters/fs.mts";
 import {
     filterFixableFiles,
     filterWorkflowFiles,
-} from "../lib/workflow-files.mts";
+} from "../core/workflow-files.mts";
 import {
     baseCtx,
     cleanupTempDirs,
