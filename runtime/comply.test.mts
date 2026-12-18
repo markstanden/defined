@@ -1726,6 +1726,29 @@ test("runParsed_whenTheRecordWriteFails_reportsANoticeAndKeepsTheRun", async () 
     assert.deepEqual(exits, [0]);
 });
 
+test("runParsed_whenTheRecordWriteThrowsANonError_reportsItsString", async () => {
+    // Arrange
+    const errors: string[] = [];
+    const deps = timedRunDeps({
+        saveRunRecordFn: async () => {
+            throw "disk full";
+        },
+    });
+
+    // Act
+    await runParsed(
+        parseCommand({ argv: ["scan", "--timings"] }),
+        { print: () => undefined, error: (line) => errors.push(line) },
+        deps,
+    );
+
+    // Assert
+    assert.deepEqual(errors, [
+        `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
+        "defined: could not write run record: disk full",
+    ]);
+});
+
 test("runParsed_whenTheComplyLockIsBusy_writesNoRunRecord", async () => {
     // Arrange
     let saved = false;
@@ -3753,6 +3776,35 @@ test("runParsed reflect dispatches without ratchet, lock or gate", async () => {
     assert.deepEqual(seen, [
         { effort: "reflect-verb", repoRoot: "/repo", base: "main" },
     ]);
+});
+
+test("runParsed reflect without base omits the base key", async () => {
+    // Arrange
+    const parsed = parseCommand({
+        argv: ["reflect", "--effort", "reflect-verb"],
+    });
+    let hasBase = true;
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process: fakeProcess(),
+            createContextFn: async () => ({
+                verb: "reflect",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: false,
+            }),
+            runReflectFn: async (input) => {
+                hasBase = "base" in input;
+            },
+        },
+    );
+
+    // Assert
+    assert.equal(hasBase, false);
 });
 
 test("runParsed explains through the injected guidance runner", async () => {

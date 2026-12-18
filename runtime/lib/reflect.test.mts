@@ -136,7 +136,7 @@ async function documentFor(deps: ReflectDeps): Promise<string> {
     return outcome.document;
 }
 
-test("reflectReport_success_rendersScriptedMeasurementsAndGuide", async () => {
+test("reflectReport_success_rendersScriptedMeasurements", async () => {
     // Arrange
     const { deps } = harness();
 
@@ -152,7 +152,6 @@ test("reflectReport_success_rendersScriptedMeasurementsAndGuide", async () => {
     if (outcome.kind !== "ok") {
         throw new Error("expected ok");
     }
-    assert.equal(outcome.guide, renderReflectGuide());
     assert.ok(
         outcome.document.includes(
             "# Reflection: reflect-verb — <one-line outcome>",
@@ -187,6 +186,23 @@ test("reflectReport_success_rendersScriptedMeasurementsAndGuide", async () => {
     assert.ok(
         outcome.document.includes(`- **Gate:** \`${VERDICT}\` on \`${HEAD}\``),
     );
+});
+
+test("reflectReport_success_returnsTheFillGuide", async () => {
+    // Arrange
+    const { deps } = harness();
+
+    // Act
+    const outcome = await reflectReport({
+        effort: "reflect-verb",
+        repoRoot: "/work/defined",
+        deps,
+    });
+
+    // Assert
+    assert.equal(outcome.kind, "ok");
+    const guide = outcome.kind === "ok" ? outcome.guide : "";
+    assert.equal(guide, renderReflectGuide());
 });
 
 test("reflectReport_explicitBase_forwardsItToTheCollector", async () => {
