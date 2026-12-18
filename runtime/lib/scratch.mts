@@ -25,7 +25,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { treeChanged, type TreeSnapshot } from "./tree-snapshot.mts";
+import { treeChanged, type TreeSnapshot } from "../core/tree-snapshot.mts";
 
 /** Mutable box shared by the write-capable steps so one scratch serves a pass. */
 export interface Scratch {

@@ -1,4 +1,4 @@
-// lib/tree-snapshot.mts — the stat identity snapshots a copy is bracketed by.
+// core/tree-snapshot.mts — the stat identity snapshots a copy is bracketed by.
 //
 // Pure: maps in, a verdict out. lib/scratch.mts builds the snapshots (fs) and
 // owns the retry; this module owns the comparison.

@@ -1,5 +1,5 @@
-// Tests for lib/tree-snapshot.mts: the stat-identity comparison.
-// Run: node --test runtime/lib/tree-snapshot.test.mts
+// Tests for core/tree-snapshot.mts: the stat-identity comparison.
+// Run: node --test runtime/core/tree-snapshot.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

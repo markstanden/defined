@@ -30,7 +30,7 @@ import {
     type RestoreTarget,
 } from "./node-package-plan.mts";
 import { snapshotTree } from "./scratch.mts";
-import { treeChanged } from "./tree-snapshot.mts";
+import { treeChanged } from "../core/tree-snapshot.mts";
 
 type Runner = typeof run;
 type ExistsFs = Pick<FileSystem, "existsSync">;
