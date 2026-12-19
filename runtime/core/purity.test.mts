@@ -132,47 +132,90 @@ test("groupTargets_commands_returnsNamesGroupedByFile", () => {
     });
 });
 
-test("groupTargets_queriesOverExisting_mergesIntoNewRecord", () => {
-    // Arrange
-    const existing = {
-        "lib/receipts.mts": { commands: ["saveReceipt"], queries: [] },
-    };
-    const targets = [
-        { file: "lib/receipts.mts", name: "readReceipt" },
-        { file: "lib/stock.ts", name: "readStock" },
-    ];
-
-    // Act
-    const grouped = groupTargets({ cqs: existing, targets, role: "queries" });
-
-    // Assert
-    assert.deepEqual(grouped, {
-        "lib/receipts.mts": {
-            commands: ["saveReceipt"],
-            queries: ["readReceipt"],
+const GROUP_EXISTING_CASES: readonly {
+    readonly name: string;
+    readonly role: "commands" | "queries";
+    readonly target: { readonly file: string; readonly name: string };
+    readonly expected: Record<
+        string,
+        { commands: string[]; queries: string[] }
+    >;
+}[] = [
+    {
+        name: "Commands",
+        role: "commands",
+        target: { file: "lib/receipts.mts", name: "voidReceipt" },
+        expected: {
+            "lib/receipts.mts": {
+                commands: ["saveReceipt", "voidReceipt"],
+                queries: ["readReceipt"],
+            },
         },
-        "lib/stock.ts": { commands: [], queries: ["readStock"] },
-    });
-    assert.notEqual(grouped, existing);
-});
-
-test("groupTargets_existingCqs_leavesInputUntouched", () => {
-    // Arrange
-    const existing = {
-        "lib/receipts.mts": { commands: ["saveReceipt"], queries: [] },
-    };
-    const before = structuredClone(existing);
-
-    // Act
-    groupTargets({
-        cqs: existing,
-        targets: [{ file: "lib/receipts.mts", name: "readReceipt" }],
+    },
+    {
+        name: "Queries",
         role: "queries",
+        target: { file: "lib/receipts.mts", name: "listReceipts" },
+        expected: {
+            "lib/receipts.mts": {
+                commands: ["saveReceipt"],
+                queries: ["readReceipt", "listReceipts"],
+            },
+        },
+    },
+];
+
+for (const row of GROUP_EXISTING_CASES) {
+    test(`groupTargets_existingCqsWithNew${row.name}_mergesIntoNewRecord`, () => {
+        // Arrange
+        const existing = {
+            "lib/receipts.mts": {
+                commands: ["saveReceipt"],
+                queries: ["readReceipt"],
+            },
+        };
+
+        // Act
+        const grouped = groupTargets({
+            cqs: existing,
+            targets: [row.target],
+            role: row.role,
+        });
+
+        // Assert
+        assert.deepEqual(grouped, row.expected);
+        assert.notEqual(grouped, existing);
     });
 
-    // Assert
-    assert.deepEqual(existing, before);
-});
+    test(`groupTargets_existingCqsWithNew${row.name}_leavesInputUntouched`, () => {
+        // Arrange
+        const existing = {
+            "lib/receipts.mts": {
+                commands: ["saveReceipt"],
+                queries: ["readReceipt"],
+            },
+        };
+        const before = structuredClone(existing);
+
+        // Act
+        const grouped = groupTargets({
+            cqs: existing,
+            targets: [row.target],
+            role: row.role,
+        });
+
+        // Assert
+        assert.deepEqual(existing, before);
+        assert.notEqual(
+            grouped["lib/receipts.mts"]?.commands,
+            existing["lib/receipts.mts"].commands,
+        );
+        assert.notEqual(
+            grouped["lib/receipts.mts"]?.queries,
+            existing["lib/receipts.mts"].queries,
+        );
+    });
+}
 
 test("selectPurityPolicy groups command and query targets by file", () => {
     // Arrange
