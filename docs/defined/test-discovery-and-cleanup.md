@@ -27,7 +27,9 @@ Summary: Run `defined explain test-discovery-parity` for the rule and its owner;
   cleaning it, cleaned only in a file-level `after()`/`afterAll()`;
   `temp-cleanup-missing` reports no prompt cleanup at all. The helper trace is
   one hop; imported and nested helpers, a helper whose return type contains an
-  object-literal brace, and calls through an alias are unread.
+  object-literal brace, and calls through an alias are unread. A temp root
+  created through an imported helper or a same-file helper beyond the one-hop
+  trace is the ceiling: record it with a why-note above the test.
 - The contract is
   [`standards/testing/test-review.md`](../../standards/testing/test-review.md) §
   Rules with a why-note.
@@ -46,6 +48,8 @@ dotnet-test-discovery-parity here: … -->` note in the project file.
   registered in the test, or an `afterEach` that removes the root. Prompt cleanup
   survives a failing test; a file-level `after()` runs too late and leaks until
   the suite ends. A suite-shared root is the exception: record it with a why-note.
+  An imported helper or a same-file helper beyond the one-hop trace is the
+  ceiling; record it with a why-note above the test.
 
 ## Worked example
 

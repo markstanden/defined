@@ -47,7 +47,8 @@
 //   purity.effects.allow        base entries only, plus a working entry whose
 //                               path is absent from the base file inventory; a
 //                               narrowed capability and a removed adapter apply,
-//                               a base-tracked path keeps base-only narrowing
+//                               a base-tracked path keeps base capabilities, and
+//                               a new adapter file path takes the new capability
 //   seed                        union
 //   legacyCodebase.migrations   base entries kept; a working entry applies
 //                               only when its target is stricter
@@ -982,12 +983,24 @@ function mergeSeed(
     return seed.length === 0 ? undefined : seed;
 }
 
+/** One working allow entry the base-commit ratchet ignored for a base-tracked path. */
+export interface IgnoredAllowEntry {
+    /** The base-tracked path whose working allow entry was ignored. */
+    readonly path: string;
+    /** The capabilities the working config declares for the path. */
+    readonly working: readonly PurityEffect[];
+    /** The capabilities the ratchet enforces for the path. */
+    readonly effective: readonly PurityEffect[];
+}
+
 /** Working settings the base-commit ratchet ignored on this run. */
 export interface IgnoredRatchetConfig {
     /** Top-level config keys whose working setting the ratchet overrode. */
     readonly sections: readonly string[];
     /** Base node checks the working config removed; the ratchet keeps them. */
     readonly removedNodeChecks: readonly string[];
+    /** Existing-path allow entries whose working capabilities the ratchet ignored. */
+    readonly allowEntries: readonly IgnoredAllowEntry[];
 }
 
 /** One base package's checks that the working config no longer lists. */
@@ -1040,6 +1053,35 @@ const IGNORED_SECTIONS = [
 ] as const;
 
 /**
+ * Working allow entries for paths the ratchet kept at base capabilities. A
+ * working entry that matches the effective capabilities is not an ignored
+ * change; every other working entry names the path and both capability lists.
+ */
+function ignoredAllowEntriesFor({
+    working,
+    effective,
+}: {
+    working: DefinedConfig;
+    effective: DefinedConfig;
+}): IgnoredAllowEntry[] {
+    const workingAllow = working.purity?.effects?.allow ?? {};
+    const effectiveAllow = effective.purity?.effects?.allow ?? {};
+    const entries: IgnoredAllowEntry[] = [];
+    for (const [path, workingEffects] of Object.entries(workingAllow)) {
+        const effectiveEffects = effectiveAllow[path] ?? [];
+        if (isDeepStrictEqual(workingEffects, effectiveEffects)) {
+            continue;
+        }
+        entries.push({
+            path,
+            working: [...workingEffects],
+            effective: [...effectiveEffects],
+        });
+    }
+    return entries;
+}
+
+/**
  * Compare the effective ratchet with the working config ratcheted against
  * itself: any section that differs is a working setting the base revision
  * overrode. Node checks removed from the working config are reported separately
@@ -1051,7 +1093,7 @@ const IGNORED_SECTIONS = [
  * @param input.working The validated working config.
  * @param input.baseFiles The base revision's tracked paths.
  * @param input.workingFiles The working tree's tracked paths.
- * @returns The ignored section names and removed node checks.
+ * @returns The ignored section names, removed node checks and ignored allow entries.
  */
 export function ignoredRatchetConfig({
     base,
@@ -1077,13 +1119,14 @@ export function ignoredRatchetConfig({
         workingFiles,
     });
     const removedNodeChecks = removedNodeChecksFor({ base, working });
+    const allowEntries = ignoredAllowEntriesFor({ working, effective });
     const sections = IGNORED_SECTIONS.filter((section) => {
         if (section === "node" && removedNodeChecks.length > 0) {
             return false;
         }
         return !isDeepStrictEqual(effective[section], workingOnly[section]);
     });
-    return { sections, removedNodeChecks };
+    return { sections, removedNodeChecks, allowEntries };
 }
 
 /**

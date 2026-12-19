@@ -46,5 +46,12 @@ export interface BooleanFlagRuleVisitors {
 
 /** The ESLint rule object for the boolean-flag floor. */
 export const noBooleanFlagRule: {
+    /** Rule metadata; the message templates are reported message ids. */
+    meta: {
+        type: string;
+        docs: { description: string };
+        schema: ReadonlyArray<unknown>;
+        messages: { booleanFlag: string; booleanProperty: string };
+    };
     create(context: BooleanFlagRuleContext): BooleanFlagRuleVisitors;
 };

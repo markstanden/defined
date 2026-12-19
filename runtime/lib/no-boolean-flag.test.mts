@@ -1135,6 +1135,21 @@ test("the rule names the property in the house message", () => {
     assert.equal(reports[0]?.messageId, "booleanProperty");
 });
 
+test("both rule messages name boundary translation of a whole-document shape or options object", () => {
+    // Act
+    const messages = noBooleanFlagRule.meta.messages;
+
+    // Assert
+    assert.equal(
+        messages.booleanFlag,
+        'boolean parameter "{{name}}" in "{{fn}}" selects behaviour — use a caller branch or two named functions; translate a whole-document shape or options object at the boundary rather than threading a flag.',
+    );
+    assert.equal(
+        messages.booleanProperty,
+        'boolean parameter "{{name}}" in "{{fn}}" selects behaviour through "{{property}}" — use a caller branch or two named functions; translate a whole-document shape or options object at the boundary rather than threading a flag.',
+    );
+});
+
 test("a short-circuit expression statement selects behaviour", () => {
     // Arrange — `flag && run()` outside an if still branches on the parameter.
     const fn = fnDecl(

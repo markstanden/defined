@@ -30,6 +30,12 @@ at the caller, or provide two named functions. The name is the design: `parse`
 and `parseStrict` say what happens; `parse(input, strict)` makes every caller
 decide at run time and makes the function's tests branch twice.
 
+When the flag selects a **whole-document shape or options object**, translate
+that shape at the boundary and pass the translated value inward: the boundary
+is the one place with the caller's context, so translating there beats
+threading a flag through every internal function. A boolean already stored as
+data in a pre-existing options or schema record stays out of scope (see below).
+
 If the boolean is genuinely data — a field stored for later, a flag the caller
 sets without selecting a branch — it is not a finding. Do not contort data into
 a flag shape to satisfy the rule; the rule only reports a boolean read in a

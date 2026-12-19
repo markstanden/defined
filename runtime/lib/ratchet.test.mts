@@ -1074,7 +1074,11 @@ test("ignoredRatchetConfig reports nothing when working settings apply", () => {
     const ignored = ignoredRatchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(ignored, { sections: [], removedNodeChecks: [] });
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
 });
 
 test("ignoredRatchetConfig names a coverage section whose exclusion is ignored", () => {
@@ -1095,6 +1099,7 @@ test("ignoredRatchetConfig names a coverage section whose exclusion is ignored",
     assert.deepEqual(ignored, {
         sections: ["coverage"],
         removedNodeChecks: [],
+        allowEntries: [],
     });
 });
 
@@ -1128,6 +1133,56 @@ test("ignoredRatchetConfig names a purity section whose existing-file allow entr
     assert.deepEqual(ignored, {
         sections: ["purity"],
         removedNodeChecks: [],
+        allowEntries: [
+            {
+                path: "lib/io.mts",
+                working: ["fs", "env"],
+                effective: ["fs"],
+            },
+        ],
+    });
+});
+
+test("ignoredRatchetConfig reports a new exemption for a base-tracked path", () => {
+    // Arrange — a base-tracked path absent from the base allow list cannot gain one.
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/io.mts": ["fs"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: {
+                    "lib/io.mts": ["fs"],
+                    "lib/store.mts": ["fs"],
+                },
+            },
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["lib/io.mts", "lib/store.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: ["purity"],
+        removedNodeChecks: [],
+        allowEntries: [
+            {
+                path: "lib/store.mts",
+                working: ["fs"],
+                effective: [],
+            },
+        ],
     });
 });
 
@@ -1155,7 +1210,11 @@ test("ignoredRatchetConfig reports nothing when a working allow entry is for a n
     });
 
     // Assert
-    assert.deepEqual(ignored, { sections: [], removedNodeChecks: [] });
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
 });
 
 test("ignoredRatchetConfig lists node checks the working config removed", () => {
@@ -1192,6 +1251,7 @@ test("ignoredRatchetConfig lists node checks the working config removed", () => 
     assert.deepEqual(ignored, {
         sections: [],
         removedNodeChecks: ["tests", "web:typecheck"],
+        allowEntries: [],
     });
 });
 
@@ -1219,6 +1279,7 @@ test("ignoredRatchetConfig lists all base node checks when working omits node", 
     assert.deepEqual(ignored, {
         sections: [],
         removedNodeChecks: ["web:lint", "web:tests"],
+        allowEntries: [],
     });
 });
 
@@ -1252,6 +1313,7 @@ test("ignoredRatchetConfig reports an ignored node check change as a node sectio
     assert.deepEqual(ignored, {
         sections: ["node"],
         removedNodeChecks: [],
+        allowEntries: [],
     });
 });
 
@@ -1267,7 +1329,11 @@ test("ignoredRatchetConfig leaves migration retirement to the migration notice",
     const ignored = ignoredRatchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(ignored, { sections: [], removedNodeChecks: [] });
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
 });
 
 test("ratchetConfig keeps a node package the branch removes", () => {

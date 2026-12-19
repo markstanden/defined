@@ -41,7 +41,9 @@
 // structure pair reads phase labels out of the body's comments (`Arrange`,
 // `Act`, `Assert`, combined with a joiner): `missing-structure` when act and
 // assert are not both labelled, `multi-statement-act` when the act region
-// holds more than one depth-0 statement. Labels are read from the raw body
+// holds more than one depth-0 statement (a mutable call under `// Act & Assert`
+// splits into `// Act` for the call and `// Assert` for its assertions). Labels
+// are read from the raw body
 // with strings blanked, never from the masked body, which has no comments.
 // The assertion-shape quartet reads the masked body's blocks with
 // bracket-matched spans: an assertion inside an `if` guard or block
@@ -135,8 +137,10 @@
 // test, no `afterEach` that removes the root. The after-only shape above stays
 // `temp-cleanup-after`; a file-level after hook that cleans therefore keeps
 // this rule silent. The same why-note and single-hop helper trace apply, plus
-// one scope ceiling: an `afterEach` anywhere in the file is read as prompt, so
-// a hook nested in another `describe` still silences the file.
+// one scope ceiling: an imported helper or a same-file helper beyond the
+// one-hop trace is unread and needs a why-note above the test, and an
+// `afterEach` anywhere in the file is read as prompt, so a hook nested in
+// another `describe` still silences the file.
 
 //
 // The tautology patterns cover the Jest/Vitest `expect` shapes and the
@@ -2187,7 +2191,7 @@ function triggerFinding({
         rule,
         file: source.path,
         line,
-        message: `${rows} data rows: convert the sweep to a property, or put a why-note beside the table saying why these rows are distinct cases`,
+        message: `${rows} data rows: convert the sweep to a property, or put a why-note above the table (or the loop declaration) saying why these rows are distinct cases`,
     };
 }
 
@@ -3496,7 +3500,7 @@ function multiStatementActFinding(
         rule: "multi-statement-act",
         file: declaration.path,
         line: declaration.bodyLine + actEntry.lineIndex,
-        message: `test "${declaration.name}" act region (region: ${regionName(actEntry.labels)}; statements: ${statements}) holds more than one depth-0 statement: one statement is the expected shape`,
+        message: `test "${declaration.name}" act region (region: ${regionName(actEntry.labels)}; statements: ${statements}) holds more than one depth-0 statement: one statement is the expected shape — for a mutable call under "// Act & Assert", label the call "// Act" and its assertions "// Assert"`,
     };
 }
 
@@ -4089,7 +4093,7 @@ function tempCleanupMissingFindings({
         rule: "temp-cleanup-missing" as const,
         file: source.path,
         line: declaration.line,
-        message: `temp directory created in "${declaration.name}" has no prompt cleanup: a failing test leaks it until the process ends — remove it in the test (try/finally or t.after) or in an afterEach`,
+        message: `temp directory created in "${declaration.name}" has no prompt cleanup: a failing test leaks it until the process ends — remove it in the test (try/finally or t.after) or in an afterEach; an imported helper or a same-file helper beyond the one-hop trace is the ceiling, so record it with a why-note above the test`,
     }));
 }
 
@@ -4196,12 +4200,50 @@ function compareFindings(
  * Run the rule set over the named sources.
  *
  * @param sources Files to read, already read from disk by the caller.
- * @returns Findings ordered by file, line and rule.
+ * @returns Findings ordered by file, line and rule; the first property-shape
+ *   finding per file also names the expected property-file shape.
  */
 export function reviewTestSources(
     sources: readonly TestReviewSource[],
 ): TestHygieneFinding[] {
-    return sources
-        .flatMap((source) => sourceFindings(source))
-        .sort(compareFindings);
+    return addPropertyShapeHints(
+        sources
+            .flatMap((source) => sourceFindings(source))
+            .sort(compareFindings),
+    );
+}
+
+/** The rule family whose first finding per file names the expected shape. */
+const PROPERTY_SHAPE_RULES: ReadonlySet<string> = new Set([
+    "property-docblock",
+    "property-sampling-missing",
+    "property-one-law",
+]);
+
+/** The expected property-file shape appended to the first finding in a file. */
+const PROPERTY_SHAPE_HINT =
+    " — expected property shape: a documented law (docblock), a named generator, a sampling test and a same-file canary";
+
+/**
+ * Append the expected property shape to the first `PROPERTY_SHAPE_RULES`
+ * finding in each file, so a new property file reads the whole target shape
+ * once rather than discovering one rule at a time.
+ */
+function addPropertyShapeHints(
+    findings: readonly TestHygieneFinding[],
+): TestHygieneFinding[] {
+    const hinted = new Set<string>();
+    return findings.map((finding) => {
+        if (
+            !PROPERTY_SHAPE_RULES.has(finding.rule) ||
+            hinted.has(finding.file)
+        ) {
+            return finding;
+        }
+        hinted.add(finding.file);
+        return {
+            ...finding,
+            message: `${finding.message}${PROPERTY_SHAPE_HINT}`,
+        };
+    });
 }

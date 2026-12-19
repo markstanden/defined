@@ -946,7 +946,7 @@ test("runGate_scan runs the static tier and names every skipped step", async () 
         {
             kind: "selection",
             message:
-                "scan: static tier — skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; run comply for the full verdict",
+                "scan: static tier — skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; scan never repairs — run comply for the full verdict (coverage floors, typecheck and test execution need comply)",
         },
     ]);
     assert.deepEqual(exits, [], "a green scan exits zero");
@@ -1280,7 +1280,7 @@ test("runGate_scan_withFiles_runsNoDynamicStep", async () => {
         assert.equal(result.notices?.[0]?.kind, "selection");
         assert.match(
             result.notices?.[0]?.message ?? "",
-            /^scan --files: narrowed node, eslint, purity, architecture, test-hygiene, shell, yaml, tofu to 2 file\(s\); repo-wide checks: naming, workflow; skipped dynamic steps: .*; run comply for the full verdict$/u,
+            /^scan --files: narrowed node, eslint, purity, architecture, test-hygiene, shell, yaml, tofu to 2 file\(s\); repo-wide checks: naming, workflow; skipped dynamic steps: .*; scan never repairs — run comply for the full verdict \(coverage floors, typecheck and test execution need comply\)$/u,
         );
     } finally {
         await rm(repoRoot, { recursive: true, force: true });
@@ -3344,7 +3344,7 @@ test("runGate_scan discloses the steps a file selection leaves whole", async () 
         {
             kind: "selection",
             message:
-                "scan --files: narrowed node, eslint, purity, architecture, test-hygiene, shell, yaml, tofu to 1 file(s); repo-wide checks: naming, workflow; skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; run comply for the full verdict",
+                "scan --files: narrowed node, eslint, purity, architecture, test-hygiene, shell, yaml, tofu to 1 file(s); repo-wide checks: naming, workflow; skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; scan never repairs — run comply for the full verdict (coverage floors, typecheck and test execution need comply)",
         },
     ]);
 });
@@ -3370,7 +3370,7 @@ test("runGate_scan names the skipped steps without a file list", async () => {
         {
             kind: "selection",
             message:
-                "scan: static tier — skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; run comply for the full verdict",
+                "scan: static tier — skipped dynamic steps: node-checks, typecheck, node-coverage, dotnet, dotnet-coverage, naming.command, tofu init/validate; scan never repairs — run comply for the full verdict (coverage floors, typecheck and test execution need comply)",
         },
     ]);
 });

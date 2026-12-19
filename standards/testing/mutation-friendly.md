@@ -196,7 +196,8 @@ A change is mutation-friendly when:
   testing; process startup is wiring.
 - **No temp cleanup by proxy.** A temp root created inside a helper is the same
   leak; the lexical read cannot see it, so the helper owns its own cleanup or a
-  why-note says why it need not.
+  why-note above the test says why it need not. An imported helper or a
+  same-file helper beyond the one-hop trace is the ceiling.
 
 ## Running the audit
 

@@ -710,6 +710,17 @@ test("a non-string literal key names nothing, so the unit is anonymous", () => {
     );
 });
 
+test("the rule message names extracting ternaries and note-building into helpers", () => {
+    // Act
+    const message = cognitiveComplexityRule.meta.messages.tooComplex;
+
+    // Assert
+    assert.equal(
+        message,
+        '"{{name}}" has cognitive complexity {{score}} (max {{max}}). Flatten the nesting, extract the deep branch, or move branch-heavy ternaries and note-building decisions into named helpers; a guard clause is usually cheaper than an else.',
+    );
+});
+
 test("position metadata keys are not walked as AST children", () => {
     // Arrange — each skipped key holds a node-shaped object that would score
     // as a second unit if the walker treated it as a child.

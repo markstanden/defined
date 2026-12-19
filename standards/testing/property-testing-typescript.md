@@ -504,8 +504,9 @@ gate reads only the contiguous comment block above it:
 ```
 
 Silence is the failure mode; the note is the decision. The gate reports a
-table of four or more static rows with no property marker or why-note
-(`property-trigger-unmet`); the note is the escape.
+table of four or more static rows with no property marker or why-note above
+the table (or the loop declaration) (`property-trigger-unmet`); the note is
+the escape.
 
 A law that exists only in the implementation is `[NEEDS DECISION]`, not a
 property. Surface it to the owner; do not let a generated test settle it.
@@ -541,7 +542,8 @@ property. Surface it to the owner; do not let a generated test settle it.
   `is*`/`has*`/`composesToIdentity*`; `property-canary-clause-coverage` reports
   a clause the family canary rows never call.
 - `property-trigger-unmet` reports a four-plus-row static table with no
-  property marker or house why-note; a computed or dynamic table is unread.
+  property marker or house why-note above the table (or the loop declaration);
+  a computed or dynamic table is unread.
 - `property-sampling-missing` reports a `.property.test` file with a law and
   no `fc.sample`; the sampling test must use the law's generator and assert
   its documented boundary values are reachable, not only that sampled values
@@ -551,3 +553,9 @@ property. Surface it to the owner; do not let a generated test settle it.
   kills them, are in [`mutation-friendly.md`](mutation-friendly.md).
 - `fc.assert` contains `assert(`, so it counts as an assertion for
   `no-assertions`; no exemption is needed for a property test.
+
+The expected complete property-file shape is one documented law (docblock), a
+named module-scope generator, a sampling test and a same-file canary. The first
+`property-docblock`, `property-sampling-missing` or `property-one-law` finding
+in a file names that shape once, so a new file does not discover one rule at a
+time.

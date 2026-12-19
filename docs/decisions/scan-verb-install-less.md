@@ -30,8 +30,9 @@ Summary: A third result verb, `scan`, runs the gate's lint/scan steps read-only 
   `yaml`, `workflow`, `tofu` format and the workflow-filename grammar, with
   config-triggered root restore only. `node-checks`, `node-coverage`,
   `typecheck`, `dotnet`/`dotnet-coverage`, consumer `naming.command` and `tofu`
-  init/validate skip under one `selection` notice saying to run `comply` for
-  the full verdict; `verify` keeps the full read-only pass and `scan` keeps
+  init/validate skip under one `selection` notice saying `scan` never repairs,
+  coverage floors, typecheck and test execution need `comply` for the full
+  verdict; `verify` keeps the full read-only pass and `scan` keeps
   status `compliant`. Amended by gate performance Phase 4, 2026-12-16 (D5/D6):
   `verify`/`scan` still mount the repo read-only and never write the checkout,
   but a cold read-only run may copy its scratch dependency install into the

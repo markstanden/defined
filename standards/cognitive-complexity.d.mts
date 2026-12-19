@@ -46,5 +46,12 @@ export interface CognitiveRuleVisitors {
 
 /** The ESLint rule object for the cognitive-complexity floor. */
 export const cognitiveComplexityRule: {
+    /** Rule metadata; `messages.tooComplex` is the reported message template. */
+    meta: {
+        type: string;
+        docs: { description: string };
+        schema: ReadonlyArray<unknown>;
+        messages: { tooComplex: string };
+    };
     create(context: CognitiveRuleContext): CognitiveRuleVisitors;
 };

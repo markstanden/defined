@@ -145,6 +145,11 @@ sibling modules the config imports), just as the seed token installs them.
 Every unit in this repo was brought under 10 in the same change — the honest
 cost of adopting the floor.
 
+The rule message also names extracting branch-heavy ternaries and
+note-building decisions into named helpers: moving a dense `?:` chain or the
+branches that choose a message or note into a named helper lowers the score
+without changing the metric or threshold.
+
 ## The code-shape floor (2026-12-10)
 
 Four in-house rules remove the survivor families a mutation audit keeps
@@ -154,10 +159,16 @@ test and fixture files.
 - **`house/no-boolean-flag`.** A boolean parameter typed `boolean` (or
   defaulting to a boolean literal) that is read in a condition — `if`,
   ternary, `!`, `&&`/`||`, loop test — is two decisions behind one name. The
-  fix is a caller branch or two named functions. A boolean only stored or
-  forwarded is data and stays silent, and an inline callback passed as a call
-  argument is exempt because the library owns its signature. Class methods and
-  constructors are judged like any other function.
+  fix is a caller branch or two named functions. When the flag selects a
+  whole-document shape or options object, translate that shape at the boundary
+  and pass the translated value inward: translating at the boundary beats
+  threading a flag through every internal function. A boolean already stored in
+  a pre-existing options or schema record is data and stays out of scope (the
+  rule reads a parameter, not a property, so do not break a persisted or public
+  contract to satisfy it). A boolean only stored or forwarded is data and stays
+  silent, and an inline callback passed as a call argument is exempt because
+  the library owns its signature. Class methods and constructors are judged
+  like any other function.
 
     A flag stored on `this` in one method and read in a condition in another
     method of the same class reports through the property

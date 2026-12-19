@@ -32,7 +32,9 @@ the extracted rule is inverted.
 The shape is functional core, imperative shell: decisions in pure functions,
 the shell parses, performs effects and prints. A function that mixes decisions,
 data, messages and wiring has several reasons to change and no single test
-shape that pins them.
+shape that pins them. Extract branch-heavy ternaries and note-building
+decisions into named helpers too: each named decision lowers the score without
+changing the metric or threshold.
 
 ## Worked example
 

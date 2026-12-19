@@ -24,6 +24,12 @@ the declaration has to be allowed there without weakening existing files.
 - The new entry is honoured only when its path is absent from the base
   inventory. A base-tracked path with a new exemption is still ignored, and
   removal and narrowing are unchanged.
+- `ignoredRatchetConfig` reports the ignored existing-path allow entries with
+  path, working and effective capabilities, and the ratchet notice names the
+  path and both capability lists: a base-tracked path keeps base capabilities,
+  while a new adapter file path (absent from the base inventory) takes the new
+  capability on the branch (`runtime/lib/ratchet.mts`,
+  `runtime/lib/ratchet-run.mts`).
 - The policy table in the header now states the rule
   (`runtime/lib/ratchet.mts:44`).
 

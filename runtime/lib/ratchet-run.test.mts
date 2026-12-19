@@ -323,6 +323,52 @@ test("openRatchet notices working entries the base-commit ratchet ignored", asyn
     }
 });
 
+test("openRatchet names a base-tracked allow entry's ignored capabilities", async () => {
+    // Arrange — the base tracks the adapter path; the branch widens its allow entry.
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-allow-",
+        originHead: true,
+        files: {
+            ".defined.json": configText({
+                purity: {
+                    effects: {
+                        scope: ["lib/**"],
+                        allow: { "lib/io.mts": ["fs"] },
+                    },
+                },
+            }),
+            "lib/io.mts": "export const read = () => 1;\n",
+        },
+    });
+    await writeFile(
+        join(fixture.dir, ".defined.json"),
+        configText({
+            purity: {
+                effects: {
+                    scope: ["lib/**"],
+                    allow: { "lib/io.mts": ["fs", "env"] },
+                },
+            },
+        }),
+    );
+
+    // Act
+    const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
+    try {
+        // Assert
+        assert.deepEqual(session.notices, [
+            {
+                kind: "config",
+                file: ".defined.json",
+                message:
+                    'working .defined.json purity.effects.allow for base-tracked path "lib/io.mts" is ignored by the base-commit ratchet: the path keeps base capabilities (fs), not the working (fs, env); a base-tracked path keeps base capabilities, while a new adapter file path (absent from the base inventory) takes the new capability on the branch',
+            },
+        ]);
+    } finally {
+        await session.dispose();
+    }
+});
+
 test("openRatchet does not notice a purity change after a declared pure file moves", async () => {
     // Arrange — the base declares one pure file; the branch moves it and widens the selector.
     const fixture = await makeGitFixture({
