@@ -66,10 +66,10 @@ export function createTimings({
     identity?: TimingIdentity;
 } = {}): Timings {
     if (identity !== undefined) {
-        const dirty =
-            identity.dirty === undefined
-                ? ""
-                : ` dirty=${identity.dirty ? "yes" : "no"}`;
+        let dirty = "";
+        if (identity.dirty !== undefined) {
+            dirty = identity.dirty ? " dirty=yes" : " dirty=no";
+        }
         sink(
             `defined: identity sha=${identity.sha} host=${identity.host}${dirty}`,
         );

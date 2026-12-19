@@ -380,14 +380,8 @@ test("renderReflection_candidates_metadataCountsByKind", () => {
     // Assert
     assert.deepEqual(metadata.circumvention_candidates, {
         total: 3,
-        by_kind: { "disabled-rule": 1, "why-note": 2 },
+        by_kind: { "why-note": 2, "disabled-rule": 1 },
     });
-    assert.deepEqual(
-        Object.keys(
-            (metadata.circumvention_candidates as { by_kind: object }).by_kind,
-        ),
-        ["disabled-rule", "why-note"],
-    );
 });
 
 test("renderReflection_metadataBlock_escapesBacktickFences", () => {

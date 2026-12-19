@@ -240,6 +240,14 @@ function recordedIdentity({
     );
 }
 
+/** The recorded dirty marker, or `not recorded` for an older/failed record. */
+function dirtyText({ dirty }: { dirty: boolean | undefined }): string {
+    if (dirty === undefined) {
+        return "dirty: not recorded";
+    }
+    return dirty ? "dirty: yes" : "dirty: no";
+}
+
 /** The tested-SHA parenthetical: staleness, dirty marker, current tree. */
 function testedShaDetail({
     stale,
@@ -253,16 +261,11 @@ function testedShaDetail({
     const treeNow = facts.tree.dirty
         ? `dirty (${countNoun({ count: facts.tree.count, noun: "file" })})`
         : "clean";
-    const dirtyText =
-        dirty === undefined
-            ? "dirty: not recorded"
-            : dirty
-              ? "dirty: yes"
-              : "dirty: no";
+    const marker = dirtyText({ dirty });
     if (stale) {
-        return `stale — current HEAD is \`${facts.head}\`; ${dirtyText}; tree now: ${treeNow}`;
+        return `stale — current HEAD is \`${facts.head}\`; ${marker}; tree now: ${treeNow}`;
     }
-    return `${dirtyText}; tree now: ${treeNow}`;
+    return `${marker}; tree now: ${treeNow}`;
 }
 
 /** The Verdict cell: the recorded JSON line, or `not measured`. */
@@ -628,7 +631,7 @@ function cacheMetadata({
     return cache;
 }
 
-/** Circumvention candidates counted by kind, with stable sorted keys. */
+/** Circumvention candidates counted by kind, in deterministic diff order. */
 function circumventionCounts({
     circumventions,
 }: {
@@ -638,11 +641,7 @@ function circumventionCounts({
     for (const candidate of circumventions) {
         counts[candidate.kind] = (counts[candidate.kind] ?? 0) + 1;
     }
-    const byKind: Record<string, number> = {};
-    for (const kind of Object.keys(counts).sort()) {
-        byKind[kind] = counts[kind]!;
-    }
-    return { total: circumventions.length, by_kind: byKind };
+    return { total: circumventions.length, by_kind: counts };
 }
 
 /** The structured run half of the reflection metadata block, or null. */
