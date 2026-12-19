@@ -187,6 +187,10 @@ const FLAG_SPECS: Record<string, FlagSpec> = {
     },
 };
 
+function flagSpec(flag: string): FlagSpec | undefined {
+    return Object.hasOwn(FLAG_SPECS, flag) ? FLAG_SPECS[flag] : undefined;
+}
+
 /**
  * Apply one benchmark flag to a parse state, returning the next state without
  * writing the input. A value flag requires `value`; `--cold` ignores it.
@@ -208,7 +212,7 @@ export function applyBenchFlag({
     flag: string;
     value?: string;
 }): BenchParseState {
-    const spec = FLAG_SPECS[flag];
+    const spec = flagSpec(flag);
     if (spec === undefined) {
         throw new Error(`unexpected argument: ${flag}`);
     }
@@ -275,7 +279,7 @@ export function parseBenchArgs({
     };
     for (let index = 0; index < argv.length; index += 1) {
         const arg = argv[index]!;
-        const takesValue = FLAG_SPECS[arg]?.kind === "value";
+        const takesValue = flagSpec(arg)?.kind === "value";
         const value = takesValue ? argv[index + 1] : undefined;
         state = applyBenchFlag({ state, flag: arg, value });
         if (takesValue) {

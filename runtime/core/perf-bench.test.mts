@@ -78,6 +78,25 @@ test("parseBenchArgs_withAllOptions_parsesEveryFlag", () => {
     });
 });
 
+test("parseBenchArgs_flagsInMixedOrder_preservesEarlierOptions", () => {
+    // Act
+    const parsed = parseBenchArgs({
+        argv: ["--runs", "5", "--repo", "/a", "--verb", "comply", "--cold"],
+        cwd: "/ignored",
+    });
+
+    // Assert
+    assert.deepEqual(parsed, {
+        kind: "run",
+        options: {
+            repos: ["/a"],
+            runs: 5,
+            verb: "comply",
+            cold: true,
+        },
+    });
+});
+
 for (const flag of ["--help", "-h"]) {
     test(`parseBenchArgs_with${flag}_returnsHelp`, () => {
         // Act
@@ -159,6 +178,11 @@ const INVALID_ARG_CASES: readonly {
         argv: ["stray"],
         message: /unexpected argument: stray/u,
     },
+    {
+        name: "PrototypeKeyArgument",
+        argv: ["constructor"],
+        message: /unexpected argument: constructor/u,
+    },
 ];
 
 for (const row of INVALID_ARG_CASES) {
@@ -180,7 +204,21 @@ function parseState(overrides: Partial<BenchParseState> = {}): BenchParseState {
     };
 }
 
-// Why not use property here: the six named flag transitions are a fixed
+function populatedParseState(
+    overrides: Partial<BenchParseState> = {},
+): BenchParseState {
+    return parseState({
+        repos: ["/first"],
+        runs: 5,
+        verb: "comply",
+        cold: true,
+        json: "in.json",
+        compare: "before.json",
+        ...overrides,
+    });
+}
+
+// Why not use property here: the named flag transitions are a fixed
 // command-line grammar table, not a law over generated flags.
 const APPLY_FLAG_CASES: readonly {
     readonly name: string;
@@ -192,43 +230,52 @@ const APPLY_FLAG_CASES: readonly {
     {
         name: "RepoAppendsToExistingRepos",
         flag: "--repo",
-        state: parseState({ repos: ["/first"] }),
+        state: populatedParseState(),
         value: "/second",
-        expected: parseState({ repos: ["/first", "/second"] }),
+        expected: populatedParseState({
+            repos: ["/first", "/second"],
+        }),
     },
     {
         name: "RunsReplacesTheRunCount",
         flag: "--runs",
-        state: parseState(),
-        value: "7",
-        expected: parseState({ runs: 7 }),
+        state: populatedParseState({ runs: 3 }),
+        value: "9",
+        expected: populatedParseState({ runs: 9 }),
     },
     {
         name: "VerbReplacesTheVerb",
         flag: "--verb",
-        state: parseState(),
-        value: "comply",
-        expected: parseState({ verb: "comply" }),
+        state: populatedParseState({ verb: "verify" }),
+        value: "scan",
+        expected: populatedParseState({ verb: "scan" }),
     },
     {
-        name: "JsonAddsTheOutputPath",
+        name: "JsonReplacesTheOutputPath",
         flag: "--json",
-        state: parseState(),
+        state: populatedParseState(),
         value: "out.json",
-        expected: parseState({ json: "out.json" }),
+        expected: populatedParseState({ json: "out.json" }),
     },
     {
-        name: "CompareAddsTheBaselinePath",
+        name: "CompareReplacesTheBaselinePath",
         flag: "--compare",
-        state: parseState(),
-        value: "before.json",
-        expected: parseState({ compare: "before.json" }),
+        state: populatedParseState(),
+        value: "baseline.json",
+        expected: populatedParseState({ compare: "baseline.json" }),
     },
     {
         name: "ColdSetsTheColdFlag",
         flag: "--cold",
-        state: parseState(),
-        expected: parseState({ cold: true }),
+        state: populatedParseState({ cold: false }),
+        expected: populatedParseState({ cold: true }),
+    },
+    {
+        name: "ColdIgnoresAValue",
+        flag: "--cold",
+        state: populatedParseState({ cold: false }),
+        value: "ignored",
+        expected: populatedParseState({ cold: true }),
     },
 ];
 
@@ -266,6 +313,8 @@ for (const row of APPLY_FLAG_CASES) {
     });
 }
 
+// Why not use property here: the fixed error alternatives of the flag
+// grammar, not a law over generated flags.
 const APPLY_ERROR_CASES: readonly {
     readonly name: string;
     readonly flag: string;
@@ -287,6 +336,16 @@ const APPLY_ERROR_CASES: readonly {
         flag: "--runs",
         value: "0",
         message: /--runs must be a positive integer/u,
+    },
+    {
+        name: "PrototypeConstructorFlag",
+        flag: "constructor",
+        message: /unexpected argument: constructor/u,
+    },
+    {
+        name: "PrototypeToStringFlag",
+        flag: "toString",
+        message: /unexpected argument: toString/u,
     },
 ];
 
