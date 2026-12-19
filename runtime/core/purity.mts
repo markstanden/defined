@@ -108,9 +108,7 @@ export function groupTargets({
         };
     }
     for (const target of targets) {
-        if (grouped[target.file] === undefined) {
-            grouped[target.file] = { commands: [], queries: [] };
-        }
+        grouped[target.file] ??= { commands: [], queries: [] };
         grouped[target.file]![role].push(target.name);
     }
     return grouped;
