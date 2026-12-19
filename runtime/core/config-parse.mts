@@ -1,9 +1,9 @@
-// lib/config-parse.mts — the pure half of the `.defined.json` reader.
+// core/config-parse.mts — the pure half of the `.defined.json` reader.
 //
 // Parsing and schema validation touch nothing outside their argument: no
-// filesystem, no environment, no clock. lib/config.mts keeps the reader that
-// touches the repository, so an adapter-surface check can tell the two apart
-// and so the base revision's copy is validated by the same function.
+// filesystem, no environment, no clock. runtime/lib/config.mts keeps the
+// reader that touches the repository, so an adapter-surface check can tell the
+// two apart and so the base revision's copy is validated by the same function.
 
 import type {
     CoverageConfig,
@@ -27,9 +27,9 @@ import type {
     ScopeConfig,
     TofuConfig,
     TypecheckConfig,
-} from "./config.mts";
-import { hasJsTsExtension } from "../core/js-files.mts";
-import { migrationDirection } from "../core/ratchet.mts";
+} from "../lib/config.mts";
+import { hasJsTsExtension } from "./js-files.mts";
+import { migrationDirection } from "./ratchet.mts";
 
 /** The effect vocabulary, in the order validation reports it. */
 export const PURITY_EFFECTS: readonly PurityEffect[] = [
