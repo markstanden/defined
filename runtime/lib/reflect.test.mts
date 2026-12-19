@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { run } from "../../lib/proc.mts";
 import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { loadWorkingConfig } from "./config.mts";
-import { scanCircumventions } from "./circumvention-scan.mts";
+import { scanCircumventions } from "../core/circumvention-scan.mts";
 import {
     BaseRefError,
     collectBoundaryFacts,

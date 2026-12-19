@@ -1,4 +1,4 @@
-// runtime/lib/circumvention-scan.mts — mechanical circumvention candidates
+// runtime/core/circumvention-scan.mts — mechanical circumvention candidates
 // from an effort's diff, for the reflection report's Circumventions section.
 //
 // Pure diff analysis over an injected git runner: no spawn, no filesystem.
@@ -276,11 +276,16 @@ interface DiffParser {
     candidates: CircumventionCandidate[];
 }
 
-/** Finish the current diff section and begin the next one. */
-function beginFile({ parser }: { parser: DiffParser }): void {
+/**
+ * Finish the current diff section and return the parser state for the next one.
+ *
+ * @param input The current parser state.
+ * @param input.parser The parser state whose current file is finalised.
+ * @returns The next parser state with a fresh file and hunk mode cleared.
+ */
+export function beginFile({ parser }: { parser: DiffParser }): DiffParser {
     finalizeFile({ file: parser.file, candidates: parser.candidates });
-    parser.file = emptyFile();
-    parser.inHunk = false;
+    return { ...parser, file: emptyFile(), inHunk: false };
 }
 
 /** Enter a hunk for the current file, or leave hunk mode on a bad header. */
@@ -290,20 +295,22 @@ function beginHunk({
 }: {
     parser: DiffParser;
     line: string;
-}): void {
+}): DiffParser {
     const match = HUNK_HEADER.exec(line);
     const path = scanPath({ file: parser.file });
     if (match === null || path === null) {
-        parser.inHunk = false;
-        return;
+        return { ...parser, inHunk: false };
     }
-    parser.path = path;
-    parser.newLine = Number(match[1]);
-    parser.inHunk = true;
+    return {
+        ...parser,
+        path,
+        newLine: Number(match[1]),
+        inHunk: true,
+    };
 }
 
 /**
- * Consume one hunk line when the parser is inside a hunk; returns false when
+ * Consume one hunk line when the parser is inside a hunk; returns null when
  * the line ends the hunk and must be read as a header or section line.
  */
 function consumeHunkLine({
@@ -312,7 +319,7 @@ function consumeHunkLine({
 }: {
     parser: DiffParser;
     line: string;
-}): boolean {
+}): DiffParser | null {
     const text = line.slice(1);
     if (line.startsWith("+")) {
         parser.file.added.push(text);
@@ -322,22 +329,19 @@ function consumeHunkLine({
             line: parser.newLine,
             text,
         });
-        parser.newLine += 1;
-        return true;
+        return { ...parser, newLine: parser.newLine + 1 };
     }
     if (line.startsWith("-")) {
         parser.file.removed.push(text);
-        return true;
+        return parser;
     }
     if (line.startsWith(" ")) {
-        parser.newLine += 1;
-        return true;
+        return { ...parser, newLine: parser.newLine + 1 };
     }
     if (line.startsWith("\\")) {
-        return true;
+        return parser;
     }
-    parser.inHunk = false;
-    return false;
+    return null;
 }
 
 /** Dispatch one diff text line to the section, hunk or header state. */
@@ -347,25 +351,34 @@ function readDiffLine({
 }: {
     parser: DiffParser;
     line: string;
-}): void {
+}): DiffParser {
     if (line.startsWith("diff --git ")) {
-        beginFile({ parser });
-        return;
+        return beginFile({ parser });
     }
     if (line.startsWith("@@ ")) {
-        beginHunk({ parser, line });
-        return;
+        return beginHunk({ parser, line });
     }
-    if (parser.inHunk && consumeHunkLine({ parser, line })) {
-        return;
+    let current = parser;
+    if (current.inHunk) {
+        const consumed = consumeHunkLine({ parser: current, line });
+        if (consumed !== null) {
+            return consumed;
+        }
+        current = { ...current, inHunk: false };
     }
     if (line.startsWith("--- ")) {
-        parser.file.oldPath = diffPath({ line });
-        return;
+        return {
+            ...current,
+            file: { ...current.file, oldPath: diffPath({ line }) },
+        };
     }
     if (line.startsWith("+++ ")) {
-        parser.file.newPath = diffPath({ line });
+        return {
+            ...current,
+            file: { ...current.file, newPath: diffPath({ line }) },
+        };
     }
+    return current;
 }
 
 /**
@@ -382,7 +395,7 @@ export function analyseDiff({
 }: {
     text: string;
 }): CircumventionCandidate[] {
-    const parser: DiffParser = {
+    let parser: DiffParser = {
         file: emptyFile(),
         inHunk: false,
         newLine: 0,
@@ -390,7 +403,7 @@ export function analyseDiff({
         candidates: [],
     };
     for (const line of text.split(/\r?\n/u)) {
-        readDiffLine({ parser, line });
+        parser = readDiffLine({ parser, line });
     }
     finalizeFile({ file: parser.file, candidates: parser.candidates });
     return parser.candidates;

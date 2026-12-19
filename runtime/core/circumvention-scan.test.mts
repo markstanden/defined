@@ -1,12 +1,16 @@
-// Tests for lib/circumvention-scan.mts: mechanical circumvention candidates
+// Tests for core/circumvention-scan.mts: mechanical circumvention candidates
 // from the effort diff, for the reflection report's Circumventions section.
-// Run: node --test runtime/lib/circumvention-scan.test.mts
+// Run: node --test runtime/core/circumvention-scan.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { run } from "../../lib/proc.mts";
-import { analyseDiff, scanCircumventions } from "./circumvention-scan.mts";
+import {
+    analyseDiff,
+    beginFile,
+    scanCircumventions,
+} from "./circumvention-scan.mts";
 
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
@@ -720,4 +724,81 @@ test("analyseDiff_headerlessDiff_isIgnored", () => {
 
     // Assert
     assert.deepEqual(candidates, []);
+});
+
+test("beginFile_currentFileWithRemovedAssertion_finalisesAndReturnsNextState", () => {
+    // Arrange
+    const parser = {
+        file: {
+            oldPath: "runtime/old.test.mts",
+            newPath: "runtime/old.test.mts",
+            added: [],
+            removed: ["assert.equal(a, 1);"],
+            markers: [],
+        },
+        inHunk: true,
+        newLine: 4,
+        path: "runtime/old.test.mts",
+        candidates: [],
+    };
+
+    // Act
+    const next = beginFile({ parser });
+
+    // Assert
+    assert.deepEqual(next, {
+        file: {
+            oldPath: null,
+            newPath: null,
+            added: [],
+            removed: [],
+            markers: [],
+        },
+        inHunk: false,
+        newLine: 4,
+        path: "runtime/old.test.mts",
+        candidates: [
+            {
+                kind: "net-removed-assertions",
+                file: "runtime/old.test.mts",
+                line: 0,
+                detail: "net -1 assertions (removed 1, added 0)",
+            },
+        ],
+    });
+});
+
+test("beginFile_existingParser_leavesInputStateUntouched", () => {
+    // Arrange
+    const parser = {
+        file: {
+            oldPath: "runtime/a.ts",
+            newPath: "runtime/a.ts",
+            added: ["const value = 1;"],
+            removed: [],
+            markers: [],
+        },
+        inHunk: true,
+        newLine: 2,
+        path: "runtime/a.ts",
+        candidates: [],
+    };
+
+    // Act
+    beginFile({ parser });
+
+    // Assert
+    assert.deepEqual(parser, {
+        file: {
+            oldPath: "runtime/a.ts",
+            newPath: "runtime/a.ts",
+            added: ["const value = 1;"],
+            removed: [],
+            markers: [],
+        },
+        inHunk: true,
+        newLine: 2,
+        path: "runtime/a.ts",
+        candidates: [],
+    });
 });
