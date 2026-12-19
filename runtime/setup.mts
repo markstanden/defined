@@ -34,7 +34,7 @@ import {
 } from "./lib/managed-files.mts";
 import { gateConfigPath, standardsDir } from "./lib/config-path.mts";
 import { loadConfig, type DefinedConfig } from "./lib/config.mts";
-import { SEED_TOKENS, type SeedToken } from "./lib/config-parse.mts";
+import { SEED_TOKENS, type SeedToken } from "./core/config-parse.mts";
 import {
     hasConsumerEslintConfig,
     SEEDED_ESLINT_FILES,

@@ -22,7 +22,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseConfigText, type SeedToken } from "./config-parse.mts";
+import { parseConfigText, type SeedToken } from "../core/config-parse.mts";
 import {
     currentBaseConfig,
     isBaseApplied,

@@ -19,7 +19,7 @@ import {
 } from "./base-tree.mts";
 import type { BaseTreeRunner } from "../core/base-tree-git.mts";
 import { loadWorkingConfig, type DefinedConfig } from "./config.mts";
-import { parseConfigText } from "./config-parse.mts";
+import { parseConfigText } from "../core/config-parse.mts";
 import { ignoredRatchetConfig } from "../core/ratchet.mts";
 import {
     applyBaseCommit,
