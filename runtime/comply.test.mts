@@ -1404,9 +1404,10 @@ test("timingIdentityFor_resolvesHeadShaAndTrimsHost", async () => {
         args?: readonly string[];
     }) => {
         calls.push([cmd, ...(args ?? [])]);
+        const status = args?.includes("status") === true;
         return {
             status: 0,
-            stdout: `${sha}\n`,
+            stdout: status ? "" : `${sha}\n`,
             stderr: "",
             signal: null,
             timedOut: false,
@@ -1423,10 +1424,77 @@ test("timingIdentityFor_resolvesHeadShaAndTrimsHost", async () => {
     });
 
     // Assert
-    assert.deepEqual(identity, { sha, host: "stormtrooper" });
+    assert.deepEqual(identity, {
+        sha,
+        host: "stormtrooper",
+        dirty: false,
+    });
     assert.deepEqual(calls, [
         ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        ["git", "--no-optional-locks", "status", "--porcelain=v1", "-z"],
     ]);
+});
+
+const DIRTY_STATE_CASES = [
+    { name: "CleanTree", stdout: "", expected: false },
+    { name: "DirtyTree", stdout: "?? file.ts\0", expected: true },
+] as const;
+
+for (const row of DIRTY_STATE_CASES) {
+    test(`timingIdentityFor_${row.name}_recordsDirtyState`, async () => {
+        // Arrange
+        const sha = "a".repeat(40);
+        const runner = (async ({ args }: { args?: readonly string[] }) => ({
+            status: 0,
+            stdout: args?.includes("status") === true ? row.stdout : `${sha}\n`,
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        })) as typeof import("../lib/proc.mts").run;
+
+        // Act
+        const identity = await timingIdentityFor({
+            repoRoot: "/repo",
+            env: fakeEnvironment({ read: () => "stormtrooper" }),
+            runner,
+        });
+
+        // Assert
+        assert.deepEqual(identity, {
+            sha,
+            host: "stormtrooper",
+            dirty: row.expected,
+        });
+    });
+}
+
+test("timingIdentityFor_whenStatusFails_omitsDirtyState", async () => {
+    // Arrange
+    const sha = "a".repeat(40);
+    const runner = (async ({ args }: { args?: readonly string[] }) => {
+        const status = args?.includes("status") === true;
+        return {
+            status: status ? 128 : 0,
+            stdout: status ? "" : `${sha}\n`,
+            stderr: status ? "fatal: status failed" : "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    const identity = await timingIdentityFor({
+        repoRoot: "/repo",
+        env: fakeEnvironment({ read: () => "stormtrooper" }),
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(identity, { sha, host: "stormtrooper" });
 });
 
 const MISSING_HOST_CASES = [
@@ -1438,9 +1506,9 @@ for (const row of MISSING_HOST_CASES) {
     test(`timingIdentityFor_${row.name}Host_reportsUnknownHost`, async () => {
         // Arrange
         const sha = "b".repeat(40);
-        const runner = (async () => ({
+        const runner = (async ({ args }: { args?: readonly string[] }) => ({
             status: 0,
-            stdout: `${sha}\n`,
+            stdout: args?.includes("status") === true ? "" : `${sha}\n`,
             stderr: "",
             signal: null,
             timedOut: false,
@@ -1456,7 +1524,11 @@ for (const row of MISSING_HOST_CASES) {
         });
 
         // Assert
-        assert.deepEqual(identity, { sha, host: "unknown" });
+        assert.deepEqual(identity, {
+            sha,
+            host: "unknown",
+            dirty: false,
+        });
     });
 }
 

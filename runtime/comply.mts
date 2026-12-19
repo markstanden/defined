@@ -97,7 +97,7 @@ import {
     type Timings,
     type TimingIdentity,
 } from "./lib/timings.mts";
-import { resolveCommit } from "./core/base-tree-git.mts";
+import { resolveCommit, runGit } from "./core/base-tree-git.mts";
 import { saveRunRecord } from "./lib/run-record.mts";
 import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";
@@ -1967,9 +1967,34 @@ export async function timingIdentityFor({
     const host = env.read({ name: HOST_ENV })?.trim() || UNKNOWN_IDENTITY;
     try {
         const sha = await resolveCommit({ repoRoot, ref: "HEAD", runner });
-        return { sha, host };
+        const dirty = await workingTreeDirty({ repoRoot, runner });
+        return dirty === undefined ? { sha, host } : { sha, host, dirty };
     } catch {
         return { sha: UNKNOWN_IDENTITY, host };
+    }
+}
+
+/**
+ * Whether the checkout has uncommitted changes, or undefined when git status
+ * cannot resolve it. Identity metadata must never block a run.
+ */
+async function workingTreeDirty({
+    repoRoot,
+    runner,
+}: {
+    repoRoot: string;
+    runner: Runner;
+}): Promise<boolean | undefined> {
+    try {
+        const result = await runGit({
+            repoRoot,
+            args: ["--no-optional-locks", "status", "--porcelain=v1", "-z"],
+            runner,
+            what: "status",
+        });
+        return result.stdout.trim() !== "";
+    } catch {
+        return undefined;
     }
 }
 

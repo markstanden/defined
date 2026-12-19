@@ -24,6 +24,7 @@ interface RoundTripCase {
     readonly misses: number;
     readonly sha: string;
     readonly host: string;
+    readonly dirty: boolean;
 }
 
 /** The documented label domain: 1 to 4 gate-like words joined by space or slash. */
@@ -77,11 +78,12 @@ function isRoundTrip({
     misses,
     sha,
     host,
+    dirty,
 }: RoundTripCase & { readonly parse: Parser }): boolean {
     const lines: string[] = [];
     createTimings({
         sink: (line) => lines.push(line),
-        identity: { sha, host },
+        identity: { sha, host, dirty },
     }).record(label, ms);
     reportCacheMetric({
         notify: (line) => lines.push(line),
@@ -97,6 +99,7 @@ function isRoundTrip({
         identity?.kind === "identity" &&
         identity.sha === sha &&
         identity.host === host &&
+        identity.dirty === dirty &&
         timing?.kind === "timing" &&
         timing.label === label &&
         timing.ms === ms &&
@@ -127,6 +130,14 @@ const spaceSplitParser: Parser = ({ text }) =>
 const identityDroppedParser: Parser = (input) =>
     parseTimingLines(input).filter((entry) => entry.kind !== "identity");
 
+/** A plausible mutant that parses identity but drops its dirty marker. */
+const dirtyDroppedParser: Parser = (input) =>
+    parseTimingLines(input).map((entry) =>
+        entry.kind === "identity"
+            ? { kind: "identity" as const, sha: entry.sha, host: entry.host }
+            : entry,
+    );
+
 /** One row of the canary matrix. */
 interface MutationCase {
     readonly because: string;
@@ -142,6 +153,7 @@ const SPACED_CASE: RoundTripCase = {
     misses: 1,
     sha: "0123456789abcdef0123456789abcdef01234567",
     host: "stormtrooper",
+    dirty: true,
 };
 
 const ROUND_TRIP_MUTATIONS: MutationCase[] = [
@@ -162,6 +174,11 @@ const ROUND_TRIP_MUTATIONS: MutationCase[] = [
         judge: () =>
             isRoundTrip({ parse: identityDroppedParser, ...SPACED_CASE }),
     },
+    {
+        because: "a parser that drops the dirty marker must be caught",
+        expected: false,
+        judge: () => isRoundTrip({ parse: dirtyDroppedParser, ...SPACED_CASE }),
+    },
 ];
 
 /**
@@ -179,7 +196,8 @@ test("parseTimingLines_ForAnyWriterInput_RoundTrips", () => {
             countArbitrary,
             shaArbitrary,
             hostArbitrary,
-            (label, ms, step, hits, misses, sha, host) =>
+            fc.boolean(),
+            (label, ms, step, hits, misses, sha, host, dirty) =>
                 isRoundTrip({
                     parse: parseTimingLines,
                     label,
@@ -189,6 +207,7 @@ test("parseTimingLines_ForAnyWriterInput_RoundTrips", () => {
                     misses,
                     sha,
                     host,
+                    dirty,
                 }),
         ),
         { seed: PROPERTY_SEED },

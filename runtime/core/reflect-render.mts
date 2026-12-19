@@ -3,8 +3,10 @@
 // Pure: facts, the last run record, host facts and gate identity in; the
 // Markdown report goes to stdout and the short filling guide to stderr. Every
 // scripted field is filled from evidence; every judgement field stays a
-// backticked placeholder the agent replaces, so the guide can carry the
-// template instructions without shipping them in the lake document.
+// backticked placeholder (and a null in the JSON metadata block) the agent
+// replaces, so the guide can carry the instructions without shipping them in
+// the lake document. The prose stays for accountability; the metadata block is
+// the canonical machine view.
 
 import type { ResultVerb } from "./argv.mts";
 import type { CircumventionCandidate } from "../lib/circumvention-scan.mts";
@@ -14,7 +16,12 @@ import type {
     DirtyState,
     PublishState,
 } from "./reflect-facts.mts";
-import type { CacheEntry, RunRecord, TimingEntry } from "./timing-grammar.mts";
+import type {
+    CacheEntry,
+    IdentityEntry,
+    RunRecord,
+    TimingEntry,
+} from "./timing-grammar.mts";
 
 /** The machine facts the Gate measurements host line reports. */
 export interface HostFacts {
@@ -222,21 +229,40 @@ function timingValue({
     return entry === undefined ? "not measured" : `${entry.ms}ms`;
 }
 
+/** The recorded identity entry of a run record, when it has one. */
+function recordedIdentity({
+    record,
+}: {
+    record: RunRecord;
+}): IdentityEntry | undefined {
+    return record.entries.find(
+        (entry): entry is IdentityEntry => entry.kind === "identity",
+    );
+}
+
 /** The tested-SHA parenthetical: staleness, dirty marker, current tree. */
 function testedShaDetail({
     stale,
     facts,
+    dirty,
 }: {
     stale: boolean;
     facts: BoundaryFacts;
+    dirty: boolean | undefined;
 }): string {
     const treeNow = facts.tree.dirty
         ? `dirty (${countNoun({ count: facts.tree.count, noun: "file" })})`
         : "clean";
+    const dirtyText =
+        dirty === undefined
+            ? "dirty: not recorded"
+            : dirty
+              ? "dirty: yes"
+              : "dirty: no";
     if (stale) {
-        return `stale — current HEAD is \`${facts.head}\`; dirty: not recorded; tree now: ${treeNow}`;
+        return `stale — current HEAD is \`${facts.head}\`; ${dirtyText}; tree now: ${treeNow}`;
     }
-    return `dirty: not recorded; tree now: ${treeNow}`;
+    return `${dirtyText}; tree now: ${treeNow}`;
 }
 
 /** The Verdict cell: the recorded JSON line, or `not measured`. */
@@ -347,12 +373,13 @@ function measurementLines({
     }
     const { verb, record, stale } = measurements;
     const sha = recordedSha({ record });
+    const dirty = recordedIdentity({ record })?.dirty;
     const recorded = recordedHost({ record });
     const hostForRecord =
         recorded === undefined ? host : { ...host, hostname: recorded };
     return [
         `- **Command:** \`defined ${verb} --timings\``,
-        `- **Tested SHA:** \`${sha}\` (${testedShaDetail({ stale, facts })})`,
+        `- **Tested SHA:** \`${sha}\` (${testedShaDetail({ stale, facts, dirty })})`,
         hostLine({ host: hostForRecord }),
         pinLine,
         `- **Verdict:** ${verdictCell({ record })}`,
@@ -546,9 +573,188 @@ function finalStateLines(input: ReflectReportInput): string[] {
     ];
 }
 
+/** One timing label's milliseconds, or null when the record has no entry. */
+function timingNumber({
+    record,
+    label,
+}: {
+    record: RunRecord;
+    label: string;
+}): number | null {
+    const entry = timingEntries({ record }).find(
+        (candidate) => candidate.label === label,
+    );
+    return entry === undefined ? null : entry.ms;
+}
+
+/** The no-fix steps as a stripped-label millisecond map. */
+function noFixStepsMetadata({
+    record,
+    verb,
+}: {
+    record: RunRecord;
+    verb: ResultVerb;
+}): Record<string, number> {
+    const steps: Record<string, number> = {};
+    for (const entry of timingEntries({ record })) {
+        if (!isNoFixStep({ entry, verb })) {
+            continue;
+        }
+        const label = entry.label.startsWith("no-fix/")
+            ? entry.label.slice("no-fix/".length)
+            : entry.label;
+        steps[label] = entry.ms;
+    }
+    return steps;
+}
+
+/** Cache counters in the fixed node, purity, eslint order, null when absent. */
+function cacheMetadata({
+    record,
+}: {
+    record: RunRecord;
+}): Record<string, { hits: number; misses: number } | null> {
+    const entries = record.entries.filter(
+        (entry): entry is CacheEntry => entry.kind === "cache",
+    );
+    const cache: Record<string, { hits: number; misses: number } | null> = {};
+    for (const step of CACHE_STEPS) {
+        const entry = entries.find((candidate) => candidate.step === step);
+        cache[step] =
+            entry === undefined
+                ? null
+                : { hits: entry.hits, misses: entry.misses };
+    }
+    return cache;
+}
+
+/** Circumvention candidates counted by kind, with stable sorted keys. */
+function circumventionCounts({
+    circumventions,
+}: {
+    circumventions: readonly CircumventionCandidate[];
+}): { total: number; by_kind: Record<string, number> } {
+    const counts: Record<string, number> = {};
+    for (const candidate of circumventions) {
+        counts[candidate.kind] = (counts[candidate.kind] ?? 0) + 1;
+    }
+    const sorted = Object.entries(counts).sort(([left], [right]) =>
+        left < right ? -1 : left > right ? 1 : 0,
+    );
+    return {
+        total: circumventions.length,
+        by_kind: Object.fromEntries(sorted),
+    };
+}
+
+/** The structured run half of the reflection metadata block, or null. */
+function runMetadata({
+    measurements,
+}: {
+    measurements: Measurements;
+}): Record<string, unknown> | null {
+    if (measurements.kind !== "record") {
+        return null;
+    }
+    const { verb, record, stale } = measurements;
+    return {
+        verb,
+        command: `defined ${verb} --timings`,
+        tested_sha: recordedSha({ record }),
+        tested_dirty: recordedIdentity({ record })?.dirty ?? null,
+        stale,
+        verdict: record.verdict,
+        timings_ms: {
+            total: timingNumber({ record, label: `${verb} total` }),
+            fix_pass: timingNumber({ record, label: "fix pass" }),
+            no_fix_pass: timingNumber({ record, label: "no-fix pass" }),
+        },
+        no_fix_steps_ms: noFixStepsMetadata({ record, verb }),
+        cache: cacheMetadata({ record }),
+    };
+}
+
+/** The structured scripted half of the reflection metadata block. */
+function metadataFor(input: ReflectReportInput): Record<string, unknown> {
+    const { effort, repo, facts, measurements, host, gate, circumventions } =
+        input;
+    const recorded =
+        measurements.kind === "record"
+            ? recordedHost({ record: measurements.record })
+            : undefined;
+    return {
+        schema: 1,
+        effort,
+        repo,
+        branch: facts.branch,
+        base: facts.base,
+        head: facts.head,
+        publish: {
+            state: statusText({ publish: facts.publish }),
+            upstream: facts.publish.upstream,
+            ahead: facts.publish.ahead,
+        },
+        tree: {
+            dirty: facts.tree.dirty,
+            count: facts.tree.count,
+            files: [...facts.tree.files],
+        },
+        commits: facts.commits.length,
+        files_in_scope: facts.scopeFiles.length,
+        gate: {
+            pin: gate.pin,
+            launcher_rev:
+                gate.launcherRev === null
+                    ? null
+                    : launcherRevShort({ rev: gate.launcherRev }),
+            local_runtime: gate.localRuntime,
+        },
+        host: {
+            hostname: recorded ?? host.hostname,
+            cpu_model: host.cpuModel,
+            logical_cores: host.logicalCores,
+        },
+        run: runMetadata({ measurements }),
+        circumvention_candidates: circumventionCounts({ circumventions }),
+        judgement: {
+            outcome: null,
+            reviews: { code: null, test: null, round_two: null },
+            gate_usefulness: null,
+            incidents: null,
+            open_decisions: null,
+            rules_read_gaps: null,
+        },
+    };
+}
+
+/** The longest run of backticks in a string, for choosing a safe code fence. */
+function longestBacktickRun({ text }: { text: string }): number {
+    let longest = 0;
+    for (const match of text.matchAll(/`+/gu)) {
+        longest = Math.max(longest, match[0].length);
+    }
+    return longest;
+}
+
+/** The Reflection metadata section lines: a fenced JSON block near the top. */
+function metadataLines(input: ReflectReportInput): string[] {
+    const json = JSON.stringify(metadataFor(input), null, 2);
+    const fence = "`".repeat(
+        Math.max(3, longestBacktickRun({ text: json }) + 1),
+    );
+    return [
+        "## Reflection metadata",
+        "",
+        `${fence}json`,
+        ...json.split("\n"),
+        fence,
+        "",
+    ];
+}
+
 /**
  * Render the reflection report document: scripted facts filled in, judgement
- * fields left as backticked placeholders.
+ * fields left as backticked placeholders and nulls in the metadata block.
  *
  * @param input The effort name, boundary facts, measurements, host and gate.
  * @returns The complete Markdown document, newline-terminated.
@@ -564,6 +770,7 @@ export function renderReflection(input: ReflectReportInput): string {
         "",
         `# Reflection: ${effort} — <one-line outcome>`,
         "",
+        ...metadataLines(input),
         ...factsLines(input),
         "## Gate measurements",
         "",
@@ -582,10 +789,11 @@ export function renderReflection(input: ReflectReportInput): string {
     return `${lines.join("\n")}\n`;
 }
 
-/** The stderr filling guide that replaces the template's instruction prose. */
+/** The stderr filling guide for the report's placeholders and metadata. */
 export const REFLECT_GUIDE = [
-    "# defined reflect — fill every backticked <placeholder>; leave scripted fields alone",
-    "- Summary/H1: one-line outcome of the effort. Do not add a `Date` front-matter field (git derives it).",
+    "# defined reflect — fill the JSON judgement fields and every backticked <placeholder>; leave scripted fields alone",
+    '- Reflection metadata: the fenced JSON block is the canonical machine view; scripted keys are filled, replace every null under `judgement`: outcome (one-line string matching Summary/H1), reviews ({"code":"pass|findings","test":"pass|gaps|none","round_two":"clean|findings"}), gate_usefulness (`useful|mixed|noise`), incidents (array of {"key","rule","category","incidents","benefit","effort"} from the prose table, or `[]`), open_decisions (array of {"question","owner"}, or `[]`), rules_read_gaps (`none|not-evidenced|late`). Leave scripted keys untouched; metadata and prose must agree.',
+    "- Summary/H1: one-line outcome of the effort (same as metadata outcome). Do not add a `Date` front-matter field (git derives it).",
     "- Effort boundary `<explicitly out of scope>`: what stayed out and why (or `none`).",
     "- Operator decisions: `YYYY-MM-DD, decision ids and short rationale; or None`.",
     "- What changed and why: mechanism, files, operator decisions, numbers with units.",
@@ -602,6 +810,7 @@ export const REFLECT_GUIDE = [
     "  Key: stable kebab-case (reuse keys from 2026-12-17_defined-gate-feedback-report.md where they match). Rule: exact emitted id or `none`. Category: `coverage`, `test-hygiene`, `purity`, `architecture`, `ratchet/migration`, `workflow`, `performance/cache`, `cli`, `docs/remedy` or `other`. Incidents: observed/total (e.g. `2/7 comply runs`). Benefit: A large/repeated cost removed or strong defect improvement, B saves a cycle or manual lookup, C wording polish or rare case, D low return. Effort: S under 2 h, M 2–5 h, L over 5 h.",
     "- Open questions: `[NEEDS DECISION]` question, owner, blocks, options; or `None`.",
     "- Final state: extra checks (mutation, Sonar, staging), lake files and sync closing line (or `lake unsynced: <reason>`), and limits on what could not be measured or fixed.",
+    "- Run record and provenance: a record is visible only to the surface sharing its cache volume — run `defined reflect` with the launcher that ran the timed command so it reads the same cache volume; the source shim uses a separate cache volume. A missing record renders measurements as `not measured`; a stale record names both SHAs; the identity line records the tested SHA, host and `dirty=yes|no` at run time.",
 ].join("\n");
 
 /**
