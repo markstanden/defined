@@ -30,6 +30,7 @@ import {
 } from "../core/step-result.mts";
 import { runScopedCommand } from "../lib/coverage.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
+import { nodeProcess, type ProcessHost } from "../lib/adapters/process.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import { loadConfig, type NamingConfig } from "../lib/config.mts";
@@ -87,11 +88,13 @@ async function runNamingRepair({
     naming,
     trackedFiles,
     runner,
+    process,
 }: {
     ctx: NamingRunContext;
     naming: NamingConfig | undefined;
     trackedFiles: string[];
     runner: Runner;
+    process: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<StepResult> {
     if (naming?.fix === undefined) {
         return skipped({ notice: "naming: no consumer autofix declared" });
@@ -103,6 +106,7 @@ async function runNamingRepair({
         trackedFiles,
         command: naming.fix,
         runner,
+        process,
     });
     if (fix.failure !== null) {
         return failed({ notice: `naming: autofix failed: ${fix.failure}` });
@@ -119,12 +123,14 @@ async function runConsumerRules({
     command,
     trackedFiles,
     runner,
+    process,
     failures,
 }: {
     ctx: NamingRunContext;
     command: string;
     trackedFiles: string[];
     runner: Runner;
+    process: Pick<ProcessHost, "writeStderrLine">;
     failures: string[];
 }): Promise<void> {
     const check = await runScopedCommand({
@@ -134,6 +140,7 @@ async function runConsumerRules({
         trackedFiles,
         command,
         runner,
+        process,
     });
     if (check.failure !== null) {
         failures.push(`rules failed: ${check.failure}`);
@@ -159,6 +166,17 @@ function namingVerdict({
     });
 }
 
+/** The consumer rules command for this pass, absent when static-tier skips it. */
+function consumerCommandFor({
+    ctx,
+    naming,
+}: {
+    ctx: NamingRunContext;
+    naming: NamingConfig | undefined;
+}): string | undefined {
+    return ctx.staticTier === true ? undefined : naming?.command;
+}
+
 /**
  * Run the naming step: enforce the workflow-filename grammar over tracked
  * workflow files and, when declared, the consumer's rules command. Returns skip
@@ -169,11 +187,13 @@ export async function runNamingStep({
     trackedFiles,
     runner = run,
     fs = nodeFs,
+    process = nodeProcess,
 }: {
     ctx: NamingRunContext;
     trackedFiles: string[];
     runner?: Runner;
     fs?: Pick<FileSystem, "readText">;
+    process?: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<StepResult> {
     const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const naming = config.naming;
@@ -181,13 +201,18 @@ export async function runNamingStep({
     // Repair (#65): mutate only — the consumer autofix. The filename grammar
     // and the rules check are verification.
     if (ctx.mode === "fix") {
-        return runNamingRepair({ ctx, naming, trackedFiles, runner });
+        return runNamingRepair({
+            ctx,
+            naming,
+            trackedFiles,
+            runner,
+            process,
+        });
     }
 
     const violations = workflowNameViolations({ files: trackedFiles });
     const checked = filterWorkflowFiles({ files: trackedFiles }).length;
-    const consumerCommand =
-        ctx.staticTier === true ? undefined : naming?.command;
+    const consumerCommand = consumerCommandFor({ ctx, naming });
     if (
         violations.length === 0 &&
         checked === 0 &&
@@ -208,6 +233,7 @@ export async function runNamingStep({
             command: consumerCommand,
             trackedFiles,
             runner,
+            process,
             failures,
         });
     }

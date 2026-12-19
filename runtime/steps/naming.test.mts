@@ -195,18 +195,31 @@ test("a failing consumer rules command fails the step", async () => {
     const { runner } = recordingRunner({
         "check-names.sh": { status: 1, out: "bad name: fooBar" },
     });
+    const notes: string[] = [];
 
     // Act
     const result = await runNamingStep({
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: [],
         runner,
+        process: {
+            writeStderrLine: ({ line }) => {
+                notes.push(line);
+            },
+        },
     });
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(result.notice ?? "", /rules failed/u);
-    assert.match(result.notice ?? "", /bad name: fooBar/u);
+    assert.equal(
+        result.notice,
+        `naming: rules failed: exit 1 (working root ${root}) — failing command: check-names.sh`,
+    );
+    assert.doesNotMatch(result.notice ?? "", /bad name/u);
+    assert.deepEqual(notes, [
+        "defined: command output tail:",
+        "bad name: fooBar",
+    ]);
 });
 
 test("no-fix runs the consumer rules in a scratch copy, never the repo", async () => {

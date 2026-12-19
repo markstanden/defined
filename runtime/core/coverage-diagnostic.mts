@@ -1,10 +1,13 @@
 // core/coverage-diagnostic.mts — recognise a Node `--test` coverage command
-// whose reporter swallowed its test diagnostics, and bound the output of a
-// visible-reporter rerun so the notice names the failing test.
+// whose reporter swallowed its test diagnostics, and bound failure output so
+// the console names the failing test without flooding the report.
 
 /** Flags a diagnostic rerun adds so Node prints failing-test output. */
 const DIAGNOSTIC_FLAGS =
     "--test-reporter=spec --test-reporter-destination=stdout";
+
+/** Marker Node's spec reporter prints before its failing-tests summary. */
+const FAILING_TESTS_MARKER = "✖ failing tests:";
 
 /** Lines of diagnostic output kept in a failure notice. */
 const TAIL_LINES = 30;
@@ -94,24 +97,9 @@ export function nodeTestDiagnosticCommand({
     return `${trimmed.slice(0, insertAt)} ${DIAGNOSTIC_FLAGS}${trimmed.slice(insertAt)}`;
 }
 
-/**
- * Bounded tail of a diagnostic rerun's output, keeping the failure summary at
- * the end of a test reporter's stream.
- *
- * @param root0 the parameter object
- * @param root0.stdout captured stdout from the diagnostic rerun
- * @param root0.stderr captured stderr from the diagnostic rerun
- * @returns the trimmed tail, or "no output" when both streams are empty
- */
-export function diagnosticTail({
-    stdout,
-    stderr,
-}: {
-    stdout: string;
-    stderr: string;
-}): string {
-    const lines = [stderr, stdout]
-        .join("\n")
+/** Bounded tail of output text: trimmed non-empty lines, last 30, at most 4000 characters. */
+function boundedTail({ text }: { text: string }): string {
+    const lines = text
         .split("\n")
         .map((line) => line.trim())
         .filter((line) => line !== "");
@@ -123,4 +111,49 @@ export function diagnosticTail({
         return tail;
     }
     return `...${tail.slice(-(TAIL_CHARS - 3))}`;
+}
+
+/**
+ * Bounded tail of captured streams, keeping the failure summary at the end of
+ * a test reporter's stream.
+ *
+ * @param root0 the parameter object
+ * @param root0.stdout captured stdout
+ * @param root0.stderr captured stderr
+ * @returns the trimmed tail, or "no output" when both streams are empty
+ */
+export function diagnosticTail({
+    stdout,
+    stderr,
+}: {
+    stdout: string;
+    stderr: string;
+}): string {
+    return boundedTail({ text: [stderr, stdout].join("\n") });
+}
+
+/**
+ * Bounded failure output for the console: when Node's spec reporter printed a
+ * failing-tests summary, keep only that block; otherwise keep the bounded tail.
+ *
+ * @param root0 the parameter object
+ * @param root0.stdout captured stdout from the failed command
+ * @param root0.stderr captured stderr from the failed command
+ * @returns the trimmed failing block or bounded tail, or "no output" when both streams are empty
+ */
+export function failureOutputTail({
+    stdout,
+    stderr,
+}: {
+    stdout: string;
+    stderr: string;
+}): string {
+    const text = [stderr, stdout].join("\n");
+    const lines = text.split("\n");
+    const marker = lines.findIndex(
+        (line) => line.trim() === FAILING_TESTS_MARKER,
+    );
+    return boundedTail({
+        text: marker === -1 ? text : lines.slice(marker).join("\n"),
+    });
 }

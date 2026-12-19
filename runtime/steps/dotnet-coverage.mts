@@ -29,6 +29,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 
 import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
+import { nodeProcess, type ProcessHost } from "../lib/adapters/process.mts";
 import {
     failed,
     passed,
@@ -88,8 +89,14 @@ const MISSING_RUNTIME_RE =
     /Framework:\s*['"]Microsoft\.NETCore\.App['"],\s*version\s*['"]([^'"]+)['"]/u;
 
 /** The command-failure notice, naming a missing runtime when the host reports one. */
-function coverageFailureNotice(failure: string): string {
-    const match = MISSING_RUNTIME_RE.exec(failure);
+function coverageFailureNotice({
+    failure,
+    output,
+}: {
+    failure: string;
+    output: string | null;
+}): string {
+    const match = output === null ? null : MISSING_RUNTIME_RE.exec(output);
     return match === null
         ? `dotnet-coverage: coverage command failed: ${failure}`
         : `dotnet-coverage: coverage command failed: missing runtime Microsoft.NETCore.App ${match[1]} — the gate image does not carry this framework; retarget the test project or exclude it from coverage.dotnet.command`;
@@ -1109,6 +1116,7 @@ function coverageEntry(config: DefinedConfig): CoverageConfig | StepResult {
  * @param root0.runner the process runner; injectable for tests
  * @param root0.fs filesystem port slice; injectable for tests
  * @param root0.clock clock port slice; injectable for tests
+ * @param root0.process stderr sink for bounded failure output; injectable for tests
  */
 export async function runDotNetCoverageStep({
     ctx,
@@ -1116,12 +1124,14 @@ export async function runDotNetCoverageStep({
     runner = run,
     fs = nodeFs,
     clock = nodeClock,
+    process = nodeProcess,
 }: {
     ctx: DotNetCoverageRunContext;
     trackedFiles: string[];
     runner?: Runner;
     fs?: DotNetCoverageFs;
     clock?: Pick<Clock, "todayIso">;
+    process?: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<StepResult> {
     const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const entry = coverageEntry(config);
@@ -1142,7 +1152,7 @@ export async function runDotNetCoverageStep({
     // consumer's command against a scratch copy of the git scope (shared with
     // the dotnet step via ctx.scratch) and validates the scratch report. A
     // write-capable comply instead keeps the report in the repo.
-    const { workingRoot, failure } = await runScopedCommand({
+    const { workingRoot, failure, output } = await runScopedCommand({
         mode: ctx.mode,
         repoRoot: ctx.repoRoot,
         scratch: ctx.scratch,
@@ -1150,9 +1160,12 @@ export async function runDotNetCoverageStep({
         command: coverageConfig.command,
         runner,
         target: ctx.repoWritable === true ? "repo" : undefined,
+        process,
     });
     if (failure !== null) {
-        return failed({ notice: coverageFailureNotice(failure) });
+        return failed({
+            notice: coverageFailureNotice({ failure, output }),
+        });
     }
 
     // A migration the working config no longer declares is a retirement, not a

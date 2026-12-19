@@ -57,7 +57,10 @@ repair) is mutating <repo>` (`:164`). `runStep` turns that into an errored
 - Diagnostics: the shared renderer names empty output honestly as `no output`
   (`lib/proc.mts:302`); only the coverage-scoped renderer adds the likelier
   cause, where a reporter is known to consume its own output
-  (`runtime/lib/coverage.mts:78`).
+  (`runtime/lib/coverage.mts`). A failed scoped command keeps output out of the
+  report: the summary carries the exit label, working root and failing command,
+  while a bounded tail (the Node `✖ failing tests:` block when present) goes to
+  stderr; an empty-output Node `--test` failure reruns once for that tail.
 - Soundness ceiling: a same-name, same-size, same-mtime rewrite inside the
   filesystem's timestamp granularity is undetectable. npm's rm+create mutation
   and whole-file repairs change an entry, an mtime or a size, so they are
