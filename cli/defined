@@ -1197,9 +1197,9 @@ main() {
     )
 
     # Not exec: the mount point is cleaned up whichever way the run ends, and
-    # the engine's status is the launcher's status. The streams are teed so a
-    # failed run can still be inspected for the pasta/tun error while every
-    # byte of engine output reaches the caller unchanged.
+    # the engine's status is the launcher's status. The streams are captured
+    # synchronously so a failed run can be inspected for the pasta/tun error
+    # with no reader race before every byte is replayed unchanged.
     local out_file err_file
     out_file="$(mktemp)"
     err_file="$(mktemp)"
@@ -1216,9 +1216,9 @@ main() {
         "${launcher_args[@]}" \
         --workdir /repo \
         "${image}" "${verb}" "${forward[@]}" \
-        > >(tee "${out_file}") \
-        2> >(tee "${err_file}" >&2) || status=$?
-    wait || true
+        >"${out_file}" 2>"${err_file}" || status=$?
+    cat "${out_file}"
+    cat "${err_file}" >&2
 
     if [[ -n "${made_deps_dir}" ]]; then
         rmdir "${deps_dir}" 2>/dev/null || true

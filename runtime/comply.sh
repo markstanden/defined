@@ -222,9 +222,9 @@ LOCAL_RUNTIME_ARGS=(
 )
 
 # Not exec: an empty mount point is removed whichever way the run ends, and the
-# gate's status is the shim's status. The streams are teed so a failed run can
-# still be inspected for the pasta/tun error while every byte of engine output
-# reaches the caller unchanged.
+# gate's status is the shim's status. The streams are captured synchronously so
+# a failed run can be inspected for the pasta/tun error with no reader race
+# before every byte is replayed unchanged.
 OUT_FILE="$(mktemp)"
 ERR_FILE="$(mktemp)"
 STATUS=0
@@ -243,9 +243,9 @@ STATUS=0
     "${LOCAL_RUNTIME_ARGS[@]}" \
     --workdir /repo \
     "${IMAGE}" "${VERB}" "$@" \
-    > >(tee "${OUT_FILE}") \
-    2> >(tee "${ERR_FILE}" >&2) || STATUS=$?
-wait || true
+    >"${OUT_FILE}" 2>"${ERR_FILE}" || STATUS=$?
+cat "${OUT_FILE}"
+cat "${ERR_FILE}" >&2
 
 if [[ -n "${MADE_DEPS_DIR}" ]]; then
     rmdir "${DEPS_DIR}" 2>/dev/null || true
