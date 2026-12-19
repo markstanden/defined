@@ -15,6 +15,7 @@ import { join, resolve } from "node:path";
 
 import { run, type CommandResult } from "../lib/proc.mts";
 import { nodeFs, type FileSystem } from "./lib/adapters/fs.mts";
+import type { ProcessHost } from "./lib/adapters/process.mts";
 import { cleanupScratch } from "./lib/scratch.mts";
 
 type RunResult = { status: number; stdout?: string; stderr?: string };
@@ -72,6 +73,7 @@ type StepArgs = {
     trackedFiles: string[];
     runner: typeof import("../lib/proc.mts").run;
     fs?: FileSystem;
+    process?: Pick<ProcessHost, "writeStderrLine">;
 };
 type StepFn<T> = (args: StepArgs) => Promise<T>;
 
@@ -126,8 +128,9 @@ export async function setupCoverageRepo({
 
 /**
  * Run a coverage step against a temp repo with an injected fake runner,
- * returning the step result plus the recorded runner calls. Removes the
- * identical invocation tail every coverage test used to repeat.
+ * returning the step result, the recorded runner calls and the stderr lines
+ * the step reported. Removes the identical invocation tail every coverage
+ * test used to repeat.
  */
 export async function runCoverageScenario<T>({
     step,
@@ -147,17 +150,24 @@ export async function runCoverageScenario<T>({
     scratchDir?: string;
     /** Write-capable invocation: no-fix keeps reports in the repo. */
     repoWritable?: boolean;
-}): Promise<{ result: T; calls: string[][] }> {
+}): Promise<{ result: T; calls: string[][]; notes: string[] }> {
     const { runner, calls } = fakeRunner(runnerOutcomes);
     const scratch = { dir: scratchDir ?? null };
+    const notes: string[] = [];
+    const process: Pick<ProcessHost, "writeStderrLine"> = {
+        writeStderrLine: ({ line }) => {
+            notes.push(line);
+        },
+    };
     try {
         const result = await step({
             ctx: { mode, repoRoot, scratch, repoWritable },
             trackedFiles,
             runner,
             fs: nodeFs,
+            process,
         });
-        return { result, calls };
+        return { result, calls, notes };
     } finally {
         // Never remove a caller-supplied dir (it is the test's repo, cleaned up
         // by cleanupTempDirs); only a scratch this helper created.

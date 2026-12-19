@@ -136,10 +136,27 @@ function scriptedRunner(outcomes: CommandResult[]): {
     return { runner, calls };
 }
 
+/** Captures the stderr lines a failed command's bounded output reports. */
+function recordingProcess(): {
+    process: { writeStderrLine: (input: { line: string }) => void };
+    lines: string[];
+} {
+    const lines: string[] = [];
+    return {
+        process: {
+            writeStderrLine: ({ line }) => {
+                lines.push(line);
+            },
+        },
+        lines,
+    };
+}
+
 test("runScopedCommand names an empty failure as possibly consumed output", async () => {
     // Arrange
     const root = await makeTempDir("coverage-empty-");
     const { runner } = scriptedRunner([failureResult({})]);
+    const { process, lines } = recordingProcess();
 
     // Act
     const outcome = await runScopedCommand({
@@ -149,17 +166,23 @@ test("runScopedCommand names an empty failure as possibly consumed output", asyn
         command: "coverage",
         runner,
         target: "repo",
+        process,
     });
 
     // Assert
-    assert.match(outcome.failure ?? "", /no diagnostics captured/u);
-    assert.match(outcome.failure ?? "", /failing command: coverage/u);
+    assert.equal(
+        outcome.failure,
+        `exit 1: no output (working root ${root}) — failing command: coverage — no diagnostics captured; a coverage reporter may have consumed them`,
+    );
+    assert.equal(outcome.output, null);
+    assert.deepEqual(lines, []);
 });
 
-test("runScopedCommand includes the failing command when output exists", async () => {
+test("runScopedCommand keeps output out of the failure summary", async () => {
     // Arrange
     const root = await makeTempDir("coverage-command-");
     const { runner } = scriptedRunner([failureResult({ stdout: "boom" })]);
+    const { process } = recordingProcess();
 
     // Act
     const outcome = await runScopedCommand({
@@ -169,11 +192,77 @@ test("runScopedCommand includes the failing command when output exists", async (
         command: "coverage --check",
         runner,
         target: "repo",
+        process,
     });
 
     // Assert
-    assert.match(outcome.failure ?? "", /boom/u);
-    assert.match(outcome.failure ?? "", /failing command: coverage --check/u);
+    assert.equal(
+        outcome.failure,
+        `exit 1 (working root ${root}) — failing command: coverage --check`,
+    );
+    assert.equal(outcome.output, "boom");
+});
+
+test("runScopedCommand writes non-empty failure output to stderr as a bounded tail", async () => {
+    // Arrange
+    const root = await makeTempDir("coverage-command-stderr-");
+    const { runner } = scriptedRunner([failureResult({ stdout: "boom" })]);
+    const { process, lines } = recordingProcess();
+
+    // Act
+    await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "coverage --check",
+        runner,
+        target: "repo",
+        process,
+    });
+
+    // Assert
+    assert.deepEqual(lines, ["defined: command output tail:", "boom"]);
+});
+
+test("runScopedCommand filters a failing-tests block out of a long report message", async () => {
+    // Arrange
+    const root = await makeTempDir("coverage-failing-block-");
+    const passing = Array.from(
+        { length: 100 },
+        (_, index) => `✔ passes ${index + 1}`,
+    );
+    const stdout = [
+        ...passing,
+        "✖ failing tests:",
+        "test at a.test.mts:1",
+        "AssertionError: Expected 1 to equal 2",
+    ].join("\n");
+    const { runner } = scriptedRunner([failureResult({ stdout })]);
+    const { process, lines } = recordingProcess();
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "node --test a.test.mts",
+        runner,
+        target: "repo",
+        process,
+    });
+
+    // Assert
+    assert.equal(
+        outcome.failure,
+        `exit 1 (working root ${root}) — failing command: node --test a.test.mts`,
+    );
+    assert.doesNotMatch(outcome.failure ?? "", /✔ passes/u);
+    assert.deepEqual(lines, [
+        "defined: command output tail:",
+        "✖ failing tests:",
+        "test at a.test.mts:1",
+        "AssertionError: Expected 1 to equal 2",
+    ]);
 });
 
 test("runScopedCommand reruns an empty node --test failure with a visible reporter", async () => {
@@ -186,6 +275,7 @@ test("runScopedCommand reruns an empty node --test failure with a visible report
             stdout: "✖ fails here\nAssertionError: Expected 1 to equal 2",
         }),
     ]);
+    const { process, lines } = recordingProcess();
 
     // Act
     const outcome = await runScopedCommand({
@@ -195,6 +285,7 @@ test("runScopedCommand reruns an empty node --test failure with a visible report
         command,
         runner,
         target: "repo",
+        process,
     });
 
     // Assert
@@ -207,17 +298,16 @@ test("runScopedCommand reruns an empty node --test failure with a visible report
         ],
         cwd: root,
     });
-    assert.match(outcome.failure ?? "", /exit 1: no output/u);
-    assert.match(
-        outcome.failure ?? "",
-        /failing command: mkdir -p coverage && node --test 'cli\/\*\.test\.mts'/u,
+    assert.equal(
+        outcome.failure,
+        `exit 1: no output (working root ${root}) — failing command: ${command} — no diagnostics captured; a coverage reporter may have consumed them`,
     );
-    assert.match(outcome.failure ?? "", /diagnostic rerun:/u);
-    assert.match(outcome.failure ?? "", /✖ fails here/u);
-    assert.match(
-        outcome.failure ?? "",
-        /AssertionError: Expected 1 to equal 2/u,
-    );
+    assert.doesNotMatch(outcome.failure ?? "", /fails here/u);
+    assert.deepEqual(lines, [
+        "defined: diagnostic rerun:",
+        "✖ fails here",
+        "AssertionError: Expected 1 to equal 2",
+    ]);
 });
 
 test("runScopedCommand keeps the original failure when the diagnostic rerun passes", async () => {
@@ -227,6 +317,7 @@ test("runScopedCommand keeps the original failure when the diagnostic rerun pass
         failureResult({}),
         passResult({ stdout: "all tests passed" }),
     ]);
+    const { process, lines } = recordingProcess();
 
     // Act
     const outcome = await runScopedCommand({
@@ -236,11 +327,34 @@ test("runScopedCommand keeps the original failure when the diagnostic rerun pass
         command: "node --test a.test.mts",
         runner,
         target: "repo",
+        process,
     });
 
     // Assert
     assert.match(outcome.failure ?? "", /^exit 1: no output/u);
-    assert.match(outcome.failure ?? "", /diagnostic rerun: all tests passed/u);
+    assert.doesNotMatch(outcome.failure ?? "", /all tests passed/u);
+    assert.deepEqual(lines, ["defined: diagnostic rerun:", "all tests passed"]);
+});
+
+test("runScopedCommand writes an empty diagnostic rerun as no output", async () => {
+    // Arrange
+    const root = await makeTempDir("coverage-diagnostic-empty-");
+    const { runner } = scriptedRunner([failureResult({}), failureResult({})]);
+    const { process, lines } = recordingProcess();
+
+    // Act
+    await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "node --test a.test.mts",
+        runner,
+        target: "repo",
+        process,
+    });
+
+    // Assert
+    assert.deepEqual(lines, ["defined: diagnostic rerun:", "no output"]);
 });
 
 test("runScopedCommand leaves a failure with output unblamed", async () => {
@@ -249,6 +363,7 @@ test("runScopedCommand leaves a failure with output unblamed", async () => {
     const { runner, calls } = scriptedRunner([
         failureResult({ stdout: "boom" }),
     ]);
+    const { process, lines } = recordingProcess();
 
     // Act
     const outcome = await runScopedCommand({
@@ -258,21 +373,28 @@ test("runScopedCommand leaves a failure with output unblamed", async () => {
         command: "node --test a.test.mts",
         runner,
         target: "repo",
+        process,
     });
 
     // Assert
     assert.equal(calls.length, 1, "non-empty output is never rerun");
-    assert.match(outcome.failure ?? "", /boom/u);
+    assert.equal(
+        outcome.failure,
+        `exit 1 (working root ${root}) — failing command: node --test a.test.mts`,
+    );
+    assert.doesNotMatch(outcome.failure ?? "", /boom/u);
     assert.doesNotMatch(outcome.failure ?? "", /may have consumed them/u);
     assert.doesNotMatch(outcome.failure ?? "", /diagnostic rerun/u);
+    assert.deepEqual(lines, ["defined: command output tail:", "boom"]);
 });
 
-test("runScopedCommand keeps the truncation label on a failure detail", async () => {
+test("runScopedCommand keeps the truncation label on a failure summary", async () => {
     // Arrange
     const root = await makeTempDir("coverage-truncated-");
     const { runner } = scriptedRunner([
         failureResult({ stdout: "boom", truncated: true }),
     ]);
+    const { process, lines } = recordingProcess();
 
     // Act
     const outcome = await runScopedCommand({
@@ -282,10 +404,15 @@ test("runScopedCommand keeps the truncation label on a failure detail", async ()
         command: "coverage",
         runner,
         target: "repo",
+        process,
     });
 
     // Assert
-    assert.match(outcome.failure ?? "", /exit 1 \(output truncated\): boom/u);
+    assert.equal(
+        outcome.failure,
+        `exit 1 (output truncated) (working root ${root}) — failing command: coverage`,
+    );
+    assert.deepEqual(lines, ["defined: command output tail:", "boom"]);
 });
 
 test("runScopedCommand does not rerun a non-node empty failure", async () => {
@@ -294,6 +421,7 @@ test("runScopedCommand does not rerun a non-node empty failure", async () => {
     const { runner, calls } = scriptedRunner([
         failureResult({ stdout: "\n", stderr: " \t" }),
     ]);
+    const { process, lines } = recordingProcess();
 
     // Act
     const outcome = await runScopedCommand({
@@ -303,12 +431,14 @@ test("runScopedCommand does not rerun a non-node empty failure", async () => {
         command: "coverage",
         runner,
         target: "repo",
+        process,
     });
 
     // Assert
     assert.equal(calls.length, 1);
     assert.match(outcome.failure ?? "", /no diagnostics captured/u);
     assert.doesNotMatch(outcome.failure ?? "", /diagnostic rerun/u);
+    assert.deepEqual(lines, []);
 });
 
 // Why use assertion-in-loop here: the rows are one behaviour — normalising a

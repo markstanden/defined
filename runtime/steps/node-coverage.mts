@@ -29,6 +29,7 @@ import { join } from "node:path";
 
 import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
+import { nodeProcess, type ProcessHost } from "../lib/adapters/process.mts";
 import {
     errored,
     failed,
@@ -1202,12 +1203,14 @@ async function readAndCheckAggregate({
     coverage,
     runner,
     fs,
+    process,
 }: {
     ctx: NodeCoverageRunContext;
     trackedFiles: string[];
     coverage: CoverageConfig;
     runner: Runner;
     fs: Pick<FileSystem, "existsSync" | "readText">;
+    process: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<ReadCoverageOutcome> {
     const { workingRoot, failure } = await runScopedCommand({
         mode: ctx.mode,
@@ -1217,6 +1220,7 @@ async function readAndCheckAggregate({
         command: coverage.command,
         runner,
         target: ctx.repoWritable === true ? "repo" : undefined,
+        process,
     });
     if (failure !== null) {
         return failed({
@@ -1336,12 +1340,14 @@ export async function runNodeCoverageStep({
     runner = run,
     fs = nodeFs,
     clock = nodeClock,
+    process = nodeProcess,
 }: {
     ctx: NodeCoverageRunContext;
     trackedFiles: string[];
     runner?: Runner;
     fs?: Pick<FileSystem, "existsSync" | "readText">;
     clock?: Pick<Clock, "todayIso">;
+    process?: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<StepResult> {
     const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     if (!config.coverage?.node) {
@@ -1371,6 +1377,7 @@ export async function runNodeCoverageStep({
         coverage: coverageConfig,
         runner,
         fs,
+        process,
     });
     if (!("report" in outcome)) {
         return outcome;

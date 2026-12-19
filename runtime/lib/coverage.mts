@@ -13,9 +13,10 @@
 
 import { resolveWorkingRoot, type Scratch } from "./scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
-import { failureDetail } from "../../lib/proc-result.mts";
+import { outcomeLabel } from "../../lib/proc-result.mts";
+import type { ProcessHost } from "./adapters/process.mts";
 import {
-    diagnosticTail,
+    failureOutputTail,
     nodeTestDiagnosticCommand,
 } from "../core/coverage-diagnostic.mts";
 
@@ -26,8 +27,13 @@ type Runner = typeof run;
 export interface ScopedCommandOutcome {
     /** Repo root (fix) or scratch dir (no-fix) the command ran in. */
     workingRoot: string;
-    /** Failure detail when the command exited non-zero, else null. */
+    /** Concise failure summary when the command exited non-zero, else null. */
     failure: string | null;
+    /**
+     * Trimmed captured stdout/stderr when the command failed with output, else
+     * null. Callers may recognise a known failure; never embed it in the report.
+     */
+    output: string | null;
 }
 
 /**
@@ -35,8 +41,10 @@ export interface ScopedCommandOutcome {
  * shared /tmp scratch copy of the git scope for no-fix — unless the invocation
  * is write-capable (`repoWritable`, comply), in which case no-fix also runs in
  * the repo so a report it must keep survives. Returns the working root (so the
- * caller reads generated artifacts from the same place) and the failure detail
- * when the command exits non-zero.
+ * caller reads generated artifacts from the same place), a concise failure
+ * summary when the command exits non-zero and the captured output for
+ * caller-specific recognition. A failed command's bounded output tail goes to
+ * `process` stderr, never into the failure summary.
  */
 export async function runScopedCommand({
     mode,
@@ -46,6 +54,7 @@ export async function runScopedCommand({
     command,
     runner,
     target,
+    process,
 }: {
     mode: "fix" | "no-fix";
     repoRoot: string;
@@ -55,6 +64,8 @@ export async function runScopedCommand({
     runner: Runner;
     /** `"repo"` for a write-capable no-fix pass; absent follows the mode. */
     target?: "repo" | "scratch";
+    /** Stderr sink for the bounded failure output. */
+    process: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<ScopedCommandOutcome> {
     const workingRoot = resolveWorkingRoot({
         mode,
@@ -70,46 +81,91 @@ export async function runScopedCommand({
         cwd: workingRoot,
     });
     if (result.status !== 0) {
-        const failure = coverageFailure({ result, workingRoot, command });
-        const diagnostic = await diagnosticRerun({
-            command,
+        const output = capturedOutput({ result });
+        const failure = coverageFailure({
             result,
-            runner,
-            cwd: workingRoot,
-        });
-        return {
             workingRoot,
-            failure:
-                diagnostic === null ? failure : `${failure}\n${diagnostic}`,
-        };
+            command,
+            output,
+        });
+        if (output === null) {
+            const rerun = await diagnosticRerun({
+                command,
+                runner,
+                cwd: workingRoot,
+            });
+            if (rerun !== null) {
+                writeDiagnostic({
+                    process,
+                    heading: "diagnostic rerun",
+                    text: rerun,
+                });
+            }
+        } else {
+            writeDiagnostic({
+                process,
+                heading: "command output tail",
+                text: failureOutputTail({
+                    stdout: result.stdout,
+                    stderr: result.stderr,
+                }),
+            });
+        }
+        return { workingRoot, failure, output };
     }
 
-    return { workingRoot, failure: null };
+    return { workingRoot, failure: null, output: null };
+}
+
+/** Trimmed non-empty streams joined by a newline, or null when both are empty. */
+function capturedOutput({ result }: { result: CommandResult }): string | null {
+    const text = [result.stdout, result.stderr]
+        .map((stream) => stream.trim())
+        .filter((stream) => stream !== "")
+        .join("\n");
+    return text === "" ? null : text;
 }
 
 /**
- * A coverage command's failure detail. The shared render names an empty
- * result honestly as `no output`; here the reader is told the likelier cause,
- * because a coverage reporter is the one that consumes its own diagnostics
- * (the lcov-only reporter swallows test-import failures). The working root
- * and failing command let the reader reproduce the failure in the same tree.
+ * A command's concise failure summary. The shared render names an empty result
+ * honestly as `no output`; here the reader is told the likelier cause, because
+ * a coverage reporter is the one that consumes its own diagnostics (the
+ * lcov-only reporter swallows test-import failures). The working root and
+ * failing command let the reader reproduce the failure in the same tree.
  */
 function coverageFailure({
     result,
     workingRoot,
     command,
+    output,
 }: {
     result: CommandResult;
     workingRoot: string;
     command: string;
+    output: string | null;
 }): string {
-    const empty = result.stdout.trim() === "" && result.stderr.trim() === "";
-    const detail = failureDetail({ result });
+    const label = outcomeLabel({ result });
     const where = `working root ${workingRoot}`;
     const failed = `failing command: ${command}`;
-    return empty
-        ? `${detail} (${where}) — ${failed} — no diagnostics captured; a coverage reporter may have consumed them`
-        : `${detail} (${where}) — ${failed}`;
+    return output === null
+        ? `${label}: no output (${where}) — ${failed} — no diagnostics captured; a coverage reporter may have consumed them`
+        : `${label} (${where}) — ${failed}`;
+}
+
+/** Write a gate-prefixed heading then the bounded diagnostic lines to stderr. */
+function writeDiagnostic({
+    process,
+    heading,
+    text,
+}: {
+    process: Pick<ProcessHost, "writeStderrLine">;
+    heading: string;
+    text: string;
+}): void {
+    process.writeStderrLine({ line: `defined: ${heading}:` });
+    for (const line of text.split("\n")) {
+        process.writeStderrLine({ line });
+    }
 }
 
 /**
@@ -119,19 +175,13 @@ function coverageFailure({
  */
 async function diagnosticRerun({
     command,
-    result,
     runner,
     cwd,
 }: {
     command: string;
-    result: CommandResult;
     runner: Runner;
     cwd: string;
 }): Promise<string | null> {
-    const empty = result.stdout.trim() === "" && result.stderr.trim() === "";
-    if (!empty) {
-        return null;
-    }
     const diagnosticCommand = nodeTestDiagnosticCommand({ command });
     if (diagnosticCommand === null) {
         return null;
@@ -141,10 +191,10 @@ async function diagnosticRerun({
         args: ["-c", diagnosticCommand],
         cwd,
     });
-    return `diagnostic rerun: ${diagnosticTail({
+    return failureOutputTail({
         stdout: rerun.stdout,
         stderr: rerun.stderr,
-    })}`;
+    });
 }
 
 /**

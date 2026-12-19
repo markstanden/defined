@@ -1486,7 +1486,7 @@ test("fails when the coverage command fails", async () => {
     });
 
     // Act
-    const { result } = await runCoverageScenario({
+    const { result, notes } = await runCoverageScenario({
         step: runNodeCoverageStep,
         repoRoot: dir,
         scratchDir: dir,
@@ -1496,7 +1496,11 @@ test("fails when the coverage command fails", async () => {
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(result.notice ?? "", /coverage command failed/u);
+    assert.equal(
+        result.notice,
+        `node-coverage: coverage command failed: exit 1 (working root ${dir}) — failing command: false`,
+    );
+    assert.deepEqual(notes, ["defined: command output tail:", "boom"]);
 });
 
 test("names captured-empty output as possibly consumed by the reporter", async () => {
@@ -1508,7 +1512,7 @@ test("names captured-empty output as possibly consumed by the reporter", async (
     });
 
     // Act
-    const { result } = await runCoverageScenario({
+    const { result, notes } = await runCoverageScenario({
         step: runNodeCoverageStep,
         repoRoot: dir,
         scratchDir: dir,
@@ -1525,6 +1529,7 @@ test("names captured-empty output as possibly consumed by the reporter", async (
         (result.notice ?? "").includes(`working root ${dir}`),
         "the notice names the tree the command ran in",
     );
+    assert.deepEqual(notes, []);
 });
 
 test("fails when the command writes no lcov.info", async () => {

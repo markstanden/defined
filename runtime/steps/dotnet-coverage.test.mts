@@ -782,7 +782,7 @@ test("fails when the coverage command fails", async () => {
     });
 
     // Act
-    const { result } = await runCoverageScenario({
+    const { result, notes } = await runCoverageScenario({
         step: runDotNetCoverageStep,
         repoRoot: dir,
         scratchDir: dir,
@@ -792,7 +792,40 @@ test("fails when the coverage command fails", async () => {
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(result.notice ?? "", /coverage command failed/u);
+    assert.equal(
+        result.notice,
+        `dotnet-coverage: coverage command failed: exit 1 (working root ${dir}) — failing command: false`,
+    );
+    assert.deepEqual(notes, ["defined: command output tail:", "boom"]);
+});
+
+test("names captured-empty output as possibly consumed by the reporter", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: { dotnet: { command: "false" } },
+        },
+    });
+
+    // Act
+    const { result, notes } = await runCoverageScenario({
+        step: runDotNetCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["App.csproj"],
+        runnerOutcomes: { sh: { status: 1 } },
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(
+        result.notice,
+        `dotnet-coverage: coverage command failed: exit 1: no output (working root ${dir}) — failing command: false — no diagnostics captured; a coverage reporter may have consumed them`,
+    );
+    assert.deepEqual(notes, []);
 });
 
 test("fails when the command writes no cobertura report", async () => {
@@ -2266,7 +2299,7 @@ test("coverage.dotnet command failure names a missing .NET runtime", async () =>
     });
 
     // Act
-    const { result } = await runCoverageScenario({
+    const { result, notes } = await runCoverageScenario({
         step: runDotNetCoverageStep,
         repoRoot: dir,
         scratchDir: dir,
@@ -2281,8 +2314,14 @@ test("coverage.dotnet command failure names a missing .NET runtime", async () =>
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(
-        result.notice ?? "",
-        /coverage command failed: missing runtime Microsoft\.NETCore\.App 8\.0\.0/u,
+    assert.equal(
+        result.notice,
+        "dotnet-coverage: coverage command failed: missing runtime Microsoft.NETCore.App 8.0.0 — the gate image does not carry this framework; retarget the test project or exclude it from coverage.dotnet.command",
+    );
+    assert.ok(
+        notes.includes(
+            "Framework: 'Microsoft.NETCore.App', version '8.0.0' (x64)",
+        ),
+        "the stderr tail still names the missing runtime",
     );
 });

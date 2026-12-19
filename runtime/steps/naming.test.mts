@@ -185,6 +185,41 @@ test("fix mode runs the autofix only, never the rules command (repair-only, #65)
     );
 });
 
+test("a failing consumer autofix command fails the step", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-naming-fix-fail-");
+    await writeFile(
+        `${root}/.defined.json`,
+        `${JSON.stringify({
+            naming: { command: "check-names.sh", fix: "fix-names.sh" },
+        })}\n`,
+    );
+    const { runner } = recordingRunner({
+        "fix-names.sh": { status: 1, out: "bad fix" },
+    });
+    const notes: string[] = [];
+
+    // Act
+    const result = await runNamingStep({
+        ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
+        trackedFiles: [],
+        runner,
+        process: {
+            writeStderrLine: ({ line }) => {
+                notes.push(line);
+            },
+        },
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(
+        result.notice,
+        `naming: autofix failed: exit 1 (working root ${root}) — failing command: fix-names.sh`,
+    );
+    assert.deepEqual(notes, ["defined: command output tail:", "bad fix"]);
+});
+
 test("a failing consumer rules command fails the step", async () => {
     // Arrange
     const root = await makeTempDir("quality-naming-");
@@ -195,18 +230,31 @@ test("a failing consumer rules command fails the step", async () => {
     const { runner } = recordingRunner({
         "check-names.sh": { status: 1, out: "bad name: fooBar" },
     });
+    const notes: string[] = [];
 
     // Act
     const result = await runNamingStep({
         ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: [],
         runner,
+        process: {
+            writeStderrLine: ({ line }) => {
+                notes.push(line);
+            },
+        },
     });
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(result.notice ?? "", /rules failed/u);
-    assert.match(result.notice ?? "", /bad name: fooBar/u);
+    assert.equal(
+        result.notice,
+        `naming: rules failed: exit 1 (working root ${root}) — failing command: check-names.sh`,
+    );
+    assert.doesNotMatch(result.notice ?? "", /bad name/u);
+    assert.deepEqual(notes, [
+        "defined: command output tail:",
+        "bad name: fooBar",
+    ]);
 });
 
 test("no-fix runs the consumer rules in a scratch copy, never the repo", async () => {
