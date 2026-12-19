@@ -153,7 +153,7 @@ export function failureOutputTail({
     const marker = lines.findIndex(
         (line) => line.trim() === FAILING_TESTS_MARKER,
     );
-    return boundedTail({
-        text: marker === -1 ? text : lines.slice(marker).join("\n"),
-    });
+    return marker === -1
+        ? diagnosticTail({ stdout, stderr })
+        : boundedTail({ text: lines.slice(marker).join("\n") });
 }
