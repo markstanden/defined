@@ -66,6 +66,90 @@ test("the Containerfile downloads the expected gate tools", async () => {
     ]);
 });
 
+const DOTNET_SDKS = [
+    {
+        major: "11",
+        versionPin: "DOTNET_SDK_VERSION",
+        revisionPin: "DOTNET_SDK_DEB_REVISION",
+        versionPattern: /^11\.0\.\d+$/u,
+    },
+    {
+        major: "10",
+        versionPin: "DOTNET_SDK_10_VERSION",
+        revisionPin: "DOTNET_SDK_10_DEB_REVISION",
+        versionPattern: /^10\.0\.\d+$/u,
+    },
+] as const;
+
+for (const { major, versionPin, versionPattern } of DOTNET_SDKS) {
+    test(`the dotnet pin for SDK ${major} carries a version`, async () => {
+        // Arrange
+        const pins = await readPins();
+
+        // Act & Assert
+        assert.match(pins.get(versionPin) ?? "", versionPattern);
+    });
+}
+
+for (const { major, versionPin, revisionPin } of DOTNET_SDKS) {
+    test(`the Containerfile installs .NET SDK ${major} at its exact pin`, async () => {
+        // Arrange
+        const text = await readContainerfile();
+
+        // Act & Assert — both packages are pinned to the Debian revision
+        // too, so a feed rename or dropped build fails the image build.
+        assert.ok(
+            text.includes(
+                `"dotnet-sdk-${major}.0=\${${versionPin}}-\${${revisionPin}}"`,
+            ),
+            `.NET SDK ${major} is not installed at its exact pin`,
+        );
+    });
+}
+
+test("the Containerfile asserts the default dotnet version", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.ok(
+        text.includes('test "$(dotnet --version)" = "${DOTNET_SDK_VERSION}"'),
+        "dotnet --version is not asserted against the current SDK pin",
+    );
+});
+
+for (const { major, versionPin } of DOTNET_SDKS) {
+    test(`the Containerfile asserts .NET SDK ${major} is listed by dotnet`, async () => {
+        // Arrange
+        const text = await readContainerfile();
+
+        // Act & Assert
+        assert.ok(
+            text.includes(
+                'dotnet --list-sdks | grep -Eq "^${' + versionPin + '} "',
+            ),
+            `.NET SDK ${major} is not verified via dotnet --list-sdks`,
+        );
+    });
+}
+
+for (const major of ["11", "10"] as const) {
+    test(`the Containerfile asserts the .NET ${major} runtime is installed`, async () => {
+        // Arrange
+        const text = await readContainerfile();
+
+        // Act & Assert
+        assert.ok(
+            text.includes(
+                'dotnet --list-runtimes | grep -Eq "^Microsoft\\.NETCore\\.App ' +
+                    major +
+                    '\\."',
+            ),
+            `.NET ${major} runtime is not verified via dotnet --list-runtimes`,
+        );
+    });
+}
+
 // Parameterised per download, so a failure names the tool that skipped its
 // check. The Containerfile is parsed once, at load.
 const DOWNLOADS = downloads({ text: await readContainerfile() });
