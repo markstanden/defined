@@ -13,7 +13,7 @@ import {
     selectPurityPolicy,
     selectorMatches,
 } from "./purity.mts";
-import { ratchetConfig } from "../lib/ratchet.mts";
+import { ratchetConfig } from "./ratchet.mts";
 
 test("selectorMatches compares an exact path literally", () => {
     // Arrange

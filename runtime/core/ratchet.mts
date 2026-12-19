@@ -1,4 +1,4 @@
-// lib/ratchet.mts — the strictest merge of the base and working config.
+// core/ratchet.mts — the strictest merge of the base and working config.
 //
 // The gate stops trusting the branch's `.defined.json`: it reads the config at
 // the base revision (the PR base, or `origin/HEAD` locally) and takes the
@@ -64,10 +64,8 @@
 // image `version` follows the working tree: the launcher resolves it and the
 // gate never uses it.
 
-import { isDeepStrictEqual } from "node:util";
-
-import { matchesGlob } from "../core/glob.mts";
-import { hasJsTsExtension, isTestFile } from "../core/js-files.mts";
+import { matchesGlob } from "./glob.mts";
+import { hasJsTsExtension, isTestFile } from "./js-files.mts";
 
 import type {
     CoverageConfig,
@@ -88,7 +86,7 @@ import type {
     ScopeConfig,
     TofuConfig,
     TypecheckConfig,
-} from "./config.mts";
+} from "../lib/config.mts";
 
 /** The direction a migration rule moves a setting. */
 export type MigrationDirection = "higher" | "lower" | "toggle";
@@ -676,12 +674,23 @@ function unionBoundaries(
  * may declare a new adapter file, while a base-tracked path stays base-only.
  * An unavailable inventory (null or omitted) keeps every working-only entry
  * ignored.
+ *
+ * @param input The two allow maps and the base revision's tracked paths.
+ * @param input.base The base allow map.
+ * @param input.working The working tree's allow map.
+ * @param input.baseFiles Base revision's tracked paths, or null/undefined when
+ *   the inventory is unavailable.
+ * @returns A new allow map; the inputs are not written.
  */
-function mergeAllow(
-    base: Record<string, PurityEffect[]>,
-    working: Record<string, PurityEffect[]>,
-    baseFiles: readonly string[] | null | undefined,
-): Record<string, PurityEffect[]> {
+export function mergeAllow({
+    base,
+    working,
+    baseFiles,
+}: {
+    base: Readonly<Record<string, readonly PurityEffect[]>>;
+    working: Readonly<Record<string, readonly PurityEffect[]>>;
+    baseFiles: readonly string[] | null | undefined;
+}): Record<string, PurityEffect[]> {
     const merged: Record<string, PurityEffect[]> = {};
     for (const [file, effects] of Object.entries(base)) {
         const workingEffects = working[file];
@@ -695,34 +704,43 @@ function mergeAllow(
             merged[file] = kept;
         }
     }
-    addNewAllowEntries({ merged, base, working, baseFiles });
-    return merged;
+    return {
+        ...merged,
+        ...newAllowEntries({ base, working, baseFiles }),
+    };
 }
 
 /**
- * Append the working allow entries for paths the base never tracked; a
- * base-tracked path is never extended from the branch.
+ * The working allow entries for paths the base never tracked; a base-tracked
+ * path is never extended from the branch.
+ *
+ * @param input The two allow maps and the base revision's tracked paths.
+ * @param input.base The base allow map.
+ * @param input.working The working tree's allow map.
+ * @param input.baseFiles Base revision's tracked paths, or null/undefined when
+ *   the inventory is unavailable.
+ * @returns A new map of working-only entries.
  */
-function addNewAllowEntries({
-    merged,
+function newAllowEntries({
     base,
     working,
     baseFiles,
 }: {
-    merged: Record<string, PurityEffect[]>;
-    base: Record<string, PurityEffect[]>;
-    working: Record<string, PurityEffect[]>;
+    base: Readonly<Record<string, readonly PurityEffect[]>>;
+    working: Readonly<Record<string, readonly PurityEffect[]>>;
     baseFiles: readonly string[] | null | undefined;
-}): void {
+}): Record<string, PurityEffect[]> {
+    const added: Record<string, PurityEffect[]> = {};
     if (baseFiles === null || baseFiles === undefined) {
-        return;
+        return added;
     }
     const inventory = new Set(baseFiles);
     for (const [file, effects] of Object.entries(working)) {
         if (!Object.hasOwn(base, file) && !inventory.has(file)) {
-            merged[file] = [...effects];
+            added[file] = [...effects];
         }
     }
+    return added;
 }
 
 function mergeEffects(
@@ -736,7 +754,11 @@ function mergeEffects(
     }
     return {
         scope: unionLists(base.scope, working.scope),
-        allow: mergeAllow(base.allow, working.allow, baseFiles),
+        allow: mergeAllow({
+            base: base.allow,
+            working: working.allow,
+            baseFiles,
+        }),
     };
 }
 
@@ -828,13 +850,10 @@ function mergePurity(
 }
 
 /** Dedupe checks by name, first-seen order. */
-function unionChecks(
-    left: NodeCheck[] | undefined,
-    right: NodeCheck[] | undefined,
-): NodeCheck[] {
+function unionChecks(left: NodeCheck[], right: NodeCheck[]): NodeCheck[] {
     const result: NodeCheck[] = [];
     const seen = new Set<string>();
-    for (const check of [...(left ?? []), ...(right ?? [])]) {
+    for (const check of [...left, ...right]) {
         if (!seen.has(check.name)) {
             seen.add(check.name);
             result.push(check);
@@ -898,7 +917,9 @@ function tighterMigration(
     if (migrationDirection(candidate.rule) === "lower") {
         return Number(candidate.to) < Number(incumbent.to);
     }
-    return candidate.to === "on" && incumbent.to !== "on";
+    // A toggle has one shape (off to on); an existing toggle migration is
+    // already at its target.
+    return false;
 }
 
 /** Refuse a migration whose staged check the base does not declare. */
@@ -1052,6 +1073,62 @@ const IGNORED_SECTIONS = [
     "naming",
 ] as const;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null;
+}
+
+function arraysEqual(
+    left: readonly unknown[],
+    right: readonly unknown[],
+): boolean {
+    return (
+        left.length === right.length &&
+        left.every((value, index) => configValuesEqual(value, right[index]))
+    );
+}
+
+function recordsEqual(
+    left: Record<string, unknown>,
+    right: Record<string, unknown>,
+): boolean {
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    return (
+        leftKeys.length === rightKeys.length &&
+        leftKeys.every(
+            (key) =>
+                Object.hasOwn(right, key) &&
+                configValuesEqual(left[key], right[key]),
+        )
+    );
+}
+
+/**
+ * Structural equality for validated config values: primitives by `Object.is`,
+ * arrays by length and element order, records by own keys regardless of key
+ * order.
+ *
+ * @param left One config value.
+ * @param right The other config value.
+ * @returns True when both values have the same structure and contents.
+ */
+export function configValuesEqual(left: unknown, right: unknown): boolean {
+    if (Object.is(left, right)) {
+        return true;
+    }
+    if (!isRecord(left) || !isRecord(right)) {
+        return false;
+    }
+    if (Array.isArray(left) || Array.isArray(right)) {
+        return (
+            Array.isArray(left) &&
+            Array.isArray(right) &&
+            arraysEqual(left, right)
+        );
+    }
+    return recordsEqual(left, right);
+}
+
 /**
  * Working allow entries for paths the ratchet kept at base capabilities. A
  * working entry that matches the effective capabilities is not an ignored
@@ -1069,7 +1146,7 @@ function ignoredAllowEntriesFor({
     const entries: IgnoredAllowEntry[] = [];
     for (const [path, workingEffects] of Object.entries(workingAllow)) {
         const effectiveEffects = effectiveAllow[path] ?? [];
-        if (isDeepStrictEqual(workingEffects, effectiveEffects)) {
+        if (configValuesEqual(workingEffects, effectiveEffects)) {
             continue;
         }
         entries.push({
@@ -1124,7 +1201,7 @@ export function ignoredRatchetConfig({
         if (section === "node" && removedNodeChecks.length > 0) {
             return false;
         }
-        return !isDeepStrictEqual(effective[section], workingOnly[section]);
+        return !configValuesEqual(effective[section], workingOnly[section]);
     });
     return { sections, removedNodeChecks, allowEntries };
 }

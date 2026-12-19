@@ -44,7 +44,7 @@ import {
     runScopedCommand,
 } from "../lib/coverage.mts";
 import { populationFailure } from "../core/coverage-population.mts";
-import { defaultFileMinimums } from "../lib/ratchet.mts";
+import { defaultFileMinimums } from "../core/ratchet.mts";
 import { globMatcher } from "../core/glob.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";

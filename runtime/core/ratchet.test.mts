@@ -1,5 +1,5 @@
-// Tests for lib/ratchet.mts: the strictest-merge of base and working config.
-// Run: node --test runtime/lib/ratchet.test.mts
+// Tests for core/ratchet.mts: the strictest-merge of base and working config.
+// Run: node --test runtime/core/ratchet.test.mts
 //
 // The ratchet is what stops a branch weakening the gate: tightening applies
 // immediately, a weakening is ignored until it is on the base. These tests pin
@@ -13,11 +13,14 @@ import type {
     DefinedConfig,
     EslintConfig,
     LegacyMigration,
+    NodeCheck,
     PurityEffect,
-} from "./config.mts";
+} from "../lib/config.mts";
 import {
+    configValuesEqual,
     defaultFileMinimums,
     ignoredRatchetConfig,
+    mergeAllow,
     ratchetConfig,
 } from "./ratchet.mts";
 
@@ -48,6 +51,79 @@ function migration(overrides: Partial<LegacyMigration> = {}): LegacyMigration {
         due: "2026-12-31",
         ...overrides,
     };
+}
+
+// Why not use property here: fixed structural-equality boundary rows across
+// primitives, arrays and records, not a law over generated config values.
+const CONFIG_VALUES_EQUAL_CASES: readonly {
+    readonly name: string;
+    readonly left: unknown;
+    readonly right: unknown;
+    readonly expected: boolean;
+}[] = [
+    { name: "SamePrimitive", left: 1, right: 1, expected: true },
+    { name: "NaN", left: NaN, right: NaN, expected: true },
+    { name: "DifferentPrimitives", left: "a", right: "b", expected: false },
+    { name: "ObjectAndPrimitive", left: { a: 1 }, right: 2, expected: false },
+    { name: "PrimitiveAndObject", left: 2, right: { a: 1 }, expected: false },
+    { name: "NullAndObject", left: null, right: {}, expected: false },
+    { name: "ObjectAndNull", left: {}, right: null, expected: false },
+    { name: "EqualArrays", left: [1, 2], right: [1, 2], expected: true },
+    {
+        name: "DifferentArrayLengths",
+        left: [1],
+        right: [1, 2],
+        expected: false,
+    },
+    {
+        name: "DifferentArrayElements",
+        left: [1, 2],
+        right: [1, 3],
+        expected: false,
+    },
+    {
+        name: "ArrayAndObject",
+        left: [1],
+        right: { 0: 1 },
+        expected: false,
+    },
+    {
+        name: "ObjectAndArray",
+        left: { 0: 1 },
+        right: [1],
+        expected: false,
+    },
+    {
+        name: "SameRecordDifferentKeyOrder",
+        left: { a: 1, b: 2 },
+        right: { b: 2, a: 1 },
+        expected: true,
+    },
+    {
+        name: "DifferentRecordKeyCounts",
+        left: { a: 1 },
+        right: { a: 1, b: 2 },
+        expected: false,
+    },
+    {
+        name: "DifferentRecordKeys",
+        left: { a: 1 },
+        right: { b: 1 },
+        expected: false,
+    },
+    {
+        name: "DifferentNestedRecordValue",
+        left: { a: { b: 1 } },
+        right: { a: { b: 2 } },
+        expected: false,
+    },
+];
+
+for (const row of CONFIG_VALUES_EQUAL_CASES) {
+    test(`configValuesEqual_${row.name}_returnsExpectedVerdict`, () => {
+        // Act & Assert
+        assert.equal(configValuesEqual(row.left, row.right), row.expected);
+    });
 }
 
 test("ratchetConfig keeps the base coverage minimum when the branch lowers it", () => {
@@ -429,6 +505,18 @@ test("ratchetConfig treats an absent complexity ceiling as the house maximum", (
     assert.equal(effective.eslint?.complexityMax, 10);
 });
 
+test("ratchetConfig treats an absent working complexity ceiling as the house maximum", () => {
+    // Arrange
+    const base = config({ eslint: prague({ complexityMax: 20 }) });
+    const working = config({ eslint: prague({ requireJsdoc: true }) });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.eslint?.complexityMax, 10);
+});
+
 test("ratchetConfig keeps a complexity rule one side drops", () => {
     // Arrange
     const base = config({ eslint: prague({ complexityMax: 10 }) });
@@ -785,6 +873,79 @@ test("ratchetConfig ignores a new effect exemption from the branch", () => {
     ]);
 });
 
+test("mergeAllow_intersectsBaseCapabilitiesAndAddsNewPaths", () => {
+    // Arrange
+    const base: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env", "fs"],
+        "src/io.ts": ["fs"],
+    };
+    const working: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["fs"],
+        "src/new.ts": ["console"],
+    };
+
+    // Act
+    const merged = mergeAllow({
+        base,
+        working,
+        baseFiles: ["src/env.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(merged, {
+        "src/env.ts": ["fs"],
+        "src/new.ts": ["console"],
+    });
+});
+
+test("mergeAllow_missingBaseInventory_ignoresWorkingOnlyEntries", () => {
+    // Arrange
+    const base: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env"],
+    };
+    const working: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env"],
+        "src/new.ts": ["fs"],
+    };
+
+    // Act
+    const merged = mergeAllow({ base, working, baseFiles: null });
+
+    // Assert
+    assert.deepEqual(merged, { "src/env.ts": ["env"] });
+});
+
+test("mergeAllow_withEntries_leavesInputsUntouched", () => {
+    // Arrange
+    const base: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env", "fs"],
+    };
+    const working: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env"],
+        "src/new.ts": ["console"],
+    };
+    const before = structuredClone({ base, working });
+
+    // Act
+    mergeAllow({ base, working, baseFiles: ["src/env.ts"] });
+
+    // Assert
+    assert.deepEqual({ base, working }, before);
+});
+
+test("mergeAllow_withNewEntry_returnsCopiedCapabilityList", () => {
+    // Arrange
+    const working: Record<string, PurityEffect[]> = {
+        "src/new.ts": ["console"],
+    };
+
+    // Act
+    const merged = mergeAllow({ base: {}, working, baseFiles: [] });
+
+    // Assert
+    assert.notEqual(merged["src/new.ts"], working["src/new.ts"]);
+});
+
 test("ratchetConfig applies a new effect exemption for a path absent from the base inventory", () => {
     // Arrange
     const base = config({
@@ -1065,6 +1226,42 @@ test("ratchetConfig keeps a node check the branch removes", () => {
     );
 });
 
+test("ignoredRatchetConfig compares section objects regardless of key order", () => {
+    // Arrange — same node check values, different property insertion order.
+    const base = config({
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    checks: [{ name: "tests", command: "node --test" }],
+                },
+            ],
+        },
+    });
+    const working = config({
+        node: {
+            packages: [
+                {
+                    dir: "",
+                    checks: [
+                        { command: "node --test", name: "tests" },
+                    ] as unknown as NodeCheck[],
+                },
+            ],
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
 test("ignoredRatchetConfig reports nothing when working settings apply", () => {
     // Arrange
     const base = coverageRepo({ minimums: { line: 90 } });
@@ -1336,6 +1533,26 @@ test("ignoredRatchetConfig leaves migration retirement to the migration notice",
     });
 });
 
+test("ratchetConfig treats an omitted package dir as the repo root", () => {
+    // Arrange
+    const check = { name: "tests", command: "npm test" };
+    const base = config({
+        node: { packages: [{ checks: [check] }] },
+    });
+    const working = config({
+        node: { packages: [{ dir: "", checks: [check] }] },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(
+        effective.node?.packages.map((pkg) => pkg.dir),
+        [""],
+    );
+});
+
 test("ratchetConfig keeps a node package the branch removes", () => {
     // Arrange
     const base = config({
@@ -1504,6 +1721,40 @@ test("ratchetConfig adds a branch migration for a new rule", () => {
         effective.legacyCodebase?.migrations.map((entry) => entry.rule),
         ["house/no-boolean-flag"],
     );
+});
+
+test("ratchetConfig keeps a base toggle migration the branch repeats", () => {
+    // Arrange
+    const toggle = migration({
+        rule: "house/no-boolean-flag",
+        from: "off",
+        to: "on",
+    });
+    const base = config({ legacyCodebase: { migrations: [toggle] } });
+    const working = config({ legacyCodebase: { migrations: [toggle] } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.legacyCodebase?.migrations, [toggle]);
+});
+
+test("ratchetConfig accepts a coverage migration with only dotnet coverage on the base", () => {
+    // Arrange
+    const base = config({
+        coverage: { dotnet: { command: "dotnet test" } },
+    });
+    const working = config({
+        coverage: { dotnet: { command: "dotnet test" } },
+        legacyCodebase: { migrations: [migration()] },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.legacyCodebase?.migrations, [migration()]);
 });
 
 test("ratchetConfig refuses a coverage migration on a base with no coverage entry", () => {
@@ -1800,6 +2051,33 @@ test("ratchetConfig fills the house floors into an entry the branch introduces",
     assert.deepEqual(effective.coverage?.dotnet?.fileMinimums, { line: 80 });
 });
 
+test("ratchetConfig keeps adapter, population and satisfies settings on a lone entry", () => {
+    // Arrange
+    const base = config({});
+    const working = coverageRepo({
+        adapterMinimums: { line: 85 },
+        satisfies: { package: "", check: "tests" },
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**"],
+        root: "frontend",
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node, {
+        command: "node --test",
+        minimums: { line: 80 },
+        fileMinimums: { line: 100, branch: 100, function: 100 },
+        adapterMinimums: { line: 85 },
+        satisfies: { package: "", check: "tests" },
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**"],
+        root: "frontend",
+    });
+});
+
 test("ratchetConfig fills the house floors into a lone base entry", () => {
     // Arrange
     const base = coverageRepo({});
@@ -1919,6 +2197,24 @@ test("a branch that removes every source exclusion is honoured", () => {
     assert.equal(effective.coverage?.node?.exclude, undefined);
 });
 
+test("ratchetConfig drops source exclusions that no longer appear on both sides", () => {
+    // Arrange
+    const base = coverageRepo({
+        source: ["src/**/*.mts"],
+        exclude: ["src/generated/**"],
+    });
+    const working = coverageRepo({
+        source: ["src/**/*.mts"],
+        exclude: ["src/vendor/**"],
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.coverage?.node?.exclude, undefined);
+});
+
 test("the base coverage root governs over a branch change", () => {
     // Arrange — the base already declares the population the root maps.
     const base = coverageRepo({ source: ["frontend/**"], root: "frontend" });
@@ -1960,6 +2256,18 @@ test("a branch adopting a source population keeps its root", () => {
 
     // Assert
     assert.equal(effective.coverage?.node?.root, "frontend");
+});
+
+test("ratchetConfig unions dotnet.workspaces across the base and branch", () => {
+    // Arrange
+    const base = config({ dotnet: { workspaces: ["src/A"] } });
+    const working = config({ dotnet: { workspaces: ["src/B"] } });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(effective.dotnet?.workspaces, ["src/A", "src/B"]);
 });
 
 test("ratchetConfig unions dotnet.testProjects across the base and branch", () => {
