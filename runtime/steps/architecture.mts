@@ -33,7 +33,7 @@ import {
     type SourceModule,
 } from "../lib/import-graph.mts";
 import { hasJsTsExtension, isTestFile } from "../core/js-files.mts";
-import { selectLayers, selectPureModules } from "../lib/purity.mts";
+import { selectLayers, selectPureModules } from "../core/purity.mts";
 import {
     errored,
     failed,

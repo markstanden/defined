@@ -45,7 +45,7 @@ import {
 } from "../lib/coverage.mts";
 import { populationFailure } from "../core/coverage-population.mts";
 import { globMatcher, isGlob } from "../core/glob.mts";
-import { compareStrings } from "../lib/purity.mts";
+import { compareStrings } from "../core/purity.mts";
 import { cappedLineFileMinimums } from "../lib/ratchet.mts";
 import type { Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";

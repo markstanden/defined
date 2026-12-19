@@ -5,7 +5,7 @@
 // context, so the step never imports a consumer module or executes source.
 //
 // Seven rules share one policy object (repo-relative paths resolved by
-// lib/purity.mts):
+// core/purity.mts):
 //   defined/pure-module     — a declared pure module may not take a runtime
 //                             dependency (built-in import/re-export, dynamic
 //                             import, require, import-equals), read the

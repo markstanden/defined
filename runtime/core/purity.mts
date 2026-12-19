@@ -1,4 +1,4 @@
-// lib/purity.mts — purity/CQS policy selection over the gate's git scope.
+// core/purity.mts — purity/CQS policy selection over the gate's git scope.
 //
 // The step receives the git inventory (tracked plus untracked, non-ignored) and
 // the validated `.defined.json` policy; this module turns the two into the
@@ -17,10 +17,10 @@ import type {
     PurityConfig,
     PurityEffect,
     PurityTarget,
-} from "./config.mts";
-import { matchesGlob } from "../core/glob.mts";
-import type { LayerRanking } from "./import-graph.mts";
-import { hasJsTsExtension, isTestFile } from "../core/js-files.mts";
+} from "../lib/config.mts";
+import { matchesGlob } from "./glob.mts";
+import type { LayerRanking } from "../lib/import-graph.mts";
+import { hasJsTsExtension, isTestFile } from "./js-files.mts";
 
 /** One file's command/query declarations, as the baked rule sees them. */
 export interface PurityFilePolicy {
@@ -81,15 +81,37 @@ export function selectorMatches({
     return matchesGlob({ selector, file });
 }
 
-function groupTargets(
-    cqs: Record<string, PurityFilePolicy>,
-    targets: PurityTarget[],
-    role: "commands" | "queries",
-): void {
-    for (const target of targets) {
-        cqs[target.file] ??= { commands: [], queries: [] };
-        cqs[target.file]![role].push(target.name);
+/**
+ * Group CQS targets of one role into a new per-file policy record, copying any
+ * existing declarations without writing them.
+ *
+ * @param input The existing policy record and the targets to add.
+ * @param input.cqs Per-file CQS declarations to copy; defaults to empty.
+ * @param input.targets Targets of one role to group by file.
+ * @param input.role Policy array the target names are added to.
+ * @returns A new per-file policy record with the targets appended in order.
+ */
+export function groupTargets({
+    cqs = {},
+    targets,
+    role,
+}: {
+    cqs?: Readonly<Record<string, PurityFilePolicy>>;
+    targets: readonly PurityTarget[];
+    role: "commands" | "queries";
+}): Record<string, PurityFilePolicy> {
+    const grouped: Record<string, PurityFilePolicy> = {};
+    for (const [file, policy] of Object.entries(cqs)) {
+        grouped[file] = {
+            commands: [...policy.commands],
+            queries: [...policy.queries],
+        };
     }
+    for (const target of targets) {
+        grouped[target.file] ??= { commands: [], queries: [] };
+        grouped[target.file]![role].push(target.name);
+    }
+    return grouped;
 }
 
 /**
@@ -280,14 +302,11 @@ function selectBoundaryTargets({
     supported: string[];
     supportedAll: string[];
 }): string[] {
-    const declared =
-        Number(rule.deny !== undefined) + Number(rule.allow !== undefined);
-    if (declared !== 1) {
-        throw new Error(
-            `purity: boundaries[${index}] must declare exactly one of "deny" or "allow"`,
-        );
-    }
+    const exactlyOne = `purity: boundaries[${index}] must declare exactly one of "deny" or "allow"`;
     if (rule.deny !== undefined) {
+        if (rule.allow !== undefined) {
+            throw new Error(exactlyOne);
+        }
         return selectFiles({
             selectors: rule.deny,
             supported,
@@ -295,9 +314,12 @@ function selectBoundaryTargets({
             label: `boundaries[${index}].deny`,
         });
     }
+    if (rule.allow === undefined) {
+        throw new Error(exactlyOne);
+    }
     const allowed = new Set(
         selectFiles({
-            selectors: rule.allow ?? [],
+            selectors: rule.allow,
             supported,
             supportedAll,
             label: `boundaries[${index}].allow`,
@@ -326,10 +348,15 @@ function requireTargetsInScope({
 
 /** Group the declared CQS targets by file. */
 function collectCqs(config: PurityConfig): Record<string, PurityFilePolicy> {
-    const cqs: Record<string, PurityFilePolicy> = {};
-    groupTargets(cqs, config.commands ?? [], "commands");
-    groupTargets(cqs, config.queries ?? [], "queries");
-    return cqs;
+    const commands = groupTargets({
+        targets: config.commands ?? [],
+        role: "commands",
+    });
+    return groupTargets({
+        cqs: commands,
+        targets: config.queries ?? [],
+        role: "queries",
+    });
 }
 
 /**

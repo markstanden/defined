@@ -1,18 +1,19 @@
-// Tests for lib/purity.mts: selector matching and git-scope selection.
-// Run: node --test runtime/lib/purity.test.mts
+// Tests for core/purity.mts: selector matching and git-scope selection.
+// Run: node --test runtime/core/purity.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { DefinedConfig, PurityConfig } from "./config.mts";
+import type { DefinedConfig, PurityConfig } from "../lib/config.mts";
 import {
     compareStrings,
+    groupTargets,
     purityPolicyJson,
     selectLayers,
     selectPurityPolicy,
     selectorMatches,
 } from "./purity.mts";
-import { ratchetConfig } from "./ratchet.mts";
+import { ratchetConfig } from "../lib/ratchet.mts";
 
 test("selectorMatches compares an exact path literally", () => {
     // Arrange
@@ -109,6 +110,112 @@ test("selectPurityPolicy dedupes overlapping selectors in git order", () => {
     assert.deepEqual(policy.pure, ["lib/b.ts", "lib/a.ts", "lib/nested/c.ts"]);
     assert.deepEqual(policy.cqs, {});
 });
+
+test("groupTargets_commands_returnsNamesGroupedByFile", () => {
+    // Arrange
+    const targets = [
+        { file: "lib/receipts.mts", name: "saveReceipt" },
+        { file: "lib/stock.ts", name: "reserveStock" },
+        { file: "lib/receipts.mts", name: "voidReceipt" },
+    ];
+
+    // Act
+    const grouped = groupTargets({ targets, role: "commands" });
+
+    // Assert
+    assert.deepEqual(grouped, {
+        "lib/receipts.mts": {
+            commands: ["saveReceipt", "voidReceipt"],
+            queries: [],
+        },
+        "lib/stock.ts": { commands: ["reserveStock"], queries: [] },
+    });
+});
+
+const GROUP_EXISTING_CASES: readonly {
+    readonly name: string;
+    readonly role: "commands" | "queries";
+    readonly target: { readonly file: string; readonly name: string };
+    readonly expected: Record<
+        string,
+        { commands: string[]; queries: string[] }
+    >;
+}[] = [
+    {
+        name: "Commands",
+        role: "commands",
+        target: { file: "lib/receipts.mts", name: "voidReceipt" },
+        expected: {
+            "lib/receipts.mts": {
+                commands: ["saveReceipt", "voidReceipt"],
+                queries: ["readReceipt"],
+            },
+        },
+    },
+    {
+        name: "Queries",
+        role: "queries",
+        target: { file: "lib/receipts.mts", name: "listReceipts" },
+        expected: {
+            "lib/receipts.mts": {
+                commands: ["saveReceipt"],
+                queries: ["readReceipt", "listReceipts"],
+            },
+        },
+    },
+];
+
+for (const row of GROUP_EXISTING_CASES) {
+    test(`groupTargets_existingCqsWithNew${row.name}_mergesIntoNewRecord`, () => {
+        // Arrange
+        const existing = {
+            "lib/receipts.mts": {
+                commands: ["saveReceipt"],
+                queries: ["readReceipt"],
+            },
+        };
+
+        // Act
+        const grouped = groupTargets({
+            cqs: existing,
+            targets: [row.target],
+            role: row.role,
+        });
+
+        // Assert
+        assert.deepEqual(grouped, row.expected);
+        assert.notEqual(grouped, existing);
+    });
+
+    test(`groupTargets_existingCqsWithNew${row.name}_leavesInputUntouched`, () => {
+        // Arrange
+        const existing = {
+            "lib/receipts.mts": {
+                commands: ["saveReceipt"],
+                queries: ["readReceipt"],
+            },
+        };
+        const before = structuredClone(existing);
+
+        // Act
+        const grouped = groupTargets({
+            cqs: existing,
+            targets: [row.target],
+            role: row.role,
+        });
+
+        // Assert
+        assert.deepEqual(existing, before);
+        assert.notEqual(
+            grouped["lib/receipts.mts"]?.commands,
+            existing["lib/receipts.mts"].commands,
+        );
+        assert.notEqual(
+            grouped["lib/receipts.mts"]?.queries,
+            existing["lib/receipts.mts"].queries,
+        );
+    });
+}
 
 test("selectPurityPolicy groups command and query targets by file", () => {
     // Arrange
