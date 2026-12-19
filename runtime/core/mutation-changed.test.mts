@@ -10,7 +10,7 @@ import {
     isMutatedPath,
     newSurvivors,
 } from "./mutation-changed.mts";
-import type { Survivor } from "../core/mutation-report.mts";
+import type { Survivor } from "./mutation-report.mts";
 
 const MUTATE = [
     "runtime/**/*.mts",
@@ -56,6 +56,14 @@ test("isMutatedPath rejects a file outside the include list", () => {
     assert.equal(isMutatedPath({ path: "README.md", mutate: MUTATE }), false);
 });
 
+test("isMutatedPath accepts a match-all include selector", () => {
+    // Act & Assert
+    assert.equal(
+        isMutatedPath({ path: "lib/a.mts", mutate: ["**/*.mts"] }),
+        true,
+    );
+});
+
 test("changedModules keeps only the mutated paths, in changed order", () => {
     // Act
     const modules = changedModules({
@@ -75,23 +83,21 @@ test("changedModules keeps only the mutated paths, in changed order", () => {
 test("newSurvivors returns only additions in the changed modules", () => {
     // Arrange
     const baseline = [survivor({ line: 10 })];
-    const current = [
-        survivor({ line: 90 }),
-        survivor({ file: "runtime/lib/b.mts", line: 5 }),
-    ];
+    const untouched = survivor({ file: "runtime/lib/other.mts", line: 5 });
+    const first = survivor({ file: "runtime/lib/b.mts", line: 5 });
+    const second = survivor({ file: "runtime/lib/c.mts", line: 5 });
+    const current = [survivor({ line: 90 }), untouched, first, second];
 
     // Act
     const added = newSurvivors({
         baseline,
         current,
-        modules: ["runtime/lib/b.mts"],
+        modules: ["runtime/lib/c.mts", "runtime/lib/b.mts"],
     });
 
-    // Assert — the moved survivor is unchanged, and the other module is out.
-    assert.deepEqual(
-        added.map((row) => row.file),
-        ["runtime/lib/b.mts"],
-    );
+    // Assert — moved survivor unchanged, untouched module filtered out,
+    // touched additions returned whole in current-ledger order.
+    assert.deepEqual(added, [first, second]);
 });
 
 test("newSurvivors ignores a survivor the base already carried", () => {
