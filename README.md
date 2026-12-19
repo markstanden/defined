@@ -396,6 +396,11 @@ set another mode explicitly (`--network=<mode>`; `host` needs no `tun`). The
 gate's checks need no network, and offline mode avoids podman's pasta backend,
 which fails on hosts without the `tun` kernel module; dependency restore then
 uses the named volumes' cache, so the image must already be present locally.
+The read-only `explain` and `reflect` verbs default to `--network=none` (they
+never restore dependencies); `DEFINED_NETWORK` overrides that default for any
+verb. On an engine failure containing a pasta or `/dev/net/tun` error the
+launcher keeps the engine's output and appends a hint naming
+`DEFINED_NETWORK=host` and `DEFINED_OFFLINE=1`; it never retries automatically.
 The two settings may not disagree: the only mode that combines with offline is
 `none`.
 
@@ -472,7 +477,8 @@ tailoring. `kind` is `step`, `rule` or `guide`. `doc`/`guidance` carry the
 governing house document verbatim; a step with no house document carries a
 one-line `notice` instead. An unknown topic is
 a concise error on stderr and exit 2, so a successful `explain` is always
-parseable. The gate's own launcher mounts the repo read-only for this verb.
+parseable. The gate's own launcher mounts the repo read-only for this verb and
+defaults it to no container network.
 
 ## Reflection report: `defined reflect`
 

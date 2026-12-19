@@ -136,6 +136,8 @@ async function withFixture<T>(
  *   FAKE_RUN_OBSERVE=<p>  → `run` records what is at path <p> as
  *                           present:<uid>:<entries> or absent:0:0
  *   FAKE_RUN_LEAVE=<name> → `run` writes <name> into FAKE_RUN_OBSERVE
+ *   FAKE_RUN_STDOUT=<text> → `run` prints <text> on stdout
+ *   FAKE_RUN_STDERR=<text> → `run` prints <text> on stderr
  *   FAKE_RUN_EXIT=<n>     → `run` exits with status <n>
  * Every invocation is appended to <bin>/<name>.log as a single line.
  */
@@ -216,6 +218,12 @@ if [[ "$1" == "run" ]]; then
     fi
     if [[ -n "\${FAKE_RUN_LEAVE:-}" && -d "\${FAKE_RUN_OBSERVE:-}" ]]; then
         printf 'x\\n' > "\${FAKE_RUN_OBSERVE}/\${FAKE_RUN_LEAVE}"
+    fi
+    if [[ -n "\${FAKE_RUN_STDOUT:-}" ]]; then
+        printf '%s\\n' "\${FAKE_RUN_STDOUT}"
+    fi
+    if [[ -n "\${FAKE_RUN_STDERR:-}" ]]; then
+        printf '%s\\n' "\${FAKE_RUN_STDERR}" >&2
     fi
     if [[ -n "\${FAKE_RUN_EXIT:-}" ]]; then
         exit "\${FAKE_RUN_EXIT}"
@@ -1337,6 +1345,121 @@ test("DEFINED_OFFLINE and DEFINED_NETWORK may not disagree", async () => {
             [1, 0, true],
             [0, 1, false],
         ]);
+    });
+});
+
+for (const row of [
+    { label: "explain", args: ["explain", "shell"] },
+    { label: "reflect", args: ["reflect", "--effort", "e"] },
+]) {
+    test(`${row.label} defaults to no container network`, async () => {
+        // Arrange
+        await withFixture("abc12345", async (fixture) => {
+            // Act
+            const r = await runLauncher({
+                fixture,
+                args: row.args,
+                env: { DEFINED_NETWORK: "", DEFINED_OFFLINE: "" },
+            });
+
+            // Assert
+            assert.equal(r.status, 0, r.stderr);
+            const run = r.log.find((line) => line.startsWith("run --rm"));
+            assert.ok(run, `${row.label} must invoke the engine`);
+            assert.match(run!, /--network=none /u);
+        });
+    });
+
+    test(`${row.label} honours DEFINED_NETWORK over the offline default`, async () => {
+        // Arrange
+        await withFixture("abc12345", async (fixture) => {
+            // Act
+            const r = await runLauncher({
+                fixture,
+                args: row.args,
+                env: { DEFINED_NETWORK: "host" },
+            });
+
+            // Assert
+            assert.equal(r.status, 0, r.stderr);
+            const run = r.log.find((line) => line.startsWith("run --rm"));
+            assert.ok(run, `${row.label} must invoke the engine`);
+            assert.match(run!, /--network=host /u);
+            assert.doesNotMatch(run!, /--network=none/u);
+        });
+    });
+}
+
+test("a pasta tun failure keeps engine output and appends a network hint", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        const tunError =
+            "Error: pasta failed with exit code 1: Failed to open() /dev/net/tun: No such device";
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["explain", "shell"],
+            env: {
+                DEFINED_NETWORK: "host",
+                FAKE_RUN_STDOUT: "engine-stdout",
+                FAKE_RUN_STDERR: tunError,
+                FAKE_RUN_EXIT: "1",
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stdout, /engine-stdout/u);
+        assert.match(r.stderr, new RegExp(escapeRegex(tunError), "u"));
+        assert.match(r.stderr, /DEFINED_NETWORK=host/u);
+        assert.match(r.stderr, /DEFINED_OFFLINE=1/u);
+    });
+});
+
+test("tun text on engine stdout does not trigger the network hint", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        const gateResult =
+            "{'status':'not_compliant','errors':[{'message':'Error: pasta failed: /dev/net/tun'}]}";
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["comply"],
+            env: {
+                DEFINED_NETWORK: "host",
+                FAKE_RUN_STDOUT: gateResult,
+                FAKE_RUN_EXIT: "1",
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stdout, /not_compliant/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_NETWORK=host/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_OFFLINE=1/u);
+    });
+});
+
+test("a non-tun engine failure keeps output without a network hint", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["explain", "shell"],
+            env: {
+                FAKE_RUN_STDERR: "Error: image entrypoint failed",
+                FAKE_RUN_EXIT: "1",
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /image entrypoint failed/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_NETWORK=host/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_OFFLINE=1/u);
     });
 });
 

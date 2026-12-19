@@ -90,6 +90,12 @@ if [[ "$1" == "build" ]]; then
     exit 0
 fi
 if [[ "$1" == "run" ]]; then
+    if [[ -n "\${FAKE_RUN_STDOUT:-}" ]]; then
+        printf '%s\\n' "\${FAKE_RUN_STDOUT}"
+    fi
+    if [[ -n "\${FAKE_RUN_STDERR:-}" ]]; then
+        printf '%s\\n' "\${FAKE_RUN_STDERR}" >&2
+    fi
     if [[ -n "\${FAKE_RUN_OBSERVE:-}" ]]; then
         if [[ -d "\${FAKE_RUN_OBSERVE}" ]]; then
             printf 'present:%s:%s\\n' "$(stat -c %u "\${FAKE_RUN_OBSERVE}")" "$(ls -A "\${FAKE_RUN_OBSERVE}" | wc -l)" >> "${join(bin, "observe.log")}"
@@ -420,6 +426,132 @@ test("propagates the gate's exit status", async () => {
 
         // Assert
         assert.equal(r.status, 4);
+    });
+});
+
+for (const row of [
+    { label: "explain", args: ["explain", "shell"] },
+    { label: "reflect", args: ["reflect", "--effort", "e"] },
+]) {
+    test(`${row.label} defaults to no container network`, async () => {
+        await withFixture(async (fixture) => {
+            // Arrange
+            await fakeEngine(fixture.bin, {});
+
+            // Act
+            const r = await runShim(fixture, row.args, {
+                DEFINED_NETWORK: "",
+                DEFINED_OFFLINE: "",
+            });
+
+            // Assert
+            assert.equal(r.status, 0, r.stderr);
+            const run = r.log.find((line) => line.startsWith("run --rm"));
+            assert.ok(run, `${row.label} must invoke the engine`);
+            assert.match(run!, /--network=none /u);
+        });
+    });
+
+    test(`${row.label} honours DEFINED_NETWORK over the offline default`, async () => {
+        await withFixture(async (fixture) => {
+            // Arrange
+            await fakeEngine(fixture.bin, {});
+
+            // Act
+            const r = await runShim(fixture, row.args, {
+                DEFINED_NETWORK: "host",
+            });
+
+            // Assert
+            assert.equal(r.status, 0, r.stderr);
+            const run = r.log.find((line) => line.startsWith("run --rm"));
+            assert.ok(run, `${row.label} must invoke the engine`);
+            assert.match(run!, /--network=host /u);
+            assert.doesNotMatch(run!, /--network=none/u);
+        });
+    });
+}
+
+test("a pasta tun failure keeps engine output and appends a network hint", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        const tunError =
+            "Error: pasta failed with exit code 1: Failed to open() /dev/net/tun: No such device";
+        await fakeEngine(fixture.bin, {});
+
+        // Act
+        const r = await runShim(fixture, ["explain", "shell"], {
+            DEFINED_NETWORK: "host",
+            FAKE_RUN_STDOUT: "engine-stdout",
+            FAKE_RUN_STDERR: tunError,
+            FAKE_RUN_EXIT: "1",
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stdout, /engine-stdout/u);
+        assert.match(r.stderr, new RegExp(escapeRegex(tunError), "u"));
+        assert.match(r.stderr, /DEFINED_NETWORK=host/u);
+        assert.match(r.stderr, /DEFINED_OFFLINE=1/u);
+    });
+});
+
+test("refuses disagreeing offline and host network settings before the engine runs", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin, {});
+
+        // Act
+        const r = await runShim(fixture, [], {
+            DEFINED_OFFLINE: "1",
+            DEFINED_NETWORK: "host",
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /DEFINED_OFFLINE and DEFINED_NETWORK/u);
+        assert.deepEqual(r.log, []);
+    });
+});
+
+test("tun text on engine stdout does not trigger the network hint", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        const gateResult =
+            "{'status':'not_compliant','errors':[{'message':'Error: pasta failed: /dev/net/tun'}]}";
+        await fakeEngine(fixture.bin, {});
+
+        // Act
+        const r = await runShim(fixture, ["comply"], {
+            DEFINED_NETWORK: "host",
+            FAKE_RUN_STDOUT: gateResult,
+            FAKE_RUN_EXIT: "1",
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stdout, /not_compliant/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_NETWORK=host/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_OFFLINE=1/u);
+    });
+});
+
+test("a non-tun engine failure keeps output without a network hint", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin, {});
+
+        // Act
+        const r = await runShim(fixture, ["explain", "shell"], {
+            FAKE_RUN_STDERR: "Error: image entrypoint failed",
+            FAKE_RUN_EXIT: "1",
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /image entrypoint failed/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_NETWORK=host/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_OFFLINE=1/u);
     });
 });
 

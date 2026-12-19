@@ -37,13 +37,16 @@
 #   DEFINED_OFFLINE  run with no container network (--network=none): the
 #                    gate's checks need none, and this avoids podman's pasta
 #                    backend, which fails on hosts without the tun module.
-#                    Dependency restore then relies on the named volumes'
-#                    cache; the image must already be present locally.
+#                    `explain` and `reflect` are read-only and default to no
+#                    network already. Dependency restore then relies on the
+#                    named volumes' cache; the image must already be present
+#                    locally.
 #   DEFINED_NETWORK  the container's network mode (--network=<mode>): `host`
 #                    warms the machine-global dependency stores once on a host
 #                    that can only run offline, because host networking needs
-#                    no tun module. Cannot be combined with DEFINED_OFFLINE
-#                    unless it is `none`.
+#                    no tun module. Overrides the offline default for any
+#                    verb. Cannot be combined with DEFINED_OFFLINE unless it
+#                    is `none`.
 #   DEFINED_ESTATE_ROOTS  colon-separated roots for `prune`'s estate scan
 #                    (default: $HOME plus the usual mount points). Repos
 #                    outside them cannot be joined to their volumes, so set
@@ -1132,15 +1135,16 @@ main() {
         user_args=(--user "$(id -u):$(id -g)")
     fi
 
-    # Network mode: DEFINED_OFFLINE=1 is the `--network=none` shortcut. The
-    # gate's checks need no network, and `none` sidesteps podman's pasta
-    # backend on hosts without the tun module. DEFINED_NETWORK=<mode> is the
-    # escape hatch that lets such a host warm the machine-global stores once
-    # (host networking needs no tun).
+    # Network mode: DEFINED_OFFLINE=1 is the `--network=none` shortcut, and the
+    # read-only `explain`/`reflect` verbs default to no network because they
+    # never restore dependencies. `none` sidesteps podman's pasta backend on
+    # hosts without the tun module. DEFINED_NETWORK=<mode> overrides both (the
+    # escape hatch that lets such a host warm the machine-global stores once;
+    # host networking needs no tun).
     local -a net_args
     if [[ -n "${DEFINED_NETWORK:-}" ]]; then
         net_args=(--network="${DEFINED_NETWORK}")
-    elif [[ -n "${offline}" ]]; then
+    elif [[ -n "${offline}" || "${verb}" == "explain" || "${verb}" == "reflect" ]]; then
         net_args=(--network=none)
     else
         net_args=()
@@ -1193,7 +1197,12 @@ main() {
     )
 
     # Not exec: the mount point is cleaned up whichever way the run ends, and
-    # the engine's status is the launcher's status.
+    # the engine's status is the launcher's status. The streams are captured
+    # synchronously so a failed run's stderr can be inspected for a network
+    # backend error with no reader race before every byte is replayed unchanged.
+    local out_file err_file
+    out_file="$(mktemp)"
+    err_file="$(mktemp)"
     local status=0
     # shellcheck disable=SC2086 # mount_arg is two words by design
     "${engine}" run --rm \
@@ -1206,11 +1215,18 @@ main() {
         "${host_args[@]}" \
         "${launcher_args[@]}" \
         --workdir /repo \
-        "${image}" "${verb}" "${forward[@]}" || status=$?
+        "${image}" "${verb}" "${forward[@]}" \
+        >"${out_file}" 2>"${err_file}" || status=$?
+    cat "${out_file}"
+    cat "${err_file}" >&2
 
     if [[ -n "${made_deps_dir}" ]]; then
         rmdir "${deps_dir}" 2>/dev/null || true
     fi
+    if [[ "${status}" -ne 0 ]] && grep -qiE 'pasta|/dev/net/tun' "${err_file}"; then
+        echo "${PROGRAM}: hint: the container network failed (pasta needs /dev/net/tun) — retry with DEFINED_NETWORK=host, or DEFINED_OFFLINE=1 to run without the network" >&2
+    fi
+    rm -f "${out_file}" "${err_file}"
     return "${status}"
 }
 
