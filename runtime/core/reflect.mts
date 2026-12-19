@@ -1,25 +1,19 @@
-// runtime/lib/reflect.mts — assemble a reflection outcome for `defined reflect`.
+// core/reflect.mts — assemble a reflection outcome for `defined reflect`.
 //
 // Gathers git boundary facts, the last timed run record, host machine facts
-// and gate identity, then renders the report document and its fill guide. A
-// total result: usage errors (an unresolvable base ref) and runtime failures
-// are returned with their kind so the CLI picks the exit code; nothing here
-// throws to the caller.
+// and gate identity through injected ports, then renders the report document
+// and its fill guide. A total result: usage errors (an unresolvable base ref)
+// and runtime failures are returned with their kind so the CLI picks the exit
+// code; nothing here throws to the caller. Pure: no filesystem, process, clock
+// or Node built-in is touched; the shell resolves concrete production ports.
 
-import { basename } from "node:path";
-
-import { run } from "../../lib/proc.mts";
-import type { ResultVerb } from "../core/argv.mts";
-import { nodeEnv, type Environment } from "./adapters/env.mts";
-import { BASE_REF_ENV } from "./base-tree.mts";
-import { resolveCacheDir } from "./cache.mts";
-import { loadWorkingConfig } from "./config.mts";
-import { scanCircumventions } from "../core/circumvention-scan.mts";
+import type { ResultVerb } from "./argv.mts";
+import type { scanCircumventions } from "./circumvention-scan.mts";
 import {
     BaseRefError,
-    collectBoundaryFacts,
     type BoundaryFacts,
-} from "../core/reflect-facts.mts";
+    type collectBoundaryFacts,
+} from "./reflect-facts.mts";
 import {
     recordedSha,
     renderReflectGuide,
@@ -27,9 +21,11 @@ import {
     type GateIdentityFacts,
     type HostFacts,
     type Measurements,
-} from "../core/reflect-render.mts";
-import { readLatestRunRecord } from "./run-record.mts";
-import { parseRunRecord, type RunRecord } from "../core/timing-grammar.mts";
+} from "./reflect-render.mts";
+import { parseRunRecord, type RunRecord } from "./timing-grammar.mts";
+import type { Environment } from "../lib/adapters/env.mts";
+import type { run } from "../../lib/proc.mts";
+import type { readLatestRunRecord } from "../lib/run-record.mts";
 
 /** The verbs whose run records are candidates for the last measured run. */
 const RECORD_VERBS: readonly ResultVerb[] = ["comply", "verify", "scan"];
@@ -71,25 +67,29 @@ export type ReflectOutcome =
           message: string;
       };
 
-/** Injectable effects for {@link reflectReport}. */
-export interface ReflectDeps {
-    /** Boundary-fact collector; defaults to collectBoundaryFacts. */
-    collectFactsFn?: typeof collectBoundaryFacts;
-    /** Latest run-record reader; defaults to readLatestRunRecord. */
-    readLatestRecordFn?: typeof readLatestRunRecord;
-    /** Working-config reader; defaults to loadWorkingConfig. */
-    loadConfigFn?: ReflectConfigReader;
-    /** Circumvention diff scanner; defaults to scanCircumventions. */
-    scanCircumventionsFn?: typeof scanCircumventions;
-    /** Environment and host port; defaults to nodeEnv. */
-    env?: Environment;
-    /** Git/tar command runner; defaults to lib/proc.mts's run. */
-    runner?: typeof run;
-    /** Cache directory holding run records; defaults to resolveCacheDir. */
-    cacheDir?: string;
+/** Everything reflectReport needs, resolved by the shell wiring. */
+export interface ReflectResolvedDeps {
+    /** Environment and host port. */
+    env: Environment;
+    /** Git/tar command runner. */
+    runner: typeof run;
+    /** Cache directory holding run records. */
+    cacheDir: string;
+    /** Resolve the checkout directory name for the repo slot. */
+    checkoutNameFn: (input: { repoRoot: string }) => string;
+    /** The env var naming an explicit base ref (`DEFINED_BASE_REF`). */
+    baseRefEnv: string;
+    /** Boundary-fact collector. */
+    collectFactsFn: typeof collectBoundaryFacts;
+    /** Latest run-record reader. */
+    readLatestRecordFn: typeof readLatestRunRecord;
+    /** Working-config reader. */
+    loadConfigFn: ReflectConfigReader;
+    /** Circumvention diff scanner. */
+    scanCircumventionsFn: typeof scanCircumventions;
 }
 
-/** One reflect request: the effort, checkout and optional base ref. */
+/** One reflect request with its resolved dependencies. */
 export interface ReflectRequest {
     /** Effort name the report is filed under. */
     effort: string;
@@ -97,8 +97,8 @@ export interface ReflectRequest {
     repoRoot: string;
     /** Explicit base ref; `DEFINED_BASE_REF`, else `origin/HEAD`, when absent. */
     base?: string;
-    /** Injectable effects; production passes none. */
-    deps?: ReflectDeps;
+    /** Resolved ports supplied by the shell. */
+    deps: ReflectResolvedDeps;
 }
 
 /** A concise message for an unknown thrown value. */
@@ -110,14 +110,16 @@ function messageFor(error: unknown): string {
 function baseArgument({
     base,
     env,
+    baseRefEnv,
 }: {
     base: string | undefined;
     env: Environment;
+    baseRefEnv: string;
 }): string | undefined {
     if (base !== undefined) {
         return base;
     }
-    const fromEnv = env.read({ name: BASE_REF_ENV })?.trim() ?? "";
+    const fromEnv = env.read({ name: baseRefEnv })?.trim() ?? "";
     return fromEnv === "" ? undefined : fromEnv;
 }
 
@@ -186,17 +188,19 @@ function launcherRevFor({ env }: { env: Environment }): string | null {
     return value === "" ? null : value;
 }
 
-/** The checkout name the launcher forwarded, else the mount directory name. */
+/** The checkout name the launcher forwarded, else the injected path basename. */
 function repoNameFor({
     env,
     repoRoot,
+    checkoutNameFn,
 }: {
     env: Environment;
     repoRoot: string;
+    checkoutNameFn: (input: { repoRoot: string }) => string;
 }): string {
     const fromEnv = env.read({ name: REPO_NAME_ENV })?.trim();
     return fromEnv === undefined || fromEnv === ""
-        ? basename(repoRoot)
+        ? checkoutNameFn({ repoRoot })
         : fromEnv;
 }
 
@@ -228,61 +232,35 @@ async function gateFactsFor({
     };
 }
 
-/** The resolved dependencies with every production default applied. */
-export type ResolvedReflectDeps = Required<ReflectDeps>;
-
-/**
- * Resolve the injectable deps, applying every production default: nodeEnv,
- * lib/proc's run, collectBoundaryFacts, readRunRecord, loadWorkingConfig and
- * the cache directory from the environment.
- *
- * @param deps The partial injectable deps; defaults to {}.
- * @returns The deps with every seam filled.
- */
-export function resolveReflectDeps(
-    deps: ReflectDeps = {},
-): ResolvedReflectDeps {
-    const env = deps.env ?? nodeEnv;
-    return {
-        env,
-        runner: deps.runner ?? run,
-        cacheDir:
-            deps.cacheDir ??
-            resolveCacheDir({ env: env.all(), home: env.homedir() }),
-        collectFactsFn: deps.collectFactsFn ?? collectBoundaryFacts,
-        readLatestRecordFn: deps.readLatestRecordFn ?? readLatestRunRecord,
-        loadConfigFn: deps.loadConfigFn ?? loadWorkingConfig,
-        scanCircumventionsFn: deps.scanCircumventionsFn ?? scanCircumventions,
-    };
-}
-
 /**
  * Assemble the reflection outcome for `defined reflect`: boundary facts, the
  * last timed run record, host and gate facts, rendered document and guide.
  *
- * @param input The reflect request.
+ * @param input The reflect request with resolved ports.
  * @param input.effort The effort name the report is filed under.
  * @param input.repoRoot The checkout to describe.
  * @param input.base Explicit base ref, when named.
- * @param input.deps Injectable effects; production passes none.
+ * @param input.deps Resolved ports supplied by the shell.
  * @returns `ok` with document and guide, or a typed usage/failure outcome.
  */
 export async function reflectReport({
     effort,
     repoRoot,
     base,
-    deps = {},
+    deps,
 }: ReflectRequest): Promise<ReflectOutcome> {
     const {
         env,
         runner,
         cacheDir,
+        checkoutNameFn,
+        baseRefEnv,
         collectFactsFn,
         readLatestRecordFn,
         loadConfigFn,
         scanCircumventionsFn,
-    } = resolveReflectDeps(deps);
-    const baseRef = baseArgument({ base, env });
+    } = deps;
+    const baseRef = baseArgument({ base, env, baseRefEnv });
     try {
         const facts: BoundaryFacts = await collectFactsFn(
             collectInput({ repoRoot, baseRef, runner }),
@@ -301,7 +279,7 @@ export async function reflectReport({
         });
         const document = renderReflection({
             effort,
-            repo: repoNameFor({ env, repoRoot }),
+            repo: repoNameFor({ env, repoRoot, checkoutNameFn }),
             facts,
             measurements,
             host: hostFactsFor({ env }),
