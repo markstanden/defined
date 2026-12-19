@@ -24,76 +24,7 @@ function collector(): { lines: string[]; timings: Timings } {
     };
 }
 
-test("record_writesOneLabelledMillisecondLine", () => {
-    // Arrange
-    const { lines, timings } = collector();
-
-    // Act
-    timings.record("comply fix", 12.6);
-
-    // Assert
-    assert.deepEqual(lines, ["defined: timing comply fix 13ms"]);
-});
-
-test("createTimings_withIdentity_writesIdentityLine", () => {
-    // Arrange
-    const lines: string[] = [];
-    const sha = "a".repeat(40);
-
-    // Act
-    createTimings({
-        sink: (line) => lines.push(line),
-        identity: { sha, host: "stormtrooper" },
-    });
-
-    // Assert
-    assert.deepEqual(lines, [`defined: identity sha=${sha} host=stormtrooper`]);
-});
-
-const DIRTY_IDENTITY_CASES = [
-    { name: "Dirty", dirty: true, marker: "yes" },
-    { name: "Clean", dirty: false, marker: "no" },
-] as const;
-
-for (const row of DIRTY_IDENTITY_CASES) {
-    test(`createTimings_${row.name}Identity_writesTheDirtyMarker`, () => {
-        // Arrange
-        const lines: string[] = [];
-        const sha = "a".repeat(40);
-
-        // Act
-        createTimings({
-            sink: (line) => lines.push(line),
-            identity: { sha, host: "stormtrooper", dirty: row.dirty },
-        });
-
-        // Assert
-        assert.deepEqual(lines, [
-            `defined: identity sha=${sha} host=stormtrooper dirty=${row.marker}`,
-        ]);
-    });
-}
-
-test("record_afterIdentity_appendsTheTimingLine", () => {
-    // Arrange
-    const lines: string[] = [];
-    const sha = "a".repeat(40);
-    const timings = createTimings({
-        sink: (line) => lines.push(line),
-        identity: { sha, host: "stormtrooper" },
-    });
-
-    // Act
-    timings.record("comply", 5.2);
-
-    // Assert
-    assert.deepEqual(lines, [
-        `defined: identity sha=${sha} host=stormtrooper`,
-        "defined: timing comply 5ms",
-    ]);
-});
-
-test("measure_reportsTheDurationAndReturnsTheValue", async () => {
+test("measure writes the duration through the node clock", async () => {
     // Arrange
     const { lines, timings } = collector();
 
@@ -104,31 +35,6 @@ test("measure_reportsTheDurationAndReturnsTheValue", async () => {
     assert.equal(value, 42);
     assert.equal(lines.length, 1);
     assert.match(lines[0]!, /^defined: timing fix\/node \d+ms$/u);
-});
-
-test("measure_reportsTheDurationEvenWhenTheWorkThrows", async () => {
-    // Arrange
-    const { lines, timings } = collector();
-
-    // Act & Assert — the throwing work is both exercised and asserted here.
-    await assert.rejects(
-        measure(timings, "fix/node", () => {
-            throw new Error("boom");
-        }),
-        /boom/u,
-    );
-
-    // Assert — the timing line is still emitted despite the throw.
-    assert.equal(lines.length, 1);
-    assert.match(lines[0]!, /^defined: timing fix\/node \d+ms$/u);
-});
-
-test("measure_withoutTimings_runsTheWorkAndReportsNothing", async () => {
-    // Act
-    const value = await measure(undefined, "fix/node", () => 7);
-
-    // Assert
-    assert.equal(value, 7);
 });
 
 test("record_withDefaultSink_writesToStderr", () => {

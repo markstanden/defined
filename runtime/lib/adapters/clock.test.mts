@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { now, todayIso } from "./clock.mts";
+import { monotonicNow, now, todayIso } from "./clock.mts";
 
 test("now returns the current instant", (t) => {
     // Arrange
@@ -18,6 +18,17 @@ test("now returns the current instant", (t) => {
 
     // Assert
     assert.equal(instant.toISOString(), "2026-01-02T03:04:05.000Z");
+});
+
+test("monotonicNow reads performance.now milliseconds", (t) => {
+    // Arrange
+    t.mock.method(performance, "now", () => 12.5);
+
+    // Act
+    const elapsed = monotonicNow();
+
+    // Assert
+    assert.equal(elapsed, 12.5);
 });
 
 const TODAY_CASES = [

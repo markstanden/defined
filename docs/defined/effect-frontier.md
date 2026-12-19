@@ -69,12 +69,14 @@ the coverage floor.
 <!-- snippet: clock-adapter -->
 
 ```typescript
-/** The wall-clock capability the gate depends on. */
+/** The clock capability the gate depends on. */
 export interface Clock {
     /** The current instant. */
     now(): Date;
     /** The current UTC calendar date as `YYYY-MM-DD`. */
     todayIso(): string;
+    /** Monotonic milliseconds since process start; never a wall clock. */
+    monotonicNow(): number;
 }
 
 /**
@@ -95,8 +97,17 @@ export function todayIso(): string {
     return now().toISOString().slice(0, 10);
 }
 
+/**
+ * Read monotonic milliseconds since process start.
+ *
+ * @returns Monotonic elapsed milliseconds; never a wall clock.
+ */
+export function monotonicNow(): number {
+    return performance.now();
+}
+
 /** The node-backed Clock adapter. */
-export const nodeClock = { now, todayIso } satisfies Clock;
+export const nodeClock = { now, todayIso, monotonicNow } satisfies Clock;
 ```
 
 ### The console adapter
@@ -249,7 +260,7 @@ filesystem surface is the whole set the gate's steps use:
 | `removeTree({ path })`, `removeTreeSync`             | `rm`/`rmSync(path, { recursive: true, force: true })`                                        |
 | `copyTreeSync({ from, to })`                         | `cpSync(from, to, { recursive: true, verbatimSymlinks: true })`                              |
 
-`Clock` is `{ now(), todayIso() }`, `ConsoleHost` is
+`Clock` is `{ now(), todayIso(), monotonicNow() }`, `ConsoleHost` is
 `{ log({ line }), error({ line }) }`, `Environment` is
 `{ read({ name }), all(), tmpdir(), homedir() }`, and `ProcessHost` is
 `{ writeStderrLine({ line }), writeStdoutLine({ line }), cwd(), argv(), pid(),
