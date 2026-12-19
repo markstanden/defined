@@ -62,12 +62,22 @@ const CONFIG_VALUES_EQUAL_CASES: readonly {
     readonly expected: boolean;
 }[] = [
     { name: "SamePrimitive", left: 1, right: 1, expected: true },
-    { name: "NaN", left: NaN, right: NaN, expected: true },
+    { name: "NaNValues", left: NaN, right: NaN, expected: true },
     { name: "DifferentPrimitives", left: "a", right: "b", expected: false },
-    { name: "ObjectAndPrimitive", left: { a: 1 }, right: 2, expected: false },
-    { name: "PrimitiveAndObject", left: 2, right: { a: 1 }, expected: false },
-    { name: "NullAndObject", left: null, right: {}, expected: false },
-    { name: "ObjectAndNull", left: {}, right: null, expected: false },
+    {
+        name: "ObjectVersusPrimitive",
+        left: { a: 1 },
+        right: 2,
+        expected: false,
+    },
+    {
+        name: "PrimitiveVersusObject",
+        left: 2,
+        right: { a: 1 },
+        expected: false,
+    },
+    { name: "NullVersusObject", left: null, right: {}, expected: false },
+    { name: "ObjectVersusNull", left: {}, right: null, expected: false },
     { name: "EqualArrays", left: [1, 2], right: [1, 2], expected: true },
     {
         name: "DifferentArrayLengths",
@@ -82,13 +92,13 @@ const CONFIG_VALUES_EQUAL_CASES: readonly {
         expected: false,
     },
     {
-        name: "ArrayAndObject",
+        name: "ArrayVersusObject",
         left: [1],
         right: { 0: 1 },
         expected: false,
     },
     {
-        name: "ObjectAndArray",
+        name: "ObjectVersusArray",
         left: { 0: 1 },
         right: [1],
         expected: false,
@@ -873,7 +883,7 @@ test("ratchetConfig ignores a new effect exemption from the branch", () => {
     ]);
 });
 
-test("mergeAllow_intersectsBaseCapabilitiesAndAddsNewPaths", () => {
+test("mergeAllow_mixedEntries_returnsMergedAllowMap", () => {
     // Arrange
     const base: Record<string, PurityEffect[]> = {
         "src/env.ts": ["env", "fs"],
@@ -933,7 +943,7 @@ test("mergeAllow_withEntries_leavesInputsUntouched", () => {
     assert.deepEqual({ base, working }, before);
 });
 
-test("mergeAllow_withNewEntry_returnsCopiedCapabilityList", () => {
+test("mergeAllow_newAllowEntry_returnsCopiedCapabilityList", () => {
     // Arrange
     const working: Record<string, PurityEffect[]> = {
         "src/new.ts": ["console"],
@@ -1740,7 +1750,7 @@ test("ratchetConfig keeps a base toggle migration the branch repeats", () => {
     assert.deepEqual(effective.legacyCodebase?.migrations, [toggle]);
 });
 
-test("ratchetConfig accepts a coverage migration with only dotnet coverage on the base", () => {
+test("ratchetConfig accepts a coverage migration on a dotnet-only base", () => {
     // Arrange
     const base = config({
         coverage: { dotnet: { command: "dotnet test" } },
@@ -2051,7 +2061,7 @@ test("ratchetConfig fills the house floors into an entry the branch introduces",
     assert.deepEqual(effective.coverage?.dotnet?.fileMinimums, { line: 80 });
 });
 
-test("ratchetConfig keeps adapter, population and satisfies settings on a lone entry", () => {
+test("ratchetConfig copies every optional coverage setting onto a lone entry", () => {
     // Arrange
     const base = config({});
     const working = coverageRepo({
@@ -2258,7 +2268,7 @@ test("a branch adopting a source population keeps its root", () => {
     assert.equal(effective.coverage?.node?.root, "frontend");
 });
 
-test("ratchetConfig unions dotnet.workspaces across the base and branch", () => {
+test("ratchetConfig unions dotnet.workspaces from both sides", () => {
     // Arrange
     const base = config({ dotnet: { workspaces: ["src/A"] } });
     const working = config({ dotnet: { workspaces: ["src/B"] } });
