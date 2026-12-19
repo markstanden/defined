@@ -20,7 +20,7 @@ Summary: Run `defined explain defined/effect-adapter` for the rule and its owner
 - The contract is [`standards/node-purity.md`](../../standards/node-purity.md) §
   The effect frontier and The adapter surface.
 - The reference facade in this repository is
-  `runtime/lib/adapters/{clock,console,env,fs,process}.mts`: one capability per
+  `runtime/lib/adapters/{clock,console,env,fs,process,random}.mts`: one capability per
   file, each exporting its port interface beside its node adapter object.
 
 ## The preferred move
@@ -244,7 +244,7 @@ loaded and still passes when the effect is broken.
 
 Each port exports named functions taking one object and a `node*` object that
 satisfies the interface (`nodeFs`, `nodeClock`, `nodeConsole`, `nodeEnv`,
-`nodeProcess`). The
+`nodeProcess`, `nodeRandom`). The
 filesystem surface is the whole set the gate's steps use:
 
 | port operation                                       | node adapter body                                                                            |
@@ -262,7 +262,8 @@ filesystem surface is the whole set the gate's steps use:
 
 `Clock` is `{ now(), todayIso(), monotonicNow() }`, `ConsoleHost` is
 `{ log({ line }), error({ line }) }`, `Environment` is
-`{ read({ name }), all(), tmpdir(), homedir() }`, and `ProcessHost` is
+`{ read({ name }), all(), tmpdir(), homedir() }`, `Random` is
+`{ random() }` and `ProcessHost` is
 `{ writeStderrLine({ line }), writeStdoutLine({ line }), cwd(), argv(), pid(),
 setExitCode({ code }), onSignal({ signal, listener }), offSignal({ signal,
 listener }) }`.
