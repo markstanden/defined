@@ -1,6 +1,6 @@
 // tools/mutation/changed.mts — the changed-module mutation job's effect adapter.
 //
-// The job's logic and tests live in runtime/lib/mutation-commands.mts; this file
+// The job's logic and tests live in runtime/core/mutation-commands.mts; this file
 // only binds git, the filesystem and Stryker.
 //
 // Separate from `defined verify` because the verify scratch has no `.git`: a
@@ -22,13 +22,14 @@ import { join, resolve } from "node:path";
 import {
     runChanged,
     type MutationScope,
-} from "../../runtime/lib/mutation-commands.mts";
+} from "../../runtime/core/mutation-commands.mts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 
 if (import.meta.main) {
     process.exitCode = runChanged({
         root: ROOT,
+        paths: { join },
         scope: JSON.parse(
             readFileSync(resolve(import.meta.dirname, "scope.json"), "utf8"),
         ) as MutationScope,

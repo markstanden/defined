@@ -1,13 +1,15 @@
-// Tests for runtime/lib/mutation-commands.mts: the audit's command wiring and
+// Tests for runtime/core/mutation-commands.mts: the audit's command wiring and
 // its Stryker config. Injected effects; no git, coverage or Stryker run.
-// Run: node --test runtime/lib/mutation-commands.test.mts
+// Run: node --test runtime/core/mutation-commands.test.mts
 
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import {
     type ChangedIo,
     type CoverageIo,
+    type MutationPathOperations,
     type MutationScope,
     type ReportIo,
     auditConfig,
@@ -19,6 +21,7 @@ import {
     selectTestFiles,
 } from "./mutation-commands.mts";
 
+const PATHS: MutationPathOperations = { join };
 const HEADER = "file,line,column,status,mutator,replacement";
 const REPORT = JSON.stringify({
     files: {
@@ -46,6 +49,7 @@ function coverageHarness(
         calls,
         io: {
             root: "/repo",
+            paths: PATHS,
             readFile: (path) => {
                 calls.push(`read ${path}`);
                 return config;
@@ -70,6 +74,7 @@ function reportHarness({
         logs,
         io: {
             argv,
+            paths: PATHS,
             readFile: (path) => {
                 if (path === "report.json") {
                     return REPORT;
@@ -122,6 +127,36 @@ test("runCoverage reports a config with no coverage command and runs nothing", (
     ]);
 });
 
+test("runCoverage reports a config with no coverage section and runs nothing", () => {
+    // Arrange
+    const { io, calls } = coverageHarness("{}");
+
+    // Act
+    const status = runCoverage(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.deepEqual(calls, [
+        "read /repo/.defined.json",
+        "error no coverage.node.command in .defined.json",
+    ]);
+});
+
+test("runCoverage reports a config with no node section and runs nothing", () => {
+    // Arrange
+    const { io, calls } = coverageHarness(JSON.stringify({ coverage: {} }));
+
+    // Act
+    const status = runCoverage(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.deepEqual(calls, [
+        "read /repo/.defined.json",
+        "error no coverage.node.command in .defined.json",
+    ]);
+});
+
 test("runSummary writes the module summary and the survivor ledger", () => {
     // Arrange
     const { io, writes, logs } = reportHarness();
@@ -154,9 +189,55 @@ test("runSummary reads the dry-run net time when the run log exists", () => {
     assert.ok(logs.includes("dryRunNetMs=10945"));
 });
 
+test("runSummary skips the dry-run net time when the run log is absent", () => {
+    // Arrange
+    const { io, logs } = reportHarness({
+        argv: ["report.json", "lcov.info", "summary", "run.log"],
+        log: null,
+    });
+
+    // Act
+    const status = runSummary(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.equal(
+        logs.some((line) => line.startsWith("dryRunNetMs=")),
+        false,
+    );
+});
+
 test("runSummary prints the usage and writes nothing when an argument is missing", () => {
     // Arrange
     const { io, writes, logs } = reportHarness({ argv: ["report.json"] });
+
+    // Act
+    const status = runSummary(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.equal(writes.size, 0);
+    assert.match(logs.join("\n"), /^error usage: node mutation-summary\.mts/);
+});
+
+test("runSummary prints the usage when the report path is missing", () => {
+    // Arrange
+    const { io, writes, logs } = reportHarness({ argv: [] });
+
+    // Act
+    const status = runSummary(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.equal(writes.size, 0);
+    assert.match(logs.join("\n"), /^error usage: node mutation-summary\.mts/);
+});
+
+test("runSummary prints the usage when the out-dir is missing", () => {
+    // Arrange
+    const { io, writes, logs } = reportHarness({
+        argv: ["report.json", "lcov.info"],
+    });
 
     // Act
     const status = runSummary(io);
@@ -204,6 +285,36 @@ test("runCompare prints the usage when an argument is missing", () => {
     // Assert
     assert.equal(status, 2);
     assert.match(logs.join("\n"), /^error usage: node mutation-compare\.mts/);
+});
+
+test("runCompare prints the usage when the before path is missing", () => {
+    // Arrange
+    const { io, logs } = compareHarness({ argv: [] });
+
+    // Act
+    const status = runCompare(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.match(logs.join("\n"), /^error usage: node mutation-compare\.mts/);
+});
+
+test("runCompare rejects one report and one ledger", () => {
+    // Arrange
+    const { io, logs, writes } = compareHarness({
+        argv: ["before.csv", "after.json"],
+    });
+
+    // Act
+    const status = runCompare(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.equal(writes.size, 0);
+    assert.match(
+        logs.join("\n"),
+        /^error compare takes two Stryker report\.json files or two survivor CSV ledgers/,
+    );
 });
 
 test("runCompare reads report JSON files and counts timeout conversions", () => {
@@ -264,6 +375,7 @@ function compareHarness({
         logs,
         io: {
             argv,
+            paths: PATHS,
             readFile: (path) =>
                 files?.[path] ??
                 (path === "before.csv"
@@ -332,6 +444,7 @@ function changedHarness(options: ChangedOptions = {}): {
         logs,
         io: {
             root: "/repo",
+            paths: PATHS,
             scope: SCOPE,
             argv: options.argv ?? ["origin/main"],
             concurrency: 3,
