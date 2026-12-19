@@ -15,12 +15,14 @@ export interface Timings {
     record(label: string, ms: number): void;
 }
 
-/** Identity metadata for one timed run: tested commit SHA and host name. */
+/** Identity metadata for one timed run: tested commit SHA, host and tree state. */
 export interface TimingIdentity {
     /** Tested commit SHA, or `unknown` when HEAD could not resolve. */
     readonly sha: string;
     /** Host machine name supplied by the launcher, or `unknown`. */
     readonly host: string;
+    /** Working-tree state at run time; omitted when git status could not resolve. */
+    readonly dirty?: boolean;
 }
 
 // The channel grammar lives in a pure sibling module; re-exported here so
@@ -64,7 +66,13 @@ export function createTimings({
     identity?: TimingIdentity;
 } = {}): Timings {
     if (identity !== undefined) {
-        sink(`defined: identity sha=${identity.sha} host=${identity.host}`);
+        let dirty = "";
+        if (identity.dirty !== undefined) {
+            dirty = identity.dirty ? " dirty=yes" : " dirty=no";
+        }
+        sink(
+            `defined: identity sha=${identity.sha} host=${identity.host}${dirty}`,
+        );
     }
     return {
         record(label, ms) {

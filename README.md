@@ -260,7 +260,7 @@ defined comply --timings 2>timings.log
 ```
 
 ```
-defined: identity sha=33e5a288f5647bd6d96b4ddf5695593bc0c7bad1 host=stormtrooper
+defined: identity sha=33e5a288f5647bd6d96b4ddf5695593bc0c7bad1 host=stormtrooper dirty=no
 defined: timing ratchet 60ms
 defined: timing inventory 40ms
 defined: timing setup 412ms
@@ -274,10 +274,12 @@ defined: timing comply total 14630ms
 
 The channel grammar (`parseTimingLines`, exported from `runtime/lib/timings.mts`):
 
-- `defined: identity sha=<sha> host=<host>` — `<sha>` is the tested HEAD commit
-  SHA (or `unknown` when it cannot resolve); `<host>` is the host machine name
-  the launcher forwards (never the container's own hostname, and `unknown`
-  when it is absent).
+- `defined: identity sha=<sha> host=<host> [dirty=<yes|no>]` — `<sha>` is the
+  tested HEAD commit SHA (or `unknown` when it cannot resolve); `<host>` is the
+  host machine name the launcher forwards (never the container's own hostname,
+  and `unknown` when it is absent); `dirty` records whether the working tree
+  had uncommitted changes at run time and is omitted when git status could not
+  resolve or on older records.
 - `defined: timing <label> <ms>ms` — `<label>` is a gate-owned phase/step name
   and may contain spaces and slashes; `<ms>` is a non-negative integer.
 - `defined: cache <step> hit=<n> miss=<m>` — `<step>` is a gate-owned step id;
@@ -287,7 +289,7 @@ Lines matching none of the grammar are ignored by the parser. Durations use a
 monotonic clock, so cold and warm runs compare consistently. Labels are
 gate-owned step and phase names only — never command text or environment — so
 no command credential can reach the log. The identity line carries only the
-tested commit SHA and host machine name; the launcher passes the host because a
+tested commit SHA, host machine name and working-tree dirty state; the launcher passes the host because a
 container's own hostname is its container ID. The numbers are indicative, not a
 benchmark contract: image pull, a cold named-volume cache and a busy host all
 land in them. The cache `hit`/`miss` lines are the content-cache metrics
@@ -473,18 +475,30 @@ parseable. The gate's own launcher mounts the repo read-only for this verb.
 
 ## Reflection report: `defined reflect`
 
-`defined reflect --effort <name> [--base <ref>]` renders the reflection report
-the doclake's defined template describes, read-only and offline:
+`defined reflect --effort <name> [--base <ref>]` renders the reflection report,
+read-only and offline:
 
 ```bash
 defined reflect --effort timings-identity --base main > /tmp/reflect.md
 ```
 
-stdout carries the Markdown document: scripted fields are filled from git
-(branch, base and head SHA, commits and their changed files, three-dot scope,
-publish state, tree dirtiness), from the newest timed run record (`run-<verb>.log`
-in the cache volume: command, tested SHA, recorded host, verdict, total/fix/no-fix
-timings, no-fix steps and cache counters) and from host facts (recorded host else
+stdout carries the Markdown document, opening with a `## Reflection metadata`
+fenced JSON block (schema `1`) for machine parsing and rollups alongside the
+prose sections kept for accountability. The metadata's scripted fields mirror
+the report facts: effort/repo, branch/base/head, publish state, tree state,
+commit and scope counts, gate pin/launcher/local-runtime, host facts, the run
+record (`verb`, `command`, `tested_sha`, `tested_dirty`, `stale`, `verdict`,
+`timings_ms`, `no_fix_steps_ms`, `cache`) and `circumvention_candidates`
+counts by kind. The `judgement` object starts with `null` fields the agent
+fills: `outcome`, `reviews` (`code`, `test`, `round_two`),
+`gate_usefulness`, `incidents`, `open_decisions` and `rules_read_gaps`; prose
+and metadata must agree.
+
+The prose fields are filled from git (branch, base and head SHA, commits and
+their changed files, three-dot scope, publish state, tree dirtiness), from the
+newest timed run record (`run-<verb>.log` in the cache volume: command, tested
+SHA, recorded host and dirty marker, verdict, total/fix/no-fix timings, no-fix
+steps and cache counters) and from host facts (recorded host else
 `DEFINED_HOST`, CPU model and logical cores from `node:os`). Judgement fields
 (what changed, reviews, rules read, circumventations, feedback incidents, open
 questions, final-state limits) stay backticked placeholders.
@@ -501,9 +515,13 @@ the report says so beside the list.
 
 A base ref resolves from `--base`, then `DEFINED_BASE_REF`, then `origin/HEAD`.
 A record whose identity SHA differs from HEAD is reported as stale, naming both
-SHAs. A missing record reports the gate measurements as `not measured` rather
-than failing. stderr carries a short fill guide for the placeholders (the
-template's instruction prose lives there, not in the rendered document). An
+SHAs; a record carries the working-tree state at run time (`dirty=yes|no`, shown
+as `dirty: not recorded` only for older records or when git status failed). A
+missing record reports the gate measurements as `not measured` rather than
+failing; a run record is visible only on the cache volume of the gate surface
+that wrote it, so run `defined reflect` with the launcher that ran the timed
+command (the source shim uses a separate cache volume). stderr carries a short
+fill guide for the metadata `judgement` fields and prose placeholders. An
 unresolvable base ref exits 2; a git or record read failure exits 1.
 
 The verb mounts the repo and the content cache read-only and mounts no

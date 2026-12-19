@@ -94,6 +94,74 @@ function lineStarting(document: string, prefix: string): string {
     return line;
 }
 
+/** The parsed Reflection metadata JSON block from a rendered document. */
+function metadataFrom(document: string): Record<string, unknown> {
+    const match =
+        /## Reflection metadata\n\n(`{3,})json\n([\s\S]*?)\n\1\n/u.exec(
+            document,
+        );
+    assert.ok(match !== null, "missing reflection metadata block");
+    return JSON.parse(match[2]!) as Record<string, unknown>;
+}
+
+/** The scripted metadata object sampleInput renders before any judgement is filled. */
+const SAMPLE_METADATA = {
+    schema: 1,
+    effort: "reflect-verb",
+    repo: "defined",
+    branch: "adds-reflect-verb",
+    base: BASE,
+    head: HEAD,
+    publish: {
+        state: "local only (1 unpushed)",
+        upstream: "origin/adds-reflect-verb",
+        ahead: 1,
+    },
+    tree: { dirty: false, count: 0, files: [] },
+    commits: 1,
+    files_in_scope: 2,
+    gate: {
+        pin: "abc12345def0",
+        launcher_rev: "3a434ce",
+        local_runtime: false,
+    },
+    host: {
+        hostname: "stormtrooper",
+        cpu_model: "AMD Ryzen 7 5700G with Radeon Graphics",
+        logical_cores: 16,
+    },
+    run: {
+        verb: "comply",
+        command: "defined comply --timings",
+        tested_sha: HEAD,
+        tested_dirty: null,
+        stale: false,
+        verdict: '{"status":"compliant"}',
+        timings_ms: { total: 3200, fix_pass: 1000, no_fix_pass: 2000 },
+        no_fix_steps_ms: {
+            ratchet: 60,
+            inventory: 5,
+            setup: 10,
+            node: 1200,
+            eslint: 300,
+        },
+        cache: {
+            node: { hits: 10, misses: 1 },
+            purity: { hits: 2, misses: 0 },
+            eslint: { hits: 5, misses: 2 },
+        },
+    },
+    circumvention_candidates: { total: 0, by_kind: {} },
+    judgement: {
+        outcome: null,
+        reviews: { code: null, test: null, round_two: null },
+        gate_usefulness: null,
+        incidents: null,
+        open_decisions: null,
+        rules_read_gaps: null,
+    },
+};
+
 test("renderReflection_scriptedFields_renderTheWholeDocument", () => {
     // Act
     const document = renderReflection(sampleInput());
@@ -107,6 +175,12 @@ test("renderReflection_scriptedFields_renderTheWholeDocument", () => {
         "---",
         "",
         "# Reflection: reflect-verb — <one-line outcome>",
+        "",
+        "## Reflection metadata",
+        "",
+        "```json",
+        ...JSON.stringify(SAMPLE_METADATA, null, 2).split("\n"),
+        "```",
         "",
         "## Facts",
         "",
@@ -194,6 +268,135 @@ test("renderReflection_scriptedFields_renderTheWholeDocument", () => {
         .replaceAll("{HEAD}", HEAD);
 
     assert.equal(document, `${expected}\n`);
+});
+
+test("renderReflection_metadataBlock_roundTripsScriptedFacts", () => {
+    // Act
+    const document = renderReflection(sampleInput());
+
+    // Assert
+    assert.deepEqual(metadataFrom(document), SAMPLE_METADATA);
+});
+
+const RECORDED_DIRTY_CASES = [
+    {
+        name: "DirtyYes",
+        dirty: true,
+        tested: "dirty: yes",
+        metadata: true,
+    },
+    {
+        name: "DirtyNo",
+        dirty: false,
+        tested: "dirty: no",
+        metadata: false,
+    },
+] as const;
+
+for (const row of RECORDED_DIRTY_CASES) {
+    test(`renderReflection_${row.name}_reportsTheRecordedDirtyState`, () => {
+        // Arrange
+        const measurements = sampleMeasurements();
+        assert.equal(measurements.kind, "record");
+        if (measurements.kind !== "record") {
+            return;
+        }
+        const current = measurements.record.entries[0];
+        assert.equal(current?.kind, "identity");
+        const input = sampleInput({
+            measurements: {
+                ...measurements,
+                record: {
+                    ...measurements.record,
+                    entries: [
+                        {
+                            kind: "identity",
+                            sha: HEAD,
+                            host: "stormtrooper",
+                            dirty: row.dirty,
+                        },
+                        ...measurements.record.entries.slice(1),
+                    ],
+                },
+            },
+        });
+
+        // Act
+        const document = renderReflection(input);
+
+        // Assert
+        assert.equal(
+            lineStarting(document, "- **Tested SHA:**"),
+            `- **Tested SHA:** \`${HEAD}\` (${row.tested}; tree now: clean)`,
+        );
+        assert.equal(
+            (metadataFrom(document).run as { tested_dirty: unknown })
+                .tested_dirty,
+            row.metadata,
+        );
+    });
+}
+
+test("renderReflection_noRecord_metadataHasNullRun", () => {
+    // Arrange
+    const input = sampleInput({ measurements: { kind: "no-record" } });
+
+    // Act
+    const metadata = metadataFrom(renderReflection(input));
+
+    // Assert
+    assert.equal(metadata.run, null);
+    assert.equal(metadata.tree !== null, true);
+});
+
+test("renderReflection_candidates_metadataCountsByKind", () => {
+    // Arrange
+    const input = sampleInput({
+        circumventions: [
+            {
+                kind: "why-note",
+                file: "a.test.mts",
+                line: 1,
+                detail: "// Why use property here: x",
+            },
+            {
+                kind: "disabled-rule",
+                file: "b.ts",
+                line: 2,
+                detail: "// @ts-ignore",
+            },
+            {
+                kind: "why-note",
+                file: "c.test.mts",
+                line: 3,
+                detail: "// Why use property here: y",
+            },
+        ],
+    });
+
+    // Act
+    const metadata = metadataFrom(renderReflection(input));
+
+    // Assert
+    assert.deepEqual(metadata.circumvention_candidates, {
+        total: 3,
+        by_kind: { "why-note": 2, "disabled-rule": 1 },
+    });
+});
+
+test("renderReflection_metadataBlock_escapesBacktickFences", () => {
+    // Arrange — a metadata value carrying a fence must not close the JSON block.
+    const input = sampleInput({ repo: "def```ined" });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.deepEqual(metadataFrom(document), {
+        ...SAMPLE_METADATA,
+        repo: "def```ined",
+    });
+    assert.ok(document.includes("````json"));
 });
 
 test("renderReflection_detachedBranch_reportsDetachedAndSingularCounts", () => {
@@ -793,4 +996,9 @@ test("renderReflectGuide_coversTheFillContract", () => {
     assert.ok(guide.includes("retry-until-green"));
     assert.ok(guide.includes("lake unsynced"));
     assert.ok(guide.includes("Do not add a `Date`"));
+    assert.ok(guide.includes("Reflection metadata"));
+    assert.ok(guide.includes("judgement"));
+    assert.ok(guide.includes("gate_usefulness"));
+    assert.ok(guide.includes("incidents"));
+    assert.ok(guide.includes("same cache volume"));
 });

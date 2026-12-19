@@ -188,6 +188,35 @@ test("reflectReport_success_rendersScriptedMeasurements", async () => {
     );
 });
 
+test("reflectReport_recordedDirtyState_marksTheTestedShaAndMetadata", async () => {
+    // Arrange
+    const h = harness({
+        readLatestRecordFn: async () => ({
+            verb: "comply",
+            text: recordText().replace(
+                `host=stormtrooper`,
+                "host=stormtrooper dirty=yes",
+            ),
+        }),
+    });
+
+    // Act
+    const document = await documentFor(h.deps);
+
+    // Assert
+    assert.ok(
+        document.includes(
+            `- **Tested SHA:** \`${HEAD}\` (dirty: yes; tree now: clean)`,
+        ),
+    );
+    const metadata = /```json\n([\s\S]*?)\n```/u.exec(document);
+    assert.ok(metadata !== null);
+    const parsed = JSON.parse(metadata[1]!) as {
+        run: { tested_dirty: unknown };
+    };
+    assert.equal(parsed.run.tested_dirty, true);
+});
+
 test("reflectReport_success_returnsTheFillGuide", async () => {
     // Arrange
     const { deps } = harness();

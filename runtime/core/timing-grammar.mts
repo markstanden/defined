@@ -29,7 +29,7 @@ export interface CacheEntry {
     misses: number;
 }
 
-/** One parsed `defined: identity sha=<sha> host=<host>` line. */
+/** One parsed `defined: identity sha=<sha> host=<host> [dirty=<yes|no>]` line. */
 export interface IdentityEntry {
     /** Discriminator for the run identity metadata line. */
     kind: "identity";
@@ -37,6 +37,8 @@ export interface IdentityEntry {
     sha: string;
     /** Host machine name supplied by the launcher, or `unknown`. */
     host: string;
+    /** Working-tree state at run time; absent on records written before it was recorded. */
+    dirty?: boolean;
 }
 
 /** One recognised line from the opt-in `--timings` channel. */
@@ -52,7 +54,8 @@ export interface RunRecord {
 
 const TIMING_LINE = /^defined: timing (.+) (\d+)ms$/u;
 const CACHE_LINE = /^defined: cache (.+) hit=(\d+) miss=(\d+)$/u;
-const IDENTITY_LINE = /^defined: identity sha=(\S+) host=(\S+)$/u;
+const IDENTITY_LINE =
+    /^defined: identity sha=(\S+) host=(\S+)(?: dirty=(yes|no))?$/u;
 
 /**
  * Parse the opt-in `--timings` line grammar from captured stderr text.
@@ -73,10 +76,12 @@ export function parseTimingLines({
     for (const line of text.split(/\r?\n/u)) {
         const identity = IDENTITY_LINE.exec(line);
         if (identity !== null) {
+            const dirty = identity[3];
             parsed.push({
                 kind: "identity",
                 sha: identity[1]!,
                 host: identity[2]!,
+                ...(dirty === undefined ? {} : { dirty: dirty === "yes" }),
             });
             continue;
         }

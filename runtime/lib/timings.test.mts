@@ -50,6 +50,30 @@ test("createTimings_withIdentity_writesIdentityLine", () => {
     assert.deepEqual(lines, [`defined: identity sha=${sha} host=stormtrooper`]);
 });
 
+const DIRTY_IDENTITY_CASES = [
+    { name: "Dirty", dirty: true, marker: "yes" },
+    { name: "Clean", dirty: false, marker: "no" },
+] as const;
+
+for (const row of DIRTY_IDENTITY_CASES) {
+    test(`createTimings_${row.name}Identity_writesTheDirtyMarker`, () => {
+        // Arrange
+        const lines: string[] = [];
+        const sha = "a".repeat(40);
+
+        // Act
+        createTimings({
+            sink: (line) => lines.push(line),
+            identity: { sha, host: "stormtrooper", dirty: row.dirty },
+        });
+
+        // Assert
+        assert.deepEqual(lines, [
+            `defined: identity sha=${sha} host=stormtrooper dirty=${row.marker}`,
+        ]);
+    });
+}
+
 test("record_afterIdentity_appendsTheTimingLine", () => {
     // Arrange
     const lines: string[] = [];
@@ -166,6 +190,30 @@ const PARSED_LINE_CASES: readonly {
         expected: [
             { kind: "identity", sha: "unknown", host: "unknown" },
             { kind: "timing", label: "comply total", ms: 10 },
+        ],
+    },
+    {
+        name: "IdentityDirty",
+        text: "defined: identity sha=abc1234 host=stormtrooper dirty=yes",
+        expected: [
+            {
+                kind: "identity",
+                sha: "abc1234",
+                host: "stormtrooper",
+                dirty: true,
+            },
+        ],
+    },
+    {
+        name: "IdentityClean",
+        text: "defined: identity sha=abc1234 host=stormtrooper dirty=no",
+        expected: [
+            {
+                kind: "identity",
+                sha: "abc1234",
+                host: "stormtrooper",
+                dirty: false,
+            },
         ],
     },
     {
