@@ -270,7 +270,7 @@ test("ignores an import-equals whose module specifier is not a literal", () => {
     // Arrange — a no-substitution template literal has `.text` but is not a
     // StringLiteral, so dropping the guard would form a cycle.
     const files = modules({
-        "a.mts": 'import b = require(`./b.mts`);\nexport const a = b;\n',
+        "a.mts": "import b = require(`./b.mts`);\nexport const a = b;\n",
         "b.mts": 'import { a } from "./a.mts";\nexport const b = a;\n',
     });
 
