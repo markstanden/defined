@@ -91,6 +91,20 @@ for (const { major, versionPin, versionPattern } of DOTNET_SDKS) {
     });
 }
 
+for (const { major, revisionPin } of DOTNET_SDKS) {
+    test(`the dotnet pin for SDK ${major} carries a revision`, async () => {
+        // Arrange
+        const pins = await readPins();
+
+        // Act & Assert
+        assert.match(
+            pins.get(revisionPin) ?? "",
+            /^\d+$/u,
+            `${revisionPin} must be a pinned Debian revision`,
+        );
+    });
+}
+
 for (const { major, versionPin, revisionPin } of DOTNET_SDKS) {
     test(`the Containerfile installs .NET SDK ${major} at its exact pin`, async () => {
         // Arrange
@@ -126,7 +140,7 @@ for (const { major, versionPin } of DOTNET_SDKS) {
         // Act & Assert
         assert.ok(
             text.includes(
-                'dotnet --list-sdks | grep -Eq "^${' + versionPin + '} "',
+                'dotnet --list-sdks | grep -Fq "${' + versionPin + '} ["',
             ),
             `.NET SDK ${major} is not verified via dotnet --list-sdks`,
         );

@@ -129,7 +129,7 @@ test("the tofu fixture declares no provider and fetches nothing over the network
 // Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
 // removes the root through an imported cleanup helper.
 test(
-    "a net11 project formats, builds and tests through the gate image",
+    "a net11 project formats and builds through the gate image",
     { skip: !hasContainerEngine() },
     async () => {
         // Arrange — a clean project whose own csproj overrides the seeded
@@ -182,7 +182,7 @@ test(
             assert.equal(
                 gate.results.dotnet,
                 "pass",
-                "the dotnet step must format, build and test the net11.0 project",
+                "the dotnet step must format and build the net11.0 project",
             );
         } finally {
             await removeFixtureRepo(root);

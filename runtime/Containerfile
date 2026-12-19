@@ -156,8 +156,8 @@ RUN set -eux; \
     ; \
     rm -rf /var/lib/apt/lists/*; \
     test "$(dotnet --version)" = "${DOTNET_SDK_VERSION}"; \
-    dotnet --list-sdks | grep -Eq "^${DOTNET_SDK_VERSION} "; \
-    dotnet --list-sdks | grep -Eq "^${DOTNET_SDK_10_VERSION} "; \
+    dotnet --list-sdks | grep -Fq "${DOTNET_SDK_VERSION} ["; \
+    dotnet --list-sdks | grep -Fq "${DOTNET_SDK_10_VERSION} ["; \
     dotnet --list-runtimes | grep -Eq "^Microsoft\.NETCore\.App 11\."; \
     dotnet --list-runtimes | grep -Eq "^Microsoft\.NETCore\.App 10\."; \
     dotnet --info >/dev/null
