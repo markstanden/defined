@@ -1,8 +1,9 @@
 // core/managed-files.mts — pure status decisions for gate-owned shared files.
 //
 // The shell reads the source and target through the fs adapter and performs
-// writes; an empty existing reading is the shell's missing-file value, so it
-// classifies as installed (comply) or absent (verify).
+// writes; an empty existing reading is the shell's `readContentsOrEmpty`
+// missing-file value (a zero-byte file reads the same), so it classifies as
+// installed (comply) or absent (verify).
 
 /** What installing one managed file did. */
 export type InstallStatus = "installed" | "unchanged" | "updated";
@@ -27,7 +28,7 @@ export interface ManagedFile {
 export interface InstalledFile {
     /** Target path relative to the repo root (what the consumer sees). */
     name: string;
-    /** What the installer did: installed, unchanged, or drifted (report). */
+    /** What the installer did: installed, unchanged, or updated. */
     status: InstallStatus;
 }
 
@@ -35,17 +36,18 @@ export interface InstalledFile {
 export interface CheckedFile {
     /** Target path relative to the repo root (what the consumer sees). */
     name: string;
-    /** Read-only verdict: present, missing, or drift (differences from gate). */
+    /** Read-only verdict: present, absent, or drift (differences from gate). */
     status: CheckStatus;
 }
 
 /**
  * Classify an install outcome from the existing and desired file text. An
- * empty existing reading means the target was absent; an identical non-empty
- * file is unchanged; anything else is overwritten and reported updated.
+ * empty existing reading is treated as absent (a missing or zero-byte file);
+ * an identical non-empty file is unchanged; anything else is overwritten and
+ * reported updated.
  *
  * @param input The existing target text and the desired source text.
- * @param input.existing Current target contents, or "" when absent.
+ * @param input.existing Current target contents, or "" when absent or empty.
  * @param input.desired Source contents to install.
  * @returns The install status for the pair.
  */
@@ -64,11 +66,11 @@ export function classifyInstall({
 
 /**
  * Classify a verify outcome from the existing and desired file text. An empty
- * existing reading means the target was absent; an identical file is present;
- * anything else is drift. Never writes.
+ * existing reading is treated as absent (a missing or zero-byte file); an
+ * identical non-empty file is present; anything else is drift. Never writes.
  *
  * @param input The existing target text and the desired source text.
- * @param input.existing Current target contents, or "" when absent.
+ * @param input.existing Current target contents, or "" when absent or empty.
  * @param input.desired Gate-owned contents to compare against.
  * @returns The check status for the pair.
  */
