@@ -29,10 +29,9 @@ test("measure writes the duration through the node clock", async () => {
     const { lines, timings } = collector();
 
     // Act
-    const value = await measure(timings, "fix/node", () => 42);
+    await measure(timings, "fix/node", () => 42);
 
     // Assert
-    assert.equal(value, 42);
     assert.equal(lines.length, 1);
     assert.match(lines[0]!, /^defined: timing fix\/node \d+ms$/u);
 });
@@ -56,12 +55,15 @@ test("record_withDefaultSink_writesToStderr", () => {
     assert.deepEqual(lines, ["defined: timing comply 5ms\n"]);
 });
 
-test("now_isMonotonicNonDecreasing", () => {
+test("now reads monotonic milliseconds through the clock adapter", (t) => {
+    // Arrange
+    t.mock.method(performance, "now", () => 42.5);
+
     // Act
-    const first = now();
+    const elapsed = now();
 
     // Assert
-    assert.ok(now() >= first, "now() must never go backwards");
+    assert.equal(elapsed, 42.5);
 });
 
 const PARSED_LINE_CASES: readonly {

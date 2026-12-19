@@ -117,6 +117,30 @@ test("measure reports the injected clock duration", async () => {
     assert.deepEqual(lines, ["defined: timing fix/node 13ms"]);
 });
 
+test("measure defers reporting duration until async work settles", async () => {
+    // Arrange
+    const { lines, timings } = collector();
+    const readings = [100, 113];
+    const clock = { monotonicNow: () => readings.shift()! };
+    const work = Promise.withResolvers<number>();
+
+    // Act — the pending work must not settle the timing line yet.
+    const measured = measure({
+        timings,
+        label: "fix/node",
+        clock,
+        fn: () => work.promise,
+    });
+
+    // Assert — while pending, no line is written.
+    assert.deepEqual(lines, []);
+    work.resolve(42);
+    await measured;
+
+    // Assert — settlement emits the elapsed line.
+    assert.deepEqual(lines, ["defined: timing fix/node 13ms"]);
+});
+
 test("measure reports the duration when the work throws", async () => {
     // Arrange
     const { lines, timings } = collector();
