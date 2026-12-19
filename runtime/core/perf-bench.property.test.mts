@@ -1,14 +1,14 @@
 // Property laws for the benchmark statistics: the median of any non-empty
 // number list lies within that list's bounds. Examples stay in
 // perf-bench.test.mts.
-// Run: node --test runtime/lib/perf-bench.property.test.mts
+// Run: node --test runtime/core/perf-bench.property.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
 
 import { median } from "./perf-bench.mts";
-import { PROPERTY_SEED } from "./property-seed.mts";
+import { PROPERTY_SEED } from "../lib/property-seed.mts";
 
 type Median = (input: { values: readonly number[] }) => number | null;
 

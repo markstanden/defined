@@ -1,7 +1,7 @@
 // tools/perf/bench.mts — the benchmark harness effect adapter.
 //
 // All pure logic (argument parsing, volume selection, statistics, rendering)
-// lives in runtime/lib/perf-bench.mts and is covered by the gate's suite.
+// lives in runtime/core/perf-bench.mts and is covered by the gate's suite.
 // This driver only resolves checkout metadata, spawns the gate and prints.
 //
 // Usage:
@@ -25,7 +25,7 @@ import {
     type CheckoutBench,
     type CheckoutMetadata,
     type ParsedBenchRun,
-} from "../../runtime/lib/perf-bench.mts";
+} from "../../runtime/core/perf-bench.mts";
 import { parseTimingLines } from "../../runtime/lib/timings.mts";
 
 interface CommandOutput {

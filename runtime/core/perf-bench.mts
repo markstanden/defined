@@ -1,4 +1,4 @@
-// lib/perf-bench.mts — the pure half of the benchmark harness.
+// core/perf-bench.mts — the pure half of the benchmark harness.
 //
 // Argument parsing, cold-volume selection, run statistics, comparison and the
 // Markdown table live here so they are covered by the gate's suite without
@@ -6,7 +6,7 @@
 // resolves metadata, spawns the gate and prints the rendered report.
 // No filesystem, environment, subprocess or clock access.
 
-import type { ParsedTimingLine } from "../core/timing-grammar.mts";
+import type { ParsedTimingLine } from "./timing-grammar.mts";
 
 /** The result verbs the harness can benchmark. */
 export type BenchVerb = "comply" | "verify" | "scan";
@@ -98,21 +98,34 @@ const BENCH_VERBS: ReadonlySet<BenchVerb> = new Set([
     "scan",
 ]);
 
-interface ParseState {
-    repos: string[];
+/** Parsed command-line options as each flag is applied in order. */
+export interface BenchParseState {
+    /** Checkout paths collected so far. */
+    repos: readonly string[];
+    /** Runs per checkout. */
     runs: number;
+    /** Gate verb to run. */
     verb: BenchVerb;
+    /** Remove the two checkout-labelled pin volumes before the first run. */
     cold: boolean;
+    /** Optional path to save the raw run document as JSON. */
     json?: string;
+    /** Optional saved document to diff warm medians against. */
     compare?: string;
 }
 
 type FlagSpec =
-    | { readonly kind: "flag"; readonly apply: (state: ParseState) => void }
+    | {
+          readonly kind: "flag";
+          readonly apply: (state: BenchParseState) => BenchParseState;
+      }
     | {
           readonly kind: "value";
           readonly missing: string;
-          readonly apply: (state: ParseState, value: string) => void;
+          readonly apply: (
+              state: BenchParseState,
+              value: string,
+          ) => BenchParseState;
       };
 
 function parseRunCount({ value }: { value: string }): number {
@@ -137,55 +150,90 @@ const FLAG_SPECS: Record<string, FlagSpec> = {
     "--repo": {
         kind: "value",
         missing: "--repo needs a path",
-        apply: (state, value) => {
-            state.repos.push(value);
-        },
+        apply: (state, value) => ({
+            ...state,
+            repos: [...state.repos, value],
+        }),
     },
     "--runs": {
         kind: "value",
         missing: "--runs needs a value",
-        apply: (state, value) => {
-            state.runs = parseRunCount({ value });
-        },
+        apply: (state, value) => ({
+            ...state,
+            runs: parseRunCount({ value }),
+        }),
     },
     "--verb": {
         kind: "value",
         missing: "--verb needs a value",
-        apply: (state, value) => {
-            state.verb = parseBenchVerb({ value });
-        },
+        apply: (state, value) => ({
+            ...state,
+            verb: parseBenchVerb({ value }),
+        }),
     },
     "--json": {
         kind: "value",
         missing: "--json needs a file path",
-        apply: (state, value) => {
-            state.json = value;
-        },
+        apply: (state, value) => ({ ...state, json: value }),
     },
     "--compare": {
         kind: "value",
         missing: "--compare needs a file path",
-        apply: (state, value) => {
-            state.compare = value;
-        },
+        apply: (state, value) => ({ ...state, compare: value }),
     },
     "--cold": {
         kind: "flag",
-        apply: (state) => {
-            state.cold = true;
-        },
+        apply: (state) => ({ ...state, cold: true }),
     },
 };
+
+function flagSpec(flag: string): FlagSpec | undefined {
+    return Object.hasOwn(FLAG_SPECS, flag) ? FLAG_SPECS[flag] : undefined;
+}
+
+/**
+ * Apply one benchmark flag to a parse state, returning the next state without
+ * writing the input. A value flag requires `value`; `--cold` ignores it.
+ *
+ * @param input The current state and the flag to apply.
+ * @param input.state The parse state to transition from.
+ * @param input.flag The flag name, such as `--runs`.
+ * @param input.value The flag's value, when the flag takes one.
+ * @returns The next parse state.
+ * @throws When the flag is unknown, a value flag's value is missing, or the
+ * value is invalid.
+ */
+export function applyBenchFlag({
+    state,
+    flag,
+    value,
+}: {
+    state: BenchParseState;
+    flag: string;
+    value?: string;
+}): BenchParseState {
+    const spec = flagSpec(flag);
+    if (spec === undefined) {
+        throw new Error(`unexpected argument: ${flag}`);
+    }
+    if (spec.kind === "flag") {
+        return spec.apply(state);
+    }
+    if (value === undefined) {
+        throw new Error(spec.missing);
+    }
+    return spec.apply(state, value);
+}
 
 function benchOptions({
     state,
     cwd,
 }: {
-    state: ParseState;
+    state: BenchParseState;
     cwd: string;
 }): BenchOptions {
     return {
-        repos: state.repos.length === 0 ? [cwd] : state.repos,
+        repos: state.repos.length === 0 ? [cwd] : [...state.repos],
         runs: state.runs,
         verb: state.verb,
         cold: state.cold,
@@ -223,7 +271,7 @@ export function parseBenchArgs({
     if (argv.includes("--help") || argv.includes("-h")) {
         return { kind: "help" };
     }
-    const state: ParseState = {
+    let state: BenchParseState = {
         repos: [],
         runs: 3,
         verb: "verify",
@@ -231,20 +279,12 @@ export function parseBenchArgs({
     };
     for (let index = 0; index < argv.length; index += 1) {
         const arg = argv[index]!;
-        const spec = FLAG_SPECS[arg];
-        if (spec === undefined) {
-            throw new Error(`unexpected argument: ${arg}`);
+        const takesValue = flagSpec(arg)?.kind === "value";
+        const value = takesValue ? argv[index + 1] : undefined;
+        state = applyBenchFlag({ state, flag: arg, value });
+        if (takesValue) {
+            index += 1;
         }
-        if (spec.kind === "flag") {
-            spec.apply(state);
-            continue;
-        }
-        const value = argv[index + 1];
-        if (value === undefined) {
-            throw new Error(spec.missing);
-        }
-        spec.apply(state, value);
-        index += 1;
     }
     return { kind: "run", options: benchOptions({ state, cwd }) };
 }
