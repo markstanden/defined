@@ -23,6 +23,24 @@ import {
 
 const PATHS: MutationPathOperations = { join };
 const HEADER = "file,line,column,status,mutator,replacement";
+
+/** A path seam that records every join and returns a sentinel with no path semantics. */
+function recordingPaths(): {
+    paths: MutationPathOperations;
+    joins: [string, string][];
+} {
+    const joins: [string, string][] = [];
+    return {
+        joins,
+        paths: {
+            join: (base, segment) => {
+                joins.push([base, segment]);
+                return `${base}::${segment}`;
+            },
+        },
+    };
+}
+
 const REPORT = JSON.stringify({
     files: {
         "lib/a.mts": {
@@ -66,12 +84,19 @@ function coverageHarness(
 function reportHarness({
     argv = ["report.json", "lcov.info", "summary"] as string[],
     log = null as string | null,
-} = {}): { io: ReportIo; writes: Map<string, string>; logs: string[] } {
+} = {}): {
+    io: ReportIo;
+    writes: Map<string, string>;
+    logs: string[];
+    mkdirs: string[];
+} {
     const writes = new Map<string, string>();
     const logs: string[] = [];
+    const mkdirs: string[] = [];
     return {
         writes,
         logs,
+        mkdirs,
         io: {
             argv,
             paths: PATHS,
@@ -85,7 +110,7 @@ function reportHarness({
                 return log ?? "";
             },
             exists: (path) => path === "run.log" && log !== null,
-            mkdir: () => undefined,
+            mkdir: (path) => mkdirs.push(path),
             writeFile: (path, content) => writes.set(path, content),
             log: (line) => logs.push(line),
             error: (line) => logs.push(`error ${line}`),
@@ -110,7 +135,32 @@ test("runCoverage runs the declared command and copies its report into the artef
     ]);
 });
 
-test("runCoverage reports a config with no coverage command and runs nothing", () => {
+test("runCoverage routes every artefact path through the injected join", () => {
+    // Arrange
+    const { io, calls } = coverageHarness();
+    const { paths, joins } = recordingPaths();
+    io.paths = paths;
+
+    // Act
+    const status = runCoverage(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(joins, [
+        ["/repo", ".defined.json"],
+        ["/repo", ".mutation-testing"],
+        ["/repo", "coverage/lcov.info"],
+        ["/repo", ".mutation-testing/lcov.info"],
+    ]);
+    assert.deepEqual(calls, [
+        "read /repo::.defined.json",
+        "run npm run coverage /repo",
+        "mkdir /repo::.mutation-testing",
+        "copy /repo::coverage/lcov.info /repo::.mutation-testing/lcov.info",
+    ]);
+});
+
+test("runCoverage rejects a config whose coverage command is absent", () => {
     // Arrange
     const { io, calls } = coverageHarness(
         JSON.stringify({ coverage: { node: {} } }),
@@ -155,6 +205,39 @@ test("runCoverage rejects a config missing the node section without running", ()
         "read /repo/.defined.json",
         "error no coverage.node.command in .defined.json",
     ]);
+});
+
+test("runSummary routes the output artefacts through the injected join", () => {
+    // Arrange
+    const { io, writes } = reportHarness();
+    const { paths, joins } = recordingPaths();
+    io.paths = paths;
+
+    // Act
+    const status = runSummary(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(joins, [
+        ["summary", "module-summary.md"],
+        ["summary", "survivors.csv"],
+    ]);
+    assert.deepEqual([...writes.keys()].sort(), [
+        "summary::module-summary.md",
+        "summary::survivors.csv",
+    ]);
+});
+
+test("runSummary creates the output directory", () => {
+    // Arrange
+    const { io, mkdirs } = reportHarness();
+
+    // Act
+    const status = runSummary(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(mkdirs, ["summary"]);
 });
 
 test("runSummary writes the module summary and the survivor ledger", () => {
@@ -250,7 +333,9 @@ test("runSummary prints the usage when the out-dir is missing", () => {
 
 test("runCompare prints the comparison and writes no report without an out-dir", () => {
     // Arrange
-    const { io, writes, logs } = compareHarness();
+    const { io, writes, logs, mkdirs } = compareHarness();
+    const { paths, joins } = recordingPaths();
+    io.paths = paths;
 
     // Act
     const status = runCompare(io);
@@ -258,6 +343,8 @@ test("runCompare prints the comparison and writes no report without an out-dir",
     // Assert
     assert.equal(status, 0);
     assert.equal(writes.size, 0);
+    assert.deepEqual(mkdirs, []);
+    assert.deepEqual(joins, []);
     assert.match(logs.join("\n"), /added=1 removed=1 unchanged=0/);
 });
 
@@ -273,6 +360,37 @@ test("runCompare writes the markdown report when an out-dir is given", () => {
     // Assert
     assert.equal(status, 0);
     assert.match(writes.get("out/compare.md") ?? "", /lib\/b\.mts/);
+});
+
+test("runCompare routes the report path through the injected join", () => {
+    // Arrange
+    const { io, writes } = compareHarness({
+        argv: ["before.csv", "after.csv", "out"],
+    });
+    const { paths, joins } = recordingPaths();
+    io.paths = paths;
+
+    // Act
+    const status = runCompare(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(joins, [["out", "compare.md"]]);
+    assert.deepEqual([...writes.keys()], ["out::compare.md"]);
+});
+
+test("runCompare creates the output directory", () => {
+    // Arrange
+    const { io, mkdirs } = compareHarness({
+        argv: ["before.csv", "after.csv", "out"],
+    });
+
+    // Act
+    const status = runCompare(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(mkdirs, ["out"]);
 });
 
 test("runCompare prints the usage when an argument is missing", () => {
@@ -367,12 +485,19 @@ function compareHarness({
 }: {
     argv?: string[];
     files?: Readonly<Record<string, string>>;
-} = {}): { io: ReportIo; writes: Map<string, string>; logs: string[] } {
+} = {}): {
+    io: ReportIo;
+    writes: Map<string, string>;
+    logs: string[];
+    mkdirs: string[];
+} {
     const writes = new Map<string, string>();
     const logs: string[] = [];
+    const mkdirs: string[] = [];
     return {
         writes,
         logs,
+        mkdirs,
         io: {
             argv,
             paths: PATHS,
@@ -382,7 +507,7 @@ function compareHarness({
                     ? `${HEADER}\nlib/a.mts,10,5,Survived,ConditionalExpression,"false"\n`
                     : `${HEADER}\nlib/b.mts,20,1,Survived,BlockStatement,"{}"\n`),
             exists: () => false,
-            mkdir: () => undefined,
+            mkdir: (path) => mkdirs.push(path),
             writeFile: (path, content) => writes.set(path, content),
             log: (line) => logs.push(line),
             error: (line) => logs.push(`error ${line}`),
@@ -434,14 +559,17 @@ function changedHarness(options: ChangedOptions = {}): {
     gitCalls: string[][];
     writes: Map<string, string>;
     logs: string[];
+    strykerConfigs: string[];
 } {
     const gitCalls: string[][] = [];
     const writes = new Map<string, string>();
     const logs: string[] = [];
+    const strykerConfigs: string[] = [];
     return {
         gitCalls,
         writes,
         logs,
+        strykerConfigs,
         io: {
             root: "/repo",
             paths: PATHS,
@@ -473,7 +601,15 @@ function changedHarness(options: ChangedOptions = {}): {
                     : "SF:runtime/lib/a.mts\nDA:10,1\nend_of_record\n",
             writeFile: (path, content) => writes.set(path, content),
             exists: () => options.lcov ?? true,
-            runStryker: () => options.status ?? 0,
+            runStryker: (configPath) => {
+                if (!writes.has(configPath)) {
+                    throw new Error(
+                        "changed config must be written before Stryker runs",
+                    );
+                }
+                strykerConfigs.push(configPath);
+                return options.status ?? 0;
+            },
             log: (line) => logs.push(line),
             error: (line) => logs.push(`error ${line}`),
         },
@@ -509,6 +645,69 @@ test("runChanged rejects a base ref that could read as a git option", () => {
     assert.equal(status, 2);
     assert.deepEqual(gitCalls, []);
     assert.match(logs.join("\n"), /^error invalid base ref: --output=/);
+});
+
+test("runChanged rejects an empty base ref", () => {
+    // Arrange
+    const { io, gitCalls, logs } = changedHarness({ argv: [""] });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.deepEqual(gitCalls, []);
+    assert.match(logs.join("\n"), /^error invalid base ref: $/);
+});
+
+test("runChanged rejects a base ref containing whitespace", () => {
+    // Arrange
+    const { io, gitCalls, logs } = changedHarness({
+        argv: ["main branch"],
+    });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.deepEqual(gitCalls, []);
+    assert.match(logs.join("\n"), /^error invalid base ref: main branch/);
+});
+
+test("runChanged rejects a base ref containing a colon", () => {
+    // Arrange
+    const { io, gitCalls, logs } = changedHarness({
+        argv: ["origin/main:x"],
+    });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.deepEqual(gitCalls, []);
+    assert.match(logs.join("\n"), /^error invalid base ref: origin\/main:x/);
+});
+
+test("runChanged accepts an exotic ref allowed by the ref grammar", () => {
+    // Arrange
+    const { io, gitCalls } = changedHarness({
+        argv: ["tags/v1.0_rc-2@{^}~"],
+        changed: "",
+    });
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(gitCalls[0], [
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        "tags/v1.0_rc-2@{^}~^{commit}",
+    ]);
 });
 
 test("runChanged reports a base ref git cannot resolve", () => {
@@ -583,9 +782,9 @@ test("runChanged returns Stryker's failure status", () => {
     assert.match(logs.join("\n"), /mutation run failed with status 3/);
 });
 
-test("runChanged writes the changed config with the modules and the unexcluded tests", () => {
+test("runChanged writes the changed config for the modules and unexcluded tests", () => {
     // Arrange
-    const { io, writes } = changedHarness();
+    const { io, writes, strykerConfigs } = changedHarness();
 
     // Act
     runChanged(io);
@@ -601,6 +800,69 @@ test("runChanged writes the changed config with the modules and the unexcluded t
     assert.deepEqual(config.mutate, ["runtime/lib/a.mts"]);
     assert.deepEqual(config.tap.testFiles, ["runtime/lib/a.test.mts"]);
     assert.equal(config.concurrency, 3);
+    assert.deepEqual(strykerConfigs, [
+        "/repo/.mutation-testing/changed.config.json",
+    ]);
+});
+
+test("runChanged keeps every module from diff output containing blank lines", () => {
+    // Arrange
+    const { io, writes } = changedHarness({
+        changed: "runtime/lib/a.mts\n\nruntime/lib/b.mts\n",
+    });
+
+    // Act
+    runChanged(io);
+
+    // Assert
+    const config = JSON.parse(
+        writes.get("/repo/.mutation-testing/changed.config.json") ?? "{}",
+    ) as { mutate: string[] };
+    assert.deepEqual(config.mutate, ["runtime/lib/a.mts", "runtime/lib/b.mts"]);
+});
+
+test("runChanged asks git for tracked and untracked test files", () => {
+    // Arrange
+    const { io, gitCalls } = changedHarness();
+
+    // Act
+    runChanged(io);
+
+    // Assert
+    assert.deepEqual(gitCalls[3], [
+        "ls-files",
+        "-co",
+        "--exclude-standard",
+        "*.test.mts",
+        "*.test.ts",
+    ]);
+});
+
+test("runChanged routes every artefact path through the injected join", () => {
+    // Arrange
+    const { io, writes, strykerConfigs } = changedHarness({
+        baseline: `${HEADER}\nruntime/lib/a.mts,10,5,Survived,ConditionalExpression,"false"\n`,
+    });
+    const { paths, joins } = recordingPaths();
+    io.paths = paths;
+
+    // Act
+    const status = runChanged(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.deepEqual(joins, [
+        ["/repo", ".mutation-testing/lcov.info"],
+        ["/repo", ".mutation-testing/changed.config.json"],
+        ["/repo", ".mutation-testing/changed.json"],
+    ]);
+    assert.deepEqual(
+        [...writes.keys()],
+        ["/repo::.mutation-testing/changed.config.json"],
+    );
+    assert.deepEqual(strykerConfigs, [
+        "/repo::.mutation-testing/changed.config.json",
+    ]);
 });
 
 test("runChanged fails on a survivor the base did not carry", () => {
@@ -647,7 +909,22 @@ test("selectTestFiles drops a named exclusion and sorts by codepoint", () => {
     assert.deepEqual(testFiles, ["a.test.mts", "b.test.mts"]);
 });
 
-test("auditConfig carries the audit's comparability pins", () => {
+test("selectTestFiles trims padded lines before excluding and sorting", () => {
+    // Arrange
+    const listFiles = (): string =>
+        " a.test.mts \n\r\n fixture.test.mts \nb.test.mts\r\n";
+
+    // Act
+    const testFiles = selectTestFiles({
+        listFiles,
+        excluded: new Set(["fixture.test.mts"]),
+    });
+
+    // Assert
+    assert.deepEqual(testFiles, ["a.test.mts", "b.test.mts"]);
+});
+
+test("auditConfig returns the whole audit options shape", () => {
     // Act
     const options = auditConfig({
         scope: { mutate: ["lib/**/*.mts"], excludedTests: {} },
@@ -656,21 +933,31 @@ test("auditConfig carries the audit's comparability pins", () => {
     });
 
     // Assert — changing any pin makes two audits incomparable.
-    assert.equal(options["testRunner"], "tap");
-    assert.deepEqual(options["tap"], { testFiles: ["a.test.mts"] });
-    assert.deepEqual(options["mutate"], ["lib/**/*.mts"]);
-    assert.equal(options["concurrency"], 3);
-    assert.equal(options["timeoutMS"], 10000);
-    assert.equal(options["timeoutFactor"], 0.1);
-    assert.deepEqual(options["thresholds"], {
-        high: 100,
-        low: 0,
-        break: null,
+    assert.deepEqual(options, {
+        testRunner: "tap",
+        tap: { testFiles: ["a.test.mts"] },
+        mutate: ["lib/**/*.mts"],
+        coverageAnalysis: "perTest",
+        reporters: ["json", "clear-text"],
+        concurrency: 3,
+        timeoutMS: 10000,
+        timeoutFactor: 0.1,
+        dryRunTimeoutMinutes: 20,
+        thresholds: { high: 100, low: 0, break: null },
+        incremental: false,
+        incrementalFile: ".mutation-testing/incremental.json",
+        jsonReporter: { fileName: ".mutation-testing/report.json" },
+        tempDirName: ".mutation-testing/sandbox",
+        ignorePatterns: [
+            ".mutation-testing/**",
+            "coverage/**",
+            ".git/**",
+            "**/node_modules/**",
+        ],
     });
-    assert.equal(options["tempDirName"], ".mutation-testing/sandbox");
 });
 
-test("changedRunConfig differs only in the run-specific artefacts", () => {
+test("changedRunConfig returns the whole changed-run options shape", () => {
     // Act
     const options = changedRunConfig({
         testFiles: ["a.test.mts"],
@@ -678,10 +965,57 @@ test("changedRunConfig differs only in the run-specific artefacts", () => {
         concurrency: 2,
     });
 
-    // Assert — the comparability pins match the whole-repo audit.
-    assert.deepEqual(options["mutate"], ["lib/a.mts"]);
-    assert.deepEqual(options["reporters"], ["json"]);
-    assert.equal(options["timeoutMS"], 10000);
-    assert.equal(options["timeoutFactor"], 0.1);
-    assert.equal(options["tempDirName"], ".mutation-testing/changed-sandbox");
+    // Assert — only the run-specific artefacts differ from the full audit.
+    assert.deepEqual(options, {
+        testRunner: "tap",
+        tap: { testFiles: ["a.test.mts"] },
+        mutate: ["lib/a.mts"],
+        coverageAnalysis: "perTest",
+        reporters: ["json"],
+        concurrency: 2,
+        timeoutMS: 10000,
+        timeoutFactor: 0.1,
+        dryRunTimeoutMinutes: 20,
+        thresholds: { high: 100, low: 0, break: null },
+        incremental: false,
+        incrementalFile: ".mutation-testing/changed-incremental.json",
+        jsonReporter: { fileName: ".mutation-testing/changed.json" },
+        tempDirName: ".mutation-testing/changed-sandbox",
+        ignorePatterns: [
+            ".mutation-testing/**",
+            "coverage/**",
+            ".git/**",
+            "**/node_modules/**",
+        ],
+    });
+});
+
+test("changedRunConfig mirrors the full audit comparability pins", () => {
+    // Arrange
+    const full = auditConfig({
+        scope: { mutate: ["lib/**/*.mts"], excludedTests: {} },
+        testFiles: ["a.test.mts"],
+        concurrency: 2,
+    });
+    const sharedPins = (options: Record<string, unknown>) => ({
+        testRunner: options["testRunner"],
+        tap: options["tap"],
+        coverageAnalysis: options["coverageAnalysis"],
+        timeoutMS: options["timeoutMS"],
+        timeoutFactor: options["timeoutFactor"],
+        dryRunTimeoutMinutes: options["dryRunTimeoutMinutes"],
+        thresholds: options["thresholds"],
+        incremental: options["incremental"],
+        ignorePatterns: options["ignorePatterns"],
+    });
+
+    // Act
+    const changed = changedRunConfig({
+        testFiles: ["a.test.mts"],
+        modules: ["lib/a.mts"],
+        concurrency: 2,
+    });
+
+    // Assert
+    assert.deepEqual(sharedPins(changed), sharedPins(full));
 });
