@@ -132,7 +132,7 @@ re-deriving, and the traps hit along the way. Claim sections follow
   the injected type from a sync result to the async one and `await` at each call
   site. Touched production files (git diff of the #69 change):
   `lib/git.mts` (`trackedFiles` became async), `runtime/setup.mts`,
-  `runtime/lib/node-packages.mts`, `runtime/lib/coverage.mts`,
+  `runtime/lib/node-packages.mts`, `runtime/lib/scoped-command.mts`,
   `runtime/lib/fixture.mts`, `runtime/comply.mts`, and steps `naming`, `node`,
   `eslint`, `node-checks`, `node-coverage`, `dotnet-coverage`, `dotnet`, `tofu`,
   `workflow`, `yaml`, `shell`.

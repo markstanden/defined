@@ -83,7 +83,7 @@ function recordingProcess(): {
     };
 }
 
-test("runScopedCommand returns the working root and no failure for a passing command", async () => {
+test("runScopedCommand runs a passing command once, returning a clean outcome", async () => {
     // Arrange
     const root = await makeTempDir("coverage-command-pass-");
     const { runner, calls } = scriptedRunner([passResult({ stdout: "ok" })]);
