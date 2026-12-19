@@ -1141,9 +1141,11 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     The coverage command runs once and its report is fresh; a test-execution
     failure and a coverage-threshold failure stay distinct diagnostics. When a
     coverage command fails, the report carries a concise summary — exit label,
-    working root and failing command — and the bounded tail of its output (the
-    Node `✖ failing tests:` block when present, otherwise the last 30 lines /
-    4000 characters) is written to stderr, never embedded in the JSON errors.
+    working root and failing command, except that the .NET missing-runtime
+    notice replaces it when recognised — and the bounded tail of its output
+    (the Node `✖ failing tests:` block when present, otherwise the last 30
+    lines / 4000 characters) is written to stderr, never embedded in the JSON
+    errors.
     An empty-output Node `--test` failure is rerun once with the spec reporter
     for that stderr tail; the original failure and verdict stay authoritative.
 

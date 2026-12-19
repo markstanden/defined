@@ -217,3 +217,71 @@ test("failureOutputTail_reportsEmptyOutputAsNoOutput", () => {
         "no output",
     );
 });
+
+test("failureOutputTail_keepsStderrBeforeStdoutWhenNoMarkerExists", () => {
+    // Act & Assert
+    assert.equal(
+        failureOutputTail({ stdout: "out line", stderr: "err line" }),
+        "err line\nout line",
+    );
+});
+
+test("failureOutputTail_keepsStdoutAfterAStderrMarker", () => {
+    // Arrange
+    const stderr = "stderr noise\n✖ failing tests:\nfrom stderr";
+    const stdout = "from stdout";
+
+    // Act
+    const tail = failureOutputTail({ stdout, stderr });
+
+    // Assert
+    assert.equal(tail, "✖ failing tests:\nfrom stderr\nfrom stdout");
+});
+
+test("failureOutputTail_boundsAMarkerBlockToThirtyLines", () => {
+    // Arrange
+    const lines = [
+        "✖ failing tests:",
+        ...Array.from({ length: 30 }, (_, index) => `failure-${index + 1}`),
+    ];
+
+    // Act
+    const tail = failureOutputTail({ stdout: lines.join("\n"), stderr: "" });
+
+    // Assert
+    assert.equal(tail, lines.slice(-30).join("\n"));
+});
+
+test("failureOutputTail_boundsALongMarkerBlockToFourThousandCharacters", () => {
+    // Arrange
+    const longLine = "a".repeat(4100);
+    const stdout = ["✖ failing tests:", longLine].join("\n");
+
+    // Act
+    const tail = failureOutputTail({ stdout, stderr: "" });
+
+    // Assert
+    assert.equal(tail, `...${"a".repeat(3997)}`);
+});
+
+test("failureOutputTail_ignoresALineWithExtraMarkerText", () => {
+    // Arrange
+    const stdout = "log: ✖ failing tests: not a marker\nline-2";
+
+    // Act
+    const tail = failureOutputTail({ stdout, stderr: "" });
+
+    // Assert
+    assert.equal(tail, stdout);
+});
+
+test("diagnosticTail_keepsExactlyFourThousandCharactersUnchanged", () => {
+    // Arrange
+    const line = "a".repeat(4000);
+
+    // Act
+    const tail = diagnosticTail({ stdout: line, stderr: "" });
+
+    // Assert
+    assert.equal(tail, line);
+});
