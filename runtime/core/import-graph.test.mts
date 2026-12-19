@@ -454,15 +454,39 @@ test("ignores an export declaration without a module", () => {
     assert.deepEqual(cycles, []);
 });
 
-test("reports a cycle whose shortest path skips outside and seen targets", () => {
-    // Arrange — outside is judged but not in the cycle's component; the
-    // repeated c import is a seen target.
+test("reports a cycle whose shortest path skips an outside target", () => {
+    // Arrange — outside is judged but not in the cycle's component.
     const files = modules({
         "a.mts": 'import "./b.mts";\n',
-        "b.mts":
-            'import "./outside.mts";\nimport "./c.mts";\nimport "./c.mts";\n',
+        "b.mts": 'import "./outside.mts";\nimport "./c.mts";\n',
         "c.mts": 'import "./a.mts";\n',
         "outside.mts": "export const outside = 1;\n",
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
+    });
+
+    // Assert
+    assert.deepEqual(cycles, [
+        {
+            file: "a.mts",
+            line: 1,
+            path: ["a.mts", "b.mts", "c.mts", "a.mts"],
+            noted: false,
+        },
+    ]);
+});
+
+test("reports a cycle whose shortest path skips a seen node", () => {
+    // Arrange — the repeated c import is reached twice from b.
+    const files = modules({
+        "a.mts": 'import "./b.mts";\n',
+        "b.mts": 'import "./c.mts";\nimport "./c.mts";\n',
+        "c.mts": 'import "./a.mts";\n',
     });
 
     // Act
