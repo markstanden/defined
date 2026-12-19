@@ -1,5 +1,5 @@
 // Tests for the OpenCollection rules: no-tests, the request secrets checks and
-// the environment variable rule. Run: node --test runtime/lib/test-review/collection.test.mts
+// the environment variable rule. Run: node --test runtime/core/test-review/collection.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

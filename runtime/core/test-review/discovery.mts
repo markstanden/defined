@@ -1,4 +1,4 @@
-// lib/test-review/discovery.mts — the discovery-parity rule.
+// core/test-review/discovery.mts — the discovery-parity rule.
 //
 // A tracked test file that no declared suite command reaches looks covered and
 // is not: the runner never executes it. The suite command (or the script it
@@ -13,7 +13,7 @@
 //   // Why use test-discovery-parity here: the integration suite runs in its
 //   // own pipeline job.
 
-import { globMatcher, isGlob } from "../../core/glob.mts";
+import { globMatcher, isGlob } from "../glob.mts";
 import { isVacuous, readNote, resolveRule } from "./suppression.mts";
 
 /** The rule id this module emits. */

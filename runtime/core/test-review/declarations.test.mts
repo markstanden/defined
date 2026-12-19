@@ -1,5 +1,5 @@
-// Tests for lib/test-review/declarations.mts: Jest/Vitest/node:test discovery.
-// Run: node --test runtime/lib/test-review/declarations.test.mts
+// Tests for core/test-review/declarations.mts: Jest/Vitest/node:test discovery.
+// Run: node --test runtime/core/test-review/declarations.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -995,6 +995,76 @@ test("scanTestDeclarations reads an await title as computed", () => {
 
     // Assert
     assert.equal(declaration?.name, "await title()");
+});
+
+test("scanTestDeclarations leaves an arrow expression with no delimiter without a body", () => {
+    // Arrange — the arrow sits in a later expression with no closer to end it.
+    const content = `${NODE_IMPORT}test("checks"); const fn = () => value`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.body, null);
+});
+
+test("scanTestDeclarations reads a single-argument computed title", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it(buildTitle());`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "buildTitle()");
+});
+
+test("scanTestDeclarations reads a computed title with no terminating delimiter", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([1])("a" +`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, '"a" +');
+});
+
+test("scanTestDeclarations reads a computed title with nested commas", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it(buildTitle(a, b), () => expect(1).toBe(1));`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, "buildTitle(a, b)");
+});
+
+test("scanTestDeclarations skips a tagged table with no argument list", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each\`table\`;`;
+
+    // Act
+    const declarations = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(declarations, []);
 });
 
 test("scanTestDeclarations leaves an empty arrow expression without a body", () => {

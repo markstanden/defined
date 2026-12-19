@@ -1,6 +1,6 @@
 // steps/test-hygiene.mts — every test-hygiene rule over tracked sources.
 //
-// Tools:    none — the rules live in runtime/lib/test-review/ and travel with
+// Tools:    none — the rules live in runtime/core/test-review/ and travel with
 //           the image, so this step needs no consumer dependency, config or
 //           cache.
 // Fix:      none; every rule reports, nothing repairs, so the step skips the
@@ -26,18 +26,18 @@ import {
     isSolutionFile,
     isProjectFile,
     reviewDotnetDiscovery,
-} from "../lib/test-review/dotnet-discovery.mts";
+} from "../core/test-review/dotnet-discovery.mts";
 import {
     isTestFilePath,
     reviewDiscovery,
     suiteScriptPaths,
     type SuiteCommand,
-} from "../lib/test-review/discovery.mts";
+} from "../core/test-review/discovery.mts";
 import {
     reviewTestSources,
     type TestHygieneFinding,
     type TestReviewSource,
-} from "../lib/test-review/rules.mts";
+} from "../core/test-review/rules.mts";
 import {
     errored,
     failed,
@@ -115,7 +115,7 @@ async function readSources({
 /**
  * The suite commands a repo declares: the coverage command that claims the
  * suite, else a `node.checks` entry named `test`/`tests`. .NET discovery is its
- * own comparison (lib/test-review/dotnet-discovery.mts); an absent command is
+ * own comparison (core/test-review/dotnet-discovery.mts); an absent command is
  * left for the detector to report as unproven.
  */
 function suiteCommands(config: DefinedConfig): {

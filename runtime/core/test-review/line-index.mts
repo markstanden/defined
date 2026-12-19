@@ -1,4 +1,4 @@
-// lib/test-review/line-index.mts — one line table per reviewed source.
+// core/test-review/line-index.mts — one line table per reviewed source.
 //
 // The test-hygiene engine asks for offsets and line text repeatedly across a
 // single source. Building the line starts and text once per source keeps

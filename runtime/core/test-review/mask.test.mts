@@ -1,5 +1,5 @@
-// Tests for lib/test-review/mask.mts: offset-preserving masking of test source.
-// Run: node --test runtime/lib/test-review/mask.test.mts
+// Tests for core/test-review/mask.mts: offset-preserving masking of test source.
+// Run: node --test runtime/core/test-review/mask.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -180,6 +180,22 @@ test("maskTestSource keeps a regex bracket out of the masked body span", () => {
         masked,
         "const re = " + " ".repeat(pattern.length) + ";\nconst kept = 1;",
     );
+});
+
+test("maskTestSource blanks a regex literal at the start of the source", () => {
+    // Act
+    const masked = maskTestSource("/x/");
+
+    // Assert
+    assert.equal(masked, "   ");
+});
+
+test("maskTestSource leaves a slash after a name as division", () => {
+    // Act
+    const masked = maskTestSource("a / b");
+
+    // Assert
+    assert.equal(masked, "a / b");
 });
 
 test("maskTestSource does not let a closing brace in an interpolation string end the template", () => {

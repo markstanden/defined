@@ -1,9 +1,9 @@
 {
     "testRunner": "tap",
     "tap": {
-        "testFiles": ["runtime/lib/test-review/*.test.mts"]
+        "testFiles": ["runtime/core/test-review/*.test.mts"]
     },
-    "mutate": ["runtime/lib/test-review/rules.mts"],
+    "mutate": ["runtime/core/test-review/rules.mts"],
     "coverageAnalysis": "perTest",
     "reporters": ["clear-text", "json"],
     "jsonReporter": { "fileName": ".mutation-testing/trial.json" },
