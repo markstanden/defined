@@ -3150,17 +3150,20 @@ function matchingClose(text: string, open: number): number {
 /** Index of the bracket opening the block closed at `close`, or `-1`. */
 function matchingOpen(text: string, close: number): number {
     let depth = 0;
-    return [...text.slice(0, close + 1)].findLastIndex((char) => {
-        if (char === "}") {
-            depth++;
+    return text
+        .slice(0, close + 1)
+        .split("")
+        .findLastIndex((char) => {
+            if (char === "}") {
+                depth++;
+                return false;
+            }
+            if (char === "{") {
+                depth--;
+                return depth === 0;
+            }
             return false;
-        }
-        if (char === "{") {
-            depth--;
-            return depth === 0;
-        }
-        return false;
-    });
+        });
 }
 
 /**

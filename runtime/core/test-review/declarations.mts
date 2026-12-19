@@ -296,21 +296,21 @@ function bodySlice(
  */
 function titleExpressionEnd(masked: string, start: number): number {
     let depth = 0;
-    const offset = [...masked.slice(start)].findIndex((char) => {
+    let index = start;
+    for (const char of masked.slice(start)) {
         if (isOpener(char)) {
             depth++;
-            return false;
-        }
-        if (isCloser(char)) {
+        } else if (isCloser(char)) {
             if (depth === 0) {
-                return true;
+                return index;
             }
             depth--;
-            return false;
+        } else if (char === "," && depth === 0) {
+            return index;
         }
-        return char === "," && depth === 0;
-    });
-    return offset === -1 ? masked.length : start + offset;
+        index++;
+    }
+    return masked.length;
 }
 
 /** An identifier chain that can start a title: `title`, `row.label`, `$x`. */
