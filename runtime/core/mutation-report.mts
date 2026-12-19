@@ -266,7 +266,7 @@ function fanOutOf(values: readonly number[]): FanOut | null {
         count: sorted.length,
         median,
         p90: sorted[p90Index]!,
-        max: sorted[sorted.length - 1]!,
+        max: sorted.at(-1)!,
     };
 }
 
