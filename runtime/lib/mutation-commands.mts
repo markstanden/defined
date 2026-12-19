@@ -9,11 +9,11 @@
 //
 // Audit-only: nothing here is imported by the gate, and no score enters
 // `.defined.json`. The report parsing lives in `core/mutation-report.mts`, the
-// changed-module selection in `mutation-changed.mts`.
+// changed-module selection in `core/mutation-changed.mts`.
 
 import { join } from "node:path";
 
-import { changedModules, newSurvivors } from "./mutation-changed.mts";
+import { changedModules, newSurvivors } from "../core/mutation-changed.mts";
 import {
     codepointOrder,
     compareMutationReports,

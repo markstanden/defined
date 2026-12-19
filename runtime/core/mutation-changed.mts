@@ -1,4 +1,4 @@
-// lib/mutation-changed.mts — the pure half of the changed-module mutation job.
+// core/mutation-changed.mts — the pure half of the changed-module mutation job.
 //
 // The job is separate from `verify` because a read-only verify runs in a
 // scratch copy with no `.git`: it cannot compute a changed-file list. This
@@ -6,8 +6,8 @@
 // which changed files are in the mutate scope, and which survivors are new
 // against the base revision's ledger. No filesystem, no git, no Stryker.
 
-import { globMatcher } from "../core/glob.mts";
-import { compareSurvivors, type Survivor } from "../core/mutation-report.mts";
+import { globMatcher } from "./glob.mts";
+import { compareSurvivors, type Survivor } from "./mutation-report.mts";
 
 /** True when a repo-relative path is in the audit's mutate scope. */
 export function isMutatedPath({
