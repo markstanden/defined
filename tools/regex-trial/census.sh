@@ -2,8 +2,9 @@
 # tools/regex-trial/census.sh — print the regex site census for tracked sources.
 #
 # The census and its output format are tested modules
-# (runtime/lib/regex-trial/census.mts, report.mts); this script supplies only
-# the file list and the two injected effects. Dev tooling, not shipped.
+# (runtime/core/regex-trial/census.mts, report.mts); this script supplies only
+# the file list, the two injected effects and the house density rule. Dev
+# tooling, not shipped.
 #
 #   tools/regex-trial/census.sh
 #   tools/regex-trial/census.sh --summary
@@ -17,9 +18,15 @@ mapfile -d '' -t files < <(git ls-files -z -- '*.ts' '*.mts' '*.cts' '*.js' '*.m
 
 node --input-type=module -e '
     import { readFileSync } from "node:fs";
-    import { main } from "./runtime/lib/regex-trial/report.mts";
+    import {
+        DEFAULT_REGEX_DENSITY_MAX,
+        regexDensity,
+    } from "./standards/regex-density.mjs";
+    import { main } from "./runtime/core/regex-trial/report.mts";
     main(process.argv.slice(1), {
         readFile: (path) => readFileSync(path, "utf8"),
         write: (line) => console.log(line),
+        density: (pattern) => regexDensity(pattern).total,
+        densityMax: DEFAULT_REGEX_DENSITY_MAX,
     });
 ' -- "$@" "${files[@]}"

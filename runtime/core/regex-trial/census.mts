@@ -1,4 +1,4 @@
-// runtime/lib/regex-trial/census.mts — an AST census of regex sites.
+// core/regex-trial/census.mts — an AST census of regex sites.
 //
 // The regex-policy trial needs a trustworthy inventory before it judges any
 // rule: every literal and every RegExp constructor, where it sits, whether it
@@ -8,8 +8,9 @@
 // nodes, not matches.
 //
 // Public surface:
-//   analyseRegexSites({ path, text }) — every regex site in one source file,
-//   in source order. Pure: no filesystem, no clock.
+//   analyseRegexSites({ path, text, density }) — every regex site in one
+//   source file, in source order. Pure: no filesystem, no clock; the density
+//   scorer is injected so core imports nothing outside.
 //
 // A "literal" is a `/pattern/flags` node. A "constructor" is `RegExp(...)` or
 // `new RegExp(...)`; it is `interpolated` unless its pattern argument is
@@ -19,10 +20,14 @@
 //
 // `named` follows the density rule's grammar-home idea: the site is bound to a
 // variable, a class property, or an element of an array table bound to either.
+//
+// Malformed patterns are read too: an unmatched `)` is ignored and never pops
+// the enclosing branch frame, so a later top-level alternation still counts.
 
 import ts from "typescript";
 
-import { regexDensity } from "../../../standards/regex-density.mjs";
+/** Scores one static regex pattern's density; the house rule is injected. */
+export type RegexDensityScorer = (pattern: string) => number;
 
 /** One regex site, with the facts the policy trial measures. */
 export interface RegexSite {
@@ -62,6 +67,8 @@ export interface CensusInput {
     readonly path: string;
     /** The file's source text. */
     readonly text: string;
+    /** Scores one static pattern's density; injected from the house rule. */
+    readonly density: RegexDensityScorer;
 }
 
 /** The facts derived from one static pattern. */
@@ -72,7 +79,11 @@ interface PatternFacts {
 }
 
 /** Census every regex site in a source file, in source order. */
-export function analyseRegexSites({ path, text }: CensusInput): RegexSite[] {
+export function analyseRegexSites({
+    path,
+    text,
+    density,
+}: CensusInput): RegexSite[] {
     const sourceFile = ts.createSourceFile(
         path,
         text,
@@ -108,7 +119,7 @@ export function analyseRegexSites({ path, text }: CensusInput): RegexSite[] {
             named: isNamed(node),
             fragments: [],
             usage: usageOf(node),
-            ...facts(pattern),
+            ...facts(pattern, density),
         };
     }
 
@@ -128,7 +139,7 @@ export function analyseRegexSites({ path, text }: CensusInput): RegexSite[] {
             named: isNamed(node),
             fragments: templateFragments(argument),
             usage: usageOf(node),
-            ...(pattern === null ? EMPTY_FACTS : facts(pattern)),
+            ...(pattern === null ? EMPTY_FACTS : facts(pattern, density)),
         };
     }
 
@@ -278,17 +289,9 @@ function isNamingContainer(node: ts.Node): boolean {
 }
 
 /** Capture, alternation and density facts for one static pattern. */
-function facts(pattern: string): PatternFacts {
+function facts(pattern: string, density: RegexDensityScorer): PatternFacts {
     const { captures, alternationWidth } = scanPattern(pattern);
-    return { captures, alternationWidth, density: regexDensity(pattern).total };
-}
-
-/** Mutable state of one pattern scan. */
-interface ScanState {
-    captures: number;
-    width: number;
-    inClass: boolean;
-    branches: number[];
+    return { captures, alternationWidth, density: density(pattern) };
 }
 
 /** Count capturing groups and the widest alternation, respecting escapes. */
@@ -296,69 +299,79 @@ function scanPattern(pattern: string): {
     captures: number;
     alternationWidth: number;
 } {
-    const state: ScanState = {
-        captures: 0,
-        width: 1,
-        inClass: false,
-        branches: [1],
-    };
+    let captures = 0;
+    let width = 1;
+    let inClass = false;
+    const branches = [1];
     let index = 0;
     while (index < pattern.length) {
-        index = stepPattern(pattern, index, state) + 1;
+        index = stepPattern(index) + 1;
     }
     return {
-        captures: state.captures,
-        alternationWidth: Math.max(state.width, state.branches[0] ?? 1),
+        captures,
+        alternationWidth: Math.max(width, branches[0]!),
     };
-}
 
-/** Consume one pattern character, returning the last index it consumed. */
-function stepPattern(pattern: string, index: number, state: ScanState): number {
-    const character = pattern[index];
-    if (character === "\\") {
-        return index + 1;
+    /** Consume one pattern character, returning the last index it consumed. */
+    function stepPattern(index: number): number {
+        const character = pattern[index]!;
+        if (character === "\\") {
+            return index + 1;
+        }
+        return inClass
+            ? stepClass(character, index)
+            : stepOutside(character, index);
     }
-    if (state.inClass) {
+
+    /** Consume one character inside a class: `]` closes it. */
+    function stepClass(character: string, index: number): number {
         if (character === "]") {
-            state.inClass = false;
+            inClass = false;
         }
         return index;
     }
-    if (character === "[") {
-        state.inClass = true;
-        return index;
-    }
-    if (character === "(") {
-        openGroup(pattern, index, state);
-        return index;
-    }
-    if (character === ")") {
-        closeGroup(state);
-        return index;
-    }
-    if (character === "|") {
-        addBranch(state);
-    }
-    return index;
-}
 
-/** Open one group: count it when it captures, then start its branch count. */
-function openGroup(pattern: string, index: number, state: ScanState): void {
-    if (isCapturingGroup(pattern, index)) {
-        state.captures += 1;
+    /** Consume one character outside a class. */
+    function stepOutside(character: string, index: number): number {
+        switch (character) {
+            case "[":
+                inClass = true;
+                return index;
+            case "(":
+                openGroup(index);
+                return index;
+            case ")":
+                closeGroup();
+                return index;
+            case "|":
+                addBranch();
+                return index;
+            default:
+                return index;
+        }
     }
-    state.branches.push(1);
-}
 
-/** Close one group: settle its width and return to the enclosing branches. */
-function closeGroup(state: ScanState): void {
-    state.width = Math.max(state.width, state.branches.pop() ?? 1);
-}
+    /** Open one group: count it when it captures, then start its branch count. */
+    function openGroup(index: number): void {
+        if (isCapturingGroup(pattern, index)) {
+            captures += 1;
+        }
+        branches.push(1);
+    }
 
-/** Record one alternation in the current group. */
-function addBranch(state: ScanState): void {
-    const last = state.branches.length - 1;
-    state.branches[last] = (state.branches[last] ?? 1) + 1;
+    /** Close one group; an unmatched close leaves the top-level frame. */
+    function closeGroup(): void {
+        if (branches.length <= 1) {
+            return;
+        }
+        width = Math.max(width, branches.pop()!);
+    }
+
+    /** Record one alternation in the current group. */
+    function addBranch(): void {
+        const last = branches.length - 1;
+        branches[last] = branches[last]! + 1;
+    }
 }
 
 /** Whether the group opening at `open` captures (named groups do). */

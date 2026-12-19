@@ -8,18 +8,22 @@
 // without a usable git context, so a `git ls-files` query fails there and the
 // lcov reporter swallows the failure. A deterministic walk is the same
 // population without the dependency.
-// Run: node --test runtime/lib/regex-trial/self-audit.test.mts
+// Run: node --test runtime/core/regex-trial/self-audit.test.mts
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 
+import { regexDensity } from "../../../standards/regex-density.mjs";
 import { analyseRegexSites } from "./census.mts";
 import { analyseDetectors } from "./detectors.mts";
 
-/** The repo root: this file sits at `runtime/lib/regex-trial/`. */
+/** The repo root: this file sits at `runtime/core/regex-trial/`. */
 const ROOT = resolve(import.meta.dirname, "../../..");
+
+/** Score one pattern with the house density rule. */
+const density = (pattern: string) => regexDensity(pattern).total;
 
 /** The extensions the census reads. */
 const SOURCE = new Set([".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"]);
@@ -77,9 +81,9 @@ const EXEMPT: ReadonlyArray<readonly [string, string]> = [
 function unescapedFindings(): string[] {
     const found = sourceFiles().flatMap((path) => {
         const text = readFileSync(join(ROOT, path), "utf8");
-        return analyseDetectors(analyseRegexSites({ path, text })).filter(
-            (finding) => finding.rule === "unescaped-interpolation",
-        );
+        return analyseDetectors(
+            analyseRegexSites({ path, text, density }),
+        ).filter((finding) => finding.rule === "unescaped-interpolation");
     });
     return found
         .map(({ path, evidence }) => `${path}\t${evidence}`)
