@@ -638,13 +638,11 @@ function circumventionCounts({
     for (const candidate of circumventions) {
         counts[candidate.kind] = (counts[candidate.kind] ?? 0) + 1;
     }
-    const sorted = Object.entries(counts).sort(([left], [right]) =>
-        left < right ? -1 : left > right ? 1 : 0,
-    );
-    return {
-        total: circumventions.length,
-        by_kind: Object.fromEntries(sorted),
-    };
+    const byKind: Record<string, number> = {};
+    for (const kind of Object.keys(counts).sort()) {
+        byKind[kind] = counts[kind]!;
+    }
+    return { total: circumventions.length, by_kind: byKind };
 }
 
 /** The structured run half of the reflection metadata block, or null. */

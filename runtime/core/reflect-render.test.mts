@@ -382,6 +382,12 @@ test("renderReflection_candidates_metadataCountsByKind", () => {
         total: 3,
         by_kind: { "disabled-rule": 1, "why-note": 2 },
     });
+    assert.deepEqual(
+        Object.keys(
+            (metadata.circumvention_candidates as { by_kind: object }).by_kind,
+        ),
+        ["disabled-rule", "why-note"],
+    );
 });
 
 test("renderReflection_metadataBlock_escapesBacktickFences", () => {
