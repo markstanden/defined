@@ -9,7 +9,7 @@
 // the canonical machine view.
 
 import type { ResultVerb } from "./argv.mts";
-import type { CircumventionCandidate } from "../lib/circumvention-scan.mts";
+import type { CircumventionCandidate } from "./circumvention-scan.mts";
 import type {
     BoundaryFacts,
     CommitFact,

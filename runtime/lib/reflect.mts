@@ -14,7 +14,7 @@ import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { BASE_REF_ENV } from "./base-tree.mts";
 import { resolveCacheDir } from "./cache.mts";
 import { loadWorkingConfig } from "./config.mts";
-import { scanCircumventions } from "./circumvention-scan.mts";
+import { scanCircumventions } from "../core/circumvention-scan.mts";
 import {
     BaseRefError,
     collectBoundaryFacts,
