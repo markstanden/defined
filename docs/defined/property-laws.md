@@ -53,7 +53,13 @@ Summary: Run `defined explain property-canary-missing` for the rule and its owne
   makes the run unreproducible or crashes the host; use the generator/variable
   route.
 - **Turn four or more static rows into a property** when no row is a distinct
-  contract; keep the table and a why-note when they are.
+  contract; keep the table and a why-note above the table (or the loop
+  declaration) when they are.
+- **The complete property-file shape**: a documented law (docblock), a named
+  module-scope generator, a sampling test and a same-file canary (C# sampling
+  stays review-only). The first `property-docblock`,
+  `property-sampling-missing` or `property-one-law` finding in a file names
+  this shape once, so a new file does not discover one rule at a time.
 
 ## Worked example
 

@@ -354,7 +354,7 @@ export const cognitiveComplexityRule = {
         ],
         messages: {
             tooComplex:
-                '"{{name}}" has cognitive complexity {{score}} (max {{max}}). Flatten the nesting or extract the deep branch; a guard clause is usually cheaper than an else.',
+                '"{{name}}" has cognitive complexity {{score}} (max {{max}}). Flatten the nesting, extract the deep branch, or move branch-heavy ternaries and note-building decisions into named helpers; a guard clause is usually cheaper than an else.',
         },
     },
     /** Build the rule visitor; ESLint calls it once per file. */

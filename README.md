@@ -88,7 +88,8 @@ The static tier skips dynamic work: `node-checks`, `node-coverage`,
 `typecheck`, the dotnet family (`dotnet`, `dotnet-coverage`), a consumer
 `naming.command`, and `tofu init`/`validate`. Those report `skip` in the
 results map under one `selection` notice that names every skipped step and says
-to run `comply` for the full verdict. A green scan stays `compliant`; there is
+`scan` never repairs — coverage floors, typecheck and test execution need
+`comply` for the full verdict. A green scan stays `compliant`; there is
 no distinct status. Use `verify` for the full read-only verdict and `comply`
 for the full local gate. After opt-in seeding `verify` also passes on an
 unadopted repo; `scan` still differs by running only the static tier and
@@ -787,7 +788,9 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     because "no file outside a declaration uses this" is the contract. The
     ratchet lets a branch remove or narrow an entry, and declare an adapter for
     a path absent from the base revision; a new exemption or capability for a
-    path already in the base is ignored. Adopting
+    path already in the base is ignored, and the notice names the path and its
+    base versus working capabilities (a base-tracked path keeps base
+    capabilities; a new adapter file path takes the new capability). Adopting
     it on an existing repo is an effect inventory, so start with the
     directories where the discipline matters and grow outward. The facade
     shape and a worked example live in

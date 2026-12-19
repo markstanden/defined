@@ -30,7 +30,8 @@ Name the behaviour, then prove exactly it:
   one label only when the act is the assertion call. A single-expression arrow
   body needs no labels.
 - **One act.** The act region is one depth-0 statement. Two outcomes pinned is
-  two tests.
+  two tests. A mutable call under `// Act & Assert` splits into `// Act` for
+  the call and `// Assert` for its assertions.
 - **One condition per assertion.** `Assert.True(a && b)` cannot say which broke;
   split it, or name the composite predicate and assert the name.
 - **No conditional assertions.** An assertion inside an `if` may never run. A

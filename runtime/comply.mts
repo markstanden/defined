@@ -750,7 +750,7 @@ export function scanSelectionNotice({
             : `scan --files: narrowed ${[...SCOPED_STEP_IDS].join(", ")} to ${files.length} file(s); repo-wide checks: ${STATIC_WHOLE_REPO_STEP_IDS.join(", ")}; `;
     return {
         kind: "selection",
-        message: `${prefix}skipped dynamic steps: ${[...DYNAMIC_STEP_IDS, ...STATIC_TIER_SKIPPED_PHASES].join(", ")}; run comply for the full verdict`,
+        message: `${prefix}skipped dynamic steps: ${[...DYNAMIC_STEP_IDS, ...STATIC_TIER_SKIPPED_PHASES].join(", ")}; scan never repairs — run comply for the full verdict (coverage floors, typecheck and test execution need comply)`,
     };
 }
 

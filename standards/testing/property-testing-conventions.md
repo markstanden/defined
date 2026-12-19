@@ -71,6 +71,10 @@ already names it.
   C# sampling (PT7), and PT16–PT17. No gate rule can see whether a law is the
   strongest one or whether a model matches the contract.
 
+The complete property-file shape is a documented law (docblock), a named
+generator, a sampling test (TypeScript; C# review-only) and a same-file canary;
+the first property-shape finding in a file names that shape once.
+
 Cite the convention, not the implementation: use `PT7` in a review, a commit or
 a suppression note, and name a gate id such as `property-sampling-missing` only
 when you mean the TypeScript gate. Rule ids are stack-specific where the

@@ -1913,9 +1913,9 @@ test("reports a combined region with two statements", () => {
     );
 
     // Assert
-    assert.match(
-        finding?.message ?? "",
-        /region: Act & Assert; statements: 2/u,
+    assert.equal(
+        finding?.message,
+        'test "case" act region (region: Act & Assert; statements: 2) holds more than one depth-0 statement: one statement is the expected shape — for a mutable call under "// Act & Assert", label the call "// Act" and its assertions "// Assert"',
     );
 });
 
@@ -3688,6 +3688,31 @@ test("reports a property file with a law and no sampling test", () => {
     assert.match(finding?.message ?? "", /boundary values are reachable/u);
 });
 
+test("the first property finding in a file names the expected property shape", () => {
+    // Act
+    const findings = reviewTestSources([
+        { path: "a.property.test.ts", content: oneLawBody(1) },
+    ]);
+
+    // Assert
+    const shape = findings.filter((finding) =>
+        [
+            "property-docblock",
+            "property-sampling-missing",
+            "property-one-law",
+        ].includes(finding.rule),
+    );
+    assert.deepEqual(
+        shape.map((finding) => finding.rule),
+        ["property-docblock", "property-sampling-missing"],
+    );
+    assert.match(
+        shape[0]?.message ?? "",
+        / — expected property shape: a documented law \(docblock\), a named generator, a sampling test and a same-file canary$/u,
+    );
+    assert.doesNotMatch(shape[1]?.message ?? "", /expected property shape/u);
+});
+
 test("stays silent when the property file samples the generator", () => {
     // Arrange
     const content = declaredBody(
@@ -4652,7 +4677,10 @@ test("reports a four-row it.each table with no marker or note", () => {
         findings.map((finding) => [finding.rule, finding.line]),
         [["property-trigger-unmet", 3]],
     );
-    assert.match(findings[0]?.message ?? "", /4 data rows/u);
+    assert.equal(
+        findings[0]?.message,
+        "4 data rows: convert the sweep to a property, or put a why-note above the table (or the loop declaration) saying why these rows are distinct cases",
+    );
 });
 
 test("stays silent below four rows", () => {
@@ -4799,6 +4827,10 @@ test("a loop table reports at the loop line", () => {
 
     // Assert
     assert.equal(finding?.line, 3);
+    assert.equal(
+        finding?.message,
+        "4 data rows: convert the sweep to a property, or put a why-note above the table (or the loop declaration) saying why these rows are distinct cases",
+    );
 });
 
 test("a why-note above the loop table suppresses the trigger", () => {
@@ -7984,7 +8016,10 @@ test("a temp dir with no cleanup anywhere reports temp-cleanup-missing", () => {
     // Assert
     assert.equal(findings.length, 1);
     assert.equal(findings[0]?.line, 6);
-    assert.match(findings[0]?.message ?? "", /no prompt cleanup/u);
+    assert.equal(
+        findings[0]?.message,
+        'temp directory created in "leaks" has no prompt cleanup: a failing test leaks it until the process ends — remove it in the test (try/finally or t.after) or in an afterEach; an imported helper or a same-file helper beyond the one-hop trace is the ceiling, so record it with a why-note above the test',
+    );
 });
 
 test("an after()-only cleanup stays temp-cleanup-after, not the missing rule", () => {

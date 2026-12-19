@@ -457,14 +457,14 @@ export const noBooleanFlagRule = {
         type: "suggestion",
         docs: {
             description:
-                "A boolean parameter never selects behaviour; use a caller branch or two named functions.",
+                "A boolean parameter never selects behaviour; use a caller branch or two named functions, or translate a whole-document shape or options object at the boundary.",
         },
         schema: [],
         messages: {
             booleanFlag:
-                'boolean parameter "{{name}}" in "{{fn}}" selects behaviour — use a caller branch or two named functions.',
+                'boolean parameter "{{name}}" in "{{fn}}" selects behaviour — use a caller branch or two named functions; translate a whole-document shape or options object at the boundary rather than threading a flag.',
             booleanProperty:
-                'boolean parameter "{{name}}" in "{{fn}}" selects behaviour through "{{property}}" — use a caller branch or two named functions.',
+                'boolean parameter "{{name}}" in "{{fn}}" selects behaviour through "{{property}}" — use a caller branch or two named functions; translate a whole-document shape or options object at the boundary rather than threading a flag.',
         },
     },
     /** Build the rule visitor; ESLint calls it once per file. */

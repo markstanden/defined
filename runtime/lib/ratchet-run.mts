@@ -51,6 +51,11 @@ function adoptionNotice(): DriftNotice {
     };
 }
 
+/** Render capabilities for a notice, naming `none` for an empty list. */
+function capabilityList(effects: readonly string[]): string {
+    return effects.length === 0 ? "none" : effects.join(", ");
+}
+
 /** Notices for working settings the base-commit ratchet ignored. */
 function ignoredConfigNotices({
     base,
@@ -70,11 +75,22 @@ function ignoredConfigNotices({
         workingFiles,
     });
     const notices: DriftNotice[] = [];
-    if (ignored.sections.length > 0) {
+    const genericSections =
+        ignored.allowEntries.length > 0
+            ? ignored.sections.filter((section) => section !== "purity")
+            : ignored.sections;
+    if (genericSections.length > 0) {
         notices.push({
             kind: "config",
             file: ".defined.json",
-            message: `working .defined.json entries ignored by the base-commit ratchet until pushed (${ignored.sections.join(", ")}) — commit and push them, or set ${BASE_REF_ENV}=HEAD to ratchet against HEAD`,
+            message: `working .defined.json entries ignored by the base-commit ratchet until pushed (${genericSections.join(", ")}) — commit and push them, or set ${BASE_REF_ENV}=HEAD to ratchet against HEAD`,
+        });
+    }
+    for (const entry of ignored.allowEntries) {
+        notices.push({
+            kind: "config",
+            file: ".defined.json",
+            message: `working .defined.json purity.effects.allow for base-tracked path "${entry.path}" is ignored by the base-commit ratchet: the path keeps base capabilities (${capabilityList(entry.effective)}), not the working (${capabilityList(entry.working)}); a base-tracked path keeps base capabilities, while a new adapter file path (absent from the base inventory) takes the new capability on the branch`,
         });
     }
     for (const check of ignored.removedNodeChecks) {

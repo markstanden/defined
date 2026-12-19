@@ -713,7 +713,8 @@ property. Surface it to the owner; do not let a generated test settle it.
   a law that legitimately needs none.
 - `property-trigger-unmet` fails the gate when a table of four or more static
   rows has no property marker (`fc.assert`, `fast-check`, `[Property]`) in the
-  file and no why-note beside it; a computed or dynamic table is unread.
+  file and no why-note above the table (or the loop declaration); a computed
+  or dynamic table is unread.
 - `misplaced-property` and `unregistered-property-arbitrary` fail the same
   surface: a law belongs in a `<Subject>PropertyTests` class beside
   its examples file, and its generator is registered at the method (or a
@@ -730,3 +731,9 @@ property. Surface it to the owner; do not let a generated test settle it.
   rules judge its body like any other test. A method returning `Property` is
   exempt from `no-assertions`: FsCheck.Xunit evaluates the law and throws on a
   falsified case, so the framework is the assertion.
+
+The expected complete property-file shape is one documented law (docblock), a
+named module-scope generator, a sampling test (TypeScript; C# stays
+review-only) and a same-file canary. The first `property-docblock`,
+`property-sampling-missing` or `property-one-law` finding in a file names that
+shape once, so a new file does not discover one rule at a time.

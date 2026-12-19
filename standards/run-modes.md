@@ -24,7 +24,8 @@ check and the workflow-filename grammar — restoring the repo root only when a
 consumer Prettier or ESLint config needs it. It skips `node-checks`,
 `node-coverage`, `typecheck`, the dotnet family, a consumer `naming.command`,
 and `tofu init`/`validate`; those report `skip` under one `selection` notice
-that names them and says to run `comply` for the full verdict. Use
+that names them and says `scan` never repairs — coverage floors, typecheck and
+test execution need `comply` for the full verdict. Use
 `defined scan --files <paths>` to narrow the static content checks to the files
 and directories you changed; a named directory expands to the git-scope files
 beneath it.
