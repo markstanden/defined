@@ -73,6 +73,17 @@ test("parseConfigText parses a boolean eslint requireJsdoc", () => {
     assert.deepEqual(config.eslint, { requireJsdoc: true });
 });
 
+test("parseConfigText preserves a false eslint requireJsdoc", () => {
+    // Arrange
+    const content = configText({ eslint: { requireJsdoc: false } });
+
+    // Act
+    const config = parseConfigText({ content });
+
+    // Assert
+    assert.deepEqual(config.eslint, { requireJsdoc: false });
+});
+
 test("parseConfigText rejects a non-boolean eslint requireJsdoc", () => {
     // Arrange
     const content = configText({ eslint: { requireJsdoc: "yes" } });
@@ -118,7 +129,7 @@ test("parseConfigText rejects an empty effects allow map", () => {
     );
 });
 
-test("parseConfigText rejects a numeric migration with a non-numeric from", () => {
+test("parseConfigText rejects a non-numeric migration from", () => {
     // Arrange
     const content = migrationText({
         rule: "coverage.fileMinimums.line",
@@ -130,7 +141,7 @@ test("parseConfigText rejects a numeric migration with a non-numeric from", () =
     assertParseRejects(content, /needs integer "from" and "to" values/u);
 });
 
-test("parseConfigText rejects a numeric migration with a non-numeric to", () => {
+test("parseConfigText rejects a non-numeric migration to", () => {
     // Arrange
     const content = migrationText({
         rule: "coverage.fileMinimums.line",
@@ -142,7 +153,7 @@ test("parseConfigText rejects a numeric migration with a non-numeric to", () => 
     assertParseRejects(content, /needs integer "from" and "to" values/u);
 });
 
-test("parseConfigText rejects a numeric migration with a fractional from", () => {
+test("parseConfigText rejects a fractional migration from", () => {
     // Arrange
     const content = migrationText({
         rule: "coverage.fileMinimums.line",
@@ -154,7 +165,7 @@ test("parseConfigText rejects a numeric migration with a fractional from", () =>
     assertParseRejects(content, /needs integer "from" and "to" values/u);
 });
 
-test("parseConfigText rejects a numeric migration with a fractional to", () => {
+test("parseConfigText rejects a fractional migration to", () => {
     // Arrange
     const content = migrationText({
         rule: "coverage.fileMinimums.line",
@@ -166,7 +177,7 @@ test("parseConfigText rejects a numeric migration with a fractional to", () => {
     assertParseRejects(content, /needs integer "from" and "to" values/u);
 });
 
-test("parseConfigText rejects a higher migration with a negative from", () => {
+test("parseConfigText rejects a negative from in a higher migration", () => {
     // Arrange
     const content = migrationText({
         rule: "coverage.fileMinimums.line",
@@ -190,7 +201,7 @@ test("parseConfigText rejects a higher migration past 100", () => {
     assertParseRejects(content, /"from" and "to" must be integers 0–100/u);
 });
 
-test("parseConfigText rejects a lower migration with a negative to", () => {
+test("parseConfigText rejects a negative to in a lower migration", () => {
     // Arrange
     const content = migrationText({
         rule: "eslint.complexityMax",
