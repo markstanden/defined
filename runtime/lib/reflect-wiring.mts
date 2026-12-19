@@ -10,8 +10,6 @@ import { run } from "../../lib/proc.mts";
 import { scanCircumventions } from "../core/circumvention-scan.mts";
 import {
     reflectReport as assembleReflect,
-    type ReflectConfig,
-    type ReflectConfigReader,
     type ReflectOutcome,
     type ReflectResolvedDeps,
 } from "../core/reflect.mts";
@@ -22,7 +20,8 @@ import { resolveCacheDir } from "./cache.mts";
 import { loadWorkingConfig } from "./config.mts";
 import { readLatestRunRecord } from "./run-record.mts";
 
-export type { ReflectConfig, ReflectConfigReader, ReflectOutcome };
+export type { ReflectConfig, ReflectConfigReader } from "../core/reflect.mts";
+export type { ReflectOutcome };
 export type ResolvedReflectDeps = ReflectResolvedDeps;
 
 /** Injectable production seams; omitted keys use the real gate ports. */
