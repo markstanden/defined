@@ -263,6 +263,11 @@ error({ line: `property seed: ${PROPERTY_SEED}` });
 fc.configureGlobal({ seed: PROPERTY_SEED });
 ```
 
+The gate's shell composes the adapter imports (`all` from `adapters/env.mts`,
+`random` from `adapters/random.mts`, `error` from `adapters/console.mts`); a
+consumer without those adapters uses the equivalent `process.env`,
+`Math.random` and `console.error`.
+
 - Call sites stay visible: `import { PROPERTY_SEED } from ".../property-seed.mts"`
   and `{ seed: PROPERTY_SEED }` at each `fc.assert` or `fc.sample`. The
   global configure is a backstop, never a substitute for the explicit option.
@@ -277,8 +282,9 @@ fc.configureGlobal({ seed: PROPERTY_SEED });
 - The channel is not a deliverable of its own. A seed channel with no property
   is not a test; when the contract is a list of cases, leave the why-not note
   instead of building one.
-- The gate's own helper is `runtime/lib/property-seed.mts`; a consumer puts
-  the same shape in `lib/property-seed.mts` and imports it from the tests.
+- The gate's own helper is `runtime/lib/property-seed.mts` (adapter-backed); a
+  consumer puts the same shape in `lib/property-seed.mts` and imports it from
+  the tests.
 
 Because the local seed is fresh on every run, a branch reached only for some
 generated inputs makes the per-file coverage floor flake. Coverage must not
