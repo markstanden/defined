@@ -25,7 +25,7 @@ test("record writes one labelled millisecond line", () => {
     assert.deepEqual(lines, ["defined: timing comply fix 13ms"]);
 });
 
-test("createTimings with identity writes the identity line", () => {
+test("createTimings writes the identity line when a run identity is supplied", () => {
     // Arrange
     const lines: string[] = [];
     const sha = "a".repeat(40);
@@ -81,9 +81,9 @@ test("record after identity appends the timing line", () => {
     ]);
 });
 
-test("measure reports the injected clock duration and returns the value", async () => {
+test("measure returns the work value", async () => {
     // Arrange
-    const { lines, timings } = collector();
+    const { timings } = collector();
     const readings = [100, 113];
     const clock = { monotonicNow: () => readings.shift()! };
 
@@ -97,6 +97,23 @@ test("measure reports the injected clock duration and returns the value", async 
 
     // Assert
     assert.equal(value, 42);
+});
+
+test("measure reports the injected clock duration", async () => {
+    // Arrange
+    const { lines, timings } = collector();
+    const readings = [100, 113];
+    const clock = { monotonicNow: () => readings.shift()! };
+
+    // Act
+    await measure({
+        timings,
+        label: "fix/node",
+        clock,
+        fn: () => 0,
+    });
+
+    // Assert
     assert.deepEqual(lines, ["defined: timing fix/node 13ms"]);
 });
 
