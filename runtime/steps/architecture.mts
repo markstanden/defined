@@ -18,8 +18,9 @@
 // Fix mode skips the step: there is nothing to repair, so comply's verification
 // pass is the only judge.
 
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
+import { boundaryTargets } from "../config/purity-rules.mjs";
 import { loadConfig } from "../lib/config.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import {
@@ -27,11 +28,12 @@ import {
     findLayerViolations,
     findPureModuleViolations,
     type ImportCycle,
+    type ImportResolution,
     type LayerRanking,
     type LayerViolation,
     type PureModuleViolation,
     type SourceModule,
-} from "../lib/import-graph.mts";
+} from "../core/import-graph.mts";
 import { hasJsTsExtension, isTestFile } from "../core/js-files.mts";
 import { selectLayers, selectPureModules } from "../core/purity.mts";
 import {
@@ -50,6 +52,12 @@ export const LAYER_DIRECTION_RULE = "defined/layer-direction";
 
 /** The rule id a pure module's chain to an effect adapter is reported under. */
 export const PURE_MODULE_RULE = "defined/pure-module";
+
+/** Host resolution inputs handed to the pure import-graph helpers. */
+const IMPORT_RESOLUTION: ImportResolution = {
+    boundaryTargets,
+    extname: (path) => posix.extname(path),
+};
 
 /** The resolved `.defined.json` policy the step's three checks share. */
 interface ArchitecturePolicy {
@@ -339,11 +347,20 @@ function architectureResult({
     const inventory = inventoryFiles.filter((file) =>
         hasJsTsExtension({ file }),
     );
-    const cycles = findImportCycles({ files, inventory });
+    const cycles = findImportCycles({
+        files,
+        inventory,
+        resolution: IMPORT_RESOLUTION,
+    });
     const violations =
         policy.layers === undefined
             ? []
-            : findLayerViolations({ files, inventory, layers: policy.layers });
+            : findLayerViolations({
+                  files,
+                  inventory,
+                  layers: policy.layers,
+                  resolution: IMPORT_RESOLUTION,
+              });
     const chains =
         policy.pureModules.length === 0 || policy.adapters.length === 0
             ? []
@@ -352,6 +369,7 @@ function architectureResult({
                   inventory,
                   pureModules: policy.pureModules,
                   adapters: policy.adapters,
+                  resolution: IMPORT_RESOLUTION,
               });
     const pure = new Set(policy.pureModules);
     const pureModuleCount = files.filter((module) =>

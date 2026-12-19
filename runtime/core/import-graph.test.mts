@@ -1,14 +1,22 @@
-// Tests for lib/import-graph.mts: relative-import cycles over source text.
-// Run: node --test runtime/lib/import-graph.test.mts
+// Tests for core/import-graph.mts: relative-import cycles over source text.
+// Run: node --test runtime/core/import-graph.test.mts
 
 import assert from "node:assert/strict";
+import { posix } from "node:path";
 import { test } from "node:test";
 
+import { boundaryTargets } from "../config/purity-rules.mjs";
 import {
     findImportCycles,
     findLayerViolations,
     findPureModuleViolations,
+    type ImportResolution,
 } from "./import-graph.mts";
+
+const RESOLUTION: ImportResolution = {
+    boundaryTargets,
+    extname: (path) => posix.extname(path),
+};
 
 /** Build the module list from path → source. */
 function modules(
@@ -28,6 +36,7 @@ test("reports a two-file cycle at the import that closes it", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -53,6 +62,7 @@ test("reports a three-file cycle once", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -65,7 +75,11 @@ test("reports a self-import as a cycle", () => {
     const files = modules({ "a.mts": 'import "./a.mts";\n' });
 
     // Act
-    const cycles = findImportCycles({ files, inventory: ["a.mts"] });
+    const cycles = findImportCycles({
+        files,
+        inventory: ["a.mts"],
+        resolution: RESOLUTION,
+    });
 
     // Assert
     assert.deepEqual(cycles[0]?.path, ["a.mts", "a.mts"]);
@@ -83,6 +97,7 @@ test("reports nothing for a DAG", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -100,6 +115,7 @@ test("ignores a type-only import as an edge", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -113,7 +129,11 @@ test("ignores a bare or built-in specifier", () => {
     });
 
     // Act
-    const cycles = findImportCycles({ files, inventory: ["a.mts"] });
+    const cycles = findImportCycles({
+        files,
+        inventory: ["a.mts"],
+        resolution: RESOLUTION,
+    });
 
     // Assert
     assert.deepEqual(cycles, []);
@@ -130,6 +150,7 @@ test("resolves a directory import through its index", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -148,6 +169,7 @@ test("does not resolve a directory with no index", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -165,6 +187,7 @@ test("does not resolve an extension-less file import", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -179,7 +202,11 @@ test("keeps a cycle closed only through judged files", () => {
     const inventory = ["a.mts", "b.test.mts"];
 
     // Act
-    const cycles = findImportCycles({ files, inventory });
+    const cycles = findImportCycles({
+        files,
+        inventory,
+        resolution: RESOLUTION,
+    });
 
     // Assert
     assert.deepEqual(cycles, []);
@@ -196,6 +223,7 @@ test("resolves the compiled spelling to its source module", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -213,10 +241,48 @@ test("treats a literal dynamic import and require as edges", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
     assert.equal(cycles.length, 1);
+});
+
+test("treats a runtime import-equals require as an edge", () => {
+    // Arrange
+    const files = modules({
+        "a.mts": 'import b = require("./b.mts");\nexport const a = b;\n',
+        "b.mts": 'import { a } from "./a.mts";\nexport const b = a;\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
+    });
+
+    // Assert
+    assert.equal(cycles.length, 1);
+});
+
+test("ignores an import-equals whose module specifier is not a literal", () => {
+    // Arrange
+    const files = modules({
+        "a.mts":
+            'const name = "./b.mts";\nimport b = require(name);\nexport const a = b;\n',
+        "b.mts": 'import { a } from "./a.mts";\nexport const b = a;\n',
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
+    });
+
+    // Assert
+    assert.deepEqual(cycles, []);
 });
 
 test("marks a cycle whose closing import carries the why-note", () => {
@@ -234,6 +300,7 @@ test("marks a cycle whose closing import carries the why-note", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -255,6 +322,7 @@ test("parses JS, JSX and TSX source modules", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -275,6 +343,7 @@ test("counts default, namespace and mixed type/value bindings", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -294,6 +363,7 @@ test("counts runtime re-exports and ignores erased ones", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -312,6 +382,7 @@ test("counts a namespace re-export as a runtime edge", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -336,6 +407,7 @@ test("ignores a computed or non-loader call", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -358,6 +430,7 @@ test("ignores a namespace alias and a type-only import-equals", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -371,10 +444,43 @@ test("ignores an export declaration without a module", () => {
     });
 
     // Act
-    const cycles = findImportCycles({ files, inventory: ["a.mts"] });
+    const cycles = findImportCycles({
+        files,
+        inventory: ["a.mts"],
+        resolution: RESOLUTION,
+    });
 
     // Assert
     assert.deepEqual(cycles, []);
+});
+
+test("reports a cycle whose shortest path skips outside and seen targets", () => {
+    // Arrange — outside is judged but not in the cycle's component; the
+    // repeated c import is a seen target.
+    const files = modules({
+        "a.mts": 'import "./b.mts";\n',
+        "b.mts":
+            'import "./outside.mts";\nimport "./c.mts";\nimport "./c.mts";\n',
+        "c.mts": 'import "./a.mts";\n',
+        "outside.mts": "export const outside = 1;\n",
+    });
+
+    // Act
+    const cycles = findImportCycles({
+        files,
+        inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
+    });
+
+    // Assert
+    assert.deepEqual(cycles, [
+        {
+            file: "a.mts",
+            line: 1,
+            path: ["a.mts", "b.mts", "c.mts", "a.mts"],
+            noted: false,
+        },
+    ]);
 });
 
 test("reports the cycle when other judged files stay outside it", () => {
@@ -389,6 +495,7 @@ test("reports the cycle when other judged files stay outside it", () => {
     const cycles = findImportCycles({
         files,
         inventory: files.map((file) => file.file),
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -412,6 +519,7 @@ test("reports an import from a lower rank to a higher rank", () => {
         files,
         inventory: files.map((file) => file.file),
         layers,
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -444,6 +552,7 @@ test("allows an import from a higher rank to a lower rank", () => {
         files,
         inventory: files.map((file) => file.file),
         layers,
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -463,6 +572,7 @@ test("allows an import within one rank", () => {
         files,
         inventory: files.map((file) => file.file),
         layers,
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -483,6 +593,7 @@ test("ignores an import whose target carries no rank", () => {
         files,
         inventory: files.map((file) => file.file),
         layers,
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -510,6 +621,7 @@ test("marks a rank inversion whose import carries the why-note", () => {
         files,
         inventory: files.map((file) => file.file),
         layers,
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -533,6 +645,7 @@ test("ignores a type-only import across ranks", () => {
         files,
         inventory: files.map((file) => file.file),
         layers,
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -561,6 +674,7 @@ test("reports every inversion in source order", () => {
         files,
         inventory: files.map((file) => file.file),
         layers,
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -586,6 +700,7 @@ test("reports a pure module that reaches an adapter through a pure helper", () =
         inventory: files.map((file) => file.file),
         pureModules: ["lib/pure.mts"],
         adapters: ["lib/adapter.mts"],
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -613,6 +728,7 @@ test("reports a direct pure module to adapter import", () => {
         inventory: files.map((file) => file.file),
         pureModules: ["lib/pure.mts"],
         adapters: ["lib/adapter.mts"],
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -642,6 +758,7 @@ test("keeps a type-only import out of the chain", () => {
         inventory: files.map((file) => file.file),
         pureModules: ["lib/pure.mts"],
         adapters: ["lib/adapter.mts"],
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -663,6 +780,7 @@ test("ignores an adapter reached only by a file outside pureModules", () => {
         inventory: files.map((file) => file.file),
         pureModules: ["lib/pure.mts"],
         adapters: ["lib/adapter.mts"],
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -689,6 +807,7 @@ test("reports the shortest chain and its import line", () => {
         inventory: files.map((file) => file.file),
         pureModules: ["lib/pure.mts"],
         adapters: ["lib/adapter.mts"],
+        resolution: RESOLUTION,
     });
 
     // Assert
@@ -721,6 +840,7 @@ test("reports every reachable adapter in import order", () => {
         inventory: files.map((file) => file.file),
         pureModules: ["lib/pure.mts"],
         adapters: ["lib/disk.mts", "lib/clock.mts"],
+        resolution: RESOLUTION,
     });
 
     // Assert
