@@ -127,7 +127,7 @@ test("runCoverage reports a config with no coverage command and runs nothing", (
     ]);
 });
 
-test("runCoverage reports a config with no coverage section and runs nothing", () => {
+test("runCoverage rejects a config missing the coverage section without running", () => {
     // Arrange
     const { io, calls } = coverageHarness("{}");
 
@@ -142,7 +142,7 @@ test("runCoverage reports a config with no coverage section and runs nothing", (
     ]);
 });
 
-test("runCoverage reports a config with no node section and runs nothing", () => {
+test("runCoverage rejects a config missing the node section without running", () => {
     // Arrange
     const { io, calls } = coverageHarness(JSON.stringify({ coverage: {} }));
 
