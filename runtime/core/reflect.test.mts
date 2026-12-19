@@ -294,6 +294,24 @@ test("reflectReport_withoutBaseOrEnv_omitsTheBaseRefKey", async () => {
     assert.deepEqual(h.baseRefAbsent, [true]);
 });
 
+test("reflectReport_customBaseRefEnv_readsThatVariable", async () => {
+    // Arrange
+    const h = harness({
+        baseRefEnv: "CUSTOM_BASE_REF",
+        env: fakeEnv({ CUSTOM_BASE_REF: "  origin/main  " }).env,
+    });
+
+    // Act
+    await reflectReport({
+        effort: "e",
+        repoRoot: "/work/defined",
+        deps: h.deps,
+    });
+
+    // Assert
+    assert.deepEqual(h.baseRefs, ["origin/main"]);
+});
+
 test("reflectReport_blankEnvBaseRef_omitsTheBaseRefKey", async () => {
     // Arrange
     const h = harness({
@@ -628,6 +646,30 @@ test("reflectReport_blankRepoNameEnv_fallsBackToTheCheckoutName", async () => {
     const document = outcome.kind === "ok" ? outcome.document : "";
     assert.ok(
         document.includes("- **Effort boundary:** `defined · branch main"),
+    );
+});
+
+test("reflectReport_checkoutNameFn_suppliesTheRepoName", async () => {
+    // Arrange
+    const h = harness({
+        checkoutNameFn: () => "injected-name",
+        env: fakeEnv({ DEFINED_HOST: "stormtrooper" }).env,
+    });
+
+    // Act
+    const outcome = await reflectReport({
+        effort: "e",
+        repoRoot: "/work/defined",
+        deps: h.deps,
+    });
+
+    // Assert
+    assert.equal(outcome.kind, "ok");
+    const document = outcome.kind === "ok" ? outcome.document : "";
+    assert.ok(
+        document.includes(
+            "- **Effort boundary:** `injected-name · branch main",
+        ),
     );
 });
 
