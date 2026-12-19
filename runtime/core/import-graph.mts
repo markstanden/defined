@@ -1,12 +1,13 @@
-// lib/import-graph.mts — relative-import cycles and ranked-layer direction over
-// source text.
+// core/import-graph.mts — relative-import cycles and ranked-layer direction
+// over source text.
 //
-// Pure: the step hands in each judged file's text and the tracked inventory,
-// and this module parses, resolves and reports. An edge is a runtime import to
-// a relative target: static imports, re-exports, a literal `import()`, a
-// literal `require()` and a runtime `import x = require()`. Type-only imports
-// erase at runtime, so they never close a cycle; a bare specifier has no
-// direction to hold.
+// Pure: the step hands in each judged file's text, the tracked inventory, and
+// the resolution port (`ImportResolution`: the boundary spelling map and host
+// extension lookup), and this module parses, resolves and reports. An edge is
+// a runtime import to a relative target: static imports, re-exports, a literal
+// `import()`, a literal `require()` and a runtime `import x = require()`.
+// Type-only imports erase at runtime, so they never close a cycle; a bare
+// specifier has no direction to hold.
 //
 // Resolution reuses the baked boundary rule's spelling map
 // (`boundaryTargets`), so `./a.mjs` names `a.mts` and a directory import names
@@ -16,11 +17,7 @@
 // One finding per strongly connected component, at the first import inside it
 // (file order, then source order), with a shortest cycle in the message.
 
-import { posix } from "node:path";
-
 import ts from "typescript";
-
-import { boundaryTargets } from "../config/purity-rules.mjs";
 
 /** One judged module's text. */
 export interface SourceModule {
@@ -28,6 +25,25 @@ export interface SourceModule {
     file: string;
     /** The file's full source text. */
     text: string;
+}
+
+/** The repo paths a relative specifier may name. */
+export interface BoundaryTargets {
+    /** The normalised repo-relative path the specifier names. */
+    base: string;
+    /** The source spelling it may compile to, or null. */
+    source: string | null;
+}
+
+/** Resolution inputs injected by the shell so a pure module imports no host/config. */
+export interface ImportResolution {
+    /** Map a relative specifier in `file` to its candidate repo paths, or null. */
+    boundaryTargets(input: {
+        file: string;
+        specifier: string;
+    }): BoundaryTargets | null;
+    /** The extension of a repo-relative POSIX path, as `node:path.posix.extname`. */
+    extname(path: string): string;
 }
 
 /** One import edge, with the line it sits on and its escape notes. */
@@ -276,12 +292,14 @@ function resolveTarget({
     file,
     specifier,
     inventory,
+    resolution,
 }: {
     file: string;
     specifier: string;
     inventory: ReadonlySet<string>;
+    resolution: ImportResolution;
 }): string | null {
-    const targets = boundaryTargets({ file, specifier });
+    const targets = resolution.boundaryTargets({ file, specifier });
     if (targets === null) {
         return null;
     }
@@ -289,7 +307,7 @@ function resolveTarget({
         targets.source === null
             ? [targets.base]
             : [targets.source, targets.base];
-    if (posix.extname(targets.base) === "") {
+    if (resolution.extname(targets.base) === "") {
         for (const candidate of inventory) {
             if (candidate.startsWith(`${targets.base}/index.`)) {
                 candidates.push(candidate);
@@ -319,7 +337,7 @@ function tracePath({
     return path;
 }
 
-/** The shortest forward path from `start` to `goal` inside `allowed`, or null. */
+/** The shortest forward path from `start` to `goal` inside `allowed`. */
 function shortestPath({
     start,
     goal,
@@ -330,12 +348,14 @@ function shortestPath({
     goal: string;
     edges: ReadonlyMap<string, readonly ImportEdge[]>;
     allowed: ReadonlySet<string>;
-}): string[] | null {
+}): string[] {
     const previous = new Map<string, string>();
     const queue = [start];
-    while (queue.length > 0) {
+    // The caller only asks within a strongly connected component, so `goal` is
+    // reachable from `start` inside `allowed` and the search always returns.
+    while (true) {
         const at = queue.shift()!;
-        for (const edge of edges.get(at) ?? []) {
+        for (const edge of edges.get(at)!) {
             if (!allowed.has(edge.to) || previous.has(edge.to)) {
                 continue;
             }
@@ -346,7 +366,6 @@ function shortestPath({
             queue.push(edge.to);
         }
     }
-    return null;
 }
 
 /** Pop the component whose root is `node` off Tarjan's stack. */
@@ -371,7 +390,6 @@ function popComponent({
 
 /** Tarjan's mutable traversal state. */
 interface TarjanState {
-    index: number;
     readonly indices: Map<string, number>;
     readonly low: Map<string, number>;
     readonly onStack: Set<string>;
@@ -411,12 +429,14 @@ function strongConnect({
     state: TarjanState;
     node: string;
 }): void {
-    state.indices.set(node, state.index);
-    state.low.set(node, state.index);
-    state.index += 1;
+    // Every strong-connect visit assigns one fresh index; `indices.size` is
+    // that next index, so the traversal needs no mutable counter.
+    const index = state.indices.size;
+    state.indices.set(node, index);
+    state.low.set(node, index);
     state.stack.push(node);
     state.onStack.add(node);
-    for (const edge of state.edges.get(node) ?? []) {
+    for (const edge of state.edges.get(node)!) {
         lowerFrom({ state, node, to: edge.to });
     }
     if (state.low.get(node) === state.indices.get(node)) {
@@ -439,7 +459,6 @@ function components({
     edges: ReadonlyMap<string, readonly ImportEdge[]>;
 }): string[][] {
     const state: TarjanState = {
-        index: 0,
         indices: new Map(),
         low: new Map(),
         onStack: new Set(),
@@ -546,7 +565,7 @@ function adapterChains({
     };
     while (search.queue.length > 0) {
         const at = search.queue.shift()!;
-        for (const edge of edges.get(at.file) ?? []) {
+        for (const edge of edges.get(at.file)!) {
             followEdge({ search, at, edge, adapters });
         }
     }
@@ -567,9 +586,9 @@ function closingEdge({
         if (!component.has(module.file)) {
             continue;
         }
-        const edge = (edges.get(module.file) ?? []).find((candidate) =>
-            component.has(candidate.to),
-        );
+        const edge = edges
+            .get(module.file)!
+            .find((candidate) => component.has(candidate.to));
         if (edge !== undefined) {
             return { file: module.file, edge };
         }
@@ -598,7 +617,7 @@ function cyclePath({
         edges,
         allowed: component,
     });
-    return [file, ...(tail ?? [])];
+    return [file, ...tail];
 }
 
 /** The edges of one judged module, in source order. */
@@ -606,10 +625,12 @@ function edgesOf({
     module,
     judged,
     tracked,
+    resolution,
 }: {
     module: SourceModule;
     judged: ReadonlySet<string>;
     tracked: ReadonlySet<string>;
+    resolution: ImportResolution;
 }): ImportEdge[] {
     const edges: ImportEdge[] = [];
     for (const candidate of candidatesOf(module)) {
@@ -617,6 +638,7 @@ function edgesOf({
             file: module.file,
             specifier: candidate.specifier,
             inventory: tracked,
+            resolution,
         });
         if (target === null || !judged.has(target)) {
             continue;
@@ -642,24 +664,27 @@ function edgesOf({
 /**
  * Report one cycle per strongly connected component of the judged graph.
  *
- * @param input The judged modules and the tracked inventory.
+ * @param input The judged modules, the tracked inventory and the resolution port.
  * @param input.files The judged modules, in git order.
  * @param input.inventory Every tracked supported path, for resolution.
+ * @param input.resolution The injected boundary spelling map and extension lookup.
  * @returns One cycle per component, in judged-file order.
  */
 export function findImportCycles({
     files,
     inventory,
+    resolution,
 }: {
     files: readonly SourceModule[];
     inventory: readonly string[];
+    resolution: ImportResolution;
 }): ImportCycle[] {
     const judged = new Set(files.map((file) => file.file));
     const tracked = new Set(inventory);
     const edges = new Map(
         files.map((module) => [
             module.file,
-            edgesOf({ module, judged, tracked }),
+            edgesOf({ module, judged, tracked, resolution }),
         ]),
     );
     const order = new Map(files.map((file, index) => [file.file, index]));
@@ -686,10 +711,9 @@ export function findImportCycles({
             },
         ];
     });
+    // Each component reports one cycle, so file order alone orders cycles.
     return cycles.sort(
-        (left, right) =>
-            (order.get(left.file) ?? 0) - (order.get(right.file) ?? 0) ||
-            left.line - right.line,
+        (left, right) => order.get(left.file)! - order.get(right.file)!,
     );
 }
 
@@ -701,20 +725,23 @@ export function findImportCycles({
  * `Why use layer-direction here:` note above the import silences the finding;
  * the step still counts it.
  *
- * @param input The judged modules, the tracked inventory and the resolved ranks.
+ * @param input The judged modules, the tracked inventory and the resolution port.
  * @param input.files The judged modules, in git order.
  * @param input.inventory Every tracked supported path, for resolution.
  * @param input.layers Each rank's resolved files.
+ * @param input.resolution The injected boundary spelling map and extension lookup.
  * @returns One violation per offending import, in judged-file then source order.
  */
 export function findLayerViolations({
     files,
     inventory,
     layers,
+    resolution,
 }: {
     files: readonly SourceModule[];
     inventory: readonly string[];
     layers: readonly LayerRanking[];
+    resolution: ImportResolution;
 }): LayerViolation[] {
     const ranks = new Map<string, number>();
     for (const layer of layers) {
@@ -726,7 +753,7 @@ export function findLayerViolations({
     const tracked = new Set(inventory);
     const violations: LayerViolation[] = [];
     for (const module of files) {
-        for (const edge of edgesOf({ module, judged, tracked })) {
+        for (const edge of edgesOf({ module, judged, tracked, resolution })) {
             const fromRank = ranks.get(module.file);
             const toRank = ranks.get(edge.to);
             if (
@@ -759,11 +786,12 @@ export function findLayerViolations({
  * are not edges, so they never extend a chain. A declared adapter ends its own
  * chain, so every path names the first one it meets.
  *
- * @param input The judged modules, the inventory, the pure and adapter files.
+ * @param input The judged modules, the inventory, the pure and adapter files, and resolution.
  * @param input.files The judged modules, in git order.
  * @param input.inventory Every tracked supported path, for resolution.
  * @param input.pureModules The resolved `purity.pureModules` files.
  * @param input.adapters The resolved `purity.effects.allow` files.
+ * @param input.resolution The injected boundary spelling map and extension lookup.
  * @returns One violation per pure module and reachable adapter, in judged-file
  *   then nearest-adapter order.
  */
@@ -772,18 +800,20 @@ export function findPureModuleViolations({
     inventory,
     pureModules,
     adapters,
+    resolution,
 }: {
     files: readonly SourceModule[];
     inventory: readonly string[];
     pureModules: readonly string[];
     adapters: readonly string[];
+    resolution: ImportResolution;
 }): PureModuleViolation[] {
     const judged = new Set(files.map((module) => module.file));
     const tracked = new Set(inventory);
     const edges = new Map(
         files.map((module) => [
             module.file,
-            edgesOf({ module, judged, tracked }),
+            edgesOf({ module, judged, tracked, resolution }),
         ]),
     );
     const pure = new Set(pureModules);
