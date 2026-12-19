@@ -76,10 +76,7 @@ export function nodeTestDiagnosticCommand({
     }
     const tokens = segment.text.split(/\s+/u);
     let index = 0;
-    while (
-        index < tokens.length &&
-        /^[A-Za-z_][A-Za-z0-9_]*=/u.test(tokens[index]!)
-    ) {
+    while (index < tokens.length && /^[A-Za-z_]\w*=/u.test(tokens[index]!)) {
         index += 1;
     }
     const program = tokens[index];

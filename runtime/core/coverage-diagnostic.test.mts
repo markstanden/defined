@@ -42,6 +42,16 @@ for (const row of [
         expected: `NODE_OPTIONS=--max-old-space-size=4096 node --test ${DIAGNOSTIC_FLAGS} a.test.mts`,
     },
     {
+        name: "recognises an underscore-and-digit environment assignment",
+        command: "A_1=x node --test a.test.mts",
+        expected: `A_1=x node --test ${DIAGNOSTIC_FLAGS} a.test.mts`,
+    },
+    {
+        name: "rejects an environment-looking token starting with a digit",
+        command: "1A=x node --test a.test.mts",
+        expected: null,
+    },
+    {
         name: "recognises a node invocation after ||",
         command: "mkdir -p coverage || node --test a.test.mts",
         expected: `mkdir -p coverage || node --test ${DIAGNOSTIC_FLAGS} a.test.mts`,
