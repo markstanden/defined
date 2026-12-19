@@ -1,4 +1,4 @@
-// lib/mutation-changed.mts — the pure half of the changed-module mutation job.
+// core/mutation-changed.mts — the pure half of the changed-module mutation job.
 //
 // The job is separate from `verify` because a read-only verify runs in a
 // scratch copy with no `.git`: it cannot compute a changed-file list. This

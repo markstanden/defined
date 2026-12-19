@@ -47,7 +47,7 @@ scope selection, config building, the changed-survivor verdict — lives in that
 module, is pure given injected effects, and is tested beside it, so the audit's
 commands are covered by the gate's suite without a git checkout, a coverage run
 or a Stryker run. Report parsing and changed-module selection stay in
-`runtime/core/mutation-report.mts` and `runtime/lib/mutation-changed.mts`.
+`runtime/core/mutation-report.mts` and `runtime/core/mutation-changed.mts`.
 
 The adapters run `git` and `sh` by fixed absolute path (`/usr/bin/git`,
 `/bin/sh`), not through `PATH`, so a tampered `PATH` cannot redirect the audit.

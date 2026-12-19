@@ -1,6 +1,6 @@
-// Tests for runtime/lib/mutation-changed.mts: changed-module selection and
+// Tests for runtime/core/mutation-changed.mts: changed-module selection and
 // the new-survivor diff. Pure; no git or Stryker run.
-// Run: node --test runtime/lib/mutation-changed.test.mts
+// Run: node --test runtime/core/mutation-changed.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
