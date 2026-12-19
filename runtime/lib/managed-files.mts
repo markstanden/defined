@@ -10,40 +10,25 @@
 // listed files are copied, so standards/ stays the single source of truth and
 // unrelated files never leak into a consumer repo.
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { nodeFs } from "./adapters/fs.mts";
 import { readContentsOrEmpty } from "./agents-block.mts";
+import {
+    classifyCheck,
+    classifyInstall,
+    type CheckedFile,
+    type InstalledFile,
+    type ManagedFile,
+} from "../core/managed-files.mts";
 
-export type InstallStatus = "installed" | "unchanged" | "updated";
-export type CheckStatus = "present" | "absent" | "drift";
-
-/**
- * A shared file: `source` relative to the standards dir, installed at
- * `target` relative to the repo root. The two differ where standards/ does not
- * mirror the repo layout — the gate workflow lives under standards/workflows/
- * but installs to .github/workflows/.
- */
-export interface ManagedFile {
-    /** Where the baked copy lives under standards/ (or a subpath prefix). */
-    source: string;
-    /** Where the copy installs in the consumer repo, relative to its root. */
-    target: string;
-}
-
-export interface InstalledFile {
-    /** Target path relative to the repo root (what the consumer sees). */
-    name: string;
-    /** What the installer did: installed, unchanged, or drifted (report). */
-    status: InstallStatus;
-}
-
-export interface CheckedFile {
-    /** Target path relative to the repo root (what the consumer sees). */
-    name: string;
-    /** Read-only verdict: present, missing, or drift (differences from gate). */
-    status: CheckStatus;
-}
+export type {
+    CheckStatus,
+    CheckedFile,
+    InstallStatus,
+    InstalledFile,
+    ManagedFile,
+} from "../core/managed-files.mts";
 
 /**
  * Install the named files from sourceDir into repoRoot. Absent files are
@@ -64,21 +49,25 @@ export async function installManagedFiles({
 }): Promise<InstalledFile[]> {
     return Promise.all(
         files.map(async ({ source, target }): Promise<InstalledFile> => {
-            const desired = await readFile(join(sourceDir, source), "utf8");
+            const desired = await nodeFs.readText({
+                path: join(sourceDir, source),
+            });
             const destination = join(repoRoot, target);
             const existing = await readContentsOrEmpty({
                 filePath: destination,
             });
-            if (existing === "") {
-                await mkdir(dirname(destination), { recursive: true });
-                await writeFile(destination, desired);
-                return { name: target, status: "installed" };
+            const status = classifyInstall({ existing, desired });
+            if (status === "unchanged") {
+                return { name: target, status };
             }
-            if (existing === desired) {
-                return { name: target, status: "unchanged" };
+            if (status === "installed") {
+                await nodeFs.mkdir({
+                    path: dirname(destination),
+                    recursive: true,
+                });
             }
-            await writeFile(destination, desired);
-            return { name: target, status: "updated" };
+            await nodeFs.writeText({ path: destination, text: desired });
+            return { name: target, status };
         }),
     );
 }
@@ -99,17 +88,16 @@ export async function checkManagedFiles({
 }): Promise<CheckedFile[]> {
     return Promise.all(
         files.map(async ({ source, target }): Promise<CheckedFile> => {
-            const desired = await readFile(join(sourceDir, source), "utf8");
+            const desired = await nodeFs.readText({
+                path: join(sourceDir, source),
+            });
             const existing = await readContentsOrEmpty({
                 filePath: join(repoRoot, target),
             });
-            if (existing === "") {
-                return { name: target, status: "absent" };
-            }
-            if (existing === desired) {
-                return { name: target, status: "present" };
-            }
-            return { name: target, status: "drift" };
+            return {
+                name: target,
+                status: classifyCheck({ existing, desired }),
+            };
         }),
     );
 }

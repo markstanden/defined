@@ -13,7 +13,14 @@ import {
     statSync,
     writeFileSync,
 } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+    mkdir as fsMkdir,
+    mkdtemp,
+    readdir,
+    readFile,
+    rm,
+    writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 
 /** One directory entry returned by the filesystem port. */
@@ -42,6 +49,8 @@ export interface FileSystem {
     isFileSync(input: { path: string }): boolean;
     /** List a directory's entries. */
     list(input: { path: string }): Promise<DirEntry[]>;
+    /** Create a directory. */
+    mkdir(input: { path: string; recursive?: boolean }): Promise<void>;
     /** Create a temporary directory under `parent` with `prefix`. */
     makeTempDir(input: { parent: string; prefix: string }): Promise<string>;
     /** Create a temporary directory synchronously under `parent`. */
@@ -149,6 +158,23 @@ export async function list({ path }: { path: string }): Promise<DirEntry[]> {
 }
 
 /**
+ * Create a directory.
+ *
+ * @param input The directory to create.
+ * @param input.path Directory path.
+ * @param input.recursive Whether to create missing parents.
+ */
+export async function mkdir({
+    path,
+    recursive,
+}: {
+    path: string;
+    recursive?: boolean;
+}): Promise<void> {
+    await fsMkdir(path, { recursive: recursive === true });
+}
+
+/**
  * Create a temporary directory under a parent directory.
  *
  * @param input The parent and name prefix.
@@ -224,6 +250,7 @@ export const nodeFs = {
     existsSync,
     isFileSync,
     list,
+    mkdir,
     makeTempDir,
     makeTempDirSync,
     removeTree,
