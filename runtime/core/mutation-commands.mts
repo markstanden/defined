@@ -1,4 +1,4 @@
-// lib/mutation-commands.mts — the audit's command wiring, pure given injected
+// core/mutation-commands.mts — the audit's command wiring, pure given injected
 // effects.
 //
 // The five `tools/mutation/` entry points are effect adapters: they resolve
@@ -11,9 +11,7 @@
 // `.defined.json`. The report parsing lives in `core/mutation-report.mts`, the
 // changed-module selection in `core/mutation-changed.mts`.
 
-import { join } from "node:path";
-
-import { changedModules, newSurvivors } from "../core/mutation-changed.mts";
+import { changedModules, newSurvivors } from "./mutation-changed.mts";
 import {
     codepointOrder,
     compareMutationReports,
@@ -23,13 +21,19 @@ import {
     parseSurvivorsCsv,
     summariseMutation,
     type MutationReport,
-} from "../core/mutation-report.mts";
+} from "./mutation-report.mts";
 
 const BASELINE = "tools/mutation/baseline-survivors.csv";
 const LCOV = "coverage/lcov.info";
 const LCOV_COPY = ".mutation-testing/lcov.info";
 const CHANGED_CONFIG = ".mutation-testing/changed.config.json";
 const CHANGED_REPORT = ".mutation-testing/changed.json";
+
+/** Host path operations injected because a pure module cannot import node:path. */
+export interface MutationPathOperations {
+    /** Join one path segment onto a base on the host platform. */
+    join(base: string, segment: string): string;
+}
 
 /** The audit scope, read from `tools/mutation/scope.json`. */
 export interface MutationScope {
@@ -43,6 +47,8 @@ export interface MutationScope {
 export interface CoverageIo {
     /** Repo root the declared command runs from and the report paths sit under. */
     root: string;
+    /** Host path operations; the shell supplies node:path. */
+    paths: MutationPathOperations;
     /** Read a file as UTF-8. */
     readFile: (path: string) => string;
     /** Create a directory, including parents. */
@@ -59,6 +65,8 @@ export interface CoverageIo {
 export interface ReportIo {
     /** The command-line arguments after the script name. */
     argv: readonly string[];
+    /** Host path operations; the shell supplies node:path. */
+    paths: MutationPathOperations;
     /** Read a file as UTF-8. */
     readFile: (path: string) => string;
     /** True when a path exists. */
@@ -77,6 +85,8 @@ export interface ReportIo {
 export interface ChangedIo {
     /** Repo root the artefacts and the Stryker binary sit under. */
     root: string;
+    /** Host path operations; the shell supplies node:path. */
+    paths: MutationPathOperations;
     /** The audit scope. */
     scope: MutationScope;
     /** The command-line arguments after the script name. */
@@ -235,7 +245,9 @@ export function changedRunConfig({
  * @returns Zero on success, two when the config declares no coverage command.
  */
 export function runCoverage(io: CoverageIo): number {
-    const config = JSON.parse(io.readFile(join(io.root, ".defined.json"))) as {
+    const config = JSON.parse(
+        io.readFile(io.paths.join(io.root, ".defined.json")),
+    ) as {
         coverage?: { node?: { command?: string } };
     };
     const command = config.coverage?.node?.command;
@@ -245,8 +257,11 @@ export function runCoverage(io: CoverageIo): number {
     }
 
     io.runCommand(command, io.root);
-    io.mkdir(join(io.root, ".mutation-testing"));
-    io.copyFile(join(io.root, LCOV), join(io.root, LCOV_COPY));
+    io.mkdir(io.paths.join(io.root, ".mutation-testing"));
+    io.copyFile(
+        io.paths.join(io.root, LCOV),
+        io.paths.join(io.root, LCOV_COPY),
+    );
     return 0;
 }
 
@@ -278,8 +293,8 @@ export function runSummary(io: ReportIo): number {
     const summary = summariseMutation({ report, lcov, dryRunNetMs });
 
     io.mkdir(outDir);
-    io.writeFile(join(outDir, "module-summary.md"), summary.markdown);
-    io.writeFile(join(outDir, "survivors.csv"), summary.ledger);
+    io.writeFile(io.paths.join(outDir, "module-summary.md"), summary.markdown);
+    io.writeFile(io.paths.join(outDir, "survivors.csv"), summary.ledger);
 
     for (const line of summary.console) {
         io.log(line);
@@ -328,7 +343,7 @@ export function runCompare(io: ReportIo): number {
     }
     if (outDir !== undefined) {
         io.mkdir(outDir);
-        io.writeFile(join(outDir, "compare.md"), report.markdown);
+        io.writeFile(io.paths.join(outDir, "compare.md"), report.markdown);
     }
     return 0;
 }
@@ -403,7 +418,7 @@ export function runChanged(io: ChangedIo): number {
         return 2;
     }
 
-    const lcovPath = join(io.root, LCOV_COPY);
+    const lcovPath = io.paths.join(io.root, LCOV_COPY);
     if (!io.exists(lcovPath)) {
         io.error(
             "missing .mutation-testing/lcov.info — run `npm --prefix tools/mutation run mutation:coverage` first",
@@ -424,7 +439,7 @@ export function runChanged(io: ChangedIo): number {
         excluded: excludedTests,
     });
 
-    const configPath = join(io.root, CHANGED_CONFIG);
+    const configPath = io.paths.join(io.root, CHANGED_CONFIG);
     io.writeFile(
         configPath,
         `${JSON.stringify(
@@ -445,7 +460,7 @@ export function runChanged(io: ChangedIo): number {
     }
 
     const report = JSON.parse(
-        io.readFile(join(io.root, CHANGED_REPORT)),
+        io.readFile(io.paths.join(io.root, CHANGED_REPORT)),
     ) as MutationReport;
     const summary = summariseMutation({
         report,

@@ -1,7 +1,7 @@
 // tools/mutation/stryker.config.mts — the whole-repo audit's Stryker config.
 //
 // The config's shape, its tests and the test-list selection live in
-// runtime/lib/mutation-commands.mts; this file only binds the checkout.
+// runtime/core/mutation-commands.mts; this file only binds the checkout.
 //
 // Run from the repository root (the npm scripts do this) so the relative globs
 // and report paths resolve as written. `tools/mutation/` is an isolated tool
@@ -22,7 +22,7 @@ import {
     auditConfig,
     selectTestFiles,
     type MutationScope,
-} from "../../runtime/lib/mutation-commands.mts";
+} from "../../runtime/core/mutation-commands.mts";
 
 const repoRoot = resolve(import.meta.dirname, "../..");
 const scope = JSON.parse(

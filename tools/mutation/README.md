@@ -42,7 +42,7 @@ The scripts use `cd ../..` because Stryker resolves relative globs from
 
 The files here are effect adapters: each resolves paths, binds `fs`,
 `child_process` or Stryker and calls one command in
-`runtime/lib/mutation-commands.mts`. The command logic — argument handling,
+`runtime/core/mutation-commands.mts`. The command logic — argument handling,
 scope selection, config building, the changed-survivor verdict — lives in that
 module, is pure given injected effects, and is tested beside it, so the audit's
 commands are covered by the gate's suite without a git checkout, a coverage run
