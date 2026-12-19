@@ -62,7 +62,7 @@ for (const selector of [".", ".."]) {
     });
 }
 
-test("parseConfigText parses a boolean eslint requireJsdoc", () => {
+test("parseConfigText preserves a true eslint requireJsdoc", () => {
     // Arrange
     const content = configText({ eslint: { requireJsdoc: true } });
 
@@ -229,4 +229,52 @@ test("parseConfigText rejects a lower migration past the safe integer limit", ()
         content,
         /"from" and "to" must be integers 0–9007199254740991/u,
     );
+});
+
+test("parseConfigText accepts a higher migration at the 0–100 bounds", () => {
+    // Arrange
+    const content = migrationText({
+        rule: "coverage.fileMinimums.line",
+        from: 0,
+        to: 100,
+    });
+
+    // Act
+    const config = parseConfigText({ content });
+
+    // Assert
+    assert.deepEqual(config.legacyCodebase?.migrations, [
+        {
+            rule: "coverage.fileMinimums.line",
+            from: 0,
+            to: 100,
+            owner: "mark",
+            ticket: "#123",
+            due: "2026-12-31",
+        },
+    ]);
+});
+
+test("parseConfigText accepts a lower migration at the 0–9007199254740991 bounds", () => {
+    // Arrange
+    const content = migrationText({
+        rule: "eslint.complexityMax",
+        from: 9007199254740991,
+        to: 0,
+    });
+
+    // Act
+    const config = parseConfigText({ content });
+
+    // Assert
+    assert.deepEqual(config.legacyCodebase?.migrations, [
+        {
+            rule: "eslint.complexityMax",
+            from: 9007199254740991,
+            to: 0,
+            owner: "mark",
+            ticket: "#123",
+            due: "2026-12-31",
+        },
+    ]);
 });
