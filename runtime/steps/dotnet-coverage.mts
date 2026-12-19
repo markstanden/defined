@@ -38,11 +38,8 @@ import {
     type StepResult,
 } from "../core/step-result.mts";
 import { escapeRegex } from "../core/regex-escape.mts";
-import {
-    formatPercent,
-    normaliseCoveragePath,
-    runScopedCommand,
-} from "../lib/coverage.mts";
+import { formatPercent, normaliseCoveragePath } from "../core/coverage.mts";
+import { runScopedCommand } from "../lib/scoped-command.mts";
 import { populationFailure } from "../core/coverage-population.mts";
 import { globMatcher, isGlob } from "../core/glob.mts";
 import { compareStrings } from "../core/purity.mts";
@@ -753,6 +750,7 @@ function reportPath({
         path: normaliseCoberturaPath(path),
         root,
         coverageRoot,
+        paths: { isAbsolute, relative },
     });
 }
 
