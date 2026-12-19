@@ -8703,7 +8703,7 @@ test("a canary declaration without a body has no readable matrix", () => {
     assert.equal(findings.length, 1);
 });
 
-test("a TypeScript canary with an unclosed matrix bracket is read to the body end", () => {
+test("a TypeScript canary whose matrix bracket is unclosed is read to the body end", () => {
     // Arrange — there is no closing square bracket anywhere after the table.
     const content = nodeSource(
         fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
@@ -8722,7 +8722,7 @@ test("a TypeScript canary with an unclosed matrix bracket is read to the body en
     assert.deepEqual(findings, []);
 });
 
-test("reports a JavaScript law at the top of the file with no docblock", () => {
+test("reports a JavaScript law at the top of the file lacking a docblock", () => {
     // Arrange — the framework marker sits after the declaration.
     const content = [
         'test("case", () => {',
@@ -8742,7 +8742,7 @@ test("reports a JavaScript law at the top of the file with no docblock", () => {
     assert.match(findings[0]?.message ?? "", /docblock summary/u);
 });
 
-test("reports a property class whose name has no Tests suffix with a PropertyTests remedy", () => {
+test("reports the PropertyTests remedy for a property class lacking the Tests suffix", () => {
     // Arrange
     const content = [
         "public sealed class Math",
@@ -8766,7 +8766,7 @@ test("reports a property class whose name has no Tests suffix with a PropertyTes
     assert.match(findings[0]?.message ?? "", /MathPropertyTests/u);
 });
 
-test("reports a property class named Tests with the SubjectPropertyTests remedy", () => {
+test("reports the SubjectPropertyTests remedy for a property class named Tests", () => {
     // Arrange
     const content = [
         "public sealed class Tests",
@@ -8811,7 +8811,7 @@ test("a bodiless property method is silent when its arbitrary is registered at t
     assert.deepEqual(findings, []);
 });
 
-test("stays silent for an fc.property call with no generator argument", () => {
+test("stays silent for an fc.property call lacking a generator argument", () => {
     // Arrange
     const content = declaredBody(
         "    fc.assert(fc.property(), { seed: PROPERTY_SEED });",
@@ -9161,7 +9161,7 @@ test("an unclosed after hook is read to the end of the source", () => {
     assert.equal(findings.length, 1);
 });
 
-test("findings with the same file, line and rule keep a zero comparator", () => {
+test("findings sharing file, line and rule keep a zero comparator", () => {
     // Arrange
     const content =
         'import { test } from "node:test";\ntest.only("a", () => {}); test.only("b", () => {});';
@@ -9179,7 +9179,7 @@ test("findings with the same file, line and rule keep a zero comparator", () => 
     );
 });
 
-test("a compound assertion with no closing paren is still read to the body end", () => {
+test("a compound assertion whose closing paren is absent is still read to the body end", () => {
     // Arrange — a function body has no arrow search, so the body ends at its brace.
     const content = [
         'import { test } from "node:test";',
