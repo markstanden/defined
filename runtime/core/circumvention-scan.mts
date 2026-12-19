@@ -87,11 +87,17 @@ const STRING_LITERAL =
     /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gu;
 const NON_CODE_EXTENSIONS = [".md", ".json"] as const;
 
-interface FileScan {
+/** One file's diff evidence accumulated while parsing. */
+export interface FileScan {
+    /** Repo-relative path from the `---` header, or null for /dev/null. */
     oldPath: string | null;
+    /** Repo-relative path from the `+++` header, or null for /dev/null. */
     newPath: string | null;
+    /** Added line contents with the leading `+` stripped. */
     added: string[];
+    /** Removed line contents with the leading `-` stripped. */
     removed: string[];
+    /** Per-line candidates recorded from added source lines. */
     markers: CircumventionCandidate[];
 }
 
@@ -190,41 +196,31 @@ function markersFor({
     return kinds;
 }
 
-/** Record the per-line candidates for one added source line. */
-function recordAddedLine({
-    file,
+/** The per-line candidates for one added source line. */
+function addedLineCandidates({
     path,
     line,
     text,
 }: {
-    file: FileScan;
     path: string;
     line: number;
     text: string;
-}): void {
+}): CircumventionCandidate[] {
     if (!isMarkerFile({ path })) {
-        return;
+        return [];
     }
     const masked = maskStringLiterals({ text });
-    for (const kind of markersFor({
+    return markersFor({
         text: masked,
         isTest: isTestFile({ path }),
-    })) {
-        file.markers.push({ kind, file: path, line, detail: text.trim() });
-    }
+    }).map((kind) => ({ kind, file: path, line, detail: text.trim() }));
 }
 
-/** Push the whole-file candidates and per-line markers for one file. */
-function finalizeFile({
-    file,
-    candidates,
-}: {
-    file: FileScan;
-    candidates: CircumventionCandidate[];
-}): void {
+/** The whole-file candidates and per-line markers for one file. */
+function finalizeFile({ file }: { file: FileScan }): CircumventionCandidate[] {
     const path = file.newPath ?? file.oldPath;
     if (path === null) {
-        return;
+        return [];
     }
     const whole: CircumventionCandidate[] = [];
     const isTest = isTestFile({ path });
@@ -259,7 +255,7 @@ function finalizeFile({
             detail: `${path} (+${file.added.length}/-${file.removed.length} lines)`,
         });
     }
-    candidates.push(...whole, ...file.markers);
+    return [...whole, ...file.markers];
 }
 
 /** The new-file path a file scan's diff belongs to, when any header named it. */
@@ -268,11 +264,16 @@ function scanPath({ file }: { file: FileScan }): string | null {
 }
 
 /** The one-pass diff parser state. */
-interface DiffParser {
+export interface DiffParser {
+    /** The current file's scan state. */
     file: FileScan;
+    /** True while consuming lines of the current hunk. */
     inHunk: boolean;
+    /** 1-based new-file line number of the next hunk line. */
     newLine: number;
+    /** Current hunk's file path, or null before a valid hunk header. */
     path: string | null;
+    /** Candidates finalised from earlier files. */
     candidates: CircumventionCandidate[];
 }
 
@@ -285,9 +286,13 @@ interface DiffParser {
  * @returns The next parser state with a fresh file and hunk mode cleared.
  */
 export function beginFile({ parser }: { parser: DiffParser }): DiffParser {
-    const candidates = [...parser.candidates];
-    finalizeFile({ file: parser.file, candidates });
-    return { ...parser, file: emptyFile(), inHunk: false, candidates };
+    const finalized = finalizeFile({ file: parser.file });
+    return {
+        ...parser,
+        file: emptyFile(),
+        inHunk: false,
+        candidates: [...parser.candidates, ...finalized],
+    };
 }
 
 /** Enter a hunk for the current file, or leave hunk mode on a bad header. */
@@ -314,8 +319,13 @@ function beginHunk({
 /**
  * Consume one hunk line when the parser is inside a hunk; returns null when
  * the line ends the hunk and must be read as a header or section line.
+ *
+ * @param input The current parser state and diff line.
+ * @param input.parser The parser state to advance.
+ * @param input.line The raw diff line inside a hunk.
+ * @returns The next parser state, or null when the line ends the hunk.
  */
-function consumeHunkLine({
+export function consumeHunkLine({
     parser,
     line,
 }: {
@@ -324,18 +334,29 @@ function consumeHunkLine({
 }): DiffParser | null {
     const text = line.slice(1);
     if (line.startsWith("+")) {
-        parser.file.added.push(text);
-        recordAddedLine({
-            file: parser.file,
+        const markers = addedLineCandidates({
             path: parser.path!,
             line: parser.newLine,
             text,
         });
-        return { ...parser, newLine: parser.newLine + 1 };
+        return {
+            ...parser,
+            file: {
+                ...parser.file,
+                added: [...parser.file.added, text],
+                markers: [...parser.file.markers, ...markers],
+            },
+            newLine: parser.newLine + 1,
+        };
     }
     if (line.startsWith("-")) {
-        parser.file.removed.push(text);
-        return parser;
+        return {
+            ...parser,
+            file: {
+                ...parser.file,
+                removed: [...parser.file.removed, text],
+            },
+        };
     }
     if (line.startsWith(" ")) {
         return { ...parser, newLine: parser.newLine + 1 };
@@ -407,8 +428,7 @@ export function analyseDiff({
     for (const line of text.split(/\r?\n/u)) {
         parser = readDiffLine({ parser, line });
     }
-    finalizeFile({ file: parser.file, candidates: parser.candidates });
-    return parser.candidates;
+    return [...parser.candidates, ...finalizeFile({ file: parser.file })];
 }
 
 /**
