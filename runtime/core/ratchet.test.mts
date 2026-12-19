@@ -53,8 +53,8 @@ function migration(overrides: Partial<LegacyMigration> = {}): LegacyMigration {
     };
 }
 
-// Why not use property here: fixed structural-equality boundary rows across
-// primitives, arrays and records, not a law over generated config values.
+// Why not use property here: the structural-equality law lives in
+// ratchet.property.test.mts; these rows keep the fixed boundaries readable.
 const CONFIG_VALUES_EQUAL_CASES: readonly {
     readonly name: string;
     readonly left: unknown;
@@ -63,6 +63,24 @@ const CONFIG_VALUES_EQUAL_CASES: readonly {
 }[] = [
     { name: "SamePrimitive", left: 1, right: 1, expected: true },
     { name: "NaNValues", left: NaN, right: NaN, expected: true },
+    {
+        name: "NegativeZeroValues",
+        left: -0,
+        right: -0,
+        expected: true,
+    },
+    {
+        name: "ZeroVersusNegativeZero",
+        left: 0,
+        right: -0,
+        expected: false,
+    },
+    {
+        name: "NegativeZeroVersusZero",
+        left: -0,
+        right: 0,
+        expected: false,
+    },
     { name: "DifferentPrimitives", left: "a", right: "b", expected: false },
     {
         name: "ObjectVersusPrimitive",
@@ -925,7 +943,7 @@ test("mergeAllow_missingBaseInventory_ignoresWorkingOnlyEntries", () => {
     assert.deepEqual(merged, { "src/env.ts": ["env"] });
 });
 
-test("mergeAllow_withEntries_leavesInputsUntouched", () => {
+test("mergeAllow_existingEntries_leavesInputsUntouched", () => {
     // Arrange
     const base: Record<string, PurityEffect[]> = {
         "src/env.ts": ["env", "fs"],
@@ -953,7 +971,29 @@ test("mergeAllow_newAllowEntry_returnsCopiedCapabilityList", () => {
     const merged = mergeAllow({ base: {}, working, baseFiles: [] });
 
     // Assert
+    assert.deepEqual(merged, { "src/new.ts": ["console"] });
     assert.notEqual(merged["src/new.ts"], working["src/new.ts"]);
+});
+
+test("mergeAllow_keptBaseEntry_returnsCopiedCapabilityList", () => {
+    // Arrange
+    const base: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env", "fs"],
+    };
+    const working: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env", "fs"],
+    };
+
+    // Act
+    const merged = mergeAllow({
+        base,
+        working,
+        baseFiles: ["src/env.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(merged, { "src/env.ts": ["env", "fs"] });
+    assert.notEqual(merged["src/env.ts"], base["src/env.ts"]);
 });
 
 test("ratchetConfig applies a new effect exemption for a path absent from the base inventory", () => {
@@ -1543,14 +1583,14 @@ test("ignoredRatchetConfig leaves migration retirement to the migration notice",
     });
 });
 
-test("ratchetConfig treats an omitted package dir as the repo root", () => {
+test("ratchetConfig keeps an omitted package dir omitted", () => {
     // Arrange
     const check = { name: "tests", command: "npm test" };
     const base = config({
         node: { packages: [{ checks: [check] }] },
     });
     const working = config({
-        node: { packages: [{ dir: "", checks: [check] }] },
+        node: { packages: [{ checks: [check] }] },
     });
 
     // Act
@@ -1559,7 +1599,7 @@ test("ratchetConfig treats an omitted package dir as the repo root", () => {
     // Assert
     assert.deepEqual(
         effective.node?.packages.map((pkg) => pkg.dir),
-        [""],
+        [undefined],
     );
 });
 
