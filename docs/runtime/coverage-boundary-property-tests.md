@@ -27,7 +27,7 @@ Summary: An exact-boundary defect in both coverage steps (lcov counters and Cobe
   (`runtime/steps/dotnet-coverage.mts`) keeps the rate as an exact decimal
   (`value / 10^scale`) and compares `value * 100 >= minimum * 10^scale`.
 - Both ecosystems format percentages through one helper
-  (`formatPercent`, `runtime/lib/coverage.mts`), so the failure message and the
+  (`formatPercent`, `runtime/core/coverage.mts`), so the failure message and the
   pass notice agree: `line: 89.9999% (0.899999) < 90% minimum` for Cobertura,
   `line: 28.96% (724/2500) < 29% minimum` for lcov.
 - Failure messages show the exact counter pair and a floored four-decimal

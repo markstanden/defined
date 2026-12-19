@@ -25,7 +25,7 @@
 // and enforces line/branch/function minimums.
 // The runner is injected so tests need no host binaries.
 
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 
 import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
@@ -38,11 +38,8 @@ import {
     type StepNotice,
     type StepResult,
 } from "../core/step-result.mts";
-import {
-    formatPercent,
-    normaliseCoveragePath,
-    runScopedCommand,
-} from "../lib/coverage.mts";
+import { formatPercent, normaliseCoveragePath } from "../core/coverage.mts";
+import { runScopedCommand } from "../lib/scoped-command.mts";
 import { populationFailure } from "../core/coverage-population.mts";
 import { defaultFileMinimums } from "../core/ratchet.mts";
 import { globMatcher } from "../core/glob.mts";
@@ -1087,6 +1084,7 @@ function evaluateFileFloors({
             path: file.path,
             root: workingRoot,
             coverageRoot: coverage.root,
+            paths: { isAbsolute, relative },
         }),
     }));
     const minimums: CoverageMinimums =
@@ -1182,6 +1180,7 @@ function sourcePopulationFailure({
                 path: file.path,
                 root: workingRoot,
                 coverageRoot: coverage.root,
+                paths: { isAbsolute, relative },
             }),
         ),
         absentMessage:

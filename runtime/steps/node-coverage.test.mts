@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { afterEach, test } from "node:test";
 
 import type { CommandResult } from "../../lib/proc.mts";
@@ -16,7 +16,7 @@ import {
     resetBaseFiles,
 } from "../core/base-session.mts";
 import { escapeRegex } from "../core/regex-escape.mts";
-import { normaliseCoveragePath } from "../lib/coverage.mts";
+import { normaliseCoveragePath } from "../core/coverage.mts";
 import {
     checkFileMinimums,
     checkMinimums,
@@ -1407,7 +1407,11 @@ test("normaliseCoveragePath yields a repo-relative path", () => {
 
     // Act
     const found = cases.map(([raw]) =>
-        normaliseCoveragePath({ path: raw, root: "/repo" }),
+        normaliseCoveragePath({
+            path: raw,
+            root: "/repo",
+            paths: { isAbsolute, relative },
+        }),
     );
 
     // Assert
@@ -1432,6 +1436,7 @@ test("normaliseCoveragePath resolves a package-relative report against its root"
             path: raw,
             root: "/repo",
             coverageRoot: "frontend",
+            paths: { isAbsolute, relative },
         }),
     );
 
