@@ -20,6 +20,9 @@
 //
 // `named` follows the density rule's grammar-home idea: the site is bound to a
 // variable, a class property, or an element of an array table bound to either.
+//
+// Malformed patterns are read too: an unmatched `)` is ignored and never pops
+// the enclosing branch frame, so a later top-level alternation still counts.
 
 import ts from "typescript";
 
