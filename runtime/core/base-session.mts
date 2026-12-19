@@ -114,7 +114,7 @@ export function isBaseFile(file: string): boolean {
 
 /**
  * Register the base revision's config: every later `loadConfig` returns the
- * strictest merge of it and the working tree (lib/ratchet.mts). `undefined`
+ * strictest merge of it and the working tree (core/ratchet.mts). `undefined`
  * means the base has no `.defined.json` (first adoption), so the working
  * config is the baseline.
  *

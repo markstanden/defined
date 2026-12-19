@@ -1,7 +1,7 @@
 // lib/base-tree.mts — the base revision's config and source, for the ratchet.
 //
 // The gate stops trusting the branch: it reads `.defined.json` at the base
-// revision and merges it with the working config (lib/ratchet.mts), and the
+// revision and merges it with the working config (core/ratchet.mts), and the
 // staged-migration guard derives its legacy set from the base tree's source.
 // This module resolves that revision and materialises it once per run into a
 // temporary directory, so the pure detectors see the base's files without the

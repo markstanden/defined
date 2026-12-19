@@ -29,7 +29,7 @@ import type {
     TypecheckConfig,
 } from "./config.mts";
 import { hasJsTsExtension } from "../core/js-files.mts";
-import { migrationDirection } from "./ratchet.mts";
+import { migrationDirection } from "../core/ratchet.mts";
 
 /** The effect vocabulary, in the order validation reports it. */
 export const PURITY_EFFECTS: readonly PurityEffect[] = [

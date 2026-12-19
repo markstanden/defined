@@ -29,7 +29,7 @@ import {
     baseFileInventory,
 } from "../core/base-session.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
-import { ratchetConfig } from "./ratchet.mts";
+import { ratchetConfig } from "../core/ratchet.mts";
 
 const CONFIG_FILE = ".defined.json";
 
