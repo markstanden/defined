@@ -1025,6 +1025,20 @@ test("scanTestDeclarations reads a single-argument computed title", () => {
     assert.equal(declaration?.name, "buildTitle()");
 });
 
+test("scanTestDeclarations reads a computed title with no terminating delimiter", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}it.each([1])("a" +`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.name, '"a" +');
+});
+
 test("scanTestDeclarations reads a computed title with nested commas", () => {
     // Arrange
     const content = `${NODE_IMPORT}it(buildTitle(a, b), () => expect(1).toBe(1));`;

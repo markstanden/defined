@@ -56,6 +56,60 @@ test("a request without a name falls back to the file name", () => {
     assert.equal(parsed?.name, "get.bru");
 });
 
+test("a request without a name strips trailing slashes from the path fallback", () => {
+    // Arrange
+    const content = [
+        "info:",
+        "  type: http",
+        "http:",
+        "  url: {{baseUrl}}/x",
+    ].join("\n");
+
+    // Act
+    const parsed = readCollectionRequest({
+        path: "collections/users/",
+        content,
+    });
+
+    // Assert
+    assert.equal(parsed?.name, "users");
+});
+
+test("a request without a name uses an empty fallback for a root-only path", () => {
+    // Arrange
+    const content = [
+        "info:",
+        "  type: http",
+        "http:",
+        "  url: {{baseUrl}}/x",
+    ].join("\n");
+
+    // Act
+    const parsed = readCollectionRequest({ path: "/", content });
+
+    // Assert
+    assert.equal(parsed?.name, "");
+});
+
+test("a request without a name keeps a backslash in the path fallback", () => {
+    // Arrange
+    const content = [
+        "info:",
+        "  type: http",
+        "http:",
+        "  url: {{baseUrl}}/x",
+    ].join("\n");
+
+    // Act
+    const parsed = readCollectionRequest({
+        path: "a\\b.bru",
+        content,
+    });
+
+    // Assert
+    assert.equal(parsed?.name, "a\\b.bru");
+});
+
 test("a quoted info name is unquoted", () => {
     // Arrange
     const content = [

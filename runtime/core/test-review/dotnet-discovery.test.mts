@@ -92,6 +92,30 @@ test("a directory target at the repo root reaches root projects", () => {
     assert.deepEqual(result, { findings: [], unproven: null });
 });
 
+test("a root directory target with a trailing slash reaches root projects", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["tests/Unit/Unit.csproj"],
+        command: "dotnet test ./",
+        fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
+    });
+
+    // Assert
+    assert.deepEqual(result, { findings: [], unproven: null });
+});
+
+test("a root directory target with a backslash slash reaches root projects", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["tests/Unit/Unit.csproj"],
+        command: "dotnet test .\\",
+        fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
+    });
+
+    // Assert
+    assert.deepEqual(result, { findings: [], unproven: null });
+});
+
 test("a directory target reaches the projects beneath it", () => {
     // Act
     const result = reviewDotnetDiscovery({

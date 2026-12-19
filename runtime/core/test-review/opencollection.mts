@@ -204,8 +204,13 @@ function readRuntimeLine(
 
 /** The last path segment of a repo-relative path. */
 function fileName(path: string): string {
-    const segments = path.split(/[/\\]/u);
-    return segments[segments.length - 1]!;
+    let end = path.length;
+    while (end > 0 && path.charAt(end - 1) === "/") {
+        end -= 1;
+    }
+    const trimmed = path.slice(0, end);
+    const index = trimmed.lastIndexOf("/");
+    return index === -1 ? trimmed : trimmed.slice(index + 1);
 }
 
 /** Apply one source line to the request draft. */

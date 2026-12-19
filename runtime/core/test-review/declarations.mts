@@ -310,7 +310,7 @@ function titleExpressionEnd(masked: string, start: number): number {
         }
         return char === "," && depth === 0;
     });
-    return start + offset;
+    return offset === -1 ? masked.length : start + offset;
 }
 
 /** An identifier chain that can start a title: `title`, `row.label`, `$x`. */

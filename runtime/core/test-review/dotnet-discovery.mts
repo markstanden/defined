@@ -172,7 +172,7 @@ function isDirectoryTarget(
 
 /** The prefix a directory target adds to a repo-relative path. */
 function directoryPrefix(target: string): string {
-    return target === "." ? "" : `${target}/`;
+    return target === "." || target === "" ? "" : `${target}/`;
 }
 
 /** The projects a directory target reaches. */
