@@ -61,10 +61,7 @@ export async function installManagedFiles({
                 return { name: target, status };
             }
             if (status === "installed") {
-                await nodeFs.mkdir({
-                    path: dirname(destination),
-                    recursive: true,
-                });
+                await nodeFs.mkdir({ path: dirname(destination) });
             }
             await nodeFs.writeText({ path: destination, text: desired });
             return { name: target, status };

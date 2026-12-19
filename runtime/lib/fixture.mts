@@ -33,7 +33,7 @@ export async function createFixture({
 }): Promise<string> {
     for (const [path, content] of Object.entries(files)) {
         const destination = join(root, path);
-        await nodeFs.mkdir({ path: dirname(destination), recursive: true });
+        await nodeFs.mkdir({ path: dirname(destination) });
         await nodeFs.writeText({ path: destination, text: content });
     }
     await run({ cmd: "git", args: ["init", "-q", "-b", "main"], cwd: root });

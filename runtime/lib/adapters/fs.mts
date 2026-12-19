@@ -49,8 +49,8 @@ export interface FileSystem {
     isFileSync(input: { path: string }): boolean;
     /** List a directory's entries. */
     list(input: { path: string }): Promise<DirEntry[]>;
-    /** Create a directory. */
-    mkdir(input: { path: string; recursive?: boolean }): Promise<void>;
+    /** Create a directory and any missing parents. */
+    mkdir(input: { path: string }): Promise<void>;
     /** Create a temporary directory under `parent` with `prefix`. */
     makeTempDir(input: { parent: string; prefix: string }): Promise<string>;
     /** Create a temporary directory synchronously under `parent`. */
@@ -158,20 +158,13 @@ export async function list({ path }: { path: string }): Promise<DirEntry[]> {
 }
 
 /**
- * Create a directory.
+ * Create a directory and any missing parents.
  *
  * @param input The directory to create.
  * @param input.path Directory path.
- * @param input.recursive Whether to create missing parents.
  */
-export async function mkdir({
-    path,
-    recursive,
-}: {
-    path: string;
-    recursive?: boolean;
-}): Promise<void> {
-    await fsMkdir(path, { recursive: recursive === true });
+export async function mkdir({ path }: { path: string }): Promise<void> {
+    await fsMkdir(path, { recursive: true });
 }
 
 /**
