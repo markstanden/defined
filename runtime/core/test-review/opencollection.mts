@@ -1,4 +1,4 @@
-// lib/test-review/opencollection.mts — OpenCollection (Bruno) request and
+// core/test-review/opencollection.mts — OpenCollection (Bruno) request and
 // environment readers.
 //
 // Line-oriented on purpose: only the sections the collection rules need are
@@ -16,8 +16,6 @@
 // inline (`auth: { token: x }`), credentials outside `http.auth`, inherited
 // collection auth and non-http request blocks are not read; the mask is never
 // involved because YAML values are data, not code.
-
-import { basename } from "node:path";
 
 /** A line of a request the rules point at: 1-based line and its text. */
 export interface CollectionLine {
@@ -55,13 +53,13 @@ export interface EnvironmentVariable {
 
 /** The sections the reader follows and the fields it fills as it goes. */
 interface RequestDraft {
-    section: string;
-    name: string;
-    hasAssertions: boolean;
-    hasTestsScript: boolean;
-    url: CollectionLine | null;
-    credential: CollectionLine | null;
-    authIndent: number | null;
+    readonly section: string;
+    readonly name: string;
+    readonly hasAssertions: boolean;
+    readonly hasTestsScript: boolean;
+    readonly url: CollectionLine | null;
+    readonly credential: CollectionLine | null;
+    readonly authIndent: number | null;
 }
 
 /** A top-level YAML section heading. */
@@ -121,83 +119,117 @@ function scriptHasCode(lines: readonly string[], from: number): boolean {
     return false;
 }
 
-/** Read the `name` field of the `info` section. */
-function readInfoLine(line: string, draft: RequestDraft): void {
+/** The `name` field of an `info` line, or null when the line names none. */
+function readInfoName(line: string): string | null {
     const field = /^[ \t]+name:[ \t]*(\S.*)$/u.exec(line);
-    if (field !== null) {
-        draft.name = yamlValue(field[1]!);
-    }
+    return field === null ? null : yamlValue(field[1]!);
 }
 
-/** Track where the `auth:` block starts and ends. */
-function trackAuthBlock(line: string, draft: RequestDraft): void {
+/** The next `auth` block indent after one `http` line. */
+function nextAuthIndent(
+    line: string,
+    authIndent: number | null,
+): number | null {
     const indent = indentOf(line);
-    if (
-        draft.authIndent !== null &&
-        line.trim() !== "" &&
-        indent <= draft.authIndent
-    ) {
-        draft.authIndent = null;
+    if (authIndent !== null && line.trim() !== "" && indent <= authIndent) {
+        return null;
     }
     if (/^[ \t]+auth:[ \t]*$/u.test(line)) {
-        draft.authIndent = indent;
+        return indent;
     }
+    return authIndent;
 }
 
-/** Read a literal url line. */
-function readUrlLine(line: string, index: number, draft: RequestDraft): void {
+/** A literal url line, or null when the line is not a literal url. */
+function literalUrl(line: string, index: number): CollectionLine | null {
     const urlField = /^[ \t]+url:[ \t]*(\S.*)$/u.exec(line);
     const value = yamlValue(urlField?.[1] ?? "");
     // A templated authority (`https://{{host}}/...`) is not a literal host.
     if (urlField !== null && /^https?:\/\/(?!\{\{)/u.test(value)) {
-        draft.url = { line: index + 1, text: line.trim() };
+        return { line: index + 1, text: line.trim() };
     }
+    return null;
 }
 
-/** Read a literal credential line inside the auth block. */
-function readCredentialLine(
+/** A literal credential line inside the auth block, or null. */
+function literalCredential(
     line: string,
     index: number,
-    draft: RequestDraft,
-): void {
-    if (draft.authIndent === null) {
-        return;
+    authIndent: number | null,
+): CollectionLine | null {
+    if (authIndent === null) {
+        return null;
     }
     const found = CREDENTIAL_KEY.exec(line);
     const value = yamlValue(found?.[2] ?? "");
     if (found !== null && value !== "" && !value.startsWith("{{")) {
-        draft.credential = {
+        return {
             line: index + 1,
             text: `${found[1]}: <literal>`,
         };
     }
+    return null;
 }
 
-/** Read one line of the `http` section: url and auth credential. */
-function readHttpLine(line: string, index: number, draft: RequestDraft): void {
-    trackAuthBlock(line, draft);
-    readUrlLine(line, index, draft);
-    readCredentialLine(line, index, draft);
+/** Apply one line of the `http` section: url and auth credential. */
+function readHttpLine(
+    line: string,
+    index: number,
+    draft: RequestDraft,
+): RequestDraft {
+    const authIndent = nextAuthIndent(line, draft.authIndent);
+    const url = literalUrl(line, index) ?? draft.url;
+    const credential =
+        literalCredential(line, index, authIndent) ?? draft.credential;
+    return { ...draft, authIndent, url, credential };
 }
 
-/** Read one line of the `runtime` section: assertions and tests scripts. */
+/** Apply one line of the `runtime` section: assertions and tests scripts. */
 function readRuntimeLine(
     lines: readonly string[],
     line: string,
     index: number,
     draft: RequestDraft,
-): void {
-    if (/^[ \t]+-[ \t]+expression:/u.test(line)) {
-        draft.hasAssertions = true;
-    }
+): RequestDraft {
+    const hasAssertions =
+        draft.hasAssertions || /^[ \t]+-[ \t]+expression:/u.test(line);
     const script = /^[ \t]+-[ \t]+type:[ \t]*(\S.*)$/u.exec(line);
-    if (
-        script !== null &&
-        yamlValue(script[1]!) === "tests" &&
-        scriptHasCode(lines, index)
-    ) {
-        draft.hasTestsScript = true;
+    const hasTestsScript =
+        draft.hasTestsScript ||
+        (script !== null &&
+            yamlValue(script[1]!) === "tests" &&
+            scriptHasCode(lines, index));
+    return { ...draft, hasAssertions, hasTestsScript };
+}
+
+/** The last path segment of a repo-relative path. */
+function fileName(path: string): string {
+    const segments = path.split(/[/\\]/u);
+    return segments[segments.length - 1]!;
+}
+
+/** Apply one source line to the request draft. */
+function applyRequestLine(
+    lines: readonly string[],
+    line: string,
+    index: number,
+    draft: RequestDraft,
+): RequestDraft {
+    const top = TOP_SECTION.exec(line);
+    if (top !== null) {
+        return { ...draft, section: top[1]!, authIndent: null };
     }
+    if (draft.section === "info") {
+        const name = readInfoName(line);
+        return name === null ? draft : { ...draft, name };
+    }
+    if (draft.section === "http") {
+        return readHttpLine(line, index, draft);
+    }
+    if (draft.section === "runtime") {
+        return readRuntimeLine(lines, line, index, draft);
+    }
+    return draft;
 }
 
 /**
@@ -219,7 +251,7 @@ export function readCollectionRequest({
         return null;
     }
     const lines = content.split("\n");
-    const draft: RequestDraft = {
+    let draft: RequestDraft = {
         section: "",
         name: "",
         hasAssertions: false,
@@ -229,24 +261,12 @@ export function readCollectionRequest({
         authIndent: null,
     };
 
-    lines.forEach((line, index) => {
-        const top = TOP_SECTION.exec(line);
-        if (top !== null) {
-            draft.section = top[1]!;
-            draft.authIndent = null;
-            return;
-        }
-        if (draft.section === "info") {
-            readInfoLine(line, draft);
-        } else if (draft.section === "http") {
-            readHttpLine(line, index, draft);
-        } else if (draft.section === "runtime") {
-            readRuntimeLine(lines, line, index, draft);
-        }
-    });
+    for (const [index, line] of lines.entries()) {
+        draft = applyRequestLine(lines, line, index, draft);
+    }
 
     return {
-        name: draft.name === "" ? basename(path) : draft.name,
+        name: draft.name === "" ? fileName(path) : draft.name,
         hasAssertions: draft.hasAssertions,
         hasTestsScript: draft.hasTestsScript,
         url: draft.url,

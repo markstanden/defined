@@ -20,10 +20,10 @@ const PAGE = join(
 
 /** The shipping file that carries each marked snippet, repo-relative. */
 const SOURCE_BY_SNIPPET: Readonly<Record<string, string>> = {
-    law: "runtime/lib/test-review/mask.property.test.mts",
-    clause: "runtime/lib/test-review/mask.property.test.mts",
-    generator: "runtime/lib/test-review/mask.property.test.mts",
-    canary: "runtime/lib/test-review/mask.property.test.mts",
+    law: "runtime/core/test-review/mask.property.test.mts",
+    clause: "runtime/core/test-review/mask.property.test.mts",
+    generator: "runtime/core/test-review/mask.property.test.mts",
+    canary: "runtime/core/test-review/mask.property.test.mts",
     "seed-channel": "runtime/lib/property-seed.mts",
 };
 
@@ -97,7 +97,7 @@ test("propertyTestingTypescriptSnippets_mutatedBlock_isReportedAsDrift", () => {
 
     // Assert
     assert.deepEqual(drift, [
-        'snippet "law" does not appear verbatim in runtime/lib/test-review/mask.property.test.mts',
+        'snippet "law" does not appear verbatim in runtime/core/test-review/mask.property.test.mts',
     ]);
 });
 

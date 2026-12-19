@@ -13,7 +13,7 @@ import {
     DEFECT_RULES,
     INTENT_LEAD_RULES,
     SUPPRESSIBLE_RULES,
-} from "./test-review/rules.mts";
+} from "../core/test-review/rules.mts";
 import type { DefinedConfig } from "./config.mts";
 
 /** Deps that never touch the filesystem: fake docs, fake config, fake probe. */
@@ -740,7 +740,7 @@ test("explainTopic_testReviewRule_isHouseOwned", async () => {
     // Assert
     assert.deepEqual(explanation.owner, {
         side: "house",
-        detail: "runtime/lib/test-review/",
+        detail: "runtime/core/test-review/",
     });
 });
 

@@ -1,5 +1,5 @@
-// Tests for lib/test-review/discovery.mts: the discovery-parity rule.
-// Run: node --test runtime/lib/test-review/discovery.test.mts
+// Tests for core/test-review/discovery.mts: the discovery-parity rule.
+// Run: node --test runtime/core/test-review/discovery.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -1,4 +1,4 @@
-// lib/test-review/suppression.mts — the one why-note grammar.
+// core/test-review/suppression.mts — the one why-note grammar.
 //
 // A suppressible rule is silenced by a note in the contiguous comment block
 // immediately above the test declaration, in one frame:

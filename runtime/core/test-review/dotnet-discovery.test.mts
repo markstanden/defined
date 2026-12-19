@@ -1,6 +1,6 @@
-// Tests for lib/test-review/dotnet-discovery.mts: .NET test-project discovery
+// Tests for core/test-review/dotnet-discovery.mts: .NET test-project discovery
 // parity. Pure detector; project and solution contents are injected.
-// Run: node --test runtime/lib/test-review/dotnet-discovery.test.mts
+// Run: node --test runtime/core/test-review/dotnet-discovery.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -74,6 +74,18 @@ test("an slnx solution target reaches the projects it names", () => {
             ["App.slnx", solution],
             ["tests/Unit/Unit.csproj", TEST_PROJECT],
         ]),
+    });
+
+    // Assert
+    assert.deepEqual(result, { findings: [], unproven: null });
+});
+
+test("a directory target at the repo root reaches root projects", () => {
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: ["tests/Unit/Unit.csproj"],
+        command: "dotnet test .",
+        fileContents: new Map([["tests/Unit/Unit.csproj", TEST_PROJECT]]),
     });
 
     // Assert
@@ -175,6 +187,33 @@ test("a vacuous why-note does not suppress", () => {
 
     // Assert
     assert.equal(result.findings.length, 1);
+});
+
+test("a vacuous project-file why-note does not suppress an unreached project", () => {
+    // Arrange
+    const noted = [
+        "<!-- Why use dotnet-test-discovery-parity here: intentional -->",
+        TEST_PROJECT,
+    ].join("\n");
+
+    // Act
+    const result = reviewDotnetDiscovery({
+        trackedFiles: [
+            "tests/Integration/Integration.csproj",
+            "tests/Unit/Unit.csproj",
+        ],
+        command: "dotnet test tests/Unit/Unit.csproj",
+        fileContents: new Map([
+            ["tests/Integration/Integration.csproj", noted],
+            ["tests/Unit/Unit.csproj", TEST_PROJECT],
+        ]),
+    });
+
+    // Assert
+    assert.deepEqual(
+        result.findings.map((finding) => finding.file),
+        ["tests/Integration/Integration.csproj"],
+    );
 });
 
 test("a target-less command uses the sole root solution", () => {

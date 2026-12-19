@@ -1,6 +1,6 @@
-// lib/test-review/dotnet-discovery.mts — .NET test-project discovery parity.
+// core/test-review/dotnet-discovery.mts — .NET test-project discovery parity.
 //
-// The Node half of the rule (lib/test-review/discovery.mts) proves that a
+// The Node half of the rule (core/test-review/discovery.mts) proves that a
 // declared suite command reaches every tracked test file. .NET has the same
 // failure mode one level up: a tracked test project that `dotnet test` never
 // runs looks covered and is not. The project file is the claim (.NET SDK,
@@ -172,7 +172,7 @@ function isDirectoryTarget(
 
 /** The prefix a directory target adds to a repo-relative path. */
 function directoryPrefix(target: string): string {
-    return target === "." || target === "" ? "" : `${target}/`;
+    return target === "." ? "" : `${target}/`;
 }
 
 /** The projects a directory target reaches. */

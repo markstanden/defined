@@ -14,7 +14,10 @@ import { test } from "node:test";
 import type { DefinedConfig } from "./config.mts";
 import { explainTopic } from "./explain.mts";
 import { OWNED_RULE_IDS } from "./explain-topics.mts";
-import { DEFECT_RULES, SUPPRESSIBLE_RULES } from "./test-review/rules.mts";
+import {
+    DEFECT_RULES,
+    SUPPRESSIBLE_RULES,
+} from "../core/test-review/rules.mts";
 
 const DOCS_DIR = resolve(import.meta.dirname, "../../docs/defined");
 const CLAIM_SECTION =

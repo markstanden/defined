@@ -1,11 +1,11 @@
-// Property test for lib/test-review/mask.mts: masking preserves offsets.
-// Run: node --test runtime/lib/test-review/mask.property.test.mts
+// Property test for core/test-review/mask.mts: masking preserves offsets.
+// Run: node --test runtime/core/test-review/mask.property.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
 
-import { PROPERTY_SEED } from "../property-seed.mts";
+import { PROPERTY_SEED } from "../../lib/property-seed.mts";
 import { maskTestSource } from "./mask.mts";
 
 /**

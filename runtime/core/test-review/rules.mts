@@ -1,6 +1,6 @@
-// lib/test-review/rules.mts — the test-hygiene rule engine.
+// core/test-review/rules.mts — the test-hygiene rule engine.
 //
-// Rules read masked source (lib/test-review/mask.mts) and report findings in
+// Rules read masked source (core/test-review/mask.mts) and report findings in
 // the gate's diagnostic vocabulary: rule id, repo-relative file, 1-based line
 // and an actionable message. A finding names the rule, never a verdict about
 // the reviewer's judgement.
@@ -54,7 +54,7 @@
 // else-branch rules, as the scanner does.
 //
 // A suppressible rule is silenced by a why-note in the contiguous comment
-// block above its declaration (`lib/test-review/suppression.mts` owns the
+// block above its declaration (`core/test-review/suppression.mts` owns the
 // grammar): `Why use <rule-id> here: <reason>`. A note naming an unknown or
 // wrong-case id, a defect, or giving a vacuous reason is itself a finding
 // (`suppression-note`) and suppresses nothing; a note naming an intent lead is
@@ -187,7 +187,7 @@
 // `.catch(...)` callback is not a catch block and is ignored.
 //
 // The OpenCollection rules read request and environment files rather than test
-// declarations (lib/test-review/opencollection.mts): `no-tests` is a request
+// declarations (core/test-review/opencollection.mts): `no-tests` is a request
 // declaring neither a runtime assertion nor a tests script with code;
 // `hardcoded-host` is a literal scheme and host in the request url;
 // `plaintext-credential` is a literal credential inside `http.auth`, its value
@@ -206,7 +206,7 @@ import {
     precedingAttributes,
     scanTestDeclarations,
 } from "./declarations.mts";
-import { escapeRegex, identifierPattern } from "../../core/regex-escape.mts";
+import { escapeRegex, identifierPattern } from "../regex-escape.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
 import { createLineIndex, type LineIndex } from "./line-index.mts";
 import { maskTestSource } from "./mask.mts";
@@ -659,7 +659,7 @@ function determinismFindings({
             if (body === null) {
                 return [];
             }
-            const raw = declaration.body ?? body;
+            const raw = declaration.body!;
             return DETERMINISM_RULES.flatMap((rule): TestHygieneFinding[] =>
                 suppressed.has(rule.rule)
                     ? []
@@ -948,7 +948,7 @@ function replayIdentifier({
         return null;
     }
     const end = skipSpaces({ raw, from: start + chain.length });
-    if (!EXPRESSION_END.test(raw[end] ?? "")) {
+    if (!EXPRESSION_END.test(raw.charAt(end))) {
         return null;
     }
     const name = chain.slice(chain.lastIndexOf(".") + 1);
@@ -1025,12 +1025,11 @@ function propertySeedMessage(
     match: PropertySeedMatch,
     testName: string | null,
 ): string {
+    const test = testName === null ? "" : ` in test "${testName}"`;
     if (match.kind === "seed") {
-        const test = testName === null ? "" : ` in test "${testName}"`;
         return `literal fast-check seed "${match.evidence}"${test}: a pinned seed freezes the run; replay the printed seed locally and promote the counterexample`;
     }
     if (match.kind === "missing") {
-        const test = testName === null ? "" : ` in test "${testName}"`;
         return `fast-check assert has no seed option${test}: route it through the property seed channel with { seed: PROPERTY_SEED }`;
     }
     if (match.kind === "even-gamma") {
@@ -1509,7 +1508,7 @@ const ASSEMBLY_PROPERTIES = /\[assembly:\s*Propert(?:y|ies)\b/gu;
 /** Whether the method's attribute or its class registers an arbitrary. */
 function registersArbitrary(declaration: TestDeclaration): boolean {
     return (
-        /\bArbitrary\s*=/u.test(declaration.attributes ?? "") ||
+        /\bArbitrary\s*=/u.test(declaration.attributes!) ||
         /\bArbitrary\s*=/u.test(declaration.container?.attributes ?? "")
     );
 }
@@ -1703,10 +1702,7 @@ function inlineGeneratorFinding({
 }): TestHygieneFinding[] {
     const open = call.index! + call[0].length - 1;
     const close = matchingClose(body, open);
-    const [first] = argumentSlices(body.slice(open + 1, close));
-    if (first === undefined) {
-        return [];
-    }
+    const first = argumentSlices(body.slice(open + 1, close))[0]!;
     const generator = INLINE_FAST_CHECK_GENERATOR.exec(first.text)?.[1];
     if (generator === undefined) {
         return [];
@@ -1769,7 +1765,7 @@ function oneLawFindings({
 function hasDocblockAbove(content: string, line: number): boolean {
     const lines = content.split("\n");
     for (let index = line - 2; index >= 0; index -= 1) {
-        const trimmed = lines[index]?.trim() ?? "";
+        const trimmed = lines[index]!.trim();
         if (trimmed.startsWith("/**")) {
             return true;
         }
@@ -1791,7 +1787,7 @@ function hasCsharpDocblockAbove(
 ): boolean {
     const lines = content.split("\n");
     for (let index = attributeStartLine - 2; index >= 0; index -= 1) {
-        const trimmed = lines[index]?.trim() ?? "";
+        const trimmed = lines[index]!.trim();
         if (trimmed.startsWith("///")) {
             if (trimmed.includes("<summary>")) {
                 return true;
@@ -2234,7 +2230,7 @@ function clauseNameFindings({
         }
         const called = new RegExp(String.raw`\b${escapeRegex(name)}\b`, "u");
         const fromALaw = laws.some(({ declaration }) =>
-            called.test(declaration.maskedBody ?? ""),
+            called.test(declaration.maskedBody!),
         );
         if (!fromALaw) {
             continue;
@@ -2329,7 +2325,7 @@ function readableMutationRows(body: string | null): MutationRow[] | null {
 
 /** The member a `[MemberData(nameof(X))]` attribute names. */
 function memberDataName(attributes: string): string {
-    return NAMED_MEMBER_DATA.exec(attributes)?.[1] ?? "";
+    return NAMED_MEMBER_DATA.exec(attributes)![1]!;
 }
 
 /**
@@ -2344,7 +2340,7 @@ function canaryRows(
     declaration: TestDeclaration,
     masked: string,
 ): CanaryRows | null {
-    const attributes = declaration.attributes ?? "";
+    const attributes = declaration.attributes!;
     if (!isMatrixTheory(attributes)) {
         return null;
     }
@@ -2408,17 +2404,10 @@ function clauseDeclarations({
     source: TestReviewSource;
     masked: string;
 }): ReadonlyArray<{ readonly name: string; readonly line: number }> {
-    return [...masked.matchAll(BOOL_CLAUSE)].flatMap((match) => {
-        const name = match[1]!;
-        return name === ""
-            ? []
-            : [
-                  {
-                      name,
-                      line: linesOf(source).lineAt(match.index!),
-                  },
-              ];
-    });
+    return [...masked.matchAll(BOOL_CLAUSE)].map((match) => ({
+        name: match[1]!,
+        line: linesOf(source).lineAt(match.index!),
+    }));
 }
 
 /** One finding for an uncovered clause, with its suppression faults. */
@@ -2516,7 +2505,7 @@ function canaryClauseCoverageFindings({
     for (const { declaration: law } of laws) {
         const canaryText = canaryRowsFor({
             entries,
-            container: law.container?.name ?? "",
+            container: law.container!.name,
             masked,
         });
         if (canaryText === null) {
@@ -2562,17 +2551,10 @@ function typeScriptClauseDeclarations({
     source: TestReviewSource;
     masked: string;
 }): ReadonlyArray<{ readonly name: string; readonly line: number }> {
-    return [...masked.matchAll(TS_BOOL_CLAUSE)].flatMap((match) => {
-        const name = match[1]!;
-        return name === ""
-            ? []
-            : [
-                  {
-                      name,
-                      line: linesOf(source).lineAt(match.index!),
-                  },
-              ];
-    });
+    return [...masked.matchAll(TS_BOOL_CLAUSE)].map((match) => ({
+        name: match[1]!,
+        line: linesOf(source).lineAt(match.index!),
+    }));
 }
 
 /**
@@ -2606,7 +2588,7 @@ function typeScriptClauseNameFindings({
             "u",
         );
         const fromALaw = laws.some(({ declaration }) =>
-            called.test(declaration.maskedBody ?? ""),
+            called.test(declaration.maskedBody!),
         );
         if (!fromALaw) {
             continue;
@@ -2719,7 +2701,7 @@ function uncoveredTypeScriptClauseFindings({
             String.raw`${identifierPattern(clause.name)}\s*\(`,
             "u",
         );
-        if (!called.test(law.maskedBody ?? "") || called.test(matrix.text)) {
+        if (!called.test(law.maskedBody!) || called.test(matrix.text)) {
             continue;
         }
         reported.add(clause.name);
@@ -2750,7 +2732,7 @@ function matrixControl(
     if (control === null) {
         return null;
     }
-    return { memberName: matrix?.memberName ?? "", control };
+    return { memberName: matrix!.memberName, control };
 }
 
 /**
@@ -3103,7 +3085,7 @@ function unawaitedAssertionFindings({
         }
         // The mask blanks literals in place, so the raw body shares its
         // offsets: quote the original when the message needs to be readable.
-        const raw = declaration.body ?? body;
+        const raw = declaration.body!;
         return [...body.matchAll(ASYNC_ASSERTION)].flatMap(
             (match): TestHygieneFinding[] => {
                 const index = match.index!;
@@ -3149,7 +3131,7 @@ const CATCH_OPEN = /\b(?<!\.)catch\s*(?:(?:\([^)]*\))\s*)?\{/g;
  * already masked, so a bracket inside a string cannot close the block.
  */
 function matchingClose(text: string, open: number): number {
-    const opener = text[open] ?? "";
+    const opener = text[open]!;
     const closer = opener === "{" ? "}" : ")";
     let depth = 0;
     for (let index = open; index < text.length; index++) {
@@ -3167,20 +3149,18 @@ function matchingClose(text: string, open: number): number {
 
 /** Index of the bracket opening the block closed at `close`, or `-1`. */
 function matchingOpen(text: string, close: number): number {
-    const closer = text[close] ?? "";
-    const opener = closer === "}" ? "{" : ")";
     let depth = 0;
-    for (let index = close; index >= 0; index--) {
-        if (text[index] === closer) {
+    return [...text.slice(0, close + 1)].findLastIndex((char) => {
+        if (char === "}") {
             depth++;
-        } else if (text[index] === opener) {
-            depth--;
-            if (depth === 0) {
-                return index;
-            }
+            return false;
         }
-    }
-    return -1;
+        if (char === "{") {
+            depth--;
+            return depth === 0;
+        }
+        return false;
+    });
 }
 
 /**
@@ -3242,7 +3222,7 @@ function swallowedExceptionFindings({
                             bodyLine: declaration.bodyLine,
                             index,
                         }),
-                        message: `swallowed exception in test "${declaration.name}": "${collapse((declaration.body ?? body).slice(index, index + match[0].length).replace(/\{$/u, ""))}" neither asserts nor rethrows, so the test passes when anything throws`,
+                        message: `swallowed exception in test "${declaration.name}": "${collapse(declaration.body!.slice(index, index + match[0].length).replace(/\{$/u, ""))}" neither asserts nor rethrows, so the test passes when anything throws`,
                     },
                 ];
             },
@@ -3358,16 +3338,17 @@ function labelLines(body: string): PhaseEntry[] {
     const lines = maskTestSource(body, { comments: "keep" }).split("\n");
     const entries: PhaseEntry[] = [];
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-        const text = COMMENT_LINE.exec(lines[lineIndex] ?? "")?.[1];
+        const match = COMMENT_LINE.exec(lines[lineIndex]!);
+        const text = match?.[1];
         if (text === undefined) {
             continue;
         }
         PHASE_WORD.lastIndex = 0;
         const labels = new Set<PhaseLabel>();
         for (const word of text.matchAll(PHASE_WORD)) {
-            const after = text.slice((word.index ?? 0) + word[0].length);
+            const after = text.slice(word.index! + word[0].length);
             if (PHASE_FOLLOWER.test(after)) {
-                labels.add((word[1] ?? "").toLowerCase() as PhaseLabel);
+                labels.add(word[1]!.toLowerCase() as PhaseLabel);
             }
         }
         if (labels.size > 0) {
@@ -3444,8 +3425,8 @@ function missingStructureFinding(
     found: ReadonlySet<PhaseLabel>,
 ): TestHygieneFinding | null {
     const firstLabelLine = entries[0]?.lineIndex;
-    const statementsBefore = (declaration.maskedBody ?? "")
-        .split("\n")
+    const statementsBefore = declaration
+        .maskedBody!.split("\n")
         .slice(0, firstLabelLine)
         .some(isStatementLine);
 
@@ -3542,7 +3523,7 @@ const BOOLEAN_ASSERTION =
  */
 function receiverBefore(body: string, start: number): string {
     let index = start;
-    while (index > 0 && /[A-Za-z0-9_$.]/.test(body[index - 1] ?? "")) {
+    while (index > 0 && /[A-Za-z0-9_$.]/.test(body[index - 1]!)) {
         index--;
     }
     return body.slice(index, start);
@@ -3557,7 +3538,7 @@ function headerText(text: string): string {
 /** Whether the branch immediately before `else` also holds an assertion. */
 function previousBranchAsserts(body: string, elseIndex: number): boolean {
     let before = elseIndex - 1;
-    while (before >= 0 && /\s/.test(body[before] ?? "")) {
+    while (before >= 0 && /\s/.test(body[before]!)) {
         before--;
     }
     if (body[before] === "}") {
@@ -3766,7 +3747,7 @@ function compoundAssertionFindings({
                                 bodyLine: declaration.bodyLine,
                                 index,
                             }),
-                            message: `compound boolean assertion in test "${declaration.name}": "${collapse((declaration.body ?? body).slice(index, close + 1))}" — the failure message cannot say which condition broke`,
+                            message: `compound boolean assertion in test "${declaration.name}": "${collapse(declaration.body!.slice(index, close + 1))}" — the failure message cannot say which condition broke`,
                         },
                     ];
                 },
@@ -4109,7 +4090,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
     const entries: ReviewedDeclaration[] = declarations.map(
         (declaration, index) => ({
             declaration,
-            suppressed: suppressions[index]?.suppressed ?? new Set(),
+            suppressed: suppressions[index]!.suppressed,
         }),
     );
     return [
