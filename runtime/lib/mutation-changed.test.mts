@@ -10,7 +10,7 @@ import {
     isMutatedPath,
     newSurvivors,
 } from "./mutation-changed.mts";
-import type { Survivor } from "./mutation-report.mts";
+import type { Survivor } from "../core/mutation-report.mts";
 
 const MUTATE = [
     "runtime/**/*.mts",

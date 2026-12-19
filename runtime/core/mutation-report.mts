@@ -1,4 +1,4 @@
-// mutation-report.mts — the pure half of the mutation audit's summary and
+// core/mutation-report.mts — the pure half of the mutation audit's summary and
 // compare commands. No filesystem, no Stryker: report data and text in, data
 // out, so the CSV, lcov and log parsing can be tested without a mutation run.
 //
@@ -259,14 +259,14 @@ function fanOutOf(values: readonly number[]): FanOut | null {
     const middle = Math.floor(sorted.length / 2);
     const median =
         sorted.length % 2 === 0
-            ? ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
-            : (sorted[middle] ?? 0);
+            ? (sorted[middle - 1]! + sorted[middle]!) / 2
+            : sorted[middle]!;
     const p90Index = Math.max(0, Math.ceil(sorted.length * 0.9) - 1);
     return {
         count: sorted.length,
         median,
-        p90: sorted[p90Index] ?? 0,
-        max: sorted.at(-1) ?? 0,
+        p90: sorted[p90Index]!,
+        max: sorted[sorted.length - 1]!,
     };
 }
 
@@ -406,40 +406,83 @@ function summaryConsole({
     return lines;
 }
 
+/** The summary contributions one mutant makes. */
+export interface MutantRecord {
+    /** The status whose counter increments. */
+    readonly status: string;
+    /** The mutator whose survivor counter increments, or null when none. */
+    readonly survivorMutator: string | null;
+    /** The survivor/no-coverage ledger row, or null when the mutant is not listed. */
+    readonly ledgerRow: string | null;
+}
+
 /**
- * Count one mutant and append its ledger row when it survived or was not
- * covered.
+ * Compute one mutant's summary contributions without writing its inputs.
  *
- * @param input The mutant, its file and the accumulators to update.
+ * @param input The source file and mutant to classify.
  * @param input.file The repo-relative source file.
  * @param input.mutant The mutant to record.
- * @param input.ledgerRows The ledger rows being built.
- * @param input.mutantsByStatus Status counts being built.
- * @param input.survivorsByMutator Survivor counts by mutator being built.
+ * @returns The status key, optional survivor mutator and optional ledger row.
  */
-function recordMutant({
+export function mutantRecord({
     file,
     mutant,
-    ledgerRows,
-    mutantsByStatus,
-    survivorsByMutator,
 }: {
     file: string;
     mutant: Mutant;
-    ledgerRows: string[];
+}): MutantRecord {
+    return {
+        status: mutant.status,
+        survivorMutator:
+            mutant.status === "Survived" ? mutant.mutatorName : null,
+        ledgerRow:
+            mutant.status === "Survived" || mutant.status === "NoCoverage"
+                ? `${file},${mutant.location.start.line},${mutant.location.start.column},${mutant.status},${mutant.mutatorName},"${csvField(mutant.replacement)}"`
+                : null,
+    };
+}
+
+/** Per-file mutant contributions to the audit summary. */
+interface FileMutantSummary {
     mutantsByStatus: Record<string, number>;
     survivorsByMutator: Record<string, number>;
-}): void {
-    mutantsByStatus[mutant.status] = (mutantsByStatus[mutant.status] ?? 0) + 1;
-    if (mutant.status === "Survived") {
-        survivorsByMutator[mutant.mutatorName] =
-            (survivorsByMutator[mutant.mutatorName] ?? 0) + 1;
+    ledgerRows: string[];
+    timeoutCoveredBy: number[];
+}
+
+/** Classify one file's mutants into counts, ledger rows and timeout fan-out. */
+function summariseMutants({
+    file,
+    mutants,
+}: {
+    file: string;
+    mutants: readonly Mutant[];
+}): FileMutantSummary {
+    const mutantsByStatus: Record<string, number> = {};
+    const survivorsByMutator: Record<string, number> = {};
+    const ledgerRows: string[] = [];
+    const timeoutCoveredBy: number[] = [];
+    for (const mutant of mutants) {
+        if (mutant.status === "Timeout") {
+            timeoutCoveredBy.push(mutant.coveredBy?.length ?? 0);
+        }
+        const record = mutantRecord({ file, mutant });
+        mutantsByStatus[record.status] =
+            (mutantsByStatus[record.status] ?? 0) + 1;
+        if (record.survivorMutator !== null) {
+            survivorsByMutator[record.survivorMutator] =
+                (survivorsByMutator[record.survivorMutator] ?? 0) + 1;
+        }
+        if (record.ledgerRow !== null) {
+            ledgerRows.push(record.ledgerRow);
+        }
     }
-    if (mutant.status === "Survived" || mutant.status === "NoCoverage") {
-        ledgerRows.push(
-            `${file},${mutant.location.start.line},${mutant.location.start.column},${mutant.status},${mutant.mutatorName},"${csvField(mutant.replacement)}"`,
-        );
-    }
+    return {
+        mutantsByStatus,
+        survivorsByMutator,
+        ledgerRows,
+        timeoutCoveredBy,
+    };
 }
 
 /**
@@ -473,18 +516,23 @@ export function summariseMutation({
     const timeoutCoveredBy: number[] = [];
 
     for (const [file, data] of Object.entries(report.files)) {
-        for (const mutant of data.mutants) {
-            if (mutant.status === "Timeout") {
-                timeoutCoveredBy.push(mutant.coveredBy?.length ?? 0);
-            }
-            recordMutant({
-                file,
-                mutant,
-                ledgerRows,
-                mutantsByStatus,
-                survivorsByMutator,
-            });
+        const fileSummary = summariseMutants({
+            file,
+            mutants: data.mutants,
+        });
+        for (const [status, count] of Object.entries(
+            fileSummary.mutantsByStatus,
+        )) {
+            mutantsByStatus[status] = (mutantsByStatus[status] ?? 0) + count;
         }
+        for (const [mutator, count] of Object.entries(
+            fileSummary.survivorsByMutator,
+        )) {
+            survivorsByMutator[mutator] =
+                (survivorsByMutator[mutator] ?? 0) + count;
+        }
+        ledgerRows.push(...fileSummary.ledgerRows);
+        timeoutCoveredBy.push(...fileSummary.timeoutCoveredBy);
         rows.push(moduleRow(file, data.mutants, hits.get(file) ?? new Map()));
     }
 

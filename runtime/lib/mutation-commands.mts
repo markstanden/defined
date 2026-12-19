@@ -8,7 +8,7 @@
 // gate's suite without a git checkout, a coverage run or a Stryker run.
 //
 // Audit-only: nothing here is imported by the gate, and no score enters
-// `.defined.json`. The report parsing lives in `mutation-report.mts`, the
+// `.defined.json`. The report parsing lives in `core/mutation-report.mts`, the
 // changed-module selection in `mutation-changed.mts`.
 
 import { join } from "node:path";
@@ -23,7 +23,7 @@ import {
     parseSurvivorsCsv,
     summariseMutation,
     type MutationReport,
-} from "./mutation-report.mts";
+} from "../core/mutation-report.mts";
 
 const BASELINE = "tools/mutation/baseline-survivors.csv";
 const LCOV = "coverage/lcov.info";
