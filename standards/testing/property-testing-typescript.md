@@ -252,11 +252,11 @@ assert uses:
 
 ```typescript
 export const PROPERTY_SEED = resolveSeed({
-    env: process.env,
-    random: Math.random,
+    env: all(),
+    random,
 });
 
-console.error(`property seed: ${PROPERTY_SEED}`);
+error({ line: `property seed: ${PROPERTY_SEED}` });
 
 // Backstop: a property that forgets its explicit seed still inherits the
 // channel instead of flaking CI on a fresh seed.
@@ -268,8 +268,8 @@ fc.configureGlobal({ seed: PROPERTY_SEED });
   global configure is a backstop, never a substitute for the explicit option.
 - An empty `PROPERTY_SEED` is malformed and throws; so do `abc`, `-1` and
   `1.5`. Only a non-negative integer is an override.
-- Log the seed with `console.error`, never stdout: the gate's stdout contract
-  stays clean, and the seed is still in the job log.
+- Log the seed to stderr through the console adapter's `error`, never stdout:
+  the gate's stdout contract stays clean, and the seed is still in the job log.
 - `unrouted-property-seed` reports an `fc.assert` with no readable `seed`
   option, and a numeric seed literal. Route it with
   `{ seed: PROPERTY_SEED }`; a non-literal options value, a spread or a

@@ -70,6 +70,7 @@
                 "runtime/lib/adapters/env.mts": ["env"],
                 "runtime/lib/adapters/fs.mts": ["fs"],
                 "runtime/lib/adapters/process.mts": ["process"],
+                "runtime/lib/adapters/random.mts": ["random"],
                 "runtime/lib/base-tree.mts": ["fs", "env"],
                 "runtime/lib/cache.mts": ["fs", "env", "process"],
                 "runtime/lib/config.mts": ["fs"],
@@ -80,7 +81,6 @@
                 "runtime/lib/lock.mts": ["fs", "clock", "timer"],
                 "runtime/lib/managed-files.mts": ["fs"],
                 "runtime/lib/node-packages.mts": ["fs", "env"],
-                "runtime/lib/property-seed.mts": ["env", "random", "console"],
                 "runtime/lib/run-record.mts": ["fs"],
                 "runtime/lib/scratch.mts": ["fs", "env"],
                 "standards/eslint-env.mjs": ["env"]
