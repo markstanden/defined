@@ -6,7 +6,6 @@ import { test } from "node:test";
 
 import { random } from "./random.mts";
 
-// Why use ambient-environment here: the adapter forwards to Math.random; the test pins it and restores it.
 // Why use randomness here: the Random adapter test stubs Math.random to prove the wrapper forwards the draw.
 test("random returns the value drawn from Math.random", () => {
     // Arrange
