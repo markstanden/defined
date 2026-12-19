@@ -1,18 +1,19 @@
-// Tests for lib/purity.mts: selector matching and git-scope selection.
-// Run: node --test runtime/lib/purity.test.mts
+// Tests for core/purity.mts: selector matching and git-scope selection.
+// Run: node --test runtime/core/purity.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { DefinedConfig, PurityConfig } from "./config.mts";
+import type { DefinedConfig, PurityConfig } from "../lib/config.mts";
 import {
     compareStrings,
+    groupTargets,
     purityPolicyJson,
     selectLayers,
     selectPurityPolicy,
     selectorMatches,
 } from "./purity.mts";
-import { ratchetConfig } from "./ratchet.mts";
+import { ratchetConfig } from "../lib/ratchet.mts";
 
 test("selectorMatches compares an exact path literally", () => {
     // Arrange
@@ -108,6 +109,69 @@ test("selectPurityPolicy dedupes overlapping selectors in git order", () => {
     // Assert
     assert.deepEqual(policy.pure, ["lib/b.ts", "lib/a.ts", "lib/nested/c.ts"]);
     assert.deepEqual(policy.cqs, {});
+});
+
+test("groupTargets_commands_returnsNamesGroupedByFile", () => {
+    // Arrange
+    const targets = [
+        { file: "lib/receipts.mts", name: "saveReceipt" },
+        { file: "lib/stock.ts", name: "reserveStock" },
+        { file: "lib/receipts.mts", name: "voidReceipt" },
+    ];
+
+    // Act
+    const grouped = groupTargets({ targets, role: "commands" });
+
+    // Assert
+    assert.deepEqual(grouped, {
+        "lib/receipts.mts": {
+            commands: ["saveReceipt", "voidReceipt"],
+            queries: [],
+        },
+        "lib/stock.ts": { commands: ["reserveStock"], queries: [] },
+    });
+});
+
+test("groupTargets_queriesOverExisting_mergesIntoNewRecord", () => {
+    // Arrange
+    const existing = {
+        "lib/receipts.mts": { commands: ["saveReceipt"], queries: [] },
+    };
+    const targets = [
+        { file: "lib/receipts.mts", name: "readReceipt" },
+        { file: "lib/stock.ts", name: "readStock" },
+    ];
+
+    // Act
+    const grouped = groupTargets({ cqs: existing, targets, role: "queries" });
+
+    // Assert
+    assert.deepEqual(grouped, {
+        "lib/receipts.mts": {
+            commands: ["saveReceipt"],
+            queries: ["readReceipt"],
+        },
+        "lib/stock.ts": { commands: [], queries: ["readStock"] },
+    });
+    assert.notEqual(grouped, existing);
+});
+
+test("groupTargets_existingCqs_leavesInputUntouched", () => {
+    // Arrange
+    const existing = {
+        "lib/receipts.mts": { commands: ["saveReceipt"], queries: [] },
+    };
+    const before = structuredClone(existing);
+
+    // Act
+    groupTargets({
+        cqs: existing,
+        targets: [{ file: "lib/receipts.mts", name: "readReceipt" }],
+        role: "queries",
+    });
+
+    // Assert
+    assert.deepEqual(existing, before);
 });
 
 test("selectPurityPolicy groups command and query targets by file", () => {

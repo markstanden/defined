@@ -4,7 +4,7 @@
 // disable comments: it runs the pinned parser and only the local rules.
 //
 // The per-file policy travels through the JSON file named by
-// DEFINED_PURITY_POLICY_FILE (produced by lib/purity.mts), because a baked
+// DEFINED_PURITY_POLICY_FILE (produced by core/purity.mts), because a baked
 // config cannot read the consumer's .defined.json. A file rather than an
 // environment variable: Linux caps one environment string at 128 KiB and an
 // `allow` boundary's deny set can overrun it. Each rule looks its own file up

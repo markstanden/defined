@@ -65,7 +65,7 @@ import {
     purityPolicyJson,
     selectPurityPolicy,
     type PurityPolicy,
-} from "../lib/purity.mts";
+} from "../core/purity.mts";
 import {
     errored,
     failed,
