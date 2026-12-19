@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
+import type { CommandResult } from "../../lib/proc.mts";
 import {
     formatPercent,
     normaliseCoveragePath,
@@ -79,18 +80,66 @@ test("formatPercent treats a zero denominator as zero percent", () => {
     assert.equal(shown, "0.0");
 });
 
-test("runScopedCommand names an empty failure as possibly consumed output", async () => {
-    // Arrange
-    const root = await makeTempDir("coverage-empty-");
-    const runner = (async () => ({
+interface RecordedRunnerCall {
+    cmd: string;
+    args: string[];
+    cwd?: string;
+}
+
+/** A failure result with optional streams and truncation. */
+function failureResult({
+    stdout = "",
+    stderr = "",
+    truncated = false,
+}: {
+    stdout?: string;
+    stderr?: string;
+    truncated?: boolean;
+}): CommandResult {
+    return {
         status: 1,
-        stdout: "",
+        stdout,
+        stderr,
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated,
+    };
+}
+
+/** A pass result carrying the supplied visible output. */
+function passResult({ stdout }: { stdout: string }): CommandResult {
+    return {
+        status: 0,
+        stdout,
         stderr: "",
         signal: null,
         timedOut: false,
         cancelled: false,
         truncated: false,
-    })) as typeof import("../../lib/proc.mts").run;
+    };
+}
+
+/** Recording runner that replays one result per call, then the last result. */
+function scriptedRunner(outcomes: CommandResult[]): {
+    runner: typeof import("../../lib/proc.mts").run;
+    calls: RecordedRunnerCall[];
+} {
+    const calls: RecordedRunnerCall[] = [];
+    const runner = (async (input: RecordedRunnerCall) => {
+        calls.push(input);
+        const outcome =
+            outcomes[Math.min(calls.length - 1, outcomes.length - 1)];
+        assert.ok(outcome, "a scripted runner needs at least one outcome");
+        return outcome;
+    }) as typeof import("../../lib/proc.mts").run;
+    return { runner, calls };
+}
+
+test("runScopedCommand names an empty failure as possibly consumed output", async () => {
+    // Arrange
+    const root = await makeTempDir("coverage-empty-");
+    const { runner } = scriptedRunner([failureResult({})]);
 
     // Act
     const outcome = await runScopedCommand({
@@ -104,75 +153,126 @@ test("runScopedCommand names an empty failure as possibly consumed output", asyn
 
     // Assert
     assert.match(outcome.failure ?? "", /no diagnostics captured/u);
+    assert.match(outcome.failure ?? "", /failing command: coverage/u);
 });
 
-test("runScopedCommand points an empty failure at a visible reporter", async () => {
-    // Arrange — the reporter swallowed the test output.
-    const root = await makeTempDir("coverage-empty-hint-");
-    const runner = (async () => ({
-        status: 1,
-        stdout: "",
-        stderr: "",
-        signal: null,
-        timedOut: false,
-        cancelled: false,
-        truncated: false,
-    })) as typeof import("../../lib/proc.mts").run;
+test("runScopedCommand includes the failing command when output exists", async () => {
+    // Arrange
+    const root = await makeTempDir("coverage-command-");
+    const { runner } = scriptedRunner([failureResult({ stdout: "boom" })]);
 
     // Act
     const outcome = await runScopedCommand({
         mode: "no-fix",
         repoRoot: root,
         trackedFiles: [],
-        command: "coverage",
-        runner,
-        target: "repo",
-    });
-
-    // Assert
-    assert.match(outcome.failure ?? "", /Node: add --test-reporter=spec/u);
-});
-
-test("runScopedCommand leaves a failure with output unblamed", async () => {
-    // Arrange — real diagnostics, not a swallowed stream.
-    const root = await makeTempDir("coverage-output-");
-    const runner = (async () => ({
-        status: 1,
-        stdout: "boom",
-        stderr: "",
-        signal: null,
-        timedOut: false,
-        cancelled: false,
-        truncated: false,
-    })) as typeof import("../../lib/proc.mts").run;
-
-    // Act
-    const outcome = await runScopedCommand({
-        mode: "no-fix",
-        repoRoot: root,
-        trackedFiles: [],
-        command: "coverage",
+        command: "coverage --check",
         runner,
         target: "repo",
     });
 
     // Assert
     assert.match(outcome.failure ?? "", /boom/u);
-    assert.doesNotMatch(outcome.failure ?? "", /may have consumed them/u);
+    assert.match(outcome.failure ?? "", /failing command: coverage --check/u);
 });
 
-test("runScopedCommand treats whitespace-only output as empty", async () => {
-    // Arrange — a reporter that emitted only spacing.
-    const root = await makeTempDir("coverage-space-");
-    const runner = (async () => ({
-        status: 1,
-        stdout: "\n",
-        stderr: " \t",
-        signal: null,
-        timedOut: false,
-        cancelled: false,
-        truncated: false,
-    })) as typeof import("../../lib/proc.mts").run;
+test("runScopedCommand reruns an empty node --test failure with a visible reporter", async () => {
+    // Arrange
+    const root = await makeTempDir("coverage-node-failure-");
+    const command = "mkdir -p coverage && node --test 'cli/*.test.mts'";
+    const { runner, calls } = scriptedRunner([
+        failureResult({}),
+        failureResult({
+            stdout: "✖ fails here\nAssertionError: Expected 1 to equal 2",
+        }),
+    ]);
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command,
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1], {
+        cmd: "sh",
+        args: [
+            "-c",
+            `${command} --test-reporter=spec --test-reporter-destination=stdout`,
+        ],
+        cwd: root,
+    });
+    assert.match(outcome.failure ?? "", /exit 1: no output/u);
+    assert.match(
+        outcome.failure ?? "",
+        /failing command: mkdir -p coverage && node --test 'cli\/\*\.test\.mts'/u,
+    );
+    assert.match(outcome.failure ?? "", /diagnostic rerun:/u);
+    assert.match(outcome.failure ?? "", /✖ fails here/u);
+    assert.match(
+        outcome.failure ?? "",
+        /AssertionError: Expected 1 to equal 2/u,
+    );
+});
+
+test("runScopedCommand keeps the original failure when the diagnostic rerun passes", async () => {
+    // Arrange
+    const root = await makeTempDir("coverage-diagnostic-pass-");
+    const { runner } = scriptedRunner([
+        failureResult({}),
+        passResult({ stdout: "all tests passed" }),
+    ]);
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "node --test a.test.mts",
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.match(outcome.failure ?? "", /^exit 1: no output/u);
+    assert.match(outcome.failure ?? "", /diagnostic rerun: all tests passed/u);
+});
+
+test("runScopedCommand leaves a failure with output unblamed", async () => {
+    // Arrange — real diagnostics, not a swallowed stream.
+    const root = await makeTempDir("coverage-output-");
+    const { runner, calls } = scriptedRunner([
+        failureResult({ stdout: "boom" }),
+    ]);
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "node --test a.test.mts",
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.equal(calls.length, 1, "non-empty output is never rerun");
+    assert.match(outcome.failure ?? "", /boom/u);
+    assert.doesNotMatch(outcome.failure ?? "", /may have consumed them/u);
+    assert.doesNotMatch(outcome.failure ?? "", /diagnostic rerun/u);
+});
+
+test("runScopedCommand keeps the truncation label on a failure detail", async () => {
+    // Arrange
+    const root = await makeTempDir("coverage-truncated-");
+    const { runner } = scriptedRunner([
+        failureResult({ stdout: "boom", truncated: true }),
+    ]);
 
     // Act
     const outcome = await runScopedCommand({
@@ -185,7 +285,30 @@ test("runScopedCommand treats whitespace-only output as empty", async () => {
     });
 
     // Assert
-    assert.match(outcome.failure ?? "", /Node: add --test-reporter=spec/u);
+    assert.match(outcome.failure ?? "", /exit 1 \(output truncated\): boom/u);
+});
+
+test("runScopedCommand does not rerun a non-node empty failure", async () => {
+    // Arrange — a reporter that emitted only spacing.
+    const root = await makeTempDir("coverage-space-");
+    const { runner, calls } = scriptedRunner([
+        failureResult({ stdout: "\n", stderr: " \t" }),
+    ]);
+
+    // Act
+    const outcome = await runScopedCommand({
+        mode: "no-fix",
+        repoRoot: root,
+        trackedFiles: [],
+        command: "coverage",
+        runner,
+        target: "repo",
+    });
+
+    // Assert
+    assert.equal(calls.length, 1);
+    assert.match(outcome.failure ?? "", /no diagnostics captured/u);
+    assert.doesNotMatch(outcome.failure ?? "", /diagnostic rerun/u);
 });
 
 // Why use assertion-in-loop here: the rows are one behaviour — normalising a

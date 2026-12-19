@@ -14,6 +14,10 @@
 import { resolveWorkingRoot, type Scratch } from "./scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
+import {
+    diagnosticTail,
+    nodeTestDiagnosticCommand,
+} from "../core/coverage-diagnostic.mts";
 
 import { isAbsolute, relative } from "node:path";
 
@@ -66,9 +70,17 @@ export async function runScopedCommand({
         cwd: workingRoot,
     });
     if (result.status !== 0) {
+        const failure = coverageFailure({ result, workingRoot, command });
+        const diagnostic = await diagnosticRerun({
+            command,
+            result,
+            runner,
+            cwd: workingRoot,
+        });
         return {
             workingRoot,
-            failure: coverageFailure({ result, workingRoot }),
+            failure:
+                diagnostic === null ? failure : `${failure}\n${diagnostic}`,
         };
     }
 
@@ -79,22 +91,60 @@ export async function runScopedCommand({
  * A coverage command's failure detail. The shared render names an empty
  * result honestly as `no output`; here the reader is told the likelier cause,
  * because a coverage reporter is the one that consumes its own diagnostics
- * (the lcov-only reporter swallows test-import failures). The working root is
- * named so the failing command can be reproduced in the same tree.
+ * (the lcov-only reporter swallows test-import failures). The working root
+ * and failing command let the reader reproduce the failure in the same tree.
  */
 function coverageFailure({
     result,
     workingRoot,
+    command,
 }: {
     result: CommandResult;
     workingRoot: string;
+    command: string;
 }): string {
     const empty = result.stdout.trim() === "" && result.stderr.trim() === "";
     const detail = failureDetail({ result });
     const where = `working root ${workingRoot}`;
+    const failed = `failing command: ${command}`;
     return empty
-        ? `${detail} (${where}) — no diagnostics captured; a coverage reporter may have consumed them — re-run with a visible reporter (Node: add --test-reporter=spec)`
-        : `${detail} (${where})`;
+        ? `${detail} (${where}) — ${failed} — no diagnostics captured; a coverage reporter may have consumed them`
+        : `${detail} (${where}) — ${failed}`;
+}
+
+/**
+ * Re-run an empty-output Node `--test` failure once with a visible reporter,
+ * purely for diagnostics. The original failure and verdict stay authoritative,
+ * and any other command shape is never rewritten or retried.
+ */
+async function diagnosticRerun({
+    command,
+    result,
+    runner,
+    cwd,
+}: {
+    command: string;
+    result: CommandResult;
+    runner: Runner;
+    cwd: string;
+}): Promise<string | null> {
+    const empty = result.stdout.trim() === "" && result.stderr.trim() === "";
+    if (!empty) {
+        return null;
+    }
+    const diagnosticCommand = nodeTestDiagnosticCommand({ command });
+    if (diagnosticCommand === null) {
+        return null;
+    }
+    const rerun = await runner({
+        cmd: "sh",
+        args: ["-c", diagnosticCommand],
+        cwd,
+    });
+    return `diagnostic rerun: ${diagnosticTail({
+        stdout: rerun.stdout,
+        stderr: rerun.stderr,
+    })}`;
 }
 
 /**

@@ -1519,7 +1519,7 @@ test("names captured-empty output as possibly consumed by the reporter", async (
     // Assert
     assert.match(
         result.notice ?? "",
-        /coverage command failed: exit 1: no output \(working root .*\) — no diagnostics captured; a coverage reporter may have consumed them/u,
+        /coverage command failed: exit 1: no output \(working root .*\) — failing command: false — no diagnostics captured; a coverage reporter may have consumed them/u,
     );
     assert.ok(
         (result.notice ?? "").includes(`working root ${dir}`),
