@@ -1,16 +1,20 @@
-// Tests for lib/regex-trial/census.mts: an AST census of every regex site in
+// Tests for core/regex-trial/census.mts: an AST census of every regex site in
 // one source file, with the facts the policy trial measures (form, naming,
 // density, captures, alternation width).
-// Run: node --test runtime/lib/regex-trial/census.test.mts
+// Run: node --test runtime/core/regex-trial/census.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { regexDensity } from "../../../standards/regex-density.mjs";
 import { analyseRegexSites } from "./census.mts";
+
+/** Score one pattern with the house density rule. */
+const density = (pattern: string) => regexDensity(pattern).total;
 
 /** Census one inline fixture; the path only labels the records. */
 function analyse(text: string, path = "sample.mts") {
-    return analyseRegexSites({ path, text });
+    return analyseRegexSites({ path, text, density });
 }
 
 test("records a regex literal with its path, line and source", () => {
@@ -279,6 +283,39 @@ test("scores density with the shared rule's documented scoring", () => {
     // Assert
     assert.equal(site?.density, 3);
 });
+
+test("uses the injected density scorer", () => {
+    // Act
+    const site = analyseRegexSites({
+        path: "sample.mts",
+        text: "const r = /a/u;\n",
+        density: () => 42,
+    })[0];
+
+    // Assert
+    assert.equal(site?.density, 42);
+});
+
+// Why not use property here: malformed closers pin recovery boundaries, not a
+// pattern grammar law.
+for (const { pattern, scenario, alternationWidth } of [
+    { pattern: ")", scenario: "a lone unmatched close", alternationWidth: 1 },
+    {
+        pattern: ")|a",
+        scenario: "an unmatched close before an alternation",
+        alternationWidth: 2,
+    },
+] as const) {
+    test(`alternation width is ${alternationWidth} for ${scenario}`, () => {
+        // Act
+        const site = analyse(
+            `const r = new RegExp(${JSON.stringify(pattern)});\n`,
+        )[0];
+
+        // Assert
+        assert.equal(site?.alternationWidth, alternationWidth);
+    });
+}
 
 for (const { literal, density } of [
     { literal: "/[a/]/u", density: 1 },

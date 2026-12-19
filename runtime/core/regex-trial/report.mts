@@ -1,26 +1,34 @@
-// runtime/lib/regex-trial/report.mts — the census output contract.
+// core/regex-trial/report.mts — the census output contract.
 //
 // The census itself is pure (census.mts); this module turns records into the
-// stable, diffable lines the trial records. Filesystem access is injected, so
-// the whole of it is testable without touching disk and the shell glue in
-// tools/ stays a one-liner.
+// stable, diffable lines the trial records. File reads, output, density scoring
+// and its budget are injected, so the whole of it is pure and testable without
+// touching disk and the shell glue in tools/ stays a one-liner.
 //
 // Public surface:
 //   main(args, deps) — read each named path, write one line per site (or the
 //   summary with `--summary`), and return the site count.
 //   siteLine(site) — the tab-separated record for one site.
-//   summaryLines({ paths, rows }) — the `--summary` block, dense rows included.
+//   summaryLines({ paths, rows, densityMax }) — the `--summary` block, dense
+//   rows included.
 
-import { DEFAULT_REGEX_DENSITY_MAX } from "../../../standards/regex-density.mjs";
-import { analyseRegexSites, type RegexSite } from "./census.mts";
+import {
+    analyseRegexSites,
+    type RegexDensityScorer,
+    type RegexSite,
+} from "./census.mts";
 import { analyseDetectors, type DetectorFinding } from "./detectors.mts";
 
-/** The two effects the runner needs, injected so the module stays pure. */
+/** The effects and the density rule the runner needs, injected. */
 export interface ReportDependencies {
     /** Read one repo-relative file as UTF-8 text. */
     readonly readFile: (path: string) => string;
     /** Write one output line. */
     readonly write: (line: string) => void;
+    /** Score one static pattern's density; injected from the house rule. */
+    readonly density: RegexDensityScorer;
+    /** A literal scoring above this is dense. */
+    readonly densityMax: number;
 }
 
 /** Census the named paths and write the report; returns the site count. */
@@ -32,13 +40,21 @@ export function main(
     const detectors = args.includes("--detectors");
     const paths = args.filter((argument) => !argument.startsWith("--"));
     const rows = paths.flatMap((path) =>
-        analyseRegexSites({ path, text: deps.readFile(path) }),
+        analyseRegexSites({
+            path,
+            text: deps.readFile(path),
+            density: deps.density,
+        }),
     );
     let lines: string[];
     if (detectors) {
         lines = analyseDetectors(rows).map(findingLine);
     } else if (summary) {
-        lines = summaryLines({ paths, rows });
+        lines = summaryLines({
+            paths,
+            rows,
+            densityMax: deps.densityMax,
+        });
     } else {
         lines = rows.map(siteLine);
     }
@@ -75,17 +91,17 @@ export function siteLine(site: RegexSite): string {
 export function summaryLines({
     paths,
     rows,
+    densityMax,
 }: {
     readonly paths: readonly string[];
     readonly rows: readonly RegexSite[];
+    readonly densityMax: number;
 }): string[] {
     const constructors = (sites: readonly RegexSite[]) =>
         sites.filter((site) => site.form === "constructor").length;
     const interpolated = (sites: readonly RegexSite[]) =>
         sites.filter((site) => site.interpolated).length;
-    const dense = rows.filter(
-        (site) => site.density > DEFAULT_REGEX_DENSITY_MAX,
-    );
+    const dense = rows.filter((site) => site.density > densityMax);
     const shipping = rows.filter((site) => !isTestPath(site.path));
     return [
         `files: ${paths.length}`,
@@ -95,7 +111,7 @@ export function summaryLines({
         `interpolated: ${interpolated(rows)}`,
         `named: ${rows.filter((site) => site.named).length}`,
         `shipping sites: ${shipping.length} (constructors: ${constructors(shipping)}, interpolated: ${interpolated(shipping)})`,
-        `dense over ${DEFAULT_REGEX_DENSITY_MAX}: ${dense.length} (inline: ${dense.filter((site) => !site.named).length})`,
+        `dense over ${densityMax}: ${dense.length} (inline: ${dense.filter((site) => !site.named).length})`,
         ...dense.map(
             (site) =>
                 `${site.path}:${site.line}\t${site.named ? "named" : "inline"}\t${site.density}\t${oneLine(site.source)}`,

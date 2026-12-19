@@ -1,13 +1,27 @@
-// Tests for lib/regex-trial/report.mts: the census output contract.
-// Run: node --test runtime/lib/regex-trial/report.test.mts
+// Tests for core/regex-trial/report.mts: the census output contract.
+// Run: node --test runtime/core/regex-trial/report.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import {
+    DEFAULT_REGEX_DENSITY_MAX,
+    regexDensity,
+} from "../../../standards/regex-density.mjs";
 import { main } from "./report.mts";
 
+/** Score one pattern with the house density rule. */
+const DENSITY = (pattern: string) => regexDensity(pattern).total;
+
 /** Capture the lines one run writes, with a fixed source per path. */
-function run(args: readonly string[], sources: Record<string, string>) {
+function run(
+    args: readonly string[],
+    sources: Record<string, string>,
+    dependencies: {
+        readonly density?: (pattern: string) => number;
+        readonly densityMax?: number;
+    } = {},
+) {
     const lines: string[] = [];
     const read: string[] = [];
     const count = main(args, {
@@ -16,6 +30,8 @@ function run(args: readonly string[], sources: Record<string, string>) {
             return sources[path] ?? "";
         },
         write: (line) => lines.push(line),
+        density: dependencies.density ?? DENSITY,
+        densityMax: dependencies.densityMax ?? DEFAULT_REGEX_DENSITY_MAX,
     });
     return { count, lines, read };
 }
@@ -153,3 +169,92 @@ test("--summary counts test files apart from shipping files", () => {
         lines.includes("shipping sites: 1 (constructors: 0, interpolated: 0)"),
     );
 });
+
+test("siteLine prints an interpolated constructor as inline", () => {
+    // Arrange
+    const sources = { "sample.mts": "run(new RegExp(name));\n" };
+
+    // Act
+    const { lines } = run(["sample.mts"], sources);
+
+    // Assert
+    assert.deepEqual(lines, [
+        "sample.mts:1\tconstructor\tinterpolated\tinline\t0\t0\t1\tnew RegExp(name)",
+    ]);
+});
+
+test("--summary uses the injected density scorer", () => {
+    // Arrange
+    const sources = { "sample.mts": "const r = /a/u;\n" };
+
+    // Act
+    const { lines } = run(["--summary", "sample.mts"], sources, {
+        density: () => 7,
+    });
+
+    // Assert
+    assert.deepEqual(lines, [
+        "files: 1",
+        "sites: 1",
+        "literals: 1",
+        "constructors: 0",
+        "interpolated: 0",
+        "named: 1",
+        "shipping sites: 1 (constructors: 0, interpolated: 0)",
+        "dense over 6: 1 (inline: 0)",
+        "sample.mts:1\tnamed\t7\t/a/u",
+    ]);
+});
+
+test("--summary uses the injected density budget", () => {
+    // Arrange
+    const sources = { "sample.mts": "const r = /a|b/u;\n" };
+
+    // Act
+    const { lines } = run(["--summary", "sample.mts"], sources, {
+        densityMax: 0,
+    });
+
+    // Assert
+    assert.deepEqual(lines, [
+        "files: 1",
+        "sites: 1",
+        "literals: 1",
+        "constructors: 0",
+        "interpolated: 0",
+        "named: 1",
+        "shipping sites: 1 (constructors: 0, interpolated: 0)",
+        "dense over 0: 1 (inline: 0)",
+        "sample.mts:1\tnamed\t1\t/a|b/u",
+    ]);
+});
+
+// Why not use property here: the two rows pin the documented budget's exact
+// boundary (6 in, 7 out), not a range law.
+for (const { pattern, density, dense } of [
+    { pattern: "a|b|c|d|e|f|g", density: 6, dense: false },
+    { pattern: "a|b|c|d|e|f|g|h", density: 7, dense: true },
+] as const) {
+    test(`--summary treats density ${density} as ${dense ? "dense" : "within the budget"}`, () => {
+        // Arrange
+        const sources = { "sample.mts": `const r = /${pattern}/u;\n` };
+
+        // Act
+        const { lines } = run(["--summary", "sample.mts"], sources);
+
+        // Assert
+        assert.deepEqual(lines, [
+            "files: 1",
+            "sites: 1",
+            "literals: 1",
+            "constructors: 0",
+            "interpolated: 0",
+            "named: 1",
+            "shipping sites: 1 (constructors: 0, interpolated: 0)",
+            `dense over 6: ${dense ? 1 : 0} (inline: 0)`,
+            ...(dense
+                ? [`sample.mts:1\tnamed\t${density}\t/${pattern}/u`]
+                : []),
+        ]);
+    });
+}

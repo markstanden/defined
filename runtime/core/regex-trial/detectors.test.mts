@@ -1,15 +1,19 @@
-// Tests for lib/regex-trial/detectors.mts: the report-only R1–R4 candidates.
-// Run: node --test runtime/lib/regex-trial/detectors.test.mts
+// Tests for core/regex-trial/detectors.mts: the report-only R1–R4 candidates.
+// Run: node --test runtime/core/regex-trial/detectors.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { regexDensity } from "../../../standards/regex-density.mjs";
 import { analyseRegexSites } from "./census.mts";
 import { analyseDetectors } from "./detectors.mts";
 
+/** Score one pattern with the house density rule. */
+const density = (pattern: string) => regexDensity(pattern).total;
+
 /** Census and judge one inline fixture. */
 function findings(text: string, path = "sample.mts") {
-    return analyseDetectors(analyseRegexSites({ path, text }));
+    return analyseDetectors(analyseRegexSites({ path, text, density }));
 }
 
 test("reports an interpolated pattern that does not escape its fragment", () => {

@@ -1,4 +1,4 @@
-// runtime/lib/regex-trial/detectors.mts — the R1–R4 candidates, report-only.
+// core/regex-trial/detectors.mts — the R1–R4 candidates, report-only.
 //
 // Each detector judges census records, never source text: the census has
 // already parsed the file, so a detector is a pure decision over facts. The
@@ -129,42 +129,40 @@ function wordAlternatives(pattern: string): string[] | null {
 
 /** Escape/class scan state shared by the pattern scanners. */
 interface ScanCursor {
-    inClass: boolean;
-    escaped: boolean;
+    readonly inClass: boolean;
+    readonly escaped: boolean;
 }
 
-/** Consume one escape or class character; true when the cursor handled it. */
-function inSkippedRegion(
+/** The cursor after skipping one character, or null when it is not skipped. */
+function skippedCursor(
     pattern: string,
     index: number,
     cursor: ScanCursor,
-): boolean {
+): ScanCursor | null {
     if (cursor.escaped) {
-        cursor.escaped = false;
-        return true;
+        return { inClass: cursor.inClass, escaped: false };
     }
     const character = pattern[index];
     if (cursor.inClass) {
-        cursor.inClass = character !== "]";
-        return true;
+        return character === "]" ? { inClass: false, escaped: false } : cursor;
     }
     if (character === "\\") {
-        cursor.escaped = true;
-        return true;
+        return { inClass: false, escaped: true };
     }
     if (character === "[") {
-        cursor.inClass = true;
-        return true;
+        return { inClass: true, escaped: false };
     }
-    return false;
+    return null;
 }
 
 /** Every parenthesised group body in the pattern, innermost included. */
 function groupBodies(pattern: string): string[] {
     const bodies: string[] = [];
-    const cursor: ScanCursor = { inClass: false, escaped: false };
+    let cursor: ScanCursor = { inClass: false, escaped: false };
     for (let index = 0; index < pattern.length; index += 1) {
-        if (inSkippedRegion(pattern, index, cursor)) {
+        const skipped = skippedCursor(pattern, index, cursor);
+        if (skipped !== null) {
+            cursor = skipped;
             continue;
         }
         if (pattern[index] !== "(") {
@@ -180,10 +178,12 @@ function groupBodies(pattern: string): string[] {
 
 /** The index of the `)` matching the `(` at `open`, or -1. */
 function matchingParen(pattern: string, open: number): number {
-    const cursor: ScanCursor = { inClass: false, escaped: false };
+    let cursor: ScanCursor = { inClass: false, escaped: false };
     let depth = 0;
     for (let index = open; index < pattern.length; index += 1) {
-        if (inSkippedRegion(pattern, index, cursor)) {
+        const skipped = skippedCursor(pattern, index, cursor);
+        if (skipped !== null) {
+            cursor = skipped;
             continue;
         }
         if (pattern[index] === "(") {
@@ -198,11 +198,13 @@ function matchingParen(pattern: string, open: number): number {
 /** Split a group body on its top-level alternations. */
 function splitAlternatives(body: string): string[] {
     const branches: string[] = [];
-    const cursor: ScanCursor = { inClass: false, escaped: false };
+    let cursor: ScanCursor = { inClass: false, escaped: false };
     let depth = 0;
     let start = 0;
     for (let index = 0; index < body.length; index += 1) {
-        if (inSkippedRegion(body, index, cursor)) {
+        const skipped = skippedCursor(body, index, cursor);
+        if (skipped !== null) {
+            cursor = skipped;
             continue;
         }
         const character = body[index];

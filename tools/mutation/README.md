@@ -78,13 +78,13 @@ new module at 0% (the run-7 finding). The tap runner expands `testFiles` with th
 `glob` package, which ignores `!` negation, so a glob cannot express these
 exclusions. Each exclusion is a measured cost:
 
-| Test file                                     | Why excluded                                                           | Cost                                            |
-| --------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------- |
-| `runtime/fixture.test.mts`                    | 59 s container integration; imports `lib/proc.mts`                     | `proc.mts` integration kills missed             |
-| `runtime/lib/regex-trial/self-audit.test.mts` | asserts the source population verbatim; instrumented source changes it | the regex-trial detectors lose one test's kills |
-| `runtime/comply-sh.test.mts`                  | shell/container integration; not in-process                            | shell wrapper kills missed                      |
-| `runtime/containerfile.test.mts`              | container build; not in-process                                        | containerfile kills missed                      |
-| `runtime/purity-fixture.test.mts`             | container fixture; not in-process                                      | purity fixture kills missed                     |
+| Test file                                      | Why excluded                                                           | Cost                                            |
+| ---------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------- |
+| `runtime/fixture.test.mts`                     | 59 s container integration; imports `lib/proc.mts`                     | `proc.mts` integration kills missed             |
+| `runtime/core/regex-trial/self-audit.test.mts` | asserts the source population verbatim; instrumented source changes it | the regex-trial detectors lose one test's kills |
+| `runtime/comply-sh.test.mts`                   | shell/container integration; not in-process                            | shell wrapper kills missed                      |
+| `runtime/containerfile.test.mts`               | container build; not in-process                                        | containerfile kills missed                      |
+| `runtime/purity-fixture.test.mts`              | container fixture; not in-process                                      | purity fixture kills missed                     |
 
 The container integration tests create named podman volumes; a long audit can
 reach the engine's `num_locks` ceiling (2,048) and fail tests with empty output.
