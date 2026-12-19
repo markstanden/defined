@@ -1,26 +1,16 @@
-// Tests for lib/reflect.mts: the collector that gathers boundary facts, the
+// Tests for core/reflect.mts: the collector that gathers boundary facts, the
 // last run record, host facts and gate identity into a reflection outcome.
-// Run: node --test runtime/lib/reflect.test.mts
+// Run: node --test runtime/core/reflect.test.mts
 
 import assert from "node:assert/strict";
+import { basename } from "node:path";
 import { test } from "node:test";
 
 import { run } from "../../lib/proc.mts";
-import { nodeEnv, type Environment } from "./adapters/env.mts";
-import { loadWorkingConfig } from "./config.mts";
-import { scanCircumventions } from "../core/circumvention-scan.mts";
-import {
-    BaseRefError,
-    collectBoundaryFacts,
-    type BoundaryFacts,
-} from "../core/reflect-facts.mts";
-import {
-    reflectReport,
-    resolveReflectDeps,
-    type ReflectDeps,
-} from "./reflect.mts";
-import { renderReflectGuide } from "../core/reflect-render.mts";
-import { readLatestRunRecord } from "./run-record.mts";
+import type { Environment } from "../lib/adapters/env.mts";
+import { BaseRefError, type BoundaryFacts } from "./reflect-facts.mts";
+import { renderReflectGuide } from "./reflect-render.mts";
+import { reflectReport, type ReflectResolvedDeps } from "./reflect.mts";
 
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
@@ -87,22 +77,25 @@ function recordText({
 }
 
 interface Harness {
-    deps: ReflectDeps;
+    deps: ReflectResolvedDeps;
     baseRefs: Array<string | undefined>;
     baseRefAbsent: boolean[];
     readDirs: string[];
 }
 
-function harness(overrides: Partial<ReflectDeps> = {}): Harness {
+function harness(overrides: Partial<ReflectResolvedDeps> = {}): Harness {
     const baseRefs: Array<string | undefined> = [];
     const baseRefAbsent: boolean[] = [];
     const readDirs: string[] = [];
-    const defaults: ReflectDeps = {
+    const defaults: ReflectResolvedDeps = {
         env: fakeEnv({
             DEFINED_HOST: "stormtrooper",
             DEFINED_LAUNCHER_REV: "3a434ce956d48bb80ab08989aabec52df1959268",
         }).env,
+        runner: run,
         cacheDir: "/cache",
+        checkoutNameFn: ({ repoRoot }) => basename(repoRoot),
+        baseRefEnv: "DEFINED_BASE_REF",
         collectFactsFn: async (input) => {
             baseRefs.push(input.baseRef);
             baseRefAbsent.push(!("baseRef" in input));
@@ -123,7 +116,7 @@ function harness(overrides: Partial<ReflectDeps> = {}): Harness {
     };
 }
 
-async function documentFor(deps: ReflectDeps): Promise<string> {
+async function documentFor(deps: ReflectResolvedDeps): Promise<string> {
     const outcome = await reflectReport({
         effort: "reflect-verb",
         repoRoot: "/work/defined",
@@ -299,6 +292,24 @@ test("reflectReport_withoutBaseOrEnv_omitsTheBaseRefKey", async () => {
     // Assert
     assert.deepEqual(h.baseRefs, [undefined]);
     assert.deepEqual(h.baseRefAbsent, [true]);
+});
+
+test("reflectReport_customBaseRefEnv_readsThatVariable", async () => {
+    // Arrange
+    const h = harness({
+        baseRefEnv: "CUSTOM_BASE_REF",
+        env: fakeEnv({ CUSTOM_BASE_REF: "  origin/main  " }).env,
+    });
+
+    // Act
+    await reflectReport({
+        effort: "e",
+        repoRoot: "/work/defined",
+        deps: h.deps,
+    });
+
+    // Assert
+    assert.deepEqual(h.baseRefs, ["origin/main"]);
 });
 
 test("reflectReport_blankEnvBaseRef_omitsTheBaseRefKey", async () => {
@@ -559,73 +570,6 @@ for (const row of GATE_CASES) {
     });
 }
 
-test("reflectReport_defaultCacheDir_usesDefinedCacheDirOverride", async () => {
-    // Arrange
-    const h = harness({
-        cacheDir: undefined,
-        env: fakeEnv({ DEFINED_CACHE_DIR: "/caches/x" }).env,
-    });
-
-    // Act
-    await reflectReport({
-        effort: "e",
-        repoRoot: "/work/defined",
-        deps: h.deps,
-    });
-
-    // Assert
-    assert.deepEqual(h.readDirs, ["/caches/x"]);
-});
-
-test("reflectReport_defaultCacheDir_fallsBackToHomeCache", async () => {
-    // Arrange
-    const h = harness({
-        cacheDir: undefined,
-        env: fakeEnv({}).env,
-    });
-
-    // Act
-    await reflectReport({
-        effort: "e",
-        repoRoot: "/work/defined",
-        deps: h.deps,
-    });
-
-    // Assert
-    assert.deepEqual(h.readDirs, ["/home/.cache/defined"]);
-});
-
-test("reflectReport_explicitCacheDir_precedesTheEnvironment", async () => {
-    // Arrange
-    const h = harness({
-        cacheDir: "/explicit",
-        env: fakeEnv({ DEFINED_CACHE_DIR: "/caches/x" }).env,
-    });
-
-    // Act
-    await reflectReport({
-        effort: "e",
-        repoRoot: "/work/defined",
-        deps: h.deps,
-    });
-
-    // Assert
-    assert.deepEqual(h.readDirs, ["/explicit"]);
-});
-
-test("resolveReflectDeps_empty_usesTheProductionDefaults", () => {
-    // Act
-    const resolved = resolveReflectDeps();
-
-    // Assert
-    assert.equal(resolved.env, nodeEnv);
-    assert.equal(resolved.runner, run);
-    assert.equal(resolved.collectFactsFn, collectBoundaryFacts);
-    assert.equal(resolved.readLatestRecordFn, readLatestRunRecord);
-    assert.equal(resolved.loadConfigFn, loadWorkingConfig);
-    assert.equal(resolved.scanCircumventionsFn, scanCircumventions);
-});
-
 test("reflectReport_scansTheBoundaryAndRendersCandidates", async () => {
     // Arrange
     const scanned: Array<{ repoRoot: string; base: string; head: string }> = [];
@@ -655,17 +599,6 @@ test("reflectReport_scansTheBoundaryAndRendersCandidates", async () => {
             "- `environment-detection` `runtime/a.ts:3` — `if (process.env.CI)`",
         ),
     );
-});
-
-test("resolveReflectDeps_withoutCacheDir_resolvesItFromTheEnvironment", () => {
-    // Arrange
-    const env = fakeEnv().env;
-
-    // Act
-    const resolved = resolveReflectDeps({ env });
-
-    // Assert
-    assert.equal(resolved.cacheDir, "/home/.cache/defined");
 });
 
 test("reflectReport_repoNameEnv_overridesTheCheckoutDirectoryName", async () => {
@@ -713,6 +646,30 @@ test("reflectReport_blankRepoNameEnv_fallsBackToTheCheckoutName", async () => {
     const document = outcome.kind === "ok" ? outcome.document : "";
     assert.ok(
         document.includes("- **Effort boundary:** `defined · branch main"),
+    );
+});
+
+test("reflectReport_checkoutNameFn_suppliesTheRepoName", async () => {
+    // Arrange
+    const h = harness({
+        checkoutNameFn: () => "injected-name",
+        env: fakeEnv({ DEFINED_HOST: "stormtrooper" }).env,
+    });
+
+    // Act
+    const outcome = await reflectReport({
+        effort: "e",
+        repoRoot: "/work/defined",
+        deps: h.deps,
+    });
+
+    // Assert
+    assert.equal(outcome.kind, "ok");
+    const document = outcome.kind === "ok" ? outcome.document : "";
+    assert.ok(
+        document.includes(
+            "- **Effort boundary:** `injected-name · branch main",
+        ),
     );
 });
 
