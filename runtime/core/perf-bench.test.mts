@@ -1,11 +1,12 @@
-// Tests for lib/perf-bench.mts: the pure half of the benchmark harness
+// Tests for core/perf-bench.mts: the pure half of the benchmark harness
 // (argument parsing, volume selection, statistics, rendering and comparison).
-// Run: node --test runtime/lib/perf-bench.test.mts
+// Run: node --test runtime/core/perf-bench.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+    applyBenchFlag,
     benchUsage,
     coldVolumesToRemove,
     median,
@@ -13,6 +14,7 @@ import {
     renderBenchmark,
     summariseCheckout,
     type BenchDocument,
+    type BenchParseState,
     type CheckoutBench,
 } from "./perf-bench.mts";
 
@@ -165,6 +167,141 @@ for (const row of INVALID_ARG_CASES) {
         assert.throws(() => parseBenchArgs({ argv: row.argv, cwd: "/repo" }), {
             message: row.message,
         });
+    });
+}
+
+function parseState(overrides: Partial<BenchParseState> = {}): BenchParseState {
+    return {
+        repos: [],
+        runs: 3,
+        verb: "verify",
+        cold: false,
+        ...overrides,
+    };
+}
+
+// Why not use property here: the six named flag transitions are a fixed
+// command-line grammar table, not a law over generated flags.
+const APPLY_FLAG_CASES: readonly {
+    readonly name: string;
+    readonly flag: string;
+    readonly state: BenchParseState;
+    readonly value?: string;
+    readonly expected: BenchParseState;
+}[] = [
+    {
+        name: "RepoAppendsToExistingRepos",
+        flag: "--repo",
+        state: parseState({ repos: ["/first"] }),
+        value: "/second",
+        expected: parseState({ repos: ["/first", "/second"] }),
+    },
+    {
+        name: "RunsReplacesTheRunCount",
+        flag: "--runs",
+        state: parseState(),
+        value: "7",
+        expected: parseState({ runs: 7 }),
+    },
+    {
+        name: "VerbReplacesTheVerb",
+        flag: "--verb",
+        state: parseState(),
+        value: "comply",
+        expected: parseState({ verb: "comply" }),
+    },
+    {
+        name: "JsonAddsTheOutputPath",
+        flag: "--json",
+        state: parseState(),
+        value: "out.json",
+        expected: parseState({ json: "out.json" }),
+    },
+    {
+        name: "CompareAddsTheBaselinePath",
+        flag: "--compare",
+        state: parseState(),
+        value: "before.json",
+        expected: parseState({ compare: "before.json" }),
+    },
+    {
+        name: "ColdSetsTheColdFlag",
+        flag: "--cold",
+        state: parseState(),
+        expected: parseState({ cold: true }),
+    },
+];
+
+for (const row of APPLY_FLAG_CASES) {
+    test(`applyBenchFlag_${row.name}_returnsANewNextState`, () => {
+        // Arrange
+        const state = structuredClone(row.state);
+
+        // Act
+        const next = applyBenchFlag({
+            state,
+            flag: row.flag,
+            value: row.value,
+        });
+
+        // Assert
+        assert.deepEqual(next, row.expected);
+        assert.notEqual(next, state);
+    });
+
+    test(`applyBenchFlag_${row.name}_leavesInputStateUntouched`, () => {
+        // Arrange
+        const state = structuredClone(row.state);
+        const before = structuredClone(state);
+
+        // Act
+        applyBenchFlag({
+            state,
+            flag: row.flag,
+            value: row.value,
+        });
+
+        // Assert
+        assert.deepEqual(state, before);
+    });
+}
+
+const APPLY_ERROR_CASES: readonly {
+    readonly name: string;
+    readonly flag: string;
+    readonly value?: string;
+    readonly message: RegExp;
+}[] = [
+    {
+        name: "UnknownFlag",
+        flag: "stray",
+        message: /unexpected argument: stray/u,
+    },
+    {
+        name: "MissingValueFlagValue",
+        flag: "--runs",
+        message: /--runs needs a value/u,
+    },
+    {
+        name: "InvalidRunsValue",
+        flag: "--runs",
+        value: "0",
+        message: /--runs must be a positive integer/u,
+    },
+];
+
+for (const row of APPLY_ERROR_CASES) {
+    test(`applyBenchFlag_${row.name}_rejectsWithUsageError`, () => {
+        // Act & Assert
+        assert.throws(
+            () =>
+                applyBenchFlag({
+                    state: parseState(),
+                    flag: row.flag,
+                    value: row.value,
+                }),
+            { message: row.message },
+        );
     });
 }
 
