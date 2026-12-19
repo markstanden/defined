@@ -11,7 +11,7 @@ import {
     DEFECT_RULES,
     INTENT_LEAD_RULES,
     SUPPRESSIBLE_RULES,
-} from "./test-review/rules.mts";
+} from "../core/test-review/rules.mts";
 
 export type OwnerSide = "house" | "consumer" | "mixed" | "n/a";
 
@@ -193,7 +193,7 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
         kind: "step",
         docRel: "testing/test-review.md",
         notice: "test-hygiene rules: does the test run, and can it fail",
-        owner: house("runtime/lib/test-review/"),
+        owner: house("runtime/core/test-review/"),
     },
     "node-checks": {
         kind: "step",
@@ -528,7 +528,7 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
     "test-review": {
         kind: "rule",
         docRel: "testing/test-review.md",
-        owner: house("runtime/lib/test-review/"),
+        owner: house("runtime/core/test-review/"),
     },
 };
 

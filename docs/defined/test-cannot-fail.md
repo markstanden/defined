@@ -69,6 +69,6 @@ it("rejects bad input", async () => {
 ## Tested
 
 - Each defect is pinned by a red-first engine test in
-  `runtime/lib/test-review/`; the rule set's fixtures live beside the rules.
+  `runtime/core/test-review/`; the rule set's fixtures live beside the rules.
 - This doc's nudges resolve through
   [`runtime/lib/explain-docs.test.mts`](../../runtime/lib/explain-docs.test.mts).

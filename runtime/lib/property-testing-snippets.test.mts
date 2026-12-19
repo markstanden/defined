@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { reviewTestSources } from "./test-review/rules.mts";
+import { reviewTestSources } from "../core/test-review/rules.mts";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..");
 const PAGE = join(REPO_ROOT, "standards", "testing", "property-testing.md");

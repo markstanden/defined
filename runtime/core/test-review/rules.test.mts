@@ -1,5 +1,5 @@
-// Tests for lib/test-review/rules.mts: the test-hygiene rule engine.
-// Run: node --test runtime/lib/test-review/rules.test.mts
+// Tests for core/test-review/rules.mts: the test-hygiene rule engine.
+// Run: node --test runtime/core/test-review/rules.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -8610,4 +8610,589 @@ test("a removal in the body without try/finally is read as prompt", () => {
 
     // Assert
     assert.deepEqual(rules, []);
+});
+
+test("a literal seed outside any test omits the test name", () => {
+    // Arrange
+    const content =
+        "fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: 1 });";
+
+    // Act
+    const [finding] = propertySeedFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(finding?.rule, "unrouted-property-seed");
+    assert.doesNotMatch(finding?.message ?? "", / in test /u);
+});
+
+test("reports a C# law whose name begins with an underscore using the full name as family", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void _ForAnyValidCustomer_RestoresOriginal(Customer original)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-missing",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(
+        findings[0]?.message ?? "",
+        /_ForAnyValidCustomer_RestoresOriginal_WhenTheImplementationIsMutated_IsFalsified/u,
+    );
+});
+
+test("a canary method outside a class adds no class to the canary set", () => {
+    // Arrange
+    const content = [
+        "[Fact]",
+        "public void Thing_WhenTheImplementationIsMutated_IsFalsified()",
+        "{",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-missing",
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a TypeScript law whose name begins with an underscore uses the full name as family", () => {
+    // Arrange
+    const content = nodeSource(fastCheckLawNamed("_checks"));
+
+    // Act
+    const findings = missingCanaryFindings(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(
+        findings[0]?.message ?? "",
+        /_checks_WhenTheImplementationIsMutated_IsFalsified/u,
+    );
+});
+
+test("a canary declaration without a body has no readable matrix", () => {
+    // Arrange
+    const content = nodeSource(
+        'test("subject_WhenTheImplementationIsMutated_IsFalsified");',
+    );
+
+    // Act
+    const findings = canaryShapeFindingsOf(content);
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("a TypeScript canary whose matrix bracket is unclosed is read to the body end", () => {
+    // Arrange — there is no closing square bracket anywhere after the table.
+    const content = nodeSource(
+        fastCheckLawNamed("subject_ForAnyValue_HoldsTheLaw"),
+        [
+            'test("subject_WhenTheImplementationIsMutated_IsFalsified", () => {',
+            '    const failed = [{ because: "control", expected: true, judge: () => true };',
+            "    assert.ok(true);",
+            "}));",
+        ].join("\n"),
+    );
+
+    // Act
+    const findings = canaryShapeFindingsOf(content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a JavaScript law at the top of the file lacking a docblock", () => {
+    // Arrange — the framework marker sits after the declaration.
+    const content = [
+        'test("case", () => {',
+        "    fc.assert(fc.property(fc.integer(), (value) => value === value), { seed: PROPERTY_SEED });",
+        "});",
+        "// node:test",
+    ].join("\n");
+
+    // Act
+    const findings = docblockFindingsOf({
+        path: "a.property.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /docblock summary/u);
+});
+
+test("reports the PropertyTests remedy for a property class lacking the Tests suffix", () => {
+    // Arrange
+    const content = [
+        "public sealed class Math",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void Law(Customer original)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "misplaced-property",
+        path: "Math.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /MathPropertyTests/u);
+});
+
+test("reports the SubjectPropertyTests remedy for a property class named Tests", () => {
+    // Arrange
+    const content = [
+        "public sealed class Tests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void Law(Customer original)",
+        "    {",
+        "    }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "misplaced-property",
+        path: "Tests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /SubjectPropertyTests/u);
+});
+
+test("a bodiless property method is silent when its arbitrary is registered at the method", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void RenderThenParse_ForAnyValidCustomer_RestoresOriginal();",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "unregistered-property-arbitrary",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for an fc.property call lacking a generator argument", () => {
+    // Arrange
+    const content = declaredBody(
+        "    fc.assert(fc.property(), { seed: PROPERTY_SEED });",
+    );
+
+    // Act
+    const findings = unnamedGeneratorFindingsOf({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("skips a bracketed line above the C# attribute block when looking for a summary", () => {
+    // Arrange
+    const content = [
+        "public class MathPropertyTests",
+        "{",
+        "    /// <summary>Every value is preserved.</summary>",
+        "    [1]",
+        "    [Property]",
+        "    public void Law(int value) { }",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a C# remarks docblock that starts at the top of the file", () => {
+    // Arrange
+    const content = [
+        "/// <remarks>Not a summary.</remarks>",
+        "[Property]",
+        "public void Law(int value) { }",
+    ].join("\n");
+
+    // Act
+    const findings = csharpDocblockFindingsOf({
+        path: "MathPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /<summary>/u);
+});
+
+test("stays silent for a filter after an unmatched close paren", () => {
+    // Act
+    const findings = reviewTestSources([
+        { path: "a.test.ts", content: ").filter((value) => value > 0);" },
+    ]);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a bodiless C# law has no clause-name finding", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void Law();",
+        "",
+        "    private static bool HasName(Customer original) => original.Name.Length > 0;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-clause-name",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a bodiless C# law has no clause coverage", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void Law();",
+        "",
+        "    public static TheoryData<MutationCase> Mutations() =>",
+        "    [",
+        '        new MutationCase("control", Expected: true, () => true)',
+        "    ];",
+        "",
+        "    [Theory]",
+        "    [MemberData(nameof(Mutations))]",
+        "    public void Law_WhenTheImplementationIsMutated_IsFalsified(MutationCase mutation) { }",
+        "",
+        "    private static bool HasName(Customer original) => original.Name.Length > 0;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent when a canary row calls every C# law clause", () => {
+    // Arrange
+    const content = canaryCoverageClass({
+        rows: [
+            '        new MutationCase("control: the real operation restores the customer", Expected: true,',
+            "            () => HasAName(Original) && IsRecoveredByParsing(CustomerXml.Render, CustomerXml.Parse, Original))",
+        ],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("reports a C# clause once when two laws of a family call it", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void Law_A(Customer original)",
+        "    {",
+        "        bool restored = HasName(original);",
+        "    }",
+        "",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void Law_B(Customer original)",
+        "    {",
+        "        bool restored = HasName(original);",
+        "    }",
+        "",
+        "    public static TheoryData<MutationCase> Mutations() =>",
+        "    [",
+        '        new MutationCase("control", Expected: true, () => true)',
+        "    ];",
+        "",
+        "    [Theory]",
+        "    [MemberData(nameof(Mutations))]",
+        "    public void Law_WhenTheImplementationIsMutated_IsFalsified(MutationCase mutation) { }",
+        "",
+        "    private static bool HasName(Customer original) => original.Name.Length > 0;",
+        "}",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /HasName/u);
+});
+
+test("stays silent for a canary matrix whose member body has no constructor rows", () => {
+    // Arrange
+    const content = canaryCoverageClass({
+        rows: ["        new List<MutationCase>()"],
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-control-row",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("stays silent for a MemberData attribute that does not name a member", () => {
+    // Arrange
+    const content = canaryCoverageClass({
+        attributes: "[Theory]\n    [MemberData]",
+    });
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-control-row",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a canary outside a property class still filters by container", () => {
+    // Arrange
+    const content = [
+        "public sealed class CustomerXmlPropertyTests",
+        "{",
+        "    [Property(Arbitrary = [typeof(CustomerArbitraries)])]",
+        "    public void Law(Customer original)",
+        "    {",
+        "    }",
+        "}",
+        "",
+        "[Theory]",
+        "public void Law_WhenTheImplementationIsMutated_IsFalsified() { }",
+    ].join("\n");
+
+    // Act
+    const findings = propertyFindingsOf({
+        rule: "property-canary-clause-coverage",
+        path: "CustomerXmlPropertyTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a frozen C# replay literal without a comma is still reported", () => {
+    // Arrange
+    const content = replayAttribute('"20261126"');
+
+    // Act
+    const [finding] = propertySeedFindingsOf({
+        path: "MathTests.cs",
+        content,
+    });
+
+    // Assert
+    assert.equal(finding?.rule, "unrouted-property-seed");
+    assert.match(finding?.message ?? "", /frozen FsCheck replay/u);
+});
+
+test("names a nested block before else as both branches asserting", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'test("works", () => {',
+        "    if (x) { if (y) { assert.ok(y); } } else { assert.ok(!x); }",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewAll([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "else-branch-assertion",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /both branches assert/u);
+});
+
+test("names a braceless if without a semicolon before else as else-only", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        'test("works", () => {',
+        "    if (x) assert.ok(x) else { assert.ok(!x); }",
+        "});",
+    ].join("\n");
+
+    // Act
+    const findings = reviewAll([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "else-branch-assertion",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+    assert.match(findings[0]?.message ?? "", /else branch asserts/u);
+});
+
+test("a why-note suppresses the missing-structure finding", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "// Why use missing-structure here: the body is a one-line smoke check",
+        'test("works", () => { assert.ok(true); });',
+    ].join("\n");
+
+    // Act
+    const findings = reviewAll([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "missing-structure",
+    );
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
+test("a long catch header is truncated in the swallowed-exception evidence", () => {
+    // Arrange
+    const longName = `error${"x".repeat(110)}`;
+    const content = [
+        'import { test } from "node:test";',
+        'test("works", () => {',
+        `    try { work(); } catch (${longName}) { log(${longName}); }`,
+        "});",
+    ].join("\n");
+
+    // Act
+    const [finding] = reviewTestSources([
+        { path: "a.test.ts", content },
+    ]).filter((item) => item.rule === "swallowed-exception");
+
+    // Assert
+    assert.match(finding?.message ?? "", /\.\.\."/u);
+});
+
+test("an unclosed after hook is read to the end of the source", () => {
+    // Arrange
+    const content = [
+        'import { test } from "node:test";',
+        "after(",
+        'test("leaks", () => { mkdtempSync("tmp"); });',
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "temp-cleanup-missing",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
+});
+
+test("findings sharing file, line and rule keep a zero comparator", () => {
+    // Arrange
+    const content =
+        'import { test } from "node:test";\ntest.only("a", () => {}); test.only("b", () => {});';
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "focused-test",
+    );
+
+    // Assert
+    assert.equal(findings.length, 2);
+    assert.deepEqual(
+        findings.map((finding) => finding.line),
+        [2, 2],
+    );
+});
+
+test("a compound assertion whose closing paren is absent is still read to the body end", () => {
+    // Arrange — a function body has no arrow search, so the body ends at its brace.
+    const content = [
+        'import { test } from "node:test";',
+        'test("works", function () {',
+        "    assert.ok(a && b;",
+        "}));",
+    ].join("\n");
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]).filter(
+        (finding) => finding.rule === "compound-assertion",
+    );
+
+    // Assert
+    assert.equal(findings.length, 1);
 });

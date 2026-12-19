@@ -1,6 +1,6 @@
-// Tests for lib/test-review/suppression.mts: the why-note grammar and the
+// Tests for core/test-review/suppression.mts: the why-note grammar and the
 // comment block a note must sit in.
-// Run: node --test runtime/lib/test-review/suppression.test.mts
+// Run: node --test runtime/core/test-review/suppression.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

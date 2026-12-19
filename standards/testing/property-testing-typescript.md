@@ -6,7 +6,7 @@ the [C#/FsCheck page](property-testing.md) for `node:test` and
 are PT1–PT17 on the
 [shared conventions page](property-testing-conventions.md), and the seed
 channel is the same idea in a smaller frame. The worked example is
-the gate's own mask test, `runtime/lib/test-review/mask.property.test.mts`:
+the gate's own mask test, `runtime/core/test-review/mask.property.test.mts`:
 every marked snippet below appears there verbatim, so this page cannot drift
 from a working test.
 

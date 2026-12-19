@@ -1,5 +1,5 @@
-// Tests for lib/test-review/line-index.mts: per-source offset and line lookups.
-// Run: node --test runtime/lib/test-review/line-index.test.mts
+// Tests for core/test-review/line-index.mts: per-source offset and line lookups.
+// Run: node --test runtime/core/test-review/line-index.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

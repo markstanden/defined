@@ -1,11 +1,12 @@
-// Tests for the C# branch of lib/test-review/declarations.mts.
-// Run: node --test runtime/lib/test-review/dotnet.test.mts
+// Tests for the C# branch of core/test-review/declarations.mts.
+// Run: node --test runtime/core/test-review/dotnet.test.mts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
     isEmptyTheoryData,
+    memberDataBody,
     precedingAttributes,
     scanTestDeclarations,
 } from "./declarations.mts";
@@ -640,6 +641,50 @@ test("reads a class head with repeated whitespace between modifiers", () => {
     assert.equal(declaration?.container?.name, "SpacedTests");
 });
 
+test("memberDataBody returns null for an expression with an unmatched closer", () => {
+    // Act
+    const body = memberDataBody({
+        masked: "Data() => );",
+        annotations: "[MemberData(nameof(Data))]",
+    });
+
+    // Assert
+    assert.equal(body, null);
+});
+
+test("memberDataBody returns null for an expression with no semicolon", () => {
+    // Act
+    const body = memberDataBody({
+        masked: "Data() => value",
+        annotations: "[MemberData(nameof(Data))]",
+    });
+
+    // Assert
+    assert.equal(body, null);
+});
+
+test("memberDataBody returns null for a member block with no return", () => {
+    // Act
+    const body = memberDataBody({
+        masked: "Data() { var x = 1; }",
+        annotations: "[MemberData(nameof(Data))]",
+    });
+
+    // Assert
+    assert.equal(body, null);
+});
+
+test("memberDataBody returns null for a member call with no closing bracket", () => {
+    // Act
+    const body = memberDataBody({
+        masked: "Data(",
+        annotations: "[MemberData(nameof(Data))]",
+    });
+
+    // Assert
+    assert.equal(body, null);
+});
+
 test("precedingAttributes reads a spaced target attribute", () => {
     // Arrange
     const content = [
@@ -659,6 +704,36 @@ test("precedingAttributes reads a spaced target attribute", () => {
     // Assert
     assert.equal(block.text, "[  return : MaybeNull ]");
     assert.equal(block.startLine, 1);
+});
+
+test("precedingAttributes returns no block when the declaration line is past the source", () => {
+    // Arrange
+    const content = "[Fact]\npublic void Checks()";
+
+    // Act
+    const block = precedingAttributes({
+        content,
+        masked: content,
+        declarationLine: 5,
+    });
+
+    // Assert
+    assert.deepEqual(block, { text: "", startLine: 5 });
+});
+
+test("precedingAttributes returns no block for an unclosed wrapped attribute", () => {
+    // Arrange
+    const content = ["    InlineData(1)]", "public void Checks()"].join("\n");
+
+    // Act
+    const block = precedingAttributes({
+        content,
+        masked: content,
+        declarationLine: 2,
+    });
+
+    // Assert
+    assert.equal(block.text, "");
 });
 
 test("precedingAttributes ignores a code line containing a bracket expression", () => {

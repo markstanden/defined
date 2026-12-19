@@ -1,10 +1,10 @@
-// lib/test-review/declarations.mts — test declarations for the stacks the
+// core/test-review/declarations.mts — test declarations for the stacks the
 // engine reads.
 //
 // The rules that read a test body need the declaration around it: its
 // name, line, body and the skip/focus modifiers on its head. `scanTestDeclarations`
 // dispatches by path: a JavaScript/TypeScript source is read by the JS scanner
-// over offset-preserving masked source (lib/test-review/mask.mts), a `.cs`
+// over offset-preserving masked source (core/test-review/mask.mts), a `.cs`
 // source by the C# scanner. A declaration quoted inside a string or a comment
 // is data, not a test. A JS file with no vitest, Jest or node:test marker is
 // not a test file; a C# method with no test attribute block above it is not a
@@ -30,7 +30,7 @@
 // C# verbatim/interpolated strings may end early. Upgrade to a parser if exotic
 // styles ever earn the dependency.
 
-import { escapeRegex } from "../../core/regex-escape.mts";
+import { escapeRegex } from "../regex-escape.mts";
 import { createLineIndex, type LineIndex } from "./line-index.mts";
 import { maskTestSource } from "./mask.mts";
 
@@ -296,18 +296,19 @@ function bodySlice(
  */
 function titleExpressionEnd(masked: string, start: number): number {
     let depth = 0;
-    for (let i = start; i < masked.length; i++) {
-        const char = masked[i]!;
+    let index = start;
+    for (const char of masked.slice(start)) {
         if (isOpener(char)) {
             depth++;
         } else if (isCloser(char)) {
             if (depth === 0) {
-                return i;
+                return index;
             }
             depth--;
         } else if (char === "," && depth === 0) {
-            return i;
+            return index;
         }
+        index++;
     }
     return masked.length;
 }
@@ -562,10 +563,7 @@ function literalTableText(table: string | null): string | null {
     if (!inner.startsWith("[")) {
         return null;
     }
-    const end = bracketEnd(inner, 0);
-    if (end === null) {
-        return null;
-    }
+    const end = bracketEnd(inner, 0)!;
     const tail = inner.slice(end).trim();
     if (tail !== "" && !/^as const$/u.test(tail)) {
         return null;
@@ -575,7 +573,7 @@ function literalTableText(table: string | null): string | null {
 
 /** Top-level element count inside a literal array. */
 function arrayRowCount(array: string): number {
-    const close = (bracketEnd(array, 0) ?? array.length) - 1;
+    const close = bracketEnd(array, 0)! - 1;
     const body = array.slice(1, close);
     if (body.trim() === "") {
         return 0;
@@ -613,9 +611,6 @@ const LOOP_TABLE = /\bfor\s*\([^)]*\bof\s+/gu;
 /** Header close of a loop whose array literal ends `]` or `] as const`. */
 function literalHeaderClose(masked: string, close: number): number | null {
     const headerClose = masked.indexOf(")", close);
-    if (headerClose === -1) {
-        return null;
-    }
     const tail = masked.slice(close + 1, headerClose).trim();
     return tail === "" || /^as const$/u.test(tail) ? headerClose : null;
 }
@@ -634,10 +629,7 @@ function literalLoopBody(
     if (open === -1 || masked.slice(afterOf, open).trim() !== "") {
         return null;
     }
-    const end = bracketEnd(masked, open);
-    if (end === null) {
-        return null;
-    }
+    const end = bracketEnd(masked, open)!;
     const headerClose = literalHeaderClose(masked, end - 1);
     if (headerClose === null) {
         return null;
@@ -649,8 +641,8 @@ function literalLoopBody(
     ) {
         return null;
     }
-    const bodyEnd = bracketEnd(masked, bodyOpen);
-    return bodyEnd === null ? null : { open, end, bodyOpen, bodyEnd };
+    const bodyEnd = bracketEnd(masked, bodyOpen)!;
+    return { open, end, bodyOpen, bodyEnd };
 }
 
 /** Rows of the literal-array table this loop header wraps `index` in, or null. */
@@ -663,7 +655,7 @@ function enclosedLoopRows(
     if (body === null || index <= body.bodyOpen || index >= body.bodyEnd) {
         return null;
     }
-    return tableRowCount(masked.slice(body.open, body.end)) ?? null;
+    return tableRowCount(masked.slice(body.open, body.end))!;
 }
 
 /**
@@ -1187,11 +1179,8 @@ const BRACKET_CLOSERS: Readonly<Record<string, string>> = {
 
 /** Index of the bracket closing the one at `open`, kind-matched, or `-1`. */
 function closeBracket(masked: string, open: number): number {
-    const opener = masked[open] ?? "";
-    const closer = BRACKET_CLOSERS[opener] ?? "";
-    if (closer === "") {
-        return -1;
-    }
+    const opener = masked[open]!;
+    const closer = BRACKET_CLOSERS[opener]!;
     let depth = 0;
     for (let index = open; index < masked.length; index++) {
         if (masked[index] === opener) {
@@ -1361,10 +1350,10 @@ function dotNetDeclaration({
     return {
         path,
         line,
-        name: match[2] ?? "",
+        name: match[2]!,
         framework: dotNetFramework(annotations),
         property,
-        returnType: match[1] ?? "",
+        returnType: match[1]!,
         attributes: annotations,
         attributeLine: attributes.startLine,
         ...(container === undefined
