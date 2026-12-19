@@ -12,11 +12,11 @@
 // This module is the writer (fs + subprocess); the file maps it writes live in
 // core/fixture-files.mts and carry no effects of their own.
 
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { run } from "../../lib/proc.mts";
 import { brokenFixtureFiles } from "../core/fixture-files.mts";
+import { nodeFs } from "./adapters/fs.mts";
 
 /**
  * Write a fixture repo from a file map into root, git-init it, and commit so
@@ -32,10 +32,9 @@ export async function createFixture({
     files: Record<string, string>;
 }): Promise<string> {
     for (const [path, content] of Object.entries(files)) {
-        await mkdir(join(root, path.split("/").slice(0, -1).join("/")), {
-            recursive: true,
-        });
-        await writeFile(join(root, path), content);
+        const destination = join(root, path);
+        await nodeFs.mkdir({ path: dirname(destination) });
+        await nodeFs.writeText({ path: destination, text: content });
     }
     await run({ cmd: "git", args: ["init", "-q", "-b", "main"], cwd: root });
     await run({

@@ -23,6 +23,7 @@ import {
     list,
     makeTempDir as makeAdapterTempDir,
     makeTempDirSync,
+    mkdir,
     readText,
     readTextSync,
     removeTree,
@@ -144,6 +145,18 @@ test("isFileSync rejects a missing path", async () => {
 
     // Assert
     assert.equal(isFile, false);
+});
+
+test("mkdir creates missing parent directories", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-mkdir-");
+    const path = join(root, "a", "b");
+
+    // Act
+    await mkdir({ path });
+
+    // Assert
+    assert.equal(statSync(path).isDirectory(), true);
 });
 
 test("list returns each entry's name and kind", async () => {
