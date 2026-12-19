@@ -166,34 +166,36 @@ function namingVerdict({
     });
 }
 
-/** The consumer rules command for this pass, absent when static-tier skips it. */
-function consumerCommandFor({
-    ctx,
-    naming,
-}: {
-    ctx: NamingRunContext;
-    naming: NamingConfig | undefined;
-}): string | undefined {
-    return ctx.staticTier === true ? undefined : naming?.command;
-}
-
 /**
  * Run the naming step: enforce the workflow-filename grammar over tracked
  * workflow files and, when declared, the consumer's rules command. Returns skip
  * when there is nothing to check; fail naming every violation.
  */
-export async function runNamingStep({
-    ctx,
-    trackedFiles,
-    runner = run,
-    fs = nodeFs,
-    process = nodeProcess,
-}: {
+export async function runNamingStep(input: {
     ctx: NamingRunContext;
     trackedFiles: string[];
     runner?: Runner;
     fs?: Pick<FileSystem, "readText">;
     process?: Pick<ProcessHost, "writeStderrLine">;
+}): Promise<StepResult> {
+    return runNamingStepWithPorts({
+        ...input,
+        process: input.process ?? nodeProcess,
+    });
+}
+
+async function runNamingStepWithPorts({
+    ctx,
+    trackedFiles,
+    runner = run,
+    fs = nodeFs,
+    process,
+}: {
+    ctx: NamingRunContext;
+    trackedFiles: string[];
+    runner?: Runner;
+    fs?: Pick<FileSystem, "readText">;
+    process: Pick<ProcessHost, "writeStderrLine">;
 }): Promise<StepResult> {
     const config = await loadConfig({ repoRoot: ctx.repoRoot, fs });
     const naming = config.naming;
@@ -212,7 +214,8 @@ export async function runNamingStep({
 
     const violations = workflowNameViolations({ files: trackedFiles });
     const checked = filterWorkflowFiles({ files: trackedFiles }).length;
-    const consumerCommand = consumerCommandFor({ ctx, naming });
+    const consumerCommand =
+        ctx.staticTier === true ? undefined : naming?.command;
     if (
         violations.length === 0 &&
         checked === 0 &&
