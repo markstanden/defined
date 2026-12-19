@@ -267,10 +267,10 @@ test("treats a runtime import-equals require as an edge", () => {
 });
 
 test("ignores an import-equals whose module specifier is not a literal", () => {
-    // Arrange
+    // Arrange — a no-substitution template literal has `.text` but is not a
+    // StringLiteral, so dropping the guard would form a cycle.
     const files = modules({
-        "a.mts":
-            'const name = "./b.mts";\nimport b = require(name);\nexport const a = b;\n',
+        "a.mts": 'import b = require(`./b.mts`);\nexport const a = b;\n',
         "b.mts": 'import { a } from "./a.mts";\nexport const b = a;\n',
     });
 
@@ -482,10 +482,12 @@ test("reports a cycle whose shortest path skips an outside target", () => {
 });
 
 test("reports a cycle whose shortest path skips a seen node", () => {
-    // Arrange — the repeated c import is reached twice from b.
+    // Arrange — x reaches c too, so overwriting c's predecessor from x would
+    // change the reported path if BFS did not skip a node it already saw.
     const files = modules({
         "a.mts": 'import "./b.mts";\n',
-        "b.mts": 'import "./c.mts";\nimport "./c.mts";\n',
+        "b.mts": 'import "./x.mts";\nimport "./c.mts";\n',
+        "x.mts": 'import "./c.mts";\n',
         "c.mts": 'import "./a.mts";\n',
     });
 
