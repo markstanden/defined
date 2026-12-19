@@ -70,7 +70,6 @@
                 "runtime/lib/adapters/env.mts": ["env"],
                 "runtime/lib/adapters/fs.mts": ["fs"],
                 "runtime/lib/adapters/process.mts": ["process"],
-                "runtime/lib/agents-block.mts": ["fs"],
                 "runtime/lib/base-tree.mts": ["fs", "env"],
                 "runtime/lib/cache.mts": ["fs", "env", "process"],
                 "runtime/lib/config.mts": ["fs"],
