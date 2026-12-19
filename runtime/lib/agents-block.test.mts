@@ -26,7 +26,7 @@ async function makeTempTree(): Promise<string> {
     return mkdtemp(join(tmpdir(), "quality-agents-block-"));
 }
 
-test("readMarkedBlock returns the marked span, newline-terminated", async () => {
+test("readMarkedBlock returns the marked span", async () => {
     // Arrange
     const root = await makeTempTree();
     try {

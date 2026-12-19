@@ -5,15 +5,21 @@
 // rewrite only the marked lines; project content above and below is preserved
 // verbatim. A half-written block (one marker present) is treated as a broken
 // install and fails loudly rather than being clobbered.
-
-import { readFile, writeFile } from "node:fs/promises";
+//
+// Pure marker decisions live in core/agents-block.mts; this shell reads and
+// writes through the fs adapter and re-exports the contract.
 
 import { isErrno } from "../core/errno.mts";
+import {
+    extractMarkedBlock,
+    markedBlockStatus,
+    upsertMarkedBlock,
+    type MarkedBlockStatus,
+} from "../core/agents-block.mts";
+import { nodeFs } from "./adapters/fs.mts";
 
-export const BLOCK_START = "<!-- defined:start -->";
-export const BLOCK_END = "<!-- defined:end -->";
-
-export type MarkedBlockStatus = "present" | "absent" | "drift" | "corrupt";
+export { BLOCK_START, BLOCK_END } from "../core/agents-block.mts";
+export type { MarkedBlockStatus } from "../core/agents-block.mts";
 
 /** Read a file's text, returning "" when it does not exist. */
 export async function readContentsOrEmpty({
@@ -22,7 +28,7 @@ export async function readContentsOrEmpty({
     filePath: string;
 }): Promise<string> {
     try {
-        return await readFile(filePath, "utf8");
+        return await nodeFs.readText({ path: filePath });
     } catch (err) {
         if (isErrno(err, "ENOENT")) return "";
         throw err;
@@ -30,26 +36,17 @@ export async function readContentsOrEmpty({
 }
 
 /**
- * Extract the managed block from a template: the span from BLOCK_START to
- * BLOCK_END inclusive, as a newline-terminated string. Throws when either
- * marker is missing or out of order, so a malformed template fails in setup,
- * never mid-install.
+ * Extract the managed block from a template file: the span from BLOCK_START to
+ * BLOCK_END inclusive. Throws when either marker is missing or out of order,
+ * so a malformed template fails in setup, never mid-install.
  */
 export async function readMarkedBlock({
     templatePath,
 }: {
     templatePath: string;
 }): Promise<string> {
-    const text = await readFile(templatePath, "utf8");
-    const lines = text.split("\n");
-    const startLine = lines.findIndex((l) => l.includes(BLOCK_START));
-    const endLine = lines.findIndex((l) => l.includes(BLOCK_END));
-    if (startLine === -1 || endLine === -1 || startLine > endLine) {
-        throw new Error(
-            `template ${templatePath} must contain ${BLOCK_START} before ${BLOCK_END}`,
-        );
-    }
-    return lines.slice(startLine, endLine + 1).join("\n");
+    const text = await nodeFs.readText({ path: templatePath });
+    return extractMarkedBlock({ text, templatePath });
 }
 
 /**
@@ -66,44 +63,14 @@ export async function writeMarkedBlock({
     block: string;
 }): Promise<void> {
     const existing = await readContentsOrEmpty({ filePath });
-    const lines = existing === "" ? [] : existing.split("\n");
-    const startLine = lines.findIndex((l) => l.includes(BLOCK_START));
-    const endLine = lines.findIndex((l) => l.includes(BLOCK_END));
-    if (
-        (startLine === -1) !== (endLine === -1) ||
-        (startLine !== -1 && startLine > endLine)
-    ) {
-        throw new Error(
-            `${filePath} has a half-written or out-of-order defined block — resolve by hand, do not rerun`,
-        );
-    }
-
-    const blockLines = block.split("\n");
-    let next: string;
-    if (startLine === -1) {
-        // A content file that ends with "\n" splits into a trailing ""; dropping
-        // it before appending keeps the block's marker as the sole separator
-        // (no stray blank line), and is stable across re-runs.
-        const base = lines.at(-1) === "" ? lines.slice(0, -1) : lines;
-        next = base.concat(blockLines).join("\n");
-    } else {
-        next = lines
-            .slice(0, startLine)
-            .concat(blockLines, lines.slice(endLine + 1))
-            .join("\n");
-    }
-    await writeFile(filePath, next);
+    const next = upsertMarkedBlock({ existing, filePath, block });
+    await nodeFs.writeText({ path: filePath, text: next });
 }
 
 /**
  * Read-only counterpart of writeMarkedBlock: classify the managed block in
  * filePath without writing a byte. Used by `verify` to detect absence, drift
  * or marker corruption before the check pass.
- *
- * - `corrupt`: one marker present, the other missing, or out of order.
- * - `absent`: no markers in the file (or the file does not exist).
- * - `drift`: marked block present but differs from the template.
- * - `present`: marked block matches the template exactly.
  */
 export async function checkMarkedBlock({
     filePath,
@@ -113,18 +80,5 @@ export async function checkMarkedBlock({
     block: string;
 }): Promise<MarkedBlockStatus> {
     const existing = await readContentsOrEmpty({ filePath });
-    const lines = existing === "" ? [] : existing.split("\n");
-    const startLine = lines.findIndex((l) => l.includes(BLOCK_START));
-    const endLine = lines.findIndex((l) => l.includes(BLOCK_END));
-    if (
-        (startLine === -1) !== (endLine === -1) ||
-        (startLine !== -1 && startLine > endLine)
-    ) {
-        return "corrupt";
-    }
-    if (startLine === -1) {
-        return "absent";
-    }
-    const present = lines.slice(startLine, endLine + 1).join("\n");
-    return present === block ? "present" : "drift";
+    return markedBlockStatus({ existing, block });
 }
