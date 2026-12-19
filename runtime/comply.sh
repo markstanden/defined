@@ -76,6 +76,13 @@ else
     exit 1
 fi
 
+# Refuse a contradictory network choice before any engine work, as the
+# installed launcher does.
+if [[ -n "${DEFINED_OFFLINE:-}" && -n "${DEFINED_NETWORK:-}" && "${DEFINED_NETWORK}" != "none" ]]; then
+    echo "ERROR: DEFINED_OFFLINE and DEFINED_NETWORK=${DEFINED_NETWORK} disagree — set one" >&2
+    exit 1
+fi
+
 PINHASH="$(sha256sum "${RUNTIME_DIR}/tool-versions.env" | cut -c1-12)"
 IMAGE="localhost/defined:${PINHASH}"
 
@@ -108,6 +115,17 @@ if ! "${ENGINE}" image inspect "${IMAGE}" >/dev/null 2>&1; then
         flock -u 9
         exec 9>&-
     fi
+fi
+
+# Network mode mirrors cli/defined: the read-only guidance/report verbs need no
+# network and default to `none`, which also sidesteps podman's pasta backend on
+# hosts without the tun module. DEFINED_NETWORK overrides, DEFINED_OFFLINE
+# forces `none`.
+NET_ARGS=()
+if [[ -n "${DEFINED_NETWORK:-}" ]]; then
+    NET_ARGS=(--network="${DEFINED_NETWORK}")
+elif [[ -n "${DEFINED_OFFLINE:-}" || "${VERB}" == "${EXPLAIN}" || "${VERB}" == "${REFLECT}" ]]; then
+    NET_ARGS=(--network=none)
 fi
 
 # The image runs as non-root (uid 1000); map the invoking host user onto that
@@ -204,10 +222,15 @@ LOCAL_RUNTIME_ARGS=(
 )
 
 # Not exec: an empty mount point is removed whichever way the run ends, and the
-# gate's status is the shim's status.
+# gate's status is the shim's status. The streams are teed so a failed run can
+# still be inspected for the pasta/tun error while every byte of engine output
+# reaches the caller unchanged.
+OUT_FILE="$(mktemp)"
+ERR_FILE="$(mktemp)"
 STATUS=0
 "${ENGINE}" run --rm \
     "${USER_ARGS[@]}" \
+    "${NET_ARGS[@]}" \
     -v "${REPO_MOUNT}" \
     -v "${RUNTIME_DIR}:/opt/defined/runtime:ro" \
     -v "${LIB_DIR}:/opt/defined/lib:ro" \
@@ -219,9 +242,16 @@ STATUS=0
     "${HOST_ARGS[@]}" \
     "${LOCAL_RUNTIME_ARGS[@]}" \
     --workdir /repo \
-    "${IMAGE}" "${VERB}" "$@" || STATUS=$?
+    "${IMAGE}" "${VERB}" "$@" \
+    > >(tee "${OUT_FILE}") \
+    2> >(tee "${ERR_FILE}" >&2) || STATUS=$?
+wait || true
 
 if [[ -n "${MADE_DEPS_DIR}" ]]; then
     rmdir "${DEPS_DIR}" 2>/dev/null || true
 fi
+if [[ "${STATUS}" -ne 0 ]] && grep -qiE 'pasta|/dev/net/tun' "${OUT_FILE}" "${ERR_FILE}"; then
+    echo "HINT: the container network failed (pasta needs /dev/net/tun) — retry with DEFINED_NETWORK=host, or DEFINED_OFFLINE=1 to run without the network" >&2
+fi
+rm -f "${OUT_FILE}" "${ERR_FILE}"
 exit "${STATUS}"
