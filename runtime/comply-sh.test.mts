@@ -514,6 +514,28 @@ test("refuses disagreeing offline and host network settings before the engine ru
     });
 });
 
+test("tun text on engine stdout does not trigger the network hint", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        const gateResult =
+            "{'status':'not_compliant','errors':[{'message':'Error: pasta failed: /dev/net/tun'}]}";
+        await fakeEngine(fixture.bin, {});
+
+        // Act
+        const r = await runShim(fixture, ["comply"], {
+            DEFINED_NETWORK: "host",
+            FAKE_RUN_STDOUT: gateResult,
+            FAKE_RUN_EXIT: "1",
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stdout, /not_compliant/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_NETWORK=host/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_OFFLINE=1/u);
+    });
+});
+
 test("a non-tun engine failure keeps output without a network hint", async () => {
     await withFixture(async (fixture) => {
         // Arrange

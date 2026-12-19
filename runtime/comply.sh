@@ -223,8 +223,8 @@ LOCAL_RUNTIME_ARGS=(
 
 # Not exec: an empty mount point is removed whichever way the run ends, and the
 # gate's status is the shim's status. The streams are captured synchronously so
-# a failed run can be inspected for the pasta/tun error with no reader race
-# before every byte is replayed unchanged.
+# a failed run's stderr can be inspected for a network backend error with no
+# reader race before every byte is replayed unchanged.
 OUT_FILE="$(mktemp)"
 ERR_FILE="$(mktemp)"
 STATUS=0
@@ -250,7 +250,7 @@ cat "${ERR_FILE}" >&2
 if [[ -n "${MADE_DEPS_DIR}" ]]; then
     rmdir "${DEPS_DIR}" 2>/dev/null || true
 fi
-if [[ "${STATUS}" -ne 0 ]] && grep -qiE 'pasta|/dev/net/tun' "${OUT_FILE}" "${ERR_FILE}"; then
+if [[ "${STATUS}" -ne 0 ]] && grep -qiE 'pasta|/dev/net/tun' "${ERR_FILE}"; then
     echo "HINT: the container network failed (pasta needs /dev/net/tun) — retry with DEFINED_NETWORK=host, or DEFINED_OFFLINE=1 to run without the network" >&2
 fi
 rm -f "${OUT_FILE}" "${ERR_FILE}"

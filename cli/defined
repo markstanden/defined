@@ -1198,8 +1198,8 @@ main() {
 
     # Not exec: the mount point is cleaned up whichever way the run ends, and
     # the engine's status is the launcher's status. The streams are captured
-    # synchronously so a failed run can be inspected for the pasta/tun error
-    # with no reader race before every byte is replayed unchanged.
+    # synchronously so a failed run's stderr can be inspected for a network
+    # backend error with no reader race before every byte is replayed unchanged.
     local out_file err_file
     out_file="$(mktemp)"
     err_file="$(mktemp)"
@@ -1223,7 +1223,7 @@ main() {
     if [[ -n "${made_deps_dir}" ]]; then
         rmdir "${deps_dir}" 2>/dev/null || true
     fi
-    if [[ "${status}" -ne 0 ]] && grep -qiE 'pasta|/dev/net/tun' "${out_file}" "${err_file}"; then
+    if [[ "${status}" -ne 0 ]] && grep -qiE 'pasta|/dev/net/tun' "${err_file}"; then
         echo "${PROGRAM}: hint: the container network failed (pasta needs /dev/net/tun) — retry with DEFINED_NETWORK=host, or DEFINED_OFFLINE=1 to run without the network" >&2
     fi
     rm -f "${out_file}" "${err_file}"

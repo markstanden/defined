@@ -1417,6 +1417,31 @@ test("a pasta tun failure keeps engine output and appends a network hint", async
     });
 });
 
+test("tun text on engine stdout does not trigger the network hint", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        const gateResult =
+            "{'status':'not_compliant','errors':[{'message':'Error: pasta failed: /dev/net/tun'}]}";
+
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["comply"],
+            env: {
+                DEFINED_NETWORK: "host",
+                FAKE_RUN_STDOUT: gateResult,
+                FAKE_RUN_EXIT: "1",
+            },
+        });
+
+        // Assert
+        assert.equal(r.status, 1);
+        assert.match(r.stdout, /not_compliant/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_NETWORK=host/u);
+        assert.doesNotMatch(r.stderr, /DEFINED_OFFLINE=1/u);
+    });
+});
+
 test("a non-tun engine failure keeps output without a network hint", async () => {
     // Arrange
     await withFixture("abc12345", async (fixture) => {
