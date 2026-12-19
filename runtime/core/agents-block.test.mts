@@ -32,9 +32,22 @@ test("extractMarkedBlock returns the marked span", () => {
     assert.equal(block, BLOCK);
 });
 
-test("extractMarkedBlock throws when a marker is missing", () => {
+test("extractMarkedBlock throws when the end marker is missing", () => {
     // Arrange
     const text = `only ${BLOCK_START} here\n`;
+
+    // Act & Assert
+    assert.throws(
+        () => extractMarkedBlock({ text, templatePath: "/template.md" }),
+        new Error(
+            `template /template.md must contain ${BLOCK_START} before ${BLOCK_END}`,
+        ),
+    );
+});
+
+test("extractMarkedBlock throws when the start marker is missing", () => {
+    // Arrange
+    const text = `only ${BLOCK_END} here\n`;
 
     // Act & Assert
     assert.throws(
@@ -135,6 +148,22 @@ test("upsertMarkedBlock throws on a half-written block", () => {
     );
 });
 
+test("upsertMarkedBlock throws when the end marker is missing", () => {
+    // Arrange
+    const existing = `${BLOCK_START} without its end\n`;
+
+    // Act & Assert
+    assert.throws(
+        () =>
+            upsertMarkedBlock({
+                existing,
+                filePath: "/repo/AGENTS.md",
+                block: BLOCK,
+            }),
+        new Error(CORRUPT_MESSAGE),
+    );
+});
+
 test("upsertMarkedBlock throws when markers are out of order", () => {
     // Arrange
     const existing = `${BLOCK_END}\n${BLOCK_START}\n`;
@@ -159,9 +188,31 @@ test("markedBlockStatus reports absent for empty text", () => {
     assert.equal(status, "absent");
 });
 
+test("markedBlockStatus reports absent for unmarked content", () => {
+    // Act
+    const status = markedBlockStatus({
+        existing: "# Project\n\nMine.\n",
+        block: BLOCK,
+    });
+
+    // Assert
+    assert.equal(status, "absent");
+});
+
 test("markedBlockStatus reports present when the block matches", () => {
     // Act
     const status = markedBlockStatus({ existing: BLOCK, block: BLOCK });
+
+    // Assert
+    assert.equal(status, "present");
+});
+
+test("markedBlockStatus reports present when project content surrounds the block", () => {
+    // Arrange
+    const existing = `# Project\n\n${BLOCK}\n\nMine.\n`;
+
+    // Act
+    const status = markedBlockStatus({ existing, block: BLOCK });
 
     // Assert
     assert.equal(status, "present");
@@ -181,6 +232,17 @@ test("markedBlockStatus reports drift when the block differs", () => {
 test("markedBlockStatus reports corrupt when a marker is missing", () => {
     // Arrange
     const existing = `${BLOCK_END} without its start\n`;
+
+    // Act
+    const status = markedBlockStatus({ existing, block: BLOCK });
+
+    // Assert
+    assert.equal(status, "corrupt");
+});
+
+test("markedBlockStatus reports corrupt when the end marker is missing", () => {
+    // Arrange
+    const existing = `${BLOCK_START} without its end\n`;
 
     // Act
     const status = markedBlockStatus({ existing, block: BLOCK });
