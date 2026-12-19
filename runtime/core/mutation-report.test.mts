@@ -246,6 +246,17 @@ const MUTANT_RECORD_CASES: readonly {
         },
     },
     {
+        name: "SurvivedMultilineReplacement",
+        status: "Survived",
+        replacement: "a\r\nb\nc",
+        expected: {
+            status: "Survived",
+            survivorMutator: "ConditionalExpression",
+            ledgerRow:
+                'lib/a.mts,3,1,Survived,ConditionalExpression,"a\\nb\\nc"',
+        },
+    },
+    {
         name: "NoCoverage",
         status: "NoCoverage",
         expected: {
@@ -313,6 +324,8 @@ const CODEPOINT_ORDER_CASES: readonly {
     { name: "Before", left: "a", right: "b", expected: -1 },
     { name: "After", left: "b", right: "a", expected: 1 },
     { name: "Equal", left: "a", right: "a", expected: 0 },
+    { name: "CaseMismatch", left: "a", right: "B", expected: 1 },
+    { name: "AccentMismatch", left: "é", right: "z", expected: 1 },
 ];
 
 for (const row of CODEPOINT_ORDER_CASES) {
@@ -396,6 +409,76 @@ test("summariseMutation orders mutator families by count then name", () => {
     assert.ok(
         summary.console.includes(
             "survivors by mutator: BooleanLiteral:1 ConditionalExpression:1",
+        ),
+    );
+});
+
+test("summariseMutation orders mutator families by survivor count", () => {
+    // Arrange
+    const report: MutationReport = {
+        files: {
+            "lib/a.mts": {
+                mutants: [
+                    mutant("Survived", 1, {
+                        mutatorName: "ConditionalExpression",
+                    }),
+                    mutant("Survived", 2, {
+                        mutatorName: "ConditionalExpression",
+                    }),
+                    mutant("Survived", 3, { mutatorName: "BooleanLiteral" }),
+                ],
+            },
+        },
+    };
+
+    // Act
+    const summary = summariseMutation({ report, lcov: "" });
+
+    // Assert
+    assert.ok(
+        summary.console.includes(
+            "survivors by mutator: ConditionalExpression:2 BooleanLiteral:1",
+        ),
+    );
+});
+
+test("summariseMutation merges status and mutator counts across files", () => {
+    // Arrange
+    const report: MutationReport = {
+        files: {
+            "lib/a.mts": {
+                mutants: [
+                    mutant("Killed", 1),
+                    mutant("Survived", 2, {
+                        mutatorName: "ConditionalExpression",
+                    }),
+                ],
+            },
+            "lib/b.mts": {
+                mutants: [
+                    mutant("Killed", 3),
+                    mutant("Survived", 4, {
+                        mutatorName: "ConditionalExpression",
+                    }),
+                    mutant("Survived", 5, { mutatorName: "BooleanLiteral" }),
+                ],
+            },
+        },
+    };
+
+    // Act
+    const summary = summariseMutation({ report, lcov: "" });
+
+    // Assert
+    assert.deepEqual(summary.mutantsByStatus, { Killed: 2, Survived: 3 });
+    assert.deepEqual(summary.survivorsByMutator, {
+        ConditionalExpression: 2,
+        BooleanLiteral: 1,
+    });
+    assert.ok(summary.console.includes('statuses: {"Killed":2,"Survived":3}'));
+    assert.ok(
+        summary.console.includes(
+            "survivors by mutator: ConditionalExpression:2 BooleanLiteral:1",
         ),
     );
 });
