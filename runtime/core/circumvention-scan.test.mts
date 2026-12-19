@@ -726,7 +726,7 @@ test("analyseDiff_headerlessDiff_isIgnored", () => {
     assert.deepEqual(candidates, []);
 });
 
-test("beginFile_currentFileWithRemovedAssertion_finalisesAndReturnsNextState", () => {
+test("beginFile_currentFileWithRemovedAssertion_returnsFinalisedNextState", () => {
     // Arrange
     const parser = {
         file: {
@@ -769,18 +769,19 @@ test("beginFile_currentFileWithRemovedAssertion_finalisesAndReturnsNextState", (
 });
 
 test("beginFile_existingParser_leavesInputStateUntouched", () => {
-    // Arrange
+    // Arrange — the current file produces a candidate, so finalising must not
+    // write through the input parser's candidates array either.
     const parser = {
         file: {
-            oldPath: "runtime/a.ts",
-            newPath: "runtime/a.ts",
-            added: ["const value = 1;"],
-            removed: [],
+            oldPath: "runtime/old.test.mts",
+            newPath: "runtime/old.test.mts",
+            added: [],
+            removed: ["assert.equal(a, 1);"],
             markers: [],
         },
         inHunk: true,
-        newLine: 2,
-        path: "runtime/a.ts",
+        newLine: 4,
+        path: "runtime/old.test.mts",
         candidates: [],
     };
 
@@ -790,15 +791,15 @@ test("beginFile_existingParser_leavesInputStateUntouched", () => {
     // Assert
     assert.deepEqual(parser, {
         file: {
-            oldPath: "runtime/a.ts",
-            newPath: "runtime/a.ts",
-            added: ["const value = 1;"],
-            removed: [],
+            oldPath: "runtime/old.test.mts",
+            newPath: "runtime/old.test.mts",
+            added: [],
+            removed: ["assert.equal(a, 1);"],
             markers: [],
         },
         inHunk: true,
-        newLine: 2,
-        path: "runtime/a.ts",
+        newLine: 4,
+        path: "runtime/old.test.mts",
         candidates: [],
     });
 });

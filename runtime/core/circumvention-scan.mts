@@ -278,14 +278,16 @@ interface DiffParser {
 
 /**
  * Finish the current diff section and return the parser state for the next one.
+ * The input parser state is left untouched.
  *
  * @param input The current parser state.
  * @param input.parser The parser state whose current file is finalised.
  * @returns The next parser state with a fresh file and hunk mode cleared.
  */
 export function beginFile({ parser }: { parser: DiffParser }): DiffParser {
-    finalizeFile({ file: parser.file, candidates: parser.candidates });
-    return { ...parser, file: emptyFile(), inHunk: false };
+    const candidates = [...parser.candidates];
+    finalizeFile({ file: parser.file, candidates });
+    return { ...parser, file: emptyFile(), inHunk: false, candidates };
 }
 
 /** Enter a hunk for the current file, or leave hunk mode on a bad header. */
