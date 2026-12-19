@@ -284,16 +284,42 @@ test("scores density with the shared rule's documented scoring", () => {
     assert.equal(site?.density, 3);
 });
 
-test("uses the injected density scorer", () => {
+test("scores a static pattern with the injected density scorer", () => {
+    // Arrange
+    const scored: string[] = [];
+
     // Act
     const site = analyseRegexSites({
         path: "sample.mts",
         text: "const r = /a/u;\n",
-        density: () => 42,
+        density: (pattern) => {
+            scored.push(pattern);
+            return 42;
+        },
     })[0];
 
     // Assert
     assert.equal(site?.density, 42);
+    assert.deepEqual(scored, ["a"]);
+});
+
+test("reports density 0 for an interpolated constructor without scoring", () => {
+    // Arrange
+    const scored: string[] = [];
+
+    // Act
+    const site = analyseRegexSites({
+        path: "sample.mts",
+        text: "const r = new RegExp(name);\n",
+        density: (pattern) => {
+            scored.push(pattern);
+            return 42;
+        },
+    })[0];
+
+    // Assert
+    assert.equal(site?.density, 0);
+    assert.deepEqual(scored, []);
 });
 
 // Why not use property here: malformed closers pin recovery boundaries, not a

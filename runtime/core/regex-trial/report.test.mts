@@ -186,10 +186,14 @@ test("siteLine prints an interpolated constructor as inline", () => {
 test("--summary uses the injected density scorer", () => {
     // Arrange
     const sources = { "sample.mts": "const r = /a/u;\n" };
+    const scored: string[] = [];
 
     // Act
     const { lines } = run(["--summary", "sample.mts"], sources, {
-        density: () => 7,
+        density: (pattern) => {
+            scored.push(pattern);
+            return 7;
+        },
     });
 
     // Assert
@@ -204,6 +208,7 @@ test("--summary uses the injected density scorer", () => {
         "dense over 6: 1 (inline: 0)",
         "sample.mts:1\tnamed\t7\t/a/u",
     ]);
+    assert.deepEqual(scored, ["a"]);
 });
 
 test("--summary uses the injected density budget", () => {
