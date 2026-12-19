@@ -33,8 +33,10 @@ Summary: The gate detects the .NET test CLI mode from global.json in the directo
 - `runtime/lib/test-review/dotnet-discovery.mts` reads the declared
   `coverage.dotnet.command`: a `--project`/`--solution` value (separate or
   `=`-attached) is the target, wins over a positional target, and stops at
-  `--`. The gate image is pinned to .NET SDK 10.0.404 (`runtime/tool-versions.env`),
-  so the .NET 11 `DOTNET_TEST_RUNNER` environment override is not read.
+  `--`. The gate image now pins .NET SDK 11.0.101 as the default alongside
+  retained SDK 10.0.404 (`runtime/tool-versions.env`), but this detection still
+  reads only `global.json`, so the .NET 11 `DOTNET_TEST_RUNNER` environment
+  override is not read.
 - The option list in `dotnet-discovery.mts` stays minimal: only the two target
   options are special; the parser does not model MTP extension options.
 
@@ -61,7 +63,7 @@ Summary: The gate detects the .NET test CLI mode from global.json in the directo
 
 ## Open questions
 
-- Should `DOTNET_TEST_RUNNER` be honoured when the gate image moves to .NET 11?
+- Should `DOTNET_TEST_RUNNER` be honoured now that the gate image defaults to .NET 11?
 - Should a `global.json` in an ancestor of the workspace root be followed, or
   is the working-root file the intended contract? (Current ceiling is the
   working-root file only.)
