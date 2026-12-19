@@ -25,7 +25,10 @@ function quoteAfter({ quote, char }: { quote: string; char: string }): string {
 }
 
 /** The command's final top-level shell segment, ignoring quoted separators. */
-function lastShellSegment({ command }: { command: string }): string {
+function lastShellSegment({ command }: { command: string }): {
+    start: number;
+    text: string;
+} {
     let start = 0;
     let quote = "";
     for (let index = 0; index < command.length; index += 1) {
@@ -47,7 +50,9 @@ function lastShellSegment({ command }: { command: string }): string {
             index += 1;
         }
     }
-    return command.slice(start).trim();
+    const raw = command.slice(start);
+    const leading = raw.length - raw.trimStart().length;
+    return { start: start + leading, text: raw.trim() };
 }
 
 /**
@@ -56,7 +61,8 @@ function lastShellSegment({ command }: { command: string }): string {
  *
  * @param root0 the parameter object
  * @param root0.command the consumer's coverage shell command
- * @returns the command with the visible reporter flags appended, or null
+ * @returns the command with visible reporter flags inserted after --test, or
+ *   null when it is not a recognisable Node --test invocation
  */
 export function nodeTestDiagnosticCommand({
     command,
@@ -65,10 +71,10 @@ export function nodeTestDiagnosticCommand({
 }): string | null {
     const trimmed = command.trim();
     const segment = lastShellSegment({ command: trimmed });
-    if (segment === "") {
+    if (segment.text === "") {
         return null;
     }
-    const tokens = segment.split(/\s+/u);
+    const tokens = segment.text.split(/\s+/u);
     let index = 0;
     while (
         index < tokens.length &&
@@ -83,10 +89,12 @@ export function nodeTestDiagnosticCommand({
     ) {
         return null;
     }
-    if (!tokens.slice(index + 1).includes("--test")) {
+    const testFlag = /(?:^|\s)--test(?=\s|$)/u.exec(segment.text);
+    if (testFlag === null) {
         return null;
     }
-    return `${trimmed} ${DIAGNOSTIC_FLAGS}`;
+    const insertAt = segment.start + testFlag.index + testFlag[0].length;
+    return `${trimmed.slice(0, insertAt)} ${DIAGNOSTIC_FLAGS}${trimmed.slice(insertAt)}`;
 }
 
 /**

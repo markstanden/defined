@@ -203,7 +203,7 @@ test("runScopedCommand reruns an empty node --test failure with a visible report
         cmd: "sh",
         args: [
             "-c",
-            `${command} --test-reporter=spec --test-reporter-destination=stdout`,
+            "mkdir -p coverage && node --test --test-reporter=spec --test-reporter-destination=stdout 'cli/*.test.mts'",
         ],
         cwd: root,
     });

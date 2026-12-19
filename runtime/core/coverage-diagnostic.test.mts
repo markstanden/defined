@@ -17,53 +17,54 @@ const DIAGNOSTIC_FLAGS =
 // shapes, and each row pins one exact recognition boundary.
 for (const row of [
     {
-        name: "appends the visible reporter to a plain node --test command",
+        name: "inserts the visible reporter after --test",
         command: "node --test 'cli/*.test.mts'",
-        expected: `node --test 'cli/*.test.mts' ${DIAGNOSTIC_FLAGS}`,
+        expected: `node --test ${DIAGNOSTIC_FLAGS} 'cli/*.test.mts'`,
     },
     {
-        name: "appends after a prefix command joined with &&",
+        name: "inserts after --test following a prefix command joined with &&",
         command:
             "mkdir -p coverage && node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'cli/*.test.mts'",
         expected:
-            "mkdir -p coverage && node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'cli/*.test.mts' " +
-            DIAGNOSTIC_FLAGS,
+            "mkdir -p coverage && node --test " +
+            DIAGNOSTIC_FLAGS +
+            " --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'cli/*.test.mts'",
     },
     {
         name: "recognises --test after another node flag",
         command: "node --experimental-test-coverage --test runtime/a.test.mts",
-        expected: `node --experimental-test-coverage --test runtime/a.test.mts ${DIAGNOSTIC_FLAGS}`,
+        expected: `node --experimental-test-coverage --test ${DIAGNOSTIC_FLAGS} runtime/a.test.mts`,
     },
     {
         name: "recognises a node path after environment assignments",
         command:
             "NODE_OPTIONS=--max-old-space-size=4096 node --test a.test.mts",
-        expected: `NODE_OPTIONS=--max-old-space-size=4096 node --test a.test.mts ${DIAGNOSTIC_FLAGS}`,
+        expected: `NODE_OPTIONS=--max-old-space-size=4096 node --test ${DIAGNOSTIC_FLAGS} a.test.mts`,
     },
     {
         name: "recognises a node invocation after ||",
         command: "mkdir -p coverage || node --test a.test.mts",
-        expected: `mkdir -p coverage || node --test a.test.mts ${DIAGNOSTIC_FLAGS}`,
+        expected: `mkdir -p coverage || node --test ${DIAGNOSTIC_FLAGS} a.test.mts`,
     },
     {
         name: "ignores a separator inside single quotes",
         command: "node --test --test-name-pattern='a;b' a.test.mts",
-        expected: `node --test --test-name-pattern='a;b' a.test.mts ${DIAGNOSTIC_FLAGS}`,
+        expected: `node --test ${DIAGNOSTIC_FLAGS} --test-name-pattern='a;b' a.test.mts`,
     },
     {
         name: "ignores a separator inside double quotes",
         command: 'node --test "a && b" a.test.mts',
-        expected: `node --test "a && b" a.test.mts ${DIAGNOSTIC_FLAGS}`,
+        expected: `node --test ${DIAGNOSTIC_FLAGS} "a && b" a.test.mts`,
     },
     {
         name: "recognises an absolute node binary",
         command: "/usr/local/bin/node --test a.test.mts",
-        expected: `/usr/local/bin/node --test a.test.mts ${DIAGNOSTIC_FLAGS}`,
+        expected: `/usr/local/bin/node --test ${DIAGNOSTIC_FLAGS} a.test.mts`,
     },
     {
-        name: "trims trailing whitespace before appending",
+        name: "trims trailing whitespace before inserting",
         command: "node --test a.test.mts\n",
-        expected: `node --test a.test.mts ${DIAGNOSTIC_FLAGS}`,
+        expected: `node --test ${DIAGNOSTIC_FLAGS} a.test.mts`,
     },
     {
         name: "rejects a non-node command",
