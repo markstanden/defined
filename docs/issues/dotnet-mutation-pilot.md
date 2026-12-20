@@ -143,5 +143,5 @@ rather than recorded in the first (Part A of the follow-up brief).
   follow-up run and its return block.
 - `projects/defined/2026-12-09_mutation-full-run-6.md` (lake) — the Node
   baseline and the measurement shape to copy.
-- `tools/mutation/` — the Node harness and the changed-module job this pilot
-  would mirror.
+- `tools/mutation/` — the consumer-owned StrykerJS config, pins and baseline;
+  the changed-module PR job this pilot explored is retired.
