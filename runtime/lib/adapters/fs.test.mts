@@ -30,6 +30,8 @@ import {
     removeFile,
     removeTree,
     removeTreeSync,
+    rename,
+    stat as adapterStat,
     writeText,
     writeTextSync,
 } from "./fs.mts";
@@ -178,6 +180,39 @@ test("lstatSync reports a symlink without following it", async () => {
             isSymbolicLink: stats.isSymbolicLink(),
         },
         { isDirectory: false, isSymbolicLink: true },
+    );
+});
+
+test("stat reports a file's metadata", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-stat-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "hello\n");
+
+    // Act
+    const stats = await adapterStat({ path });
+
+    // Assert
+    assert.deepEqual(
+        { isFile: stats.isFile(), size: stats.size },
+        { isFile: true, size: 6 },
+    );
+});
+
+test("rename moves a file to the destination", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-rename-");
+    const from = join(root, "from.txt");
+    const to = join(root, "to.txt");
+    fsWriteFileSync(from, "hello\n");
+
+    // Act
+    await rename({ from, to });
+
+    // Assert
+    assert.deepEqual(
+        { fromExists: fsExistsSync(from), toText: fsReadFileSync(to, "utf8") },
+        { fromExists: false, toText: "hello\n" },
     );
 });
 

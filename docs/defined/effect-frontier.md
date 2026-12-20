@@ -256,6 +256,8 @@ filesystem surface is the whole set the gate's steps use:
 | `existsSync({ path })`                               | `existsSync(path)`                                                                           |
 | `isFileSync({ path })`                               | `existsSync(path) && statSync(path).isFile()`                                                |
 | `lstatSync({ path })`                                | `lstatSync(path)`                                                                            |
+| `stat({ path })`                                     | `stat(path)`                                                                                 |
+| `rename({ from, to })`                               | `rename(from, to)`                                                                           |
 | `list({ path })`                                     | `readdir(path, { withFileTypes: true })`, mapped to `DirEntry { name, isDirectory, isFile }` |
 | `mkdir({ path })`                                    | `mkdir(path, { recursive: true })`                                                           |
 | `makeTempDir({ parent, prefix })`, `makeTempDirSync` | `mkdtemp`/`mkdtempSync` on `join(parent, prefix)`                                            |
