@@ -15,11 +15,10 @@
 // answer matches whichever revision is running); owner `detail` names a
 // repo- or image-relative evidence path.
 
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { loadConfig } from "./config.mts";
+import { nodeFs } from "./adapters/fs.mts";
 import { standardsDir } from "./config-path.mts";
 import { CONSUMER_ESLINT_CONFIGS } from "../core/eslint-config.mts";
 import type { Owner, OwnerContext } from "./explain-topics.mts";
@@ -45,7 +44,7 @@ export interface Explanation {
 
 export interface ExplainDeps {
     /** Reads a standards doc as text; injectable so tests need no filesystem. */
-    readFileFn?: (path: string, encoding: "utf8") => Promise<string>;
+    readFileFn?: (path: string) => Promise<string>;
     /** Resolves the standards dir inside the running image or checkout. */
     standardsDirFn?: typeof standardsDir;
     /** Loads the consumer's .defined.json; injectable for tests. */
@@ -89,10 +88,10 @@ export async function explainTopic({
         throw unknownTopic(topic);
     }
     const {
-        readFileFn = readFile,
+        readFileFn = (path: string) => nodeFs.readText({ path }),
         standardsDirFn = standardsDir,
         loadConfigFn = loadConfig,
-        existsFn = existsSync,
+        existsFn = (path: string) => nodeFs.existsSync({ path }),
     } = deps;
     const { entry } = resolved;
     const owner = entry.owner(
@@ -102,10 +101,7 @@ export async function explainTopic({
     let guidance: string | null = null;
     if (entry.docRel !== null) {
         doc = `standards/${entry.docRel}`;
-        guidance = await readFileFn(
-            join(standardsDirFn(), entry.docRel),
-            "utf8",
-        );
+        guidance = await readFileFn(join(standardsDirFn(), entry.docRel));
     }
     const explanation: Explanation = {
         topic: resolved.topic,

@@ -916,6 +916,23 @@ test("explainTopic_everyHouseCodeShapeRule_routesToNodeEslint", async () => {
     );
 });
 
+test("explainTopic_withDefaultFsDeps_readsTheStandardsDoc", async () => {
+    // Act
+    const e = await explainTopic({
+        topic: "shell",
+        repoRoot: "/repo",
+        deps: {
+            standardsDirFn: () =>
+                resolve(import.meta.dirname, "../../standards"),
+            loadConfigFn: async () => ({ version: "" }),
+        },
+    });
+
+    // Assert
+    assert.equal(e.doc, "standards/shell.md");
+    assert.ok((e.guidance ?? "").includes("shellcheck"));
+});
+
 test("explainTopic_trims the topic before resolving", async () => {
     // Act
     const explanation = await explainTopic({
