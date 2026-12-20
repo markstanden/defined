@@ -19,10 +19,10 @@
 //
 // The runner is injected so tests need no filesystem.
 
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { parseConfigText, type SeedToken } from "../core/config-parse.mts";
+import { isErrno } from "../core/errno.mts";
 import {
     currentBaseConfig,
     isBaseApplied,
@@ -427,9 +427,9 @@ const EMPTY: DefinedConfig = { version: "" };
 /**
  * Read and validate the working tree's .defined.json. The result is not merged
  * with the base config, so a caller can tell what the branch itself declares —
- * a migration the branch omits has been retired. Returns undefined when the
- * file is absent, which is not a retirement signal. Throws on malformed
- * content.
+ * a migration the branch omits has been retired. Returns undefined only when
+ * the file is absent, which is not a retirement signal. Throws on malformed
+ * content or any read error other than ENOENT.
  *
  * @param input The repo root and the injected reader.
  * @param input.repoRoot Root holding `.defined.json`.
@@ -444,9 +444,14 @@ export async function loadWorkingConfig({
     fs?: Pick<FileSystem, "readText">;
 }): Promise<DefinedConfig | undefined> {
     const path = join(repoRoot, CONFIG_FILE);
-    return existsSync(path)
-        ? parseConfigText({ content: await fs.readText({ path }) })
-        : undefined;
+    try {
+        return parseConfigText({ content: await fs.readText({ path }) });
+    } catch (err) {
+        if (isErrno(err, "ENOENT")) {
+            return undefined;
+        }
+        throw err;
+    }
 }
 
 /**

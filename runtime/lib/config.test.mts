@@ -2120,6 +2120,37 @@ test("loadWorkingConfig returns undefined when the file is absent", async () => 
     assert.equal(config, undefined);
 });
 
+test("loadWorkingConfig reads through the injected fs slice", async () => {
+    // Arrange
+    const config = { version: SHA };
+
+    // Act
+    const parsed = await loadWorkingConfig({
+        repoRoot: "/synthetic-repo",
+        fs: {
+            readText: async () => JSON.stringify(config),
+        },
+    });
+
+    // Assert
+    assert.equal(parsed?.version, SHA);
+});
+
+test("loadWorkingConfig rejects when the injected reader fails with a non-ENOENT error", async () => {
+    // Arrange
+    const fs = {
+        readText: async () => {
+            throw Object.assign(new Error("reader failed"), { code: "EACCES" });
+        },
+    };
+
+    // Act & Assert
+    await assert.rejects(
+        () => loadWorkingConfig({ repoRoot: "/synthetic-repo", fs }),
+        /reader failed/u,
+    );
+});
+
 test("loadWorkingConfig returns the parsed working config", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
