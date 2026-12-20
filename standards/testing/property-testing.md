@@ -403,7 +403,7 @@ random properties. It needs `FsCheck`, `FsCheck.Fluent`, `Microsoft.FSharp.Core`
         Replay replay = new(new Rnd(seedValue, gamma), null);
         Property law = Prop.ForAll(
             CustomerArbitraries.ValidCustomer(),
-            (Customer original) => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original));
+            original => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original));
 
         // Act / Assert
         Check.One(Config.QuickThrowOnFailure.WithReplay(FSharpOption<Replay>.Some(replay)), law);
@@ -463,14 +463,14 @@ The family is one `[Theory]` over a matrix of those rows:
 <!-- snippet: canary -->
 
 ```csharp
-    private static readonly Customer Original = new(1, "Alan");
+    private static readonly Customer _original = new(1, "Alan");
 
     public static TheoryData<MutationCase> ComposesToIdentityMutations() =>
     [
         new MutationCase("control: the real render and parse restore the customer", Expected: true,
-            () => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, Original)),
+            () => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, _original)),
         new MutationCase("a parse that uppercases the name must be caught by the equality clause", Expected: false,
-            () => ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, Original))
+            () => ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, _original))
     ];
 
     [Theory]
@@ -658,7 +658,7 @@ regression evidence.
     public void RenderThenParse_WithMixedCaseName_RestoresOriginal()
     {
         // Arrange
-        Customer original = new Customer(1, "Alan");
+        Customer original = new(1, "Alan");
 
         // Act
         Customer reparsed = CustomerXml.Parse(CustomerXml.Render(original));

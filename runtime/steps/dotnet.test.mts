@@ -199,7 +199,7 @@ test("runDotNetStep skips cleanly when no .NET files tracked", async () => {
 
 // Why use assertion-in-loop here: every recorded call is one returned
 // collection, all of which must end in the scratch directory.
-test("no-fix mode runs restore, format --verify-no-changes, build, test in a scratch workspace", async () => {
+test("no-fix mode runs restore, format --verify-no-changes at info severity, build, test in a scratch workspace", async () => {
     // Arrange
     const repoRoot = await makeDotnetRepo();
     const scratch = { dir: null as string | null };
@@ -229,6 +229,8 @@ test("no-fix mode runs restore, format --verify-no-changes, build, test in a scr
         assert.equal(calls[0]![2], join(scratchDir, "MyProj.csproj"));
         assert.equal(calls[1]![1], "format");
         assert.equal(calls[1]![2], "--verify-no-changes");
+        assert.equal(calls[1]!.includes("--severity"), true);
+        assert.equal(calls[1]![calls[1]!.indexOf("--severity") + 1], "info");
         assert.equal(calls[1]!.includes("--no-restore"), true);
         assert.equal(calls[2]![1], "build");
         assert.equal(calls[3]![1], "test");
@@ -287,6 +289,8 @@ test("fix mode runs restore and format (write) only, mutating", async () => {
     assert.equal(calls[0]![1], "restore");
     assert.equal(calls[1]![1], "format");
     assert.equal(calls[1]![2], join(baseCtx.repoRoot, "src/MyProj.csproj"));
+    assert.equal(calls[1]!.includes("--severity"), true);
+    assert.equal(calls[1]![calls[1]!.indexOf("--severity") + 1], "info");
     assert.equal(calls[1]!.includes("--no-restore"), true);
 });
 
@@ -536,8 +540,24 @@ test("a failing format check names its workspace", async () => {
             args[0] === "format" &&
             args.some((arg) => arg.includes("B.csproj"));
         return formatB
-            ? { status: 1, stdout: "", stderr: "diff" }
-            : { status: 0, stdout: "", stderr: "" };
+            ? {
+                  status: 1,
+                  stdout: "",
+                  stderr: "diff",
+                  signal: null,
+                  timedOut: false,
+                  cancelled: false,
+                  truncated: false,
+              }
+            : {
+                  status: 0,
+                  stdout: "",
+                  stderr: "",
+                  signal: null,
+                  timedOut: false,
+                  cancelled: false,
+                  truncated: false,
+              };
     }) as typeof import("../../lib/proc.mts").run;
 
     // Act
@@ -551,7 +571,7 @@ test("a failing format check names its workspace", async () => {
     assert.equal(result.status, "fail");
     assert.match(
         result.notice ?? "",
-        /dotnet: format found diffs \[b\/B\.csproj\] \(run with --fix\)/u,
+        /dotnet: format findings \[b\/B\.csproj\]: exit 1: diff/u,
     );
     const builtB = calls.some(
         (call) =>

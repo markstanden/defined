@@ -16,8 +16,10 @@
              analysers for tests/. Fixture types sit in the global namespace
              because each marked snippet is contained verbatim, not because this
              is a library. CA1062 is a theory parameter: generated data, not a
-             public-API argument, so the fixture never null-checks it. -->
-        <NoWarn>$(NoWarn);CA1707;CA1515;CA1050;CA1062</NoWarn>
+             public-API argument, so the fixture never null-checks it. xUnit1044
+             and xUnit1046 flag test-explorer row enumeration for the matrix and
+             seed records the theory bodies evaluate themselves. -->
+        <NoWarn>$(NoWarn);CA1707;CA1515;CA1050;CA1062;xUnit1044;xUnit1046</NoWarn>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="FsCheck" Version="3.3.2" />

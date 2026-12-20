@@ -8,7 +8,7 @@ public sealed class CustomerXmlTests
     public void RenderThenParse_WithMixedCaseName_RestoresOriginal()
     {
         // Arrange
-        Customer original = new Customer(1, "Alan");
+        Customer original = new(1, "Alan");
 
         // Act
         Customer reparsed = CustomerXml.Parse(CustomerXml.Render(original));

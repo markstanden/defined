@@ -54,8 +54,9 @@ explain` serves `standards/` docs verbatim.
 - In-memory `Linter.verify` needs a `files` match in the config object or it
   reports "No matching configuration found".
 - `dotnet format --verify-no-changes` on a project whose build fails reports
-  the BUILD errors; the dotnet step's "format found diffs" notice can mean a
-  build failure (e.g. CS1591), not formatting.
+  the BUILD errors; the dotnet step's "format findings" notice carries that
+  output, and can mean a build failure (e.g. CS1591) or a non-fixable
+  suggestion diagnostic, not only a formatting diff.
 - The e2e tofu fixture must stay provider-free: a declared provider makes
   `tofu init` fetch from the registry and flake on egress. Core-only
   `terraform_data`, no `required_providers` (#89/#90). tflint's

@@ -220,6 +220,14 @@ function runDotNetCommand(
 }
 
 /**
+ * `dotnet format` defaults to warning-and-above: without `info`, suggestion
+ * diagnostics from `.editorconfig` and the analyzers are neither fixed nor
+ * reported. The gate owns both sides — comply fixes what has a fixer, verify
+ * flags what remains.
+ */
+const FORMAT_SEVERITY = ["--severity", "info"] as const;
+
+/**
  * The repair phase: restore (a prerequisite for formatting) then `dotnet
  * format` (the mutation). Verification — `format --verify-no-changes`, build,
  * test — never runs here: the orchestrator's single authoritative no-fix pass
@@ -257,7 +265,7 @@ async function runRestoreAndFormat({
     if (mode === "fix") {
         const formatWrite = await runDotNetCommand(
             runner,
-            ["format", workspace, "--no-restore"],
+            ["format", workspace, ...FORMAT_SEVERITY, "--no-restore"],
             workspaceRoot,
         );
         if (formatWrite.status !== 0) {
@@ -292,12 +300,18 @@ async function runVerifyPhase({
 }): Promise<StepResult | null> {
     const formatCheck = await runDotNetCommand(
         runner,
-        ["format", "--verify-no-changes", workspace, "--no-restore"],
+        [
+            "format",
+            "--verify-no-changes",
+            workspace,
+            ...FORMAT_SEVERITY,
+            "--no-restore",
+        ],
         workspaceRoot,
     );
     if (formatCheck.status !== 0) {
         return failed({
-            notice: `dotnet: format found diffs${label} (run with --fix)`,
+            notice: `dotnet: format findings${label}: ${failureDetail({ result: formatCheck })}`,
         });
     }
 
