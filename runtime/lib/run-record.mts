@@ -5,13 +5,22 @@
 // `defined reflect` can report the measurements of the run that actually
 // happened rather than asking a caller to fish them out of a terminal scroll.
 // The record is a convenience: callers swallow a write failure so a run never
-// fails over its bookkeeping.
+// fails over its bookkeeping. Pure newest-record selection lives in
+// `core/run-record.mts`; this module owns the filesystem reads and writes.
 
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { ResultVerb } from "../core/argv.mts";
+import { isErrno } from "../core/errno.mts";
+import {
+    latestRunRecord,
+    type LatestRunRecord,
+    type TimedRunRecord,
+} from "../core/run-record.mts";
 import { runRecordFileName } from "../core/timing-grammar.mts";
+import { nodeFs } from "./adapters/fs.mts";
+
+export type { LatestRunRecord } from "../core/run-record.mts";
 
 /**
  * Write the verb's run record into `dir`, creating the directory when absent.
@@ -33,14 +42,14 @@ export async function saveRunRecord({
     verb: ResultVerb;
     text: string;
 }): Promise<void> {
-    await mkdir(dir, { recursive: true });
+    await nodeFs.mkdir({ path: dir });
     const target = join(dir, runRecordFileName({ verb }));
     const temporary = `${target}.tmp`;
-    await writeFile(temporary, text, "utf8");
+    await nodeFs.writeText({ path: temporary, text });
     try {
-        await rename(temporary, target);
+        await nodeFs.rename({ from: temporary, to: target });
     } catch (error) {
-        await rm(temporary, { force: true });
+        await nodeFs.removeFile({ path: temporary });
         throw error;
     }
 }
@@ -63,21 +72,15 @@ export async function readRunRecord({
     verb: ResultVerb;
 }): Promise<string | null> {
     try {
-        return await readFile(join(dir, runRecordFileName({ verb })), "utf8");
+        return await nodeFs.readText({
+            path: join(dir, runRecordFileName({ verb })),
+        });
     } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        if (isErrno(err, "ENOENT")) {
             return null;
         }
         throw err;
     }
-}
-
-/** The newest stored run record among `verbs`, or null when none exists. */
-export interface LatestRunRecord {
-    /** The verb whose record is newest. */
-    verb: ResultVerb;
-    /** The recorded text. */
-    text: string;
 }
 
 /**
@@ -96,25 +99,23 @@ export async function readLatestRunRecord({
     dir: string;
     verbs: readonly ResultVerb[];
 }): Promise<LatestRunRecord | null> {
-    let latest:
-        { verb: ResultVerb; text: string; modifiedMs: number } | undefined;
+    const records: TimedRunRecord[] = [];
     for (const verb of verbs) {
         const path = join(dir, runRecordFileName({ verb }));
         let info;
         try {
-            info = await stat(path);
+            info = await nodeFs.stat({ path });
         } catch (err) {
-            if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+            if (isErrno(err, "ENOENT")) {
                 continue;
             }
             throw err;
         }
-        const text = await readFile(path, "utf8");
-        if (latest === undefined || info.mtimeMs > latest.modifiedMs) {
-            latest = { verb, text, modifiedMs: info.mtimeMs };
-        }
+        records.push({
+            verb,
+            text: await nodeFs.readText({ path }),
+            modifiedMs: info.mtimeMs,
+        });
     }
-    return latest === undefined
-        ? null
-        : { verb: latest.verb, text: latest.text };
+    return latestRunRecord({ records });
 }

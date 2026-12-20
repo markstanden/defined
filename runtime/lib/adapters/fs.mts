@@ -20,7 +20,9 @@ import {
     mkdtemp,
     readdir,
     readFile,
+    rename as fsRename,
     rm,
+    stat as fsStat,
     writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
@@ -51,6 +53,10 @@ export interface FileSystem {
     isFileSync(input: { path: string }): boolean;
     /** Stat a path without following a final symlink. */
     lstatSync(input: { path: string }): Stats;
+    /** Stat a path, reporting its metadata. */
+    stat(input: { path: string }): Promise<Stats>;
+    /** Rename a path. */
+    rename(input: { from: string; to: string }): Promise<void>;
     /** List a directory's entries. */
     list(input: { path: string }): Promise<DirEntry[]>;
     /** Create a directory and any missing parents. */
@@ -156,6 +162,34 @@ export function isFileSync({ path }: { path: string }): boolean {
  */
 export function lstatSync({ path }: { path: string }): Stats {
     return fsLstatSync(path);
+}
+
+/**
+ * Stat a path, reporting its metadata.
+ *
+ * @param input The path to stat.
+ * @param input.path Path to stat.
+ * @returns The path's metadata.
+ */
+export async function stat({ path }: { path: string }): Promise<Stats> {
+    return fsStat(path);
+}
+
+/**
+ * Rename a path.
+ *
+ * @param input The source and destination paths.
+ * @param input.from Source path.
+ * @param input.to Destination path.
+ */
+export async function rename({
+    from,
+    to,
+}: {
+    from: string;
+    to: string;
+}): Promise<void> {
+    await fsRename(from, to);
 }
 
 /**
@@ -271,6 +305,8 @@ export const nodeFs = {
     isFileSync,
     list,
     lstatSync,
+    stat,
+    rename,
     mkdir,
     makeTempDir,
     makeTempDirSync,

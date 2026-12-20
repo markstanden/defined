@@ -74,7 +74,6 @@
                 "runtime/lib/cache.mts": ["fs", "env", "process"],
                 "runtime/lib/lock.mts": ["fs", "clock", "timer"],
                 "runtime/lib/node-packages.mts": ["fs", "env"],
-                "runtime/lib/run-record.mts": ["fs"],
                 "runtime/lib/scratch.mts": ["fs", "env"],
                 "standards/eslint-env.mjs": ["env"]
             }
