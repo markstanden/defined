@@ -17,6 +17,7 @@ import { afterEach, test } from "node:test";
 
 import { cleanupTempDirs, makeTempDir } from "../../test-helpers.mts";
 import {
+    copySync,
     copyTreeSync,
     existsSync,
     isFileSync,
@@ -27,6 +28,7 @@ import {
     mkdir,
     mkdirSync as adapterMkdirSync,
     readBytesSync,
+    readdirSync as adapterReaddirSync,
     readText,
     readTextSync,
     removeFile,
@@ -261,6 +263,19 @@ test("renameSync moves a file to the destination", async () => {
     );
 });
 
+test("readdirSync returns each entry name", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-readdir-sync-");
+    mkdirSync(join(root, "sub"));
+    fsWriteFileSync(join(root, "a.txt"), "hello\n");
+
+    // Act
+    const names = adapterReaddirSync({ path: root });
+
+    // Assert
+    assert.deepEqual([...names].sort(), ["a.txt", "sub"]);
+});
+
 test("list returns each entry's name and kind", async () => {
     // Arrange
     const root = await makeTempDir("adapters-fs-list-");
@@ -354,6 +369,26 @@ test("removeTreeSync removes a nested directory tree", async () => {
 
     // Assert
     assert.equal(fsExistsSync(dir), false);
+});
+
+test("copySync copies a file to the destination", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-copy-sync-");
+    const from = join(root, "from.txt");
+    const to = join(root, "to.txt");
+    fsWriteFileSync(from, "hello\n");
+
+    // Act
+    copySync({ from, to });
+
+    // Assert
+    assert.deepEqual(
+        {
+            fromText: fsReadFileSync(from, "utf8"),
+            toText: fsReadFileSync(to, "utf8"),
+        },
+        { fromText: "hello\n", toText: "hello\n" },
+    );
 });
 
 test("copyTreeSync copies nested tree contents", async () => {

@@ -13,19 +13,11 @@
 // The copy is stability-bracketed on its source (the scan-vs-comply race and
 // the guard are recorded in docs/runtime/warm-copy-stability.md).
 
-import {
-    cpSync,
-    existsSync,
-    lstatSync,
-    mkdirSync,
-    mkdtempSync,
-    readdirSync,
-    rmSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { treeChanged, type TreeSnapshot } from "../core/tree-snapshot.mts";
+import { nodeEnv } from "./adapters/env.mts";
+import { nodeFs } from "./adapters/fs.mts";
 
 /** Mutable box shared by the write-capable steps so one scratch serves a pass. */
 export interface Scratch {
@@ -60,12 +52,12 @@ function walkTree(
     entries: Map<string, string>,
 ): void {
     const absolute = relative === "" ? root : join(root, relative);
-    const stats = lstatSync(absolute);
+    const stats = nodeFs.lstatSync({ path: absolute });
     entries.set(relative, `${stats.mtimeMs}:${stats.size}`);
     if (!stats.isDirectory()) {
         return;
     }
-    for (const name of readdirSync(absolute)) {
+    for (const name of nodeFs.readdirSync({ path: absolute })) {
         walkTree(root, relative === "" ? name : `${relative}/${name}`, entries);
     }
 }
@@ -84,7 +76,7 @@ function snapshotFiles(root: string, files: readonly string[]): TreeSnapshot {
     const entries = new Map<string, string>();
     for (const relative of files) {
         try {
-            const stats = lstatSync(join(root, relative));
+            const stats = nodeFs.lstatSync({ path: join(root, relative) });
             entries.set(relative, `${stats.mtimeMs}:${stats.size}`);
         } catch {
             entries.set(relative, "missing");
@@ -115,25 +107,28 @@ export function ensureScratch({
     scratch,
     repoRoot,
     files,
-    copyFn = cpSync,
+    copyFn = (from, to) => nodeFs.copySync({ from, to }),
 }: {
     scratch?: Scratch;
     repoRoot: string;
     files: string[];
-    copyFn?: typeof cpSync;
+    copyFn?: (from: string, to: string) => void;
 }): string {
     if (scratch?.dir) {
         return scratch.dir;
     }
     for (let attempt = 1; attempt <= SCRATCH_ATTEMPTS; attempt++) {
-        const dir = mkdtempSync(join(tmpdir(), "defined-scratch-"));
+        const dir = nodeFs.makeTempDirSync({
+            parent: nodeEnv.tmpdir(),
+            prefix: "defined-scratch-",
+        });
         if (copyStable({ dir, repoRoot, files, copyFn })) {
             if (scratch) {
                 scratch.dir = dir;
             }
             return dir;
         }
-        rmSync(dir, { recursive: true, force: true });
+        nodeFs.removeTreeSync({ path: dir });
     }
     throw new Error(
         `scratch copy could not be stabilised: a concurrent writer (comply or a repair) is mutating ${repoRoot}; retry when it finishes`,
@@ -150,7 +145,7 @@ function copyStable({
     dir: string;
     repoRoot: string;
     files: string[];
-    copyFn: typeof cpSync;
+    copyFn: (from: string, to: string) => void;
 }): boolean {
     const before = snapshotFiles(repoRoot, files);
     try {
@@ -160,11 +155,11 @@ function copyStable({
             // was taken, so copy only what still exists: a stale path must
             // degrade to "absent from the copy", never abort the whole no-fix
             // pass (#62).
-            if (!existsSync(src)) {
+            if (!nodeFs.existsSync({ path: src })) {
                 continue;
             }
             const dest = join(dir, relative);
-            mkdirSync(dirname(dest), { recursive: true });
+            nodeFs.mkdirSync({ path: dirname(dest) });
             copyFn(src, dest);
         }
     } catch {
@@ -209,7 +204,7 @@ export function resolveWorkingRoot({
 /** Remove a scratch dir created by ensureScratch. No-op when none exists. */
 export function cleanupScratch(scratch: Scratch | null | undefined): void {
     if (scratch?.dir) {
-        rmSync(scratch.dir, { recursive: true, force: true });
+        nodeFs.removeTreeSync({ path: scratch.dir });
         scratch.dir = null;
     }
 }

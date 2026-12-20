@@ -261,11 +261,13 @@ filesystem surface is the whole set the gate's steps use:
 | `rename({ from, to })`                               | `rename(from, to)`                                                                           |
 | `renameSync({ from, to })`                           | `renameSync(from, to)`                                                                       |
 | `list({ path })`                                     | `readdir(path, { withFileTypes: true })`, mapped to `DirEntry { name, isDirectory, isFile }` |
+| `readdirSync({ path })`                              | `readdirSync(path)`                                                                          |
 | `mkdir({ path })`                                    | `mkdir(path, { recursive: true })`                                                           |
 | `mkdirSync({ path })`                                | `mkdirSync(path, { recursive: true })`                                                       |
 | `makeTempDir({ parent, prefix })`, `makeTempDirSync` | `mkdtemp`/`mkdtempSync` on `join(parent, prefix)`                                            |
 | `removeFile({ path })`                               | `rm(path, { force: true })`                                                                  |
 | `removeTree({ path })`, `removeTreeSync`             | `rm`/`rmSync(path, { recursive: true, force: true })`                                        |
+| `copySync({ from, to })`                             | `cpSync(from, to)`                                                                           |
 | `copyTreeSync({ from, to })`                         | `cpSync(from, to, { recursive: true, verbatimSymlinks: true })`                              |
 
 `Clock` is `{ now(), todayIso(), monotonicNow() }`, `ConsoleHost` is

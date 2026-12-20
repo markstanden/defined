@@ -10,6 +10,7 @@ import {
     lstatSync as fsLstatSync,
     mkdirSync as fsMkdirSync,
     mkdtempSync,
+    readdirSync as fsReaddirSync,
     readFileSync,
     renameSync as fsRenameSync,
     rmSync,
@@ -65,6 +66,8 @@ export interface FileSystem {
     renameSync(input: { from: string; to: string }): void;
     /** List a directory's entries. */
     list(input: { path: string }): Promise<DirEntry[]>;
+    /** List a directory's entry names synchronously. */
+    readdirSync(input: { path: string }): string[];
     /** Create a directory and any missing parents. */
     mkdir(input: { path: string }): Promise<void>;
     /** Create a directory and any missing parents synchronously. */
@@ -79,6 +82,8 @@ export interface FileSystem {
     removeTree(input: { path: string }): Promise<void>;
     /** Remove a directory tree synchronously, tolerating a missing path. */
     removeTreeSync(input: { path: string }): void;
+    /** Copy a single file non-recursively (a directory throws; use copyTreeSync). */
+    copySync(input: { from: string; to: string }): void;
     /** Copy a directory tree, preserving symlinks verbatim. */
     copyTreeSync(input: { from: string; to: string }): void;
 }
@@ -239,6 +244,17 @@ export async function list({ path }: { path: string }): Promise<DirEntry[]> {
 }
 
 /**
+ * List a directory's entry names synchronously.
+ *
+ * @param input The directory to list.
+ * @param input.path Path of the directory.
+ * @returns Each entry name.
+ */
+export function readdirSync({ path }: { path: string }): string[] {
+    return fsReaddirSync(path);
+}
+
+/**
  * Create a directory and any missing parents.
  *
  * @param input The directory to create.
@@ -325,6 +341,18 @@ export function removeTreeSync({ path }: { path: string }): void {
 }
 
 /**
+ * Copy a single file non-recursively; a directory throws and needs
+ * `copyTreeSync`.
+ *
+ * @param input The source and destination paths.
+ * @param input.from Source path.
+ * @param input.to Destination path.
+ */
+export function copySync({ from, to }: { from: string; to: string }): void {
+    cpSync(from, to);
+}
+
+/**
  * Copy a directory tree, preserving symlinks verbatim.
  *
  * @param input The source and destination paths.
@@ -345,6 +373,7 @@ export const nodeFs = {
     existsSync,
     isFileSync,
     list,
+    readdirSync,
     lstatSync,
     stat,
     rename,
@@ -356,5 +385,6 @@ export const nodeFs = {
     removeFile,
     removeTree,
     removeTreeSync,
+    copySync,
     copyTreeSync,
 } satisfies FileSystem;
