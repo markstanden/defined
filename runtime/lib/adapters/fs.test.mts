@@ -96,16 +96,19 @@ test("createTextSync creates a new file", async () => {
     assert.equal(fsReadFileSync(path, "utf8"), "hello\n");
 });
 
-test("createTextSync refuses an existing path", async () => {
+test("createTextSync refuses an existing path without changing its content", async () => {
     // Arrange
     const root = await makeTempDir("adapters-fs-create-existing-");
     const path = join(root, "a.txt");
     fsWriteFileSync(path, "old\n");
 
-    // Act & Assert
+    // Act
     assert.throws(() => createTextSync({ path, text: "new\n" }), {
         code: "EEXIST",
     });
+
+    // Assert
+    assert.equal(fsReadFileSync(path, "utf8"), "old\n");
 });
 
 test("readTextSync returns the file's text", async () => {
@@ -265,6 +268,24 @@ test("statSync reports a file's metadata", async () => {
 
     // Act
     const stats = adapterStatSync({ path });
+
+    // Assert
+    assert.deepEqual(
+        { isFile: stats.isFile(), size: stats.size },
+        { isFile: true, size: 6 },
+    );
+});
+
+test("statSync follows a symlink to its target", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-stat-sync-link-");
+    const target = join(root, "a.txt");
+    const link = join(root, "link.txt");
+    fsWriteFileSync(target, "hello\n");
+    symlinkSync("a.txt", link);
+
+    // Act
+    const stats = adapterStatSync({ path: link });
 
     // Assert
     assert.deepEqual(
@@ -457,18 +478,20 @@ test("copySync copies a file to the destination", async () => {
     );
 });
 
-test("utimesSync sets the modification time", async () => {
+test("utimesSync sets the supplied timestamps", async () => {
     // Arrange
     const root = await makeTempDir("adapters-fs-utimes-");
     const path = join(root, "a.txt");
     fsWriteFileSync(path, "hello\n");
-    const when = new Date("2026-01-02T03:04:05.000Z");
+    const atime = new Date("2026-01-01T00:00:00.000Z");
+    const mtime = new Date("2026-01-02T03:04:05.000Z");
 
     // Act
-    adapterUtimesSync({ path, atime: when, mtime: when });
+    adapterUtimesSync({ path, atime, mtime });
 
     // Assert
-    assert.equal(statSync(path).mtime.toISOString(), when.toISOString());
+    assert.equal(statSync(path).atime.toISOString(), atime.toISOString());
+    assert.equal(statSync(path).mtime.toISOString(), mtime.toISOString());
 });
 
 test("copyTreeSync copies nested tree contents", async () => {

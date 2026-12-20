@@ -276,7 +276,7 @@ filesystem surface is the whole set the gate's steps use:
 | `utimesSync({ path, atime, mtime })`                 | `utimesSync(path, atime, mtime)`                                                             |
 
 `Clock` is `{ now(), todayIso(), monotonicNow() }`, `Timer` is
-`{ interval({ callback, ms }) }`, `ConsoleHost` is
+`{ interval({ callback, ms }): { unref(), hasRef(), stop() } }`, `ConsoleHost` is
 `{ log({ line }), error({ line }) }`, `Environment` is
 `{ read({ name }), all(), tmpdir(), homedir() }`, `Random` is
 `{ random() }` and `ProcessHost` is

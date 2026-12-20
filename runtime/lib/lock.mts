@@ -201,7 +201,7 @@ function makeHandle({
                 return;
             }
             released = true;
-            timer.close();
+            timer.stop();
             try {
                 nodeFs.unlinkSync({ path });
             } catch {

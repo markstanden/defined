@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { interval } from "./timer.mts";
 
-test("interval invokes the callback on a tick", (t) => {
+test("interval invokes the callback on every period", (t) => {
     // Arrange
     t.mock.timers.enable({ apis: ["setInterval"] });
     let calls = 0;
@@ -18,17 +18,17 @@ test("interval invokes the callback on a tick", (t) => {
     });
     try {
         // Act
-        t.mock.timers.tick(5);
+        t.mock.timers.tick(10);
 
         // Assert
-        assert.equal(calls, 1);
+        assert.equal(calls, 2);
     } finally {
-        handle.close();
+        handle.stop();
         t.mock.timers.reset();
     }
 });
 
-test("interval does not fire after its handle closes", (t) => {
+test("interval does not fire after its handle stops", (t) => {
     // Arrange
     t.mock.timers.enable({ apis: ["setInterval"] });
     let calls = 0;
@@ -38,7 +38,7 @@ test("interval does not fire after its handle closes", (t) => {
         },
         ms: 5,
     });
-    handle.close();
+    handle.stop();
     try {
         // Act
         t.mock.timers.tick(5);
@@ -60,6 +60,6 @@ test("interval handle reports its unref state", () => {
         // Assert
         assert.equal(handle.hasRef(), false);
     } finally {
-        handle.close();
+        handle.stop();
     }
 });
