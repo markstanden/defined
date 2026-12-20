@@ -14,55 +14,25 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-interface MutationScope {
-    mutate: string[];
-    excludedTests: Record<string, string>;
-}
+import {
+    parseConcurrency,
+    selectTestFiles,
+    type MutationScope,
+} from "./stryker-config.mts";
 
-const DEFAULT_CONCURRENCY = 4;
 const repoRoot = resolve(import.meta.dirname, "../..");
 const scope = JSON.parse(
     readFileSync(resolve(import.meta.dirname, "scope.json"), "utf8"),
 ) as MutationScope;
-
-function invalidConcurrency(raw: string): Error {
-    return new Error(
-        `MUTATION_CONCURRENCY must be a positive integer; got: ${raw}`,
-    );
-}
-
-function parseConcurrency(raw: string | undefined): number {
-    if (raw === undefined || raw === "") {
-        return DEFAULT_CONCURRENCY;
-    }
-    if (!/^[1-9]\d*$/u.test(raw)) {
-        throw invalidConcurrency(raw);
-    }
-    const concurrency = Number(raw);
-    if (!Number.isSafeInteger(concurrency)) {
-        throw invalidConcurrency(raw);
-    }
-    return concurrency;
-}
-
-function codepointOrder(left: string, right: string): number {
-    if (left < right) {
-        return -1;
-    }
-    return left > right ? 1 : 0;
-}
-
 const gitFiles = execFileSync(
     "/usr/bin/git",
     ["ls-files", "-co", "--exclude-standard", "*.test.mts", "*.test.ts"],
     { cwd: repoRoot, encoding: "utf8" },
 );
-const excludedTests = new Set(Object.keys(scope.excludedTests));
-const testFiles = gitFiles
-    .split("\n")
-    .map((file) => file.trim())
-    .filter((file) => file.length > 0 && !excludedTests.has(file))
-    .sort(codepointOrder);
+const testFiles = selectTestFiles({
+    gitFiles,
+    excludedTests: new Set(Object.keys(scope.excludedTests)),
+});
 
 export default {
     testRunner: "tap",

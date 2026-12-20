@@ -127,6 +127,7 @@ glob cannot express these exclusions. Each exclusion is a measured cost:
 | `runtime/comply-sh.test.mts`                    | shell/container integration; not in-process                                                        | shell wrapper kills missed                                                              |
 | `runtime/containerfile.test.mts`                | container build; not in-process                                                                    | containerfile kills missed                                                              |
 | `runtime/purity-fixture.test.mts`               | container fixture; not in-process                                                                  | purity fixture kills missed                                                             |
+| `tools/mutation/stryker-config.test.mts`        | audit tooling test; `tools/**` is outside the mutation scope and coverage source                   | none                                                                                    |
 
 The container integration tests create named podman volumes; a long audit can
 reach the engine's `num_locks` ceiling (2,048) and fail tests with empty

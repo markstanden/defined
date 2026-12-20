@@ -3383,7 +3383,7 @@ test("a declared coverage exclusion is not held to the per-file floor", async ()
         },
         reportPath: "coverage/lcov.info",
         reportContent: [
-            "SF:tools/mutation/audit.mts",
+            "SF:tools/mutation/stryker.config.mts",
             "LF:10",
             "LH:0",
             "end_of_record",

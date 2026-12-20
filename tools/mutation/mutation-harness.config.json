@@ -2,7 +2,7 @@
     "schemaVersion": 1,
     "image": "ghcr.io/markstanden/mutation-harness-node:0a46267771cc@sha256:1a94eb097d9fad3b4ebe4ecc0bd401eda75b21cc10d5d128dbb4856af1f22b89",
     "coverage": {
-        "command": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-exclude='**/*.test.mts' --test-coverage-exclude='**/test-helpers.mts' --test-coverage-exclude='**/fixture.mts' --test-coverage-exclude='runtime/config/**' --test-coverage-exclude='standards/eslint.config.mjs' --test-coverage-exclude='standards/*.d.mts' --test-coverage-exclude='tools/**' --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'cli/*.test.mts' 'lib/*.test.mts' 'runtime/**/*.test.mts'"
+        "command": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-exclude='**/*.test.mts' --test-coverage-exclude='**/test-helpers.mts' --test-coverage-exclude='**/fixture.mts' --test-coverage-exclude='runtime/config/**' --test-coverage-exclude='standards/eslint.config.mjs' --test-coverage-exclude='standards/*.d.mts' --test-coverage-exclude='tools/**' --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'cli/*.test.mts' 'lib/*.test.mts' 'runtime/**/*.test.mts' 'tools/mutation/*.test.mts'"
     },
     "stryker": {
         "cwd": ".",
