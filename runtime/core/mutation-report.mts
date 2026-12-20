@@ -300,6 +300,32 @@ function findNotCoveringTests(report: MutationReport): string[] {
         .sort(codepointOrder);
 }
 
+/** The per-module table and totals row as markdown. */
+function moduleTableMarkdown(rows: readonly ModuleRow[]): string[] {
+    const sum = (key: keyof ModuleRow) =>
+        rows.reduce((acc, row) => acc + Number(row[key]), 0);
+    const total = sum("mutants");
+    const killed = sum("killed");
+    const survived = sum("survived");
+    const timeout = sum("timeout");
+    const noCoverage = sum("noCoverage");
+    const totalScore = percent(killed + timeout, total);
+    const coveredScore = percent(killed + timeout, killed + timeout + survived);
+    const lines = [
+        "| Module | Mutants | Killed | Survived | Timeout | No cov | Score | Covered | Survivor lines | Covered survivor lines |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ];
+    for (const row of rows) {
+        lines.push(
+            `| \`${row.file}\` | ${row.mutants} | ${row.killed} | ${row.survived} | ${row.timeout} | ${row.noCoverage} | ${row.score}% | ${row.coveredScore}% | ${row.survivorLines} | ${row.coveredSurvivorLines} |`,
+        );
+    }
+    lines.push(
+        `| **All** | **${total}** | **${killed}** | **${survived}** | **${timeout}** | **${noCoverage}** | **${totalScore.toFixed(2)}%** | **${coveredScore.toFixed(2)}%** | — | — |`,
+    );
+    return lines;
+}
+
 /** The module table as markdown. */
 function summaryMarkdown(
     rows: readonly ModuleRow[],
@@ -311,11 +337,6 @@ function summaryMarkdown(
         rows.reduce((acc, row) => acc + Number(row[key]), 0);
     const total = sum("mutants");
     const killed = sum("killed");
-    const survived = sum("survived");
-    const timeout = sum("timeout");
-    const noCoverage = sum("noCoverage");
-    const totalScore = percent(killed + timeout, total);
-    const coveredScore = percent(killed + timeout, killed + timeout + survived);
     const strictScore = percent(killed, total);
 
     const lines: string[] = [];
@@ -325,17 +346,8 @@ function summaryMarkdown(
             "",
         );
     }
+    lines.push(...moduleTableMarkdown(rows));
     lines.push(
-        "| Module | Mutants | Killed | Survived | Timeout | No cov | Score | Covered | Survivor lines | Covered survivor lines |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    );
-    for (const row of rows) {
-        lines.push(
-            `| \`${row.file}\` | ${row.mutants} | ${row.killed} | ${row.survived} | ${row.timeout} | ${row.noCoverage} | ${row.score}% | ${row.coveredScore}% | ${row.survivorLines} | ${row.coveredSurvivorLines} |`,
-        );
-    }
-    lines.push(
-        `| **All** | **${total}** | **${killed}** | **${survived}** | **${timeout}** | **${noCoverage}** | **${totalScore.toFixed(2)}%** | **${coveredScore.toFixed(2)}%** | — | — |`,
         "",
         `Strict kills (timeouts excluded): **${strictScore.toFixed(2)}%** (killed/total).`,
     );
@@ -577,6 +589,87 @@ export function summariseMutation({
             timeoutFanOut,
         }),
     };
+}
+
+/**
+ * Render the committed mutation baseline from a Stryker report, its fresh
+ * lcov and optional dry-run log value. The module table and coverage columns
+ * are shared with the console summary, so the checked-in baseline never drifts
+ * from what `mutation:summary` reports; it adds the overall status totals,
+ * strict-kill and covered scores, timeout budget and selection gaps.
+ *
+ * @param options The report data, the lcov text and optional dry-run time.
+ * @param options.report The parsed Stryker JSON report.
+ * @param options.lcov The fresh lcov report.
+ * @param options.dryRunNetMs The dry-run net time in milliseconds, or null.
+ * @returns Public-safe Markdown for `tools/mutation/BASELINE.md`.
+ */
+export function renderMutationBaseline({
+    report,
+    lcov,
+    dryRunNetMs = null,
+}: {
+    report: MutationReport;
+    lcov: string;
+    dryRunNetMs?: number | null;
+}): string {
+    const summary = summariseMutation({ report, lcov, dryRunNetMs });
+    const { totals } = summary;
+    const errors =
+        totals.mutants -
+        totals.killed -
+        totals.survived -
+        totals.timeout -
+        totals.noCoverage;
+    const totalScore = percent(totals.killed + totals.timeout, totals.mutants);
+    const coveredScore = percent(
+        totals.killed + totals.timeout,
+        totals.killed + totals.timeout + totals.survived,
+    );
+    const strictScore = percent(totals.killed, totals.mutants);
+
+    const lines = [
+        "# Mutation audit baseline",
+        "",
+        "Generated from the Stryker JSON report, fresh lcov and run log under `.mutation-testing/`",
+        "by `npm --prefix tools/mutation run mutation:baseline`. Raw reports remain",
+        "gitignored; compare later audits against these counts.",
+        "",
+        "Audit commands: `npm --prefix tools/mutation run mutation:coverage`, `mutation`",
+        "and `mutation:summary`.",
+        "",
+        `- **Scope:** ${Object.keys(report.files).length} source files, ${totals.mutants} mutants.`,
+        `- **Test selection:** ${Object.keys(report.testFiles ?? {}).length} test files.`,
+        `- **Result:** ${totals.killed} killed, ${totals.survived} survived, ${totals.timeout} timeout, ${totals.noCoverage} no coverage, ${errors} runtime errors.`,
+        `- **Scores:** ${totalScore.toFixed(2)}% total, ${coveredScore.toFixed(2)}% covered, ${strictScore.toFixed(2)}% strict kills (timeouts excluded).`,
+    ];
+    if (dryRunNetMs !== null) {
+        lines.push(
+            `- **Dry-run net:** ${dryRunNetMs.toFixed(0)} ms (the timeout comparison input).`,
+        );
+    }
+    if (summary.timeoutFanOut !== null) {
+        lines.push(
+            `- **Timeout fan-out:** coveredBy median ${summary.timeoutFanOut.median}, p90 ${summary.timeoutFanOut.p90}, max ${summary.timeoutFanOut.max} (n=${summary.timeoutFanOut.count}).`,
+        );
+    }
+    if (summary.notCoveringTests.length > 0) {
+        const files = summary.notCoveringTests
+            .map((file) => `\`${file}\``)
+            .join(", ");
+        lines.push(
+            `- **Not covering:** ${summary.notCoveringTests.length} — ${files}.`,
+        );
+    }
+    lines.push(
+        "",
+        ...moduleTableMarkdown(summary.rows),
+        "",
+        "Survivors are audit follow-up, not a gate failure; triage by survivor cluster",
+        "rather than relying on the aggregate score alone.",
+        "",
+    );
+    return lines.join("\n");
 }
 
 /** One CSV record, RFC 4180 quoting (`""` escapes, quoted commas). */

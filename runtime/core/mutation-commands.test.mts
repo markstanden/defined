@@ -14,6 +14,7 @@ import {
     type ReportIo,
     auditConfig,
     changedRunConfig,
+    runBaseline,
     runChanged,
     runCompare,
     runCoverage,
@@ -329,6 +330,62 @@ test("runSummary prints the usage when the out-dir is missing", () => {
     assert.equal(status, 2);
     assert.equal(writes.size, 0);
     assert.match(logs.join("\n"), /^error usage: node mutation-summary\.mts/);
+});
+
+test("runBaseline writes the baseline markdown and reports the path", () => {
+    // Arrange
+    const { io, writes, logs } = reportHarness({
+        argv: ["report.json", "lcov.info", "BASELINE.md", "run.log"],
+        log: "Ran 1 test in 1 second (net 8666 ms, overhead 1 ms).\n",
+    });
+
+    // Act
+    const status = runBaseline(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.match(
+        writes.get("BASELINE.md") ?? "",
+        /^# Mutation audit baseline\n/u,
+    );
+    assert.match(
+        writes.get("BASELINE.md") ?? "",
+        /- \*\*Dry-run net:\*\* 8666 ms/u,
+    );
+    assert.deepEqual(logs, ["wrote BASELINE.md"]);
+});
+
+test("runBaseline skips the dry-run net when the run log is absent", () => {
+    // Arrange
+    const { io, writes } = reportHarness({
+        argv: ["report.json", "lcov.info", "BASELINE.md", "run.log"],
+        log: null,
+    });
+
+    // Act
+    const status = runBaseline(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.doesNotMatch(
+        writes.get("BASELINE.md") ?? "",
+        /\*\*Dry-run net:\*\*/u,
+    );
+});
+
+test("runBaseline prints the usage and writes nothing when an argument is missing", () => {
+    // Arrange
+    const { io, writes, logs } = reportHarness({
+        argv: ["report.json", "lcov.info"],
+    });
+
+    // Act
+    const status = runBaseline(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.equal(writes.size, 0);
+    assert.match(logs.join("\n"), /^error usage: node mutation-baseline\.mts/u);
 });
 
 test("runCompare prints the comparison and writes no report without an out-dir", () => {

@@ -19,6 +19,7 @@ import {
     compareSurvivors,
     parseDryRunNetMs,
     parseSurvivorsCsv,
+    renderMutationBaseline,
     summariseMutation,
     type MutationReport,
 } from "./mutation-report.mts";
@@ -266,6 +267,19 @@ export function runCoverage(io: CoverageIo): number {
 }
 
 /**
+ * Read the dry-run net time from the optional run log.
+ *
+ * @param io The report effects and run log checker.
+ * @param logPath The optional log path.
+ * @returns The dry-run net time in milliseconds, or null when no log exists.
+ */
+function dryRunNetMs(io: ReportIo, logPath: string | undefined): number | null {
+    return logPath !== undefined && io.exists(logPath)
+        ? parseDryRunNetMs(io.readFile(logPath))
+        : null;
+}
+
+/**
  * Summarise one Stryker report against an lcov report and write the artefacts.
  *
  * @param io The arguments and the effects to use.
@@ -286,11 +300,11 @@ export function runSummary(io: ReportIo): number {
 
     const report = JSON.parse(io.readFile(reportPath)) as MutationReport;
     const lcov = io.readFile(lcovPath);
-    const dryRunNetMs =
-        logPath !== undefined && io.exists(logPath)
-            ? parseDryRunNetMs(io.readFile(logPath))
-            : null;
-    const summary = summariseMutation({ report, lcov, dryRunNetMs });
+    const summary = summariseMutation({
+        report,
+        lcov,
+        dryRunNetMs: dryRunNetMs(io, logPath),
+    });
 
     io.mkdir(outDir);
     io.writeFile(io.paths.join(outDir, "module-summary.md"), summary.markdown);
@@ -299,6 +313,38 @@ export function runSummary(io: ReportIo): number {
     for (const line of summary.console) {
         io.log(line);
     }
+    return 0;
+}
+
+/**
+ * Render the committed mutation baseline from one Stryker report, its fresh
+ * lcov and optional run log.
+ *
+ * @param io The arguments and the effects to use.
+ * @returns Zero on success, two when a required argument is missing.
+ */
+export function runBaseline(io: ReportIo): number {
+    const [reportPath, lcovPath, outPath, logPath] = io.argv;
+    if (
+        reportPath === undefined ||
+        lcovPath === undefined ||
+        outPath === undefined
+    ) {
+        io.error(
+            "usage: node mutation-baseline.mts <stryker.json> <lcov.info> <out.md> [run.log]",
+        );
+        return 2;
+    }
+
+    const report = JSON.parse(io.readFile(reportPath)) as MutationReport;
+    const markdown = renderMutationBaseline({
+        report,
+        lcov: io.readFile(lcovPath),
+        dryRunNetMs: dryRunNetMs(io, logPath),
+    });
+
+    io.writeFile(outPath, markdown);
+    io.log(`wrote ${outPath}`);
     return 0;
 }
 
