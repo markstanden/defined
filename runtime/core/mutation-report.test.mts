@@ -982,16 +982,16 @@ test("renderMutationBaseline_ReportWithAllStatuses_RendersTotalsScoresTableAndNo
             "- **Scope:** 2 source files, 7 mutants.",
             "- **Test selection:** 4 test files.",
             "- **Result:** 2 killed, 2 survived, 1 timeout, 1 no coverage, 1 runtime errors.",
-            "- **Scores:** 42.86% total, 60.00% covered, 28.57% strict kills (timeouts excluded).",
+            "- **Scores:** 50.00% total, 60.00% covered, 33.33% strict kills (timeouts excluded).",
             "- **Dry-run net:** 1234 ms (the timeout comparison input).",
             "- **Timeout fan-out:** coveredBy median 2, p90 2, max 2 (n=1).",
             "- **Not covering:** 2 — `tests/b.test.mts`, `tests/c.test.mts`.",
             "",
             "| Module | Mutants | Killed | Survived | Timeout | No cov | Score | Covered | Survivor lines | Covered survivor lines |",
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-            "| `lib/a.mts` | 4 | 1 | 1 | 1 | 0 | 50.00% | 66.67% | 1 | 0 |",
+            "| `lib/a.mts` | 4 | 1 | 1 | 1 | 0 | 66.67% | 66.67% | 1 | 0 |",
             "| `lib/b.mts` | 3 | 1 | 1 | 0 | 1 | 33.33% | 50.00% | 1 | 1 |",
-            "| **All** | **7** | **2** | **2** | **1** | **1** | **42.86%** | **60.00%** | — | — |",
+            "| **All** | **7** | **2** | **2** | **1** | **1** | **50.00%** | **60.00%** | — | — |",
             "",
             "Survivors are audit follow-up, not a gate failure; triage by survivor cluster",
             "rather than relying on the aggregate score alone.",
@@ -1023,6 +1023,43 @@ test("renderMutationBaseline_ExtraStrykerStatuses_CountsOnlyRuntimeAndCompileErr
         markdown,
         /- \*\*Result:\*\* 1 killed, 0 survived, 0 timeout, 0 no coverage, 2 runtime errors\./u,
     );
+    assert.match(
+        markdown,
+        /- \*\*Scores:\*\* 100\.00% total, 100\.00% covered, 100\.00% strict kills/u,
+    );
+    assert.match(
+        markdown,
+        /\| `lib\/a\.mts` \| 4 \| 1 \| 0 \| 0 \| 0 \| 100\.00% \| 100\.00% \|/u,
+    );
+});
+
+test("summariseMutation strict kills use the valid-mutant denominator", () => {
+    // Arrange
+    const report: MutationReport = {
+        files: {
+            "lib/a.mts": {
+                mutants: [
+                    mutant("Killed", 1),
+                    mutant("Killed", 2),
+                    mutant("Killed", 3),
+                    mutant("Survived", 4),
+                    mutant("RuntimeError", 5),
+                    mutant("CompileError", 6),
+                    mutant("Ignored", 7),
+                ],
+            },
+        },
+    };
+
+    // Act
+    const summary = summariseMutation({ report, lcov: "" });
+
+    // Assert
+    assert.match(
+        summary.markdown,
+        /Strict kills \(timeouts excluded\): \*\*75\.00%\*\* \(killed\/valid\)\./u,
+    );
+    assert.match(summary.console[0] ?? "", /strict=75\.00%/u);
 });
 
 test("renderMutationBaseline_EmptyReportWithoutOptionalInputs_OmitsOptionalNotes", () => {

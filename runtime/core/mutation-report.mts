@@ -95,7 +95,7 @@ export interface ModuleRow {
     survivorLines: number;
     /** Survivor lines marked hit in the coverage report. */
     coveredSurvivorLines: number;
-    /** Stryker's percentage, timeouts counted as killed, two decimals. */
+    /** Stryker's percentage over valid mutants, timeouts counted as killed, two decimals. */
     score: string;
     /** The percentage over covered mutants only, two decimals. */
     coveredScore: string;
@@ -224,6 +224,8 @@ function moduleRow(
     const killed = count("Killed");
     const timeout = count("Timeout");
     const survived = count("Survived");
+    const noCoverage = count("NoCoverage");
+    const valid = killed + timeout + survived + noCoverage;
     const total = mutants.length;
     const survivorLines = new Set(
         mutants
@@ -239,10 +241,10 @@ function moduleRow(
         killed,
         survived,
         timeout,
-        noCoverage: count("NoCoverage"),
+        noCoverage,
         survivorLines: survivorLines.size,
         coveredSurvivorLines,
-        score: percent(killed + timeout, total).toFixed(2),
+        score: percent(killed + timeout, valid).toFixed(2),
         coveredScore: percent(
             killed + timeout,
             killed + timeout + survived,
@@ -309,7 +311,8 @@ function moduleTableMarkdown(rows: readonly ModuleRow[]): string[] {
     const survived = sum("survived");
     const timeout = sum("timeout");
     const noCoverage = sum("noCoverage");
-    const totalScore = percent(killed + timeout, total);
+    const valid = killed + timeout + survived + noCoverage;
+    const totalScore = percent(killed + timeout, valid);
     const coveredScore = percent(killed + timeout, killed + timeout + survived);
     const lines = [
         "| Module | Mutants | Killed | Survived | Timeout | No cov | Score | Covered | Survivor lines | Covered survivor lines |",
@@ -335,9 +338,12 @@ function summaryMarkdown(
 ): string {
     const sum = (key: keyof ModuleRow) =>
         rows.reduce((acc, row) => acc + Number(row[key]), 0);
-    const total = sum("mutants");
     const killed = sum("killed");
-    const strictScore = percent(killed, total);
+    const survived = sum("survived");
+    const timeout = sum("timeout");
+    const noCoverage = sum("noCoverage");
+    const valid = killed + survived + timeout + noCoverage;
+    const strictScore = percent(killed, valid);
 
     const lines: string[] = [];
     if (dryRunNetMs !== null) {
@@ -349,7 +355,7 @@ function summaryMarkdown(
     lines.push(
         ...moduleTableMarkdown(rows),
         "",
-        `Strict kills (timeouts excluded): **${strictScore.toFixed(2)}%** (killed/total).`,
+        `Strict kills (timeouts excluded): **${strictScore.toFixed(2)}%** (killed/valid).`,
     );
     if (timeoutFanOut !== null) {
         lines.push(
@@ -390,8 +396,10 @@ function summaryConsole({
     const mutatorCounts = mutators
         .map(([name, count]) => `${name}:${count}`)
         .join(" ");
+    const valid =
+        totals.killed + totals.survived + totals.timeout + totals.noCoverage;
     const lines = [
-        `total=${totals.mutants} killed=${totals.killed} survived=${totals.survived} timeout=${totals.timeout} noCoverage=${totals.noCoverage} strict=${percent(totals.killed, totals.mutants).toFixed(2)}%`,
+        `total=${totals.mutants} killed=${totals.killed} survived=${totals.survived} timeout=${totals.timeout} noCoverage=${totals.noCoverage} strict=${percent(totals.killed, valid).toFixed(2)}%`,
     ];
     if (dryRunNetMs !== null) {
         lines.push(`dryRunNetMs=${dryRunNetMs.toFixed(0)}`);
@@ -618,12 +626,14 @@ export function renderMutationBaseline({
     const errors =
         (summary.mutantsByStatus["RuntimeError"] ?? 0) +
         (summary.mutantsByStatus["CompileError"] ?? 0);
-    const totalScore = percent(totals.killed + totals.timeout, totals.mutants);
+    const valid =
+        totals.killed + totals.survived + totals.timeout + totals.noCoverage;
+    const totalScore = percent(totals.killed + totals.timeout, valid);
     const coveredScore = percent(
         totals.killed + totals.timeout,
         totals.killed + totals.timeout + totals.survived,
     );
-    const strictScore = percent(totals.killed, totals.mutants);
+    const strictScore = percent(totals.killed, valid);
 
     const lines = [
         "# Mutation audit baseline",
