@@ -295,6 +295,17 @@ repo; an app that needs console output adds `adapters/console.mts` with
 `allow: ["console"]`, because console is documented separately from process
 streams.
 
+## The shipped plain-ESM seam
+
+The seeded house ESLint config runs as plain ESM both inside the image and in
+a consumer repository, so it cannot import `runtime/lib/adapters/env.mts`.
+`standards/eslint-env.mjs` is therefore the single sanctioned plain-ESM adapter
+seam: one file, one function, one `env` capability. Its `DEFINED_ESLINT_*`
+overrides require that environment read. Keep every shipped plain-ESM
+environment read behind that facade and never add a second allowance for a
+standards module; see
+[`docs/decisions/plain-esm-eslint-env-seam.md`](../decisions/plain-esm-eslint-env-seam.md).
+
 ## Existing adopters and the ratchet
 
 A branch may remove an adapter entry or narrow its capability set, and may add
