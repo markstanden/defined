@@ -2,8 +2,6 @@
 // self-contained. In a real suite the placement rule in
 // standards/testing/property-testing.md decides between the law file and
 // TestData/Arbitraries/.
-using System.Linq;
-
 using System.Collections.Generic;
 using FsCheck;
 using FsCheck.Fluent;
