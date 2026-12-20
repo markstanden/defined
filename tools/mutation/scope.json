@@ -21,6 +21,7 @@
         "runtime/cognitive-fixture.test.mts": "container fixture; no container engine inside the audit container, so corpus mutations are skipped",
         "runtime/comply-sh.test.mts": "shell/container integration; not in-process",
         "runtime/containerfile.test.mts": "container build; not in-process",
-        "runtime/purity-fixture.test.mts": "container fixture; not in-process"
+        "runtime/purity-fixture.test.mts": "container fixture; not in-process",
+        "tools/mutation/stryker-config.test.mts": "audit tooling test; tools/** excluded from mutation scope"
     }
 }

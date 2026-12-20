@@ -269,17 +269,6 @@ test("the publish workflow collects the last 20 commits", async () => {
     assert.match(workflow, /git log -n 20 --oneline/u);
 });
 
-test("the mutation Dockerfile runs as the non-root node user", async () => {
-    // Arrange
-    const dockerfile = await readFile(
-        join(RUNTIME_DIR, "..", "tools", "mutation", "Dockerfile"),
-        "utf8",
-    );
-
-    // Act & Assert
-    assert.match(dockerfile, /^USER node$/mu);
-});
-
 test("the publish workflow fetches enough history for the 20-commit changelog", async () => {
     // Arrange
     const workflow = await readFile(
