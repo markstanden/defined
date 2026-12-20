@@ -14,7 +14,9 @@ import {
     readFileSync,
     renameSync as fsRenameSync,
     rmSync,
-    statSync,
+    statSync as fsStatSync,
+    unlinkSync as fsUnlinkSync,
+    utimesSync as fsUtimesSync,
     writeFileSync,
     type Stats,
 } from "node:fs";
@@ -52,12 +54,16 @@ export interface FileSystem {
     writeText(input: { path: string; text: string }): Promise<void>;
     /** Write UTF-8 text to a file synchronously. */
     writeTextSync(input: { path: string; text: string }): void;
+    /** Create a UTF-8 text file exclusively; fails when the path exists. */
+    createTextSync(input: { path: string; text: string }): void;
     /** Report whether a path exists. */
     existsSync(input: { path: string }): boolean;
     /** Report whether a path is an existing regular file. */
     isFileSync(input: { path: string }): boolean;
     /** Stat a path without following a final symlink. */
     lstatSync(input: { path: string }): Stats;
+    /** Stat a path synchronously. */
+    statSync(input: { path: string }): Stats;
     /** Stat a path, reporting its metadata. */
     stat(input: { path: string }): Promise<Stats>;
     /** Rename a path. */
@@ -78,6 +84,8 @@ export interface FileSystem {
     makeTempDirSync(input: { parent: string; prefix: string }): string;
     /** Remove a file, tolerating a missing path. */
     removeFile(input: { path: string }): Promise<void>;
+    /** Remove a file synchronously; rejects when the path is absent. */
+    unlinkSync(input: { path: string }): void;
     /** Remove a directory tree, tolerating a missing path. */
     removeTree(input: { path: string }): Promise<void>;
     /** Remove a directory tree synchronously, tolerating a missing path. */
@@ -86,6 +94,8 @@ export interface FileSystem {
     copySync(input: { from: string; to: string }): void;
     /** Copy a directory tree, preserving symlinks verbatim. */
     copyTreeSync(input: { from: string; to: string }): void;
+    /** Set a path's access and modification times synchronously. */
+    utimesSync(input: { path: string; atime: Date; mtime: Date }): void;
 }
 
 /**
@@ -156,6 +166,23 @@ export function writeTextSync({
 }
 
 /**
+ * Create a UTF-8 text file exclusively; fails when the path exists.
+ *
+ * @param input The file to create.
+ * @param input.path Path of the file.
+ * @param input.text Text to write.
+ */
+export function createTextSync({
+    path,
+    text,
+}: {
+    path: string;
+    text: string;
+}): void {
+    writeFileSync(path, text, { flag: "wx" });
+}
+
+/**
  * Report whether a path exists.
  *
  * @param input The path to test.
@@ -174,7 +201,7 @@ export function existsSync({ path }: { path: string }): boolean {
  * @returns True when the path exists and is a regular file.
  */
 export function isFileSync({ path }: { path: string }): boolean {
-    return fsExistsSync(path) && statSync(path).isFile();
+    return fsExistsSync(path) && fsStatSync(path).isFile();
 }
 
 /**
@@ -186,6 +213,17 @@ export function isFileSync({ path }: { path: string }): boolean {
  */
 export function lstatSync({ path }: { path: string }): Stats {
     return fsLstatSync(path);
+}
+
+/**
+ * Stat a path synchronously.
+ *
+ * @param input The path to stat.
+ * @param input.path Path to stat.
+ * @returns The path's metadata.
+ */
+export function statSync({ path }: { path: string }): Stats {
+    return fsStatSync(path);
 }
 
 /**
@@ -321,6 +359,16 @@ export async function removeFile({ path }: { path: string }): Promise<void> {
 }
 
 /**
+ * Remove a file synchronously; rejects when the path is absent.
+ *
+ * @param input The file to remove.
+ * @param input.path Path of the file.
+ */
+export function unlinkSync({ path }: { path: string }): void {
+    fsUnlinkSync(path);
+}
+
+/**
  * Remove a directory tree, tolerating a missing path.
  *
  * @param input The tree to remove.
@@ -363,6 +411,26 @@ export function copyTreeSync({ from, to }: { from: string; to: string }): void {
     cpSync(from, to, { recursive: true, verbatimSymlinks: true });
 }
 
+/**
+ * Set a path's access and modification times synchronously.
+ *
+ * @param input The path and timestamps.
+ * @param input.path Path to update.
+ * @param input.atime New access time.
+ * @param input.mtime New modification time.
+ */
+export function utimesSync({
+    path,
+    atime,
+    mtime,
+}: {
+    path: string;
+    atime: Date;
+    mtime: Date;
+}): void {
+    fsUtimesSync(path, atime, mtime);
+}
+
 /** The node:fs-backed FileSystem adapter. */
 export const nodeFs = {
     readText,
@@ -370,11 +438,13 @@ export const nodeFs = {
     readBytesSync,
     writeText,
     writeTextSync,
+    createTextSync,
     existsSync,
     isFileSync,
     list,
     readdirSync,
     lstatSync,
+    statSync,
     stat,
     rename,
     renameSync,
@@ -383,8 +453,10 @@ export const nodeFs = {
     makeTempDir,
     makeTempDirSync,
     removeFile,
+    unlinkSync,
     removeTree,
     removeTreeSync,
     copySync,
     copyTreeSync,
+    utimesSync,
 } satisfies FileSystem;

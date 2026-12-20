@@ -20,8 +20,9 @@ Summary: Run `defined explain defined/effect-adapter` for the rule and its owner
 - The contract is [`standards/node-purity.md`](../../standards/node-purity.md) §
   The effect frontier and The adapter surface.
 - The reference facade in this repository is
-  `runtime/lib/adapters/{clock,console,env,fs,process,random}.mts`: one capability per
-  file, each exporting its port interface beside its node adapter object.
+  `runtime/lib/adapters/{clock,console,env,fs,process,random,timer}.mts`: one
+  capability per file, each exporting its port interface beside its node adapter
+  object.
 
 ## The preferred move
 
@@ -244,7 +245,7 @@ loaded and still passes when the effect is broken.
 
 Each port exports named functions taking one object and a `node*` object that
 satisfies the interface (`nodeFs`, `nodeClock`, `nodeConsole`, `nodeEnv`,
-`nodeProcess`, `nodeRandom`). The
+`nodeProcess`, `nodeRandom`, `nodeTimer`). The
 filesystem surface is the whole set the gate's steps use:
 
 | port operation                                       | node adapter body                                                                            |
@@ -254,9 +255,11 @@ filesystem surface is the whole set the gate's steps use:
 | `readBytesSync({ path })`                            | `readFileSync(path)`                                                                         |
 | `writeText({ path, text })`                          | `writeFile(path, text)`                                                                      |
 | `writeTextSync({ path, text })`                      | `writeFileSync(path, text)`                                                                  |
+| `createTextSync({ path, text })`                     | `writeFileSync(path, text, { flag: "wx" })`                                                  |
 | `existsSync({ path })`                               | `existsSync(path)`                                                                           |
 | `isFileSync({ path })`                               | `existsSync(path) && statSync(path).isFile()`                                                |
 | `lstatSync({ path })`                                | `lstatSync(path)`                                                                            |
+| `statSync({ path })`                                 | `statSync(path)`                                                                             |
 | `stat({ path })`                                     | `stat(path)`                                                                                 |
 | `rename({ from, to })`                               | `rename(from, to)`                                                                           |
 | `renameSync({ from, to })`                           | `renameSync(from, to)`                                                                       |
@@ -266,11 +269,14 @@ filesystem surface is the whole set the gate's steps use:
 | `mkdirSync({ path })`                                | `mkdirSync(path, { recursive: true })`                                                       |
 | `makeTempDir({ parent, prefix })`, `makeTempDirSync` | `mkdtemp`/`mkdtempSync` on `join(parent, prefix)`                                            |
 | `removeFile({ path })`                               | `rm(path, { force: true })`                                                                  |
+| `unlinkSync({ path })`                               | `unlinkSync(path)`                                                                           |
 | `removeTree({ path })`, `removeTreeSync`             | `rm`/`rmSync(path, { recursive: true, force: true })`                                        |
 | `copySync({ from, to })`                             | `cpSync(from, to)`                                                                           |
 | `copyTreeSync({ from, to })`                         | `cpSync(from, to, { recursive: true, verbatimSymlinks: true })`                              |
+| `utimesSync({ path, atime, mtime })`                 | `utimesSync(path, atime, mtime)`                                                             |
 
-`Clock` is `{ now(), todayIso(), monotonicNow() }`, `ConsoleHost` is
+`Clock` is `{ now(), todayIso(), monotonicNow() }`, `Timer` is
+`{ interval({ callback, ms }): { unref(), hasRef(), stop() } }`, `ConsoleHost` is
 `{ log({ line }), error({ line }) }`, `Environment` is
 `{ read({ name }), all(), tmpdir(), homedir() }`, `Random` is
 `{ random() }` and `ProcessHost` is
