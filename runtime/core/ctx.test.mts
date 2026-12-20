@@ -65,6 +65,43 @@ test("resolveScanPath resolves the repository root as dot", () => {
     );
 });
 
+test("resolveScanPath normalises Windows separators", () => {
+    // Act & Assert
+    assert.deepEqual(
+        resolveScanPath({
+            repoRoot: "/repo",
+            startDir: "/repo",
+            file: "lib\\adapters",
+            ops: scanOps({
+                sep: "\\",
+                relative: () => "lib\\adapters",
+                isDirectory: () => true,
+            }),
+        }),
+        { path: "lib/adapters", directory: true },
+    );
+});
+
+test("resolveScanPath rejects a Windows parent escape", () => {
+    // Act & Assert
+    assert.throws(
+        () =>
+            resolveScanPath({
+                repoRoot: "/repo",
+                startDir: "/repo",
+                file: "..\\outside.test.ts",
+                ops: scanOps({
+                    sep: "\\",
+                    relative: () => "..\\outside.test.ts",
+                }),
+            }),
+        {
+            message:
+                "--files: no such file in the repository: ..\\outside.test.ts",
+        },
+    );
+});
+
 test("resolveScanPath rejects a missing file", () => {
     // Act & Assert
     assert.throws(
@@ -75,7 +112,7 @@ test("resolveScanPath rejects a missing file", () => {
                 file: "missing.test.ts",
                 ops: scanOps({ exists: () => false }),
             }),
-        /^Error: --files: no such file: missing\.test\.ts$/u,
+        { message: "--files: no such file: missing.test.ts" },
     );
 });
 
@@ -89,7 +126,10 @@ test("resolveScanPath rejects a path outside the repository", () => {
                 file: "../outside.test.ts",
                 ops: scanOps({ relative: () => "../outside.test.ts" }),
             }),
-        /^Error: --files: no such file in the repository: \.\.\/outside\.test\.ts$/u,
+        {
+            message:
+                "--files: no such file in the repository: ../outside.test.ts",
+        },
     );
 });
 
@@ -106,6 +146,9 @@ test("resolveScanPath rejects an absolute path from a different root", () => {
                     isAbsolute: () => true,
                 }),
             }),
-        /^Error: --files: no such file in the repository: \/elsewhere\/a\.test\.ts$/u,
+        {
+            message:
+                "--files: no such file in the repository: /elsewhere/a.test.ts",
+        },
     );
 });
