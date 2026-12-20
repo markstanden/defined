@@ -72,7 +72,6 @@
                 "runtime/lib/adapters/process.mts": ["process"],
                 "runtime/lib/adapters/random.mts": ["random"],
                 "runtime/lib/adapters/timer.mts": ["timer"],
-                "runtime/lib/node-packages.mts": ["fs", "env"],
                 "standards/eslint-env.mjs": ["env"]
             }
         },

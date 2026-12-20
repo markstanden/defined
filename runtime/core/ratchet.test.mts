@@ -1603,6 +1603,23 @@ test("ratchetConfig keeps an omitted package dir omitted", () => {
     );
 });
 
+test("ratchetConfig keeps an omitted base package dir over a branch root dir", () => {
+    // Arrange — the base leaves dir omitted; the branch states the root as "".
+    const check = { name: "tests", command: "npm test" };
+    const base = config({
+        node: { packages: [{ checks: [check] }] },
+    });
+    const working = config({
+        node: { packages: [{ dir: "", checks: [check] }] },
+    });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert — the base omission governs, so the branch root does not win.
+    assert.equal(effective.node?.packages[0]?.dir, undefined);
+});
+
 test("ratchetConfig keeps a node package the branch removes", () => {
     // Arrange
     const base = config({
