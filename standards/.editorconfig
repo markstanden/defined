@@ -149,16 +149,27 @@ dotnet_naming_style.begins_with_i.required_suffix =
 dotnet_naming_style.begins_with_i.word_separator =
 dotnet_naming_style.begins_with_i.capitalization = pascal_case
 
-## Constants should be PascalCase
+## Constant fields should be PascalCase
 dotnet_naming_rule.constants_should_be_pascal_case.symbols = constants
 dotnet_naming_rule.constants_should_be_pascal_case.style = constant_style
 # flag-only: IDE1006 has no fixer — warning so it fails before Sonar
 dotnet_naming_rule.constants_should_be_pascal_case.severity = warning
 
-dotnet_naming_symbols.constants.applicable_kinds = field, local
+dotnet_naming_symbols.constants.applicable_kinds = field
 dotnet_naming_symbols.constants.required_modifiers = const
 
 dotnet_naming_style.constant_style.capitalization = pascal_case
+
+## Local constants should be camelCase
+dotnet_naming_rule.local_constants_should_be_camel_case.symbols = local_constants
+dotnet_naming_rule.local_constants_should_be_camel_case.style = local_constant_style
+# flag-only: IDE1006 has no fixer — warning so it fails before Sonar
+dotnet_naming_rule.local_constants_should_be_camel_case.severity = warning
+
+dotnet_naming_symbols.local_constants.applicable_kinds = local
+dotnet_naming_symbols.local_constants.required_modifiers = const
+
+dotnet_naming_style.local_constant_style.capitalization = camel_case
 
 # Formatting conventions
 ## Organize usings

@@ -97,3 +97,47 @@ test("the seeded editorconfig scopes xUnit relaxations to test C# files", async 
     // Assert
     assert.deepEqual(owners, new Set(["tests/**/*.cs"]));
 });
+
+test("the seeded editorconfig names field constants PascalCase and local constants camelCase", async () => {
+    // Arrange
+    const sections = await readSections();
+    const entries =
+        sections.find((section) => section.selector === "*.cs")?.entries ??
+        new Map<string, string>();
+    const keys = [
+        "dotnet_naming_symbols.constants.applicable_kinds",
+        "dotnet_naming_rule.constants_should_be_pascal_case.severity",
+        "dotnet_naming_symbols.local_constants.applicable_kinds",
+        "dotnet_naming_symbols.local_constants.required_modifiers",
+        "dotnet_naming_rule.local_constants_should_be_camel_case.severity",
+        "dotnet_naming_style.local_constant_style.capitalization",
+    ];
+
+    // Act
+    const actual = new Map(keys.map((key) => [key, entries.get(key)]));
+
+    // Assert
+    assert.deepEqual(
+        actual,
+        new Map([
+            ["dotnet_naming_symbols.constants.applicable_kinds", "field"],
+            [
+                "dotnet_naming_rule.constants_should_be_pascal_case.severity",
+                "warning",
+            ],
+            ["dotnet_naming_symbols.local_constants.applicable_kinds", "local"],
+            [
+                "dotnet_naming_symbols.local_constants.required_modifiers",
+                "const",
+            ],
+            [
+                "dotnet_naming_rule.local_constants_should_be_camel_case.severity",
+                "warning",
+            ],
+            [
+                "dotnet_naming_style.local_constant_style.capitalization",
+                "camel_case",
+            ],
+        ]),
+    );
+});
