@@ -31,7 +31,7 @@ test("addExclusion appends the entry after newline-terminated content", () => {
     });
 });
 
-test("addExclusion leaves content with an existing entry unchanged", () => {
+test("addExclusion leaves content unchanged when the entry exists", () => {
     // Act & Assert
     assert.deepEqual(addExclusion({ current: `${ESLINT_EXAMPLE_NAME}\n` }), {
         changed: false,

@@ -916,7 +916,7 @@ test("explainTopic_everyHouseCodeShapeRule_routesToNodeEslint", async () => {
     );
 });
 
-test("explainTopic_withDefaultFsDeps_readsTheStandardsDoc", async () => {
+test("explainTopic_defaultFsDeps_readsTheStandardsDoc", async () => {
     // Act
     const e = await explainTopic({
         topic: "shell",
