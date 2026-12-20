@@ -65,6 +65,14 @@ test("excludeExample leaves an existing entry alone", async () => {
     assert.equal(written, false);
 });
 
+test("pruneExampleExclusion tolerates a missing exclude file", async () => {
+    // Arrange
+    const root = await makeTempDir("eslint-example-");
+
+    // Act & Assert
+    await assert.doesNotReject(() => pruneExampleExclusion({ repoRoot: root }));
+});
+
 test("pruneExampleExclusion removes only the sidecar line", async () => {
     // Arrange
     const root = await makeTempDir("eslint-example-");
@@ -76,6 +84,14 @@ test("pruneExampleExclusion removes only the sidecar line", async () => {
 
     // Assert
     assert.equal(await readFile(excludePath(root), "utf8"), "keep.ts\n");
+});
+
+test("removeExample tolerates a missing sidecar", async () => {
+    // Arrange
+    const root = await makeTempDir("eslint-example-");
+
+    // Act & Assert
+    await assert.doesNotReject(() => removeExample({ workingRoot: root }));
 });
 
 test("removeExample deletes the sidecar and its exclusion", async () => {

@@ -223,11 +223,8 @@ test("removeFile tolerates a missing path", async () => {
     const root = await makeTempDir("adapters-fs-remove-file-missing-");
     const path = join(root, "missing.txt");
 
-    // Act
-    await removeFile({ path });
-
-    // Assert
-    assert.equal(fsExistsSync(path), false);
+    // Act & Assert
+    await assert.doesNotReject(() => removeFile({ path }));
 });
 
 test("removeTree removes a nested directory tree", async () => {
