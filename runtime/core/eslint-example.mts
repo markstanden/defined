@@ -15,11 +15,11 @@ export interface ExclusionChange {
 }
 
 /**
- * Add the sidecar entry to `.git/info/exclude` text: a no-op when a line already
- * names it, otherwise appended after a newline separator when needed and
- * newline-terminated.
+ * Add the sidecar entry to `.git/info/exclude` text: a no-op when an existing
+ * line already equals the entry, otherwise appended after a newline separator
+ * when needed and newline-terminated.
  *
- * @param input The current exclusion text and the entry name.
+ * @param input The current exclusion text.
  * @param input.current Current `.git/info/exclude` text ("" when absent).
  * @returns The next text and whether it changed.
  */
