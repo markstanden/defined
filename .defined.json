@@ -71,7 +71,6 @@
                 "runtime/lib/adapters/fs.mts": ["fs"],
                 "runtime/lib/adapters/process.mts": ["process"],
                 "runtime/lib/adapters/random.mts": ["random"],
-                "runtime/lib/base-tree.mts": ["fs", "env"],
                 "runtime/lib/cache.mts": ["fs", "env", "process"],
                 "runtime/lib/lock.mts": ["fs", "clock", "timer"],
                 "runtime/lib/node-packages.mts": ["fs", "env"],

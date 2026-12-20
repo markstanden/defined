@@ -8,12 +8,16 @@
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { run } from "../../lib/proc.mts";
-import { cleanupTempDirs, makeGitFixture } from "../test-helpers.mts";
+import {
+    cleanupTempDirs,
+    makeGitFixture,
+    makeTempDir,
+} from "../test-helpers.mts";
 import {
     BASE_REF_ENV,
     materialiseBaseTree,
@@ -66,6 +70,30 @@ test("resolveBaseRef reports no base when neither ref exists", async () => {
 
     // Assert
     assert.equal(resolved, null);
+});
+
+// Why use ambient-environment here: the default env reads the live process environment; the test sets and restores DEFINED_BASE_REF.
+test("resolveBaseRef resolves DEFINED_BASE_REF from the process environment by default", async () => {
+    // Arrange
+    const { dir, commit } = await makeGitFixture({
+        prefix: "defined-base-",
+        files: { "a.txt": "a\n" },
+    });
+    const previous = process.env[BASE_REF_ENV];
+    process.env[BASE_REF_ENV] = commit;
+    try {
+        // Act
+        const resolved = await resolveBaseRef({ repoRoot: dir });
+
+        // Assert
+        assert.equal(resolved, commit);
+    } finally {
+        if (previous === undefined) {
+            delete process.env[BASE_REF_ENV];
+        } else {
+            process.env[BASE_REF_ENV] = previous;
+        }
+    }
 });
 
 test("resolveBaseRef refuses an explicit ref that does not resolve", async () => {
@@ -221,7 +249,7 @@ test("materialiseBaseTree records the resolved commit", async () => {
     await tree.dispose();
 });
 
-test("materialiseBaseTree disposes its extraction directory", async () => {
+test("materialiseBaseTree removes its temporary root when disposed", async () => {
     // Arrange
     const { dir, commit } = await makeGitFixture({
         prefix: "defined-base-",
@@ -234,6 +262,7 @@ test("materialiseBaseTree disposes its extraction directory", async () => {
 
     // Assert
     assert.equal(existsSync(tree.dir), false);
+    assert.equal(existsSync(dirname(tree.dir)), false);
 });
 
 /** A runner returning a canned result per call; no git or tar is executed. */
@@ -315,6 +344,42 @@ test("materialiseBaseTree fails loudly when tar extraction fails", async () => {
             }),
         /tar extraction of abc123 failed \(exit 1\): tar boom/u,
     );
+});
+
+// Why use ambient-environment here: nodeEnv.tmpdir reads TMPDIR, so the test points it at its own parent directory to observe cleanup and restores it.
+test("materialiseBaseTree removes its temporary root when extraction fails", async () => {
+    // Arrange
+    const parent = await makeTempDir("defined-base-parent-");
+    const previousTmpdir = process.env.TMPDIR;
+    process.env.TMPDIR = parent;
+    const runner = cannedRunner(({ args }) => {
+        if (args?.[0] === "rev-parse") {
+            return { status: 0, stdout: "abc123\n" };
+        }
+        if (args?.[0] === "archive") {
+            return { status: 0 };
+        }
+        return { status: 1, stderr: "tar boom" };
+    });
+    try {
+        // Act
+        await assert.rejects(() =>
+            materialiseBaseTree({
+                repoRoot: ".",
+                commit: "abc123",
+                runner,
+            }),
+        );
+
+        // Assert
+        assert.deepEqual(await readdir(parent), []);
+    } finally {
+        if (previousTmpdir === undefined) {
+            delete process.env.TMPDIR;
+        } else {
+            process.env.TMPDIR = previousTmpdir;
+        }
+    }
 });
 
 test("materialiseBaseTree reads an export-ignored base path as null", async () => {
