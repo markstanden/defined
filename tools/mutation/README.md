@@ -29,6 +29,8 @@ npm --prefix tools/mutation run mutation:dry    # prove the sandbox and test set
 # Tee the full run: the summary reads the dry-run net time from this log.
 npm --prefix tools/mutation run mutation 2>&1 | tee .mutation-testing/run.log
 npm --prefix tools/mutation run mutation:summary
+# Refresh the committed side-by-side baseline report from the same artefacts.
+npm --prefix tools/mutation run mutation:baseline
 
 # After a later audit, diff two reports (or two survivor ledgers):
 npm --prefix tools/mutation run mutation:compare -- \
@@ -37,6 +39,9 @@ npm --prefix tools/mutation run mutation:compare -- \
 
 The scripts use `cd ../..` because Stryker resolves relative globs from
 `process.cwd()`; running the config from `tools/mutation/` would match nothing.
+The audit config pins `incremental: false`, so `--force` is a no-op until a
+future config enables incremental mode; start from a clean `.mutation-testing/`
+for a fresh sweep.
 
 ## Layout
 
@@ -62,13 +67,14 @@ A host whose git lives elsewhere edits the adapter, deliberately.
 
 Excluded from mutation:
 
-| Pattern                                            | Why                                      | Cost                  |
-| -------------------------------------------------- | ---------------------------------------- | --------------------- |
-| `**/*.test.mts`, `**/*.test.ts`                    | tests                                    | none                  |
-| `**/fixture.mts`, `**/*.d.mts`                     | fixtures and declarations                | none expected         |
-| `**/test-helpers.mts`, `**/fixture-files.mts`      | test support, not shipping logic         | none expected         |
-| `runtime/config/**`, `standards/eslint.config.mjs` | gate config, not shipping logic          | none expected         |
-| `runtime/lib/property-seed.mts`                    | the docs-snippet guard reads it verbatim | one helper unmeasured |
+| Pattern                                            | Why                                                                                                     | Cost                          |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `**/*.test.mts`, `**/*.test.ts`                    | tests                                                                                                   | none                          |
+| `**/fixture.mts`, `**/*.d.mts`                     | fixtures and declarations                                                                               | none expected                 |
+| `**/test-helpers.mts`, `**/fixture-files.mts`      | test support, not shipping logic                                                                        | none expected                 |
+| `runtime/config/**`, `standards/eslint.config.mjs` | gate config, not shipping logic                                                                         | none expected                 |
+| `runtime/lib/property-seed.mts`                    | the docs-snippet guard reads it verbatim                                                                | one helper unmeasured         |
+| `runtime/core/cognitive-corpus.mts`                | test corpus data table, not shipping logic; its container fixture cannot run inside the audit container | corpus score table unmeasured |
 
 `tap.testFiles` is computed from
 `git ls-files -co --exclude-standard "*.test.mts" "*.test.ts"` minus a named
@@ -78,13 +84,15 @@ new module at 0% (the run-7 finding). The tap runner expands `testFiles` with th
 `glob` package, which ignores `!` negation, so a glob cannot express these
 exclusions. Each exclusion is a measured cost:
 
-| Test file                                      | Why excluded                                                           | Cost                                            |
-| ---------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------- |
-| `runtime/fixture.test.mts`                     | 59 s container integration; imports `lib/proc.mts`                     | `proc.mts` integration kills missed             |
-| `runtime/core/regex-trial/self-audit.test.mts` | asserts the source population verbatim; instrumented source changes it | the regex-trial detectors lose one test's kills |
-| `runtime/comply-sh.test.mts`                   | shell/container integration; not in-process                            | shell wrapper kills missed                      |
-| `runtime/containerfile.test.mts`               | container build; not in-process                                        | containerfile kills missed                      |
-| `runtime/purity-fixture.test.mts`              | container fixture; not in-process                                      | purity fixture kills missed                     |
+| Test file                                       | Why excluded                                                                                       | Cost                                                                                    |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `runtime/fixture.test.mts`                      | 59 s container integration; imports `lib/proc.mts`                                                 | `proc.mts` integration kills missed                                                     |
+| `runtime/core/regex-trial/self-audit.test.mts`  | asserts the source population verbatim; instrumented source changes it                             | the regex-trial detectors lose one test's kills                                         |
+| `runtime/lib/effect-frontier-snippets.test.mts` | docs snippet guard; reads instrumented adapters verbatim                                           | docs-only guard; `snippet-guard.mts` stays covered by the property-testing snippet test |
+| `runtime/cognitive-fixture.test.mts`            | container fixture; no container engine inside the audit container, so corpus mutations are skipped | container cognitive corpus kills missed                                                 |
+| `runtime/comply-sh.test.mts`                    | shell/container integration; not in-process                                                        | shell wrapper kills missed                                                              |
+| `runtime/containerfile.test.mts`                | container build; not in-process                                                                    | containerfile kills missed                                                              |
+| `runtime/purity-fixture.test.mts`               | container fixture; not in-process                                                                  | purity fixture kills missed                                                             |
 
 The container integration tests create named podman volumes; a long audit can
 reach the engine's `num_locks` ceiling (2,048) and fail tests with empty output.
@@ -157,7 +165,42 @@ Artefacts (all gitignored) under `.mutation-testing/`:
 - `report.json` — Stryker JSON
 - `lcov.info` — coverage copy
 - `summary/module-summary.md`, `summary/survivors.csv`
-- `incremental.json`, `sandbox/`, and `run.log` if you tee the output
+- `sandbox/`, `run.log`, and `incremental.json` only when incremental mode is enabled
+
+`tools/mutation/BASELINE.md` is the committed baseline report, regenerated
+from the same report, lcov and run log by `npm --prefix tools/mutation run
+mutation:baseline`. It carries the totals, strict-kill and covered scores,
+dry-run timeout budget, timeout fan-out, NotCovering tests and per-module table;
+raw reports stay gitignored.
+
+## Container run
+
+The detached, resource-capped wrapper runs the same audit against a host
+checkout with podman. The checkout still needs its dependencies installed
+(`npm ci` and `npm ci --prefix tools/mutation`, on the host or via a one-off
+node container); the image supplies Node at run time.
+
+```bash
+podman build -t defined-mutation:local tools/mutation
+tools/mutation/run-container.sh             # detached, stays up across session restarts
+tools/mutation/run-container.sh --force     # forwards --force to Stryker (no-op while incremental is pinned false)
+tools/mutation/run-container.sh --foreground # attached; remove container on exit
+podman logs -f defined-mutation             # follow progress
+podman stop -t 120 defined-mutation         # graceful stop; with incremental false a restart starts from zero
+```
+
+The `node:26-bookworm-slim` image adds only `git` and `procps`; the mounted
+checkout supplies its installed root and `tools/mutation/node_modules`. The repo
+mounts read-write at
+`/work` and host `/var/tmp/mutation-audit` as `TMPDIR`, with `HOME=/tmp` and the
+invoking uid/gid mapped (`--userns=keep-id`) so artefacts stay host-writable.
+On a 16-CPU host the caps are 12 CPUs, 8 GiB memory, 1024 PIDs; `os.cpus()`
+still reports those 16 CPUs, so `stryker.config.mts` computes concurrency 12,
+matching the caps. On a different host adjust the caps to match
+`cpus().length - 4`. The entry script refreshes coverage, runs Stryker with
+`run.log`, regenerates the summary and baseline, and exits non-zero on any
+failed step. The container name defaults to `defined-mutation`;
+`MUTATION_IMAGE` and `MUTATION_CONTAINER` override the image and name.
 
 ## Capacity
 

@@ -14,6 +14,7 @@ import {
     mutantRecord,
     parseDryRunNetMs,
     parseSurvivorsCsv,
+    renderMutationBaseline,
     summariseMutation,
     survivorKey,
     type MutationReport,
@@ -914,4 +915,130 @@ test("compareMutationReports keeps a genuine kill as a removal", () => {
     // Assert
     assert.equal(diff.removed.length, 1);
     assert.deepEqual(diff.conversions, []);
+});
+
+test("renderMutationBaseline_ReportWithAllStatuses_RendersTotalsScoresTableAndNotes", () => {
+    // Arrange
+    const report: MutationReport = {
+        files: {
+            "lib/b.mts": {
+                mutants: [
+                    mutant("Killed", 1),
+                    mutant("Survived", 2),
+                    mutant("NoCoverage", 3),
+                ],
+            },
+            "lib/a.mts": {
+                mutants: [
+                    mutant("Killed", 1),
+                    mutant("Timeout", 2, { coveredBy: ["1", "2"] }),
+                    mutant("RuntimeError", 3),
+                    mutant("Survived", 4),
+                ],
+            },
+        },
+        testFiles: {
+            "tests/a.test.mts": {
+                tests: [
+                    { id: "1", name: "a" },
+                    { id: "2", name: "a second" },
+                ],
+            },
+            "tests/b.test.mts": { tests: [{ id: "3", name: "b" }] },
+            "tests/c.test.mts": { tests: [{ id: "4", name: "c" }] },
+            "tests/empty.test.mts": { tests: [] },
+        },
+    };
+    const lcov = [
+        "SF:lib/a.mts",
+        "DA:4,0",
+        "end_of_record",
+        "SF:lib/b.mts",
+        "DA:2,1",
+        "end_of_record",
+        "",
+    ].join("\n");
+
+    // Act
+    const markdown = renderMutationBaseline({
+        report,
+        lcov,
+        dryRunNetMs: 1234,
+    });
+
+    // Assert
+    assert.equal(
+        markdown,
+        [
+            "# Mutation audit baseline",
+            "",
+            "Generated from the Stryker JSON report, fresh lcov and run log under `.mutation-testing/`",
+            "by `npm --prefix tools/mutation run mutation:baseline`. Raw reports remain",
+            "gitignored; compare later audits against these counts.",
+            "",
+            "Audit commands: `npm --prefix tools/mutation run mutation:coverage`, `mutation`",
+            "and `mutation:summary`.",
+            "",
+            "- **Scope:** 2 source files, 7 mutants.",
+            "- **Test selection:** 4 test files.",
+            "- **Result:** 2 killed, 2 survived, 1 timeout, 1 no coverage, 1 runtime errors.",
+            "- **Scores:** 42.86% total, 60.00% covered, 28.57% strict kills (timeouts excluded).",
+            "- **Dry-run net:** 1234 ms (the timeout comparison input).",
+            "- **Timeout fan-out:** coveredBy median 2, p90 2, max 2 (n=1).",
+            "- **Not covering:** 2 — `tests/b.test.mts`, `tests/c.test.mts`.",
+            "",
+            "| Module | Mutants | Killed | Survived | Timeout | No cov | Score | Covered | Survivor lines | Covered survivor lines |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            "| `lib/a.mts` | 4 | 1 | 1 | 1 | 0 | 50.00% | 66.67% | 1 | 0 |",
+            "| `lib/b.mts` | 3 | 1 | 1 | 0 | 1 | 33.33% | 50.00% | 1 | 1 |",
+            "| **All** | **7** | **2** | **2** | **1** | **1** | **42.86%** | **60.00%** | — | — |",
+            "",
+            "Survivors are audit follow-up, not a gate failure; triage by survivor cluster",
+            "rather than relying on the aggregate score alone.",
+            "",
+        ].join("\n"),
+    );
+});
+
+test("renderMutationBaseline_ExtraStrykerStatuses_CountsOnlyRuntimeAndCompileErrors", () => {
+    // Arrange
+    const report: MutationReport = {
+        files: {
+            "lib/a.mts": {
+                mutants: [
+                    mutant("Killed", 1),
+                    mutant("RuntimeError", 2),
+                    mutant("CompileError", 3),
+                    mutant("Ignored", 4),
+                ],
+            },
+        },
+    };
+
+    // Act
+    const markdown = renderMutationBaseline({ report, lcov: "" });
+
+    // Assert
+    assert.match(
+        markdown,
+        /- \*\*Result:\*\* 1 killed, 0 survived, 0 timeout, 0 no coverage, 2 runtime errors\./u,
+    );
+});
+
+test("renderMutationBaseline_EmptyReportWithoutOptionalInputs_OmitsOptionalNotes", () => {
+    // Arrange
+    const report: MutationReport = { files: {} };
+
+    // Act
+    const markdown = renderMutationBaseline({ report, lcov: "" });
+
+    // Assert
+    assert.match(markdown, /- \*\*Scope:\*\* 0 source files, 0 mutants\./u);
+    assert.match(
+        markdown,
+        /- \*\*Scores:\*\* 0\.00% total, 0\.00% covered, 0\.00% strict kills/u,
+    );
+    assert.doesNotMatch(markdown, /\*\*Dry-run net:\*\*/u);
+    assert.doesNotMatch(markdown, /\*\*Timeout fan-out:\*\*/u);
+    assert.doesNotMatch(markdown, /\*\*Not covering:\*\*/u);
 });
