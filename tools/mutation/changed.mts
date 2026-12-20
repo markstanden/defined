@@ -16,41 +16,52 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 
 import {
     runChanged,
     type MutationScope,
 } from "../../runtime/core/mutation-commands.mts";
+import { parseMutationConcurrency } from "../../runtime/core/mutation-concurrency.mts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 
 if (import.meta.main) {
-    process.exitCode = runChanged({
-        root: ROOT,
-        paths: { join },
-        scope: JSON.parse(
-            readFileSync(resolve(import.meta.dirname, "scope.json"), "utf8"),
-        ) as MutationScope,
-        argv: process.argv.slice(2),
-        concurrency: Math.max(1, cpus().length - 4),
-        // A fixed git path, not PATH: the job must run the git the host trusts.
-        git: (args) =>
-            execFileSync("/usr/bin/git", args, {
-                cwd: ROOT,
-                encoding: "utf8",
-            }),
-        readFile: (path) => readFileSync(path, "utf8"),
-        writeFile: (path, content) => writeFileSync(path, content),
-        exists: (path) => existsSync(path),
-        runStryker: (configPath) =>
-            spawnSync(
-                join(ROOT, "tools/mutation/node_modules/.bin/stryker"),
-                ["run", configPath],
-                { cwd: ROOT, stdio: "inherit" },
-            ).status ?? 1,
-        log: (line) => console.log(line),
-        error: (line) => console.error(line),
-    });
+    const parsedConcurrency = parseMutationConcurrency(
+        process.env.MUTATION_CONCURRENCY,
+    );
+    if (parsedConcurrency.kind === "error") {
+        console.error(parsedConcurrency.message);
+        process.exitCode = 2;
+    } else {
+        process.exitCode = runChanged({
+            root: ROOT,
+            paths: { join },
+            scope: JSON.parse(
+                readFileSync(
+                    resolve(import.meta.dirname, "scope.json"),
+                    "utf8",
+                ),
+            ) as MutationScope,
+            argv: process.argv.slice(2),
+            concurrency: parsedConcurrency.concurrency,
+            // A fixed git path, not PATH: the job must run the git the host trusts.
+            git: (args) =>
+                execFileSync("/usr/bin/git", args, {
+                    cwd: ROOT,
+                    encoding: "utf8",
+                }),
+            readFile: (path) => readFileSync(path, "utf8"),
+            writeFile: (path, content) => writeFileSync(path, content),
+            exists: (path) => existsSync(path),
+            runStryker: (configPath) =>
+                spawnSync(
+                    join(ROOT, "tools/mutation/node_modules/.bin/stryker"),
+                    ["run", configPath],
+                    { cwd: ROOT, stdio: "inherit" },
+                ).status ?? 1,
+            log: (line) => console.log(line),
+            error: (line) => console.error(line),
+        });
+    }
 }

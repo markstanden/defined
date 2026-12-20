@@ -105,7 +105,7 @@ A new test is in scope by default; add an exclusion only with a measured reason.
 
 - Report `killed` and `timeout` separately. Stryker counts timeouts as killed; a
   rising score can hide falling raw kills when loop mutants time out. The
-  summary prints **strict kills** (`killed / total`, timeouts excluded) beside
+  summary prints **strict kills** (`killed / valid`, timeouts excluded) beside
   the headline score, records the dry-run **net time** when the run log is
   passed, prints timeout `coveredBy` median/p90 fan-out, and lists test files
   Stryker marks `NotCovering` (tests that passed but cover no mutant) plainly.
@@ -191,16 +191,29 @@ podman stop -t 120 defined-mutation         # graceful stop; with incremental fa
 
 The `node:26-bookworm-slim` image adds only `git` and `procps`; the mounted
 checkout supplies its installed root and `tools/mutation/node_modules`. The repo
-mounts read-write at
-`/work` and host `/var/tmp/mutation-audit` as `TMPDIR`, with `HOME=/tmp` and the
-invoking uid/gid mapped (`--userns=keep-id`) so artefacts stay host-writable.
-On a 16-CPU host the caps are 12 CPUs, 8 GiB memory, 1024 PIDs; `os.cpus()`
-still reports those 16 CPUs, so `stryker.config.mts` computes concurrency 12,
-matching the caps. On a different host adjust the caps to match
-`cpus().length - 4`. The entry script refreshes coverage, runs Stryker with
-`run.log`, regenerates the summary and baseline, and exits non-zero on any
-failed step. The container name defaults to `defined-mutation`;
-`MUTATION_IMAGE` and `MUTATION_CONTAINER` override the image and name.
+mounts read-write at `/work` and host `/var/tmp/mutation-audit` at the
+dedicated container path `/mutation-tmp` used as `TMPDIR`, runs with
+`HOME=/tmp`, `--init`, `--userns=keep-id` and the invoking uid/gid, and derives
+its caps from `MUTATION_CONCURRENCY` (`N`, default `4`):
+
+| Setting         | Value     | Why                                           |
+| --------------- | --------- | --------------------------------------------- |
+| `--cpus`        | `N`       | Matches the Stryker worker count.             |
+| `--memory`      | `${N}g`   | Keeps Node and the test workers bounded.      |
+| `--memory-swap` | `${N}g`   | Disables extra swap for predictable timeouts. |
+| `--pids-limit`  | `N * 128` | Bounds parallel mutation workers.             |
+
+The same setting is forwarded into the container and read by
+`stryker.config.mts` and the changed-module job. Unset or empty uses the
+portable default `4`; an invalid value fails before the audit starts. Set it
+per machine (for example in `~/.bashrc.local`) or per invocation, for example
+`MUTATION_CONCURRENCY=16 tools/mutation/run-container.sh`. A cap below the
+configured concurrency slows the audit without improving stability, and a cap
+above it leaves headroom unused. The entry script refreshes coverage, runs
+Stryker with `run.log`, regenerates the summary and baseline, and exits
+non-zero on any failed step. The container name defaults to
+`defined-mutation`; `MUTATION_IMAGE` and `MUTATION_CONTAINER` override the
+image and name.
 
 ## Capacity
 

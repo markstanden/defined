@@ -167,7 +167,7 @@ export function auditConfig({
         mutate: scope.mutate,
         coverageAnalysis: "perTest",
         reporters: ["json", "clear-text"],
-        // Run 6 measured 12 on 16 cores; leave headroom for the host.
+        // Resolved from MUTATION_CONCURRENCY by the config adapter; default 4.
         concurrency,
         // Audit-comparability pins: a mutant timeout is
         // timeoutFactor * dry-run net time + timeoutMS, so changing either makes

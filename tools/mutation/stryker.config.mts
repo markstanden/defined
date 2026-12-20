@@ -15,7 +15,6 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { cpus } from "node:os";
 import { resolve } from "node:path";
 
 import {
@@ -23,11 +22,18 @@ import {
     selectTestFiles,
     type MutationScope,
 } from "../../runtime/core/mutation-commands.mts";
+import { parseMutationConcurrency } from "../../runtime/core/mutation-concurrency.mts";
 
 const repoRoot = resolve(import.meta.dirname, "../..");
 const scope = JSON.parse(
     readFileSync(resolve(import.meta.dirname, "scope.json"), "utf8"),
 ) as MutationScope;
+const parsedConcurrency = parseMutationConcurrency(
+    process.env.MUTATION_CONCURRENCY,
+);
+if (parsedConcurrency.kind === "error") {
+    throw new Error(parsedConcurrency.message);
+}
 
 export default auditConfig({
     scope,
@@ -47,5 +53,5 @@ export default auditConfig({
             ),
         excluded: new Set(Object.keys(scope.excludedTests)),
     }),
-    concurrency: Math.max(1, cpus().length - 4),
+    concurrency: parsedConcurrency.concurrency,
 });
