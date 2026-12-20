@@ -1617,7 +1617,10 @@ test("ratchetConfig keeps an omitted base package dir over a branch root dir", (
     const effective = ratchetConfig({ base, working });
 
     // Assert — the base omission governs, so the branch root does not win.
-    assert.equal(effective.node?.packages[0]?.dir, undefined);
+    assert.deepEqual(
+        effective.node?.packages.map((pkg) => pkg.dir),
+        [undefined],
+    );
 });
 
 test("ratchetConfig keeps a node package the branch removes", () => {
