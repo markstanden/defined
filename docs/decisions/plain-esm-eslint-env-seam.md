@@ -20,9 +20,9 @@ consumer repositories — so it cannot import the TypeScript runtime adapter.
   (`runtime/steps/eslint.mts` `houseConfigEnv`) and documented in
   `standards/node-eslint.md`; removing the environment carrier would change
   the consumer contract.
-- `standards/eslint-env.mjs` is a single 16-line plain-ESM module with one
-  exported `read({ name })` function and one capability: `env`. Its allow entry
-  is `"standards/eslint-env.mjs": ["env"]` in `.defined.json`.
+- `standards/eslint-env.mjs` is a minimal plain-ESM module with one exported
+  `read({ name })` function and one capability: `env`. Its allow entry is
+  `"standards/eslint-env.mjs": ["env"]` in `.defined.json`.
 - A `standards/` file is inside `purity.effects.scope` (`standards/*.mjs`).
   Importing `runtime/lib/adapters/env.mts` is impossible in the shipped copy:
   the runtime TypeScript module is not seeded beside the consumer's ESLint
