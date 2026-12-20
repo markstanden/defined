@@ -39,6 +39,9 @@ npm --prefix tools/mutation run mutation:compare -- \
 
 The scripts use `cd ../..` because Stryker resolves relative globs from
 `process.cwd()`; running the config from `tools/mutation/` would match nothing.
+The audit config pins `incremental: false`, so `--force` is a no-op until a
+future config enables incremental mode; start from a clean `.mutation-testing/`
+for a fresh sweep.
 
 ## Layout
 
@@ -162,7 +165,7 @@ Artefacts (all gitignored) under `.mutation-testing/`:
 - `report.json` — Stryker JSON
 - `lcov.info` — coverage copy
 - `summary/module-summary.md`, `summary/survivors.csv`
-- `incremental.json`, `sandbox/`, and `run.log` if you tee the output
+- `sandbox/`, `run.log`, and `incremental.json` only when incremental mode is enabled
 
 `tools/mutation/BASELINE.md` is the committed baseline report, regenerated
 from the same report, lcov and run log by `npm --prefix tools/mutation run
@@ -173,19 +176,22 @@ raw reports stay gitignored.
 ## Container run
 
 The detached, resource-capped wrapper runs the same audit against a host
-checkout with podman (no host Node install needed):
+checkout with podman. The checkout still needs its dependencies installed
+(`npm ci` and `npm ci --prefix tools/mutation`, on the host or via a one-off
+node container); the image supplies Node at run time.
 
 ```bash
 podman build -t defined-mutation:local tools/mutation
 tools/mutation/run-container.sh             # detached, stays up across session restarts
-tools/mutation/run-container.sh --force     # bypass Stryker's incremental cache
+tools/mutation/run-container.sh --force     # forwards --force to Stryker (no-op while incremental is pinned false)
 tools/mutation/run-container.sh --foreground # attached; remove container on exit
 podman logs -f defined-mutation             # follow progress
-podman stop -t 120 defined-mutation         # graceful stop lets Stryker persist incremental state
+podman stop -t 120 defined-mutation         # graceful stop; with incremental false a restart starts from zero
 ```
 
 The `node:26-bookworm-slim` image adds only `git` and `procps`; the mounted
-checkout supplies `tools/mutation/node_modules`. The repo mounts read-write at
+checkout supplies its installed root and `tools/mutation/node_modules`. The repo
+mounts read-write at
 `/work` and host `/var/tmp/mutation-audit` as `TMPDIR`, with `HOME=/tmp` and the
 invoking uid/gid mapped (`--userns=keep-id`) so artefacts stay host-writable.
 On a 16-CPU host the caps are 12 CPUs, 8 GiB memory, 1024 PIDs; `os.cpus()`

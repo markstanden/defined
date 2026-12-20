@@ -8,6 +8,7 @@ set -euo pipefail
 
 export TMPDIR="${TMPDIR:-/var/tmp/mutation-audit}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+mkdir -p "$TMPDIR"
 
 force=false
 for arg in "$@"; do

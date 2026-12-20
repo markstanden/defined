@@ -3,7 +3,8 @@
 #
 # Defaults to detached mode so an interactive client restart cannot cancel the
 # audit. Use --foreground (or -f) to attach and tear the container down on exit;
-# --force ignores Stryker's incremental cache. The host repo is mounted at /work
+# --force is forwarded to Stryker (a clean-run no-op while incremental is pinned
+# false). The host repo is mounted at /work
 # and host /var/tmp/mutation-audit as TMPDIR, with the invoking uid/gid mapped
 # so artefacts stay host-writable. Stop gracefully with `podman stop -t 120`.
 set -euo pipefail
@@ -18,7 +19,7 @@ usage() {
 usage: tools/mutation/run-container.sh [--foreground|-f] [--force] [--help]
 
   --foreground, -f  run attached and remove the container on exit
-  --force           forward --force to Stryker, ignoring the incremental cache
+  --force           forward --force to Stryker (no-op while incremental is pinned false)
   --help            print this message
 EOF
     return 0
