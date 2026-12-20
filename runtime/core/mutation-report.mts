@@ -346,8 +346,8 @@ function summaryMarkdown(
             "",
         );
     }
-    lines.push(...moduleTableMarkdown(rows));
     lines.push(
+        ...moduleTableMarkdown(rows),
         "",
         `Strict kills (timeouts excluded): **${strictScore.toFixed(2)}%** (killed/total).`,
     );
