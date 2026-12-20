@@ -14,16 +14,12 @@
 // pid is recorded for information only — each run executes in its own
 // container's pid namespace, so another run cannot test that pid's liveness.
 
-import {
-    readFileSync,
-    statSync,
-    unlinkSync,
-    utimesSync,
-    writeFileSync,
-} from "node:fs";
 import { join } from "node:path";
 
 import { isErrno } from "../core/errno.mts";
+import { nodeClock } from "./adapters/clock.mts";
+import { nodeFs } from "./adapters/fs.mts";
+import { nodeTimer } from "./adapters/timer.mts";
 
 /** The lock file name inside the checkout's git dir. */
 export const LOCK_FILE = "defined.lock";
@@ -73,7 +69,7 @@ export type AcquireLockResult =
 /** Parse a lock file into its identity, or null when unreadable/malformed. */
 function readLock({ path }: { path: string }): LockInfo | null {
     try {
-        const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+        const parsed: unknown = JSON.parse(nodeFs.readTextSync({ path }));
         if (typeof parsed !== "object" || parsed === null) {
             return null;
         }
@@ -110,7 +106,10 @@ export function isStale({
     staleMs: number;
 }): boolean {
     try {
-        return Date.now() - statSync(path).mtimeMs > staleMs;
+        return (
+            nodeClock.now().getTime() - nodeFs.statSync({ path }).mtimeMs >
+            staleMs
+        );
     } catch {
         // Vanished between the failed create and the stat: reclaimable.
         return true;
@@ -157,7 +156,9 @@ function newerThanRun({
     const edited: string[] = [];
     for (const file of files) {
         try {
-            if (statSync(join(repoRoot, file)).mtimeMs > since) {
+            if (
+                nodeFs.statSync({ path: join(repoRoot, file) }).mtimeMs > since
+            ) {
                 edited.push(file);
             }
         } catch {
@@ -177,15 +178,18 @@ function makeHandle({
     info: LockInfo;
     heartbeatMs: number;
 }): LockHandle {
-    const timer = setInterval(() => {
-        try {
-            const now = new Date();
-            utimesSync(path, now, now);
-        } catch {
-            // Lost the file (reclaimed as stale): the heartbeat no longer
-            // matters, and release still clears the timer.
-        }
-    }, heartbeatMs);
+    const timer = nodeTimer.interval({
+        callback: () => {
+            try {
+                const now = nodeClock.now();
+                nodeFs.utimesSync({ path, atime: now, mtime: now });
+            } catch {
+                // Lost the file (reclaimed as stale): the heartbeat no longer
+                // matters, and release still closes the timer.
+            }
+        },
+        ms: heartbeatMs,
+    });
     // Never hold the process open just for the heartbeat.
     timer.unref();
     let released = false;
@@ -197,9 +201,9 @@ function makeHandle({
                 return;
             }
             released = true;
-            clearInterval(timer);
+            timer.close();
             try {
-                unlinkSync(path);
+                nodeFs.removeFileSync({ path });
             } catch {
                 // Already gone.
             }
@@ -254,7 +258,10 @@ export function acquireLock({
     const path = join(gitDir, LOCK_FILE);
     for (let attempt = 0; attempt < RECLAIM_ATTEMPTS; attempt++) {
         try {
-            writeFileSync(path, `${JSON.stringify(info)}\n`, { flag: "wx" });
+            nodeFs.createTextSync({
+                path,
+                text: `${JSON.stringify(info)}\n`,
+            });
             return {
                 kind: "acquired",
                 handle: makeHandle({ path, info, heartbeatMs }),
@@ -271,7 +278,7 @@ export function acquireLock({
         // Stale or malformed: drop it and retry. Two racers may both unlink;
         // the exclusive create above still elects a single winner.
         try {
-            unlinkSync(path);
+            nodeFs.removeFileSync({ path });
         } catch {
             // Already gone.
         }

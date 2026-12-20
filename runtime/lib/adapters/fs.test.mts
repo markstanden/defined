@@ -19,6 +19,7 @@ import { cleanupTempDirs, makeTempDir } from "../../test-helpers.mts";
 import {
     copySync,
     copyTreeSync,
+    createTextSync,
     existsSync,
     isFileSync,
     list,
@@ -32,11 +33,14 @@ import {
     readText,
     readTextSync,
     removeFile,
+    removeFileSync,
     removeTree,
     removeTreeSync,
     rename,
     renameSync as adapterRenameSync,
     stat as adapterStat,
+    statSync as adapterStatSync,
+    utimesSync as adapterUtimesSync,
     writeText,
     writeTextSync,
 } from "./fs.mts";
@@ -78,6 +82,30 @@ test("writeTextSync writes text to the path", async () => {
 
     // Assert
     assert.equal(fsReadFileSync(path, "utf8"), "sync\n");
+});
+
+test("createTextSync creates a new file", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-create-");
+    const path = join(root, "a.txt");
+
+    // Act
+    createTextSync({ path, text: "hello\n" });
+
+    // Assert
+    assert.equal(fsReadFileSync(path, "utf8"), "hello\n");
+});
+
+test("createTextSync refuses an existing path", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-create-existing-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "old\n");
+
+    // Act & Assert
+    assert.throws(() => createTextSync({ path, text: "new\n" }), {
+        code: "EEXIST",
+    });
 });
 
 test("readTextSync returns the file's text", async () => {
@@ -229,6 +257,22 @@ test("stat reports a file's metadata", async () => {
     );
 });
 
+test("statSync reports a file's metadata", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-stat-sync-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "hello\n");
+
+    // Act
+    const stats = adapterStatSync({ path });
+
+    // Assert
+    assert.deepEqual(
+        { isFile: stats.isFile(), size: stats.size },
+        { isFile: true, size: 6 },
+    );
+});
+
 test("rename moves a file to the destination", async () => {
     // Arrange
     const root = await makeTempDir("adapters-fs-rename-");
@@ -343,6 +387,28 @@ test("removeFile tolerates a missing path", async () => {
     await assert.doesNotReject(() => removeFile({ path }));
 });
 
+test("removeFileSync removes an existing file", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-remove-file-sync-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "hello\n");
+
+    // Act
+    removeFileSync({ path });
+
+    // Assert
+    assert.equal(fsExistsSync(path), false);
+});
+
+test("removeFileSync tolerates a missing path", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-remove-file-sync-missing-");
+    const path = join(root, "missing.txt");
+
+    // Act & Assert
+    assert.doesNotThrow(() => removeFileSync({ path }));
+});
+
 test("removeTree removes a nested directory tree", async () => {
     // Arrange
     const root = await makeTempDir("adapters-fs-remove-");
@@ -389,6 +455,20 @@ test("copySync copies a file to the destination", async () => {
         },
         { fromText: "hello\n", toText: "hello\n" },
     );
+});
+
+test("utimesSync sets the modification time", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-utimes-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "hello\n");
+    const when = new Date("2026-01-02T03:04:05.000Z");
+
+    // Act
+    adapterUtimesSync({ path, atime: when, mtime: when });
+
+    // Assert
+    assert.equal(statSync(path).mtime.toISOString(), when.toISOString());
 });
 
 test("copyTreeSync copies nested tree contents", async () => {
