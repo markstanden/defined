@@ -82,7 +82,7 @@ export interface FileSystem {
     removeTree(input: { path: string }): Promise<void>;
     /** Remove a directory tree synchronously, tolerating a missing path. */
     removeTreeSync(input: { path: string }): void;
-    /** Copy a path. */
+    /** Copy a single file non-recursively (a directory throws; use copyTreeSync). */
     copySync(input: { from: string; to: string }): void;
     /** Copy a directory tree, preserving symlinks verbatim. */
     copyTreeSync(input: { from: string; to: string }): void;
@@ -341,7 +341,8 @@ export function removeTreeSync({ path }: { path: string }): void {
 }
 
 /**
- * Copy a path.
+ * Copy a single file non-recursively; a directory throws and needs
+ * `copyTreeSync`.
  *
  * @param input The source and destination paths.
  * @param input.from Source path.
