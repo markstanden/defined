@@ -16,10 +16,17 @@
 // `CACHE_FORMAT + identity + path + content hash` and carry their path so a
 // narrowed run keeps untouched files' verdicts while deleted files drop out.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
+import {
+    mkdirSync,
+    readBytesSync,
+    readTextSync,
+    renameSync,
+    writeTextSync,
+} from "./adapters/fs.mts";
+import { nodeEnv } from "./adapters/env.mts";
+import { nodeProcess } from "./adapters/process.mts";
 import { sha256Hex } from "./cache-metrics.mts";
 
 /** Env override for the cache root; tests and odd hosts point it elsewhere. */
@@ -34,8 +41,8 @@ export const CACHE_FORMAT = 3;
  * cache at the process CWD.
  */
 export function resolveCacheDir({
-    env = process.env,
-    home = homedir(),
+    env = nodeEnv.all(),
+    home = nodeEnv.homedir(),
 }: {
     env?: NodeJS.ProcessEnv;
     home?: string;
@@ -58,7 +65,7 @@ export const TOFU_PLUGIN_CACHE_SUBDIR = "tofu-plugins";
  */
 export function tofuPluginEnv({
     cacheDir,
-    env = process.env,
+    env = nodeEnv.all(),
 }: {
     cacheDir?: string;
     env?: NodeJS.ProcessEnv;
@@ -68,7 +75,7 @@ export function tofuPluginEnv({
     }
     const dir = join(cacheDir, TOFU_PLUGIN_CACHE_SUBDIR);
     try {
-        mkdirSync(dir, { recursive: true });
+        mkdirSync({ path: dir });
     } catch {
         return undefined;
     }
@@ -78,13 +85,13 @@ export function tofuPluginEnv({
 /** Byte hash of a file, or undefined when it cannot be read (a cache miss). */
 export function hashFile({
     path,
-    readFileSyncFn = readFileSync,
+    readFileSyncFn = readBytesSync,
 }: {
     path: string;
-    readFileSyncFn?: typeof readFileSync;
+    readFileSyncFn?: typeof readBytesSync;
 }): string | undefined {
     try {
-        return sha256Hex({ data: readFileSyncFn(path) });
+        return sha256Hex({ data: readFileSyncFn({ path }) });
     } catch {
         return undefined;
     }
@@ -104,13 +111,13 @@ export function hashFileOr({
 /** Text of a file, or undefined when it cannot be read (a cache bypass). */
 export function readTextFile({
     path,
-    readFileSyncFn = readFileSync,
+    readFileSyncFn = readTextSync,
 }: {
     path: string;
-    readFileSyncFn?: typeof readFileSync;
+    readFileSyncFn?: typeof readTextSync;
 }): string | undefined {
     try {
-        return readFileSyncFn(path, "utf8");
+        return readFileSyncFn({ path });
     } catch {
         return undefined;
     }
@@ -189,7 +196,7 @@ function loadManifest<T>({
 }: {
     manifestPath: string;
     identity: string;
-    readFileSyncFn: typeof readFileSync;
+    readFileSyncFn: typeof readTextSync;
 }): Record<string, ManifestEntry<T>> {
     const isManifestEntry = (
         value: unknown,
@@ -201,7 +208,7 @@ function loadManifest<T>({
         return typeof entry.path === "string" && "value" in entry;
     };
     try {
-        const parsed = JSON.parse(readFileSyncFn(manifestPath, "utf8"));
+        const parsed = JSON.parse(readFileSyncFn({ path: manifestPath }));
         const manifest = (parsed ?? {}) as Partial<Manifest<T>>;
         if (
             manifest.format !== CACHE_FORMAT ||
@@ -229,11 +236,11 @@ function writeManifest<T>({
     entries: Record<string, ManifestEntry<T>>;
 }): void {
     const manifest: Manifest<T> = { format: CACHE_FORMAT, identity, entries };
-    const tmp = `${manifestPath}.${process.pid}.tmp`;
+    const tmp = `${manifestPath}.${nodeProcess.pid()}.tmp`;
     try {
-        mkdirSync(join(manifestPath, ".."), { recursive: true });
-        writeFileSync(tmp, `${JSON.stringify(manifest)}\n`);
-        renameSync(tmp, manifestPath);
+        mkdirSync({ path: join(manifestPath, "..") });
+        writeTextSync({ path: tmp, text: `${JSON.stringify(manifest)}\n` });
+        renameSync({ from: tmp, to: manifestPath });
     } catch {
         // A cache that cannot be written is a lost optimisation, never a gate
         // failure (the volume may be read-only or full).
@@ -253,13 +260,13 @@ export function createFileCache<T>({
     step,
     identity,
     inventory,
-    readFileSyncFn = readFileSync,
+    readFileSyncFn = readTextSync,
 }: {
     dir: string;
     step: string;
     identity: string;
     inventory?: readonly string[];
-    readFileSyncFn?: typeof readFileSync;
+    readFileSyncFn?: typeof readTextSync;
 }): FileCache<T> {
     const manifestPath = join(dir, `${step}.json`);
     const loaded = loadManifest<T>({

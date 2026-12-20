@@ -251,6 +251,7 @@ filesystem surface is the whole set the gate's steps use:
 | ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `readText({ path })`                                 | `readFile(path, "utf8")`                                                                     |
 | `readTextSync({ path })`                             | `readFileSync(path, "utf8")`                                                                 |
+| `readBytesSync({ path })`                            | `readFileSync(path)`                                                                         |
 | `writeText({ path, text })`                          | `writeFile(path, text)`                                                                      |
 | `writeTextSync({ path, text })`                      | `writeFileSync(path, text)`                                                                  |
 | `existsSync({ path })`                               | `existsSync(path)`                                                                           |
@@ -258,8 +259,10 @@ filesystem surface is the whole set the gate's steps use:
 | `lstatSync({ path })`                                | `lstatSync(path)`                                                                            |
 | `stat({ path })`                                     | `stat(path)`                                                                                 |
 | `rename({ from, to })`                               | `rename(from, to)`                                                                           |
+| `renameSync({ from, to })`                           | `renameSync(from, to)`                                                                       |
 | `list({ path })`                                     | `readdir(path, { withFileTypes: true })`, mapped to `DirEntry { name, isDirectory, isFile }` |
 | `mkdir({ path })`                                    | `mkdir(path, { recursive: true })`                                                           |
+| `mkdirSync({ path })`                                | `mkdirSync(path, { recursive: true })`                                                       |
 | `makeTempDir({ parent, prefix })`, `makeTempDirSync` | `mkdtemp`/`mkdtempSync` on `join(parent, prefix)`                                            |
 | `removeFile({ path })`                               | `rm(path, { force: true })`                                                                  |
 | `removeTree({ path })`, `removeTreeSync`             | `rm`/`rmSync(path, { recursive: true, force: true })`                                        |

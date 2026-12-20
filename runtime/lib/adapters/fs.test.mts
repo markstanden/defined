@@ -25,12 +25,15 @@ import {
     makeTempDir as makeAdapterTempDir,
     makeTempDirSync,
     mkdir,
+    mkdirSync as adapterMkdirSync,
+    readBytesSync,
     readText,
     readTextSync,
     removeFile,
     removeTree,
     removeTreeSync,
     rename,
+    renameSync as adapterRenameSync,
     stat as adapterStat,
     writeText,
     writeTextSync,
@@ -86,6 +89,19 @@ test("readTextSync returns the file's text", async () => {
 
     // Assert
     assert.equal(text, "sync\n");
+});
+
+test("readBytesSync returns the file's raw bytes", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-bytes-");
+    const path = join(root, "a.bin");
+    fsWriteFileSync(path, Buffer.from([0, 255, 65]));
+
+    // Act
+    const bytes = readBytesSync({ path });
+
+    // Assert
+    assert.deepEqual(bytes, Buffer.from([0, 255, 65]));
 });
 
 test("existsSync reports an existing path", async () => {
@@ -163,6 +179,18 @@ test("mkdir creates missing parent directories", async () => {
     assert.equal(statSync(path).isDirectory(), true);
 });
 
+test("mkdirSync creates missing parent directories", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-mkdir-sync-");
+    const path = join(root, "a", "b");
+
+    // Act
+    adapterMkdirSync({ path });
+
+    // Assert
+    assert.equal(statSync(path).isDirectory(), true);
+});
+
 test("lstatSync reports a symlink without following it", async () => {
     // Arrange
     const root = await makeTempDir("adapters-fs-lstat-");
@@ -208,6 +236,23 @@ test("rename moves a file to the destination", async () => {
 
     // Act
     await rename({ from, to });
+
+    // Assert
+    assert.deepEqual(
+        { fromExists: fsExistsSync(from), toText: fsReadFileSync(to, "utf8") },
+        { fromExists: false, toText: "hello\n" },
+    );
+});
+
+test("renameSync moves a file to the destination", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-rename-sync-");
+    const from = join(root, "from.txt");
+    const to = join(root, "to.txt");
+    fsWriteFileSync(from, "hello\n");
+
+    // Act
+    adapterRenameSync({ from, to });
 
     // Assert
     assert.deepEqual(
