@@ -55,6 +55,8 @@ export interface FileSystem {
     makeTempDir(input: { parent: string; prefix: string }): Promise<string>;
     /** Create a temporary directory synchronously under `parent`. */
     makeTempDirSync(input: { parent: string; prefix: string }): string;
+    /** Remove a file, tolerating a missing path. */
+    removeFile(input: { path: string }): Promise<void>;
     /** Remove a directory tree, tolerating a missing path. */
     removeTree(input: { path: string }): Promise<void>;
     /** Remove a directory tree synchronously, tolerating a missing path. */
@@ -204,6 +206,16 @@ export function makeTempDirSync({
 }
 
 /**
+ * Remove a file, tolerating a missing path.
+ *
+ * @param input The file to remove.
+ * @param input.path Path of the file.
+ */
+export async function removeFile({ path }: { path: string }): Promise<void> {
+    await rm(path, { force: true });
+}
+
+/**
  * Remove a directory tree, tolerating a missing path.
  *
  * @param input The tree to remove.
@@ -246,6 +258,7 @@ export const nodeFs = {
     mkdir,
     makeTempDir,
     makeTempDirSync,
+    removeFile,
     removeTree,
     removeTreeSync,
     copyTreeSync,

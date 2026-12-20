@@ -6,12 +6,15 @@
 // since the sidecar was written, leaving a stale file the house scope must not
 // keep (#62). Rather than reach into `.git/info/exclude` from two places, the
 // path handling and the prune live here.
+//
+// Pure exclusion-line edits live in core/eslint-example.mts; this shell reads
+// and writes through the fs adapter.
 
-import { existsSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { ESLINT_EXAMPLE_NAME } from "../core/eslint-config.mts";
+import { addExclusion, pruneExclusion } from "../core/eslint-example.mts";
+import { nodeFs } from "./adapters/fs.mts";
 
 /**
  * Add the sidecar to `.git/info/exclude`; false when git or the entry is
@@ -23,20 +26,17 @@ export async function excludeExample({
     repoRoot: string;
 }): Promise<boolean> {
     const excludePath = join(repoRoot, ".git", "info", "exclude");
-    if (!existsSync(dirname(excludePath))) {
+    if (!nodeFs.existsSync({ path: dirname(excludePath) })) {
         return false;
     }
-    const current = existsSync(excludePath)
-        ? await readFile(excludePath, "utf8")
+    const current = nodeFs.existsSync({ path: excludePath })
+        ? await nodeFs.readText({ path: excludePath })
         : "";
-    if (current.split("\n").includes(ESLINT_EXAMPLE_NAME)) {
+    const change = addExclusion({ current });
+    if (!change.changed) {
         return false;
     }
-    const separator = current === "" || current.endsWith("\n") ? "" : "\n";
-    await writeFile(
-        excludePath,
-        `${current}${separator}${ESLINT_EXAMPLE_NAME}\n`,
-    );
+    await nodeFs.writeText({ path: excludePath, text: change.text });
     return true;
 }
 
@@ -47,16 +47,13 @@ export async function pruneExampleExclusion({
     repoRoot: string;
 }): Promise<void> {
     const excludePath = join(repoRoot, ".git", "info", "exclude");
-    if (!existsSync(excludePath)) {
+    if (!nodeFs.existsSync({ path: excludePath })) {
         return;
     }
-    const current = await readFile(excludePath, "utf8");
-    const next = current
-        .split("\n")
-        .filter((line) => line !== ESLINT_EXAMPLE_NAME)
-        .join("\n");
-    if (next !== current) {
-        await writeFile(excludePath, next);
+    const current = await nodeFs.readText({ path: excludePath });
+    const change = pruneExclusion({ current });
+    if (change.changed) {
+        await nodeFs.writeText({ path: excludePath, text: change.text });
     }
 }
 
@@ -71,8 +68,8 @@ export async function removeExample({
     workingRoot: string;
 }): Promise<void> {
     const path = join(workingRoot, ESLINT_EXAMPLE_NAME);
-    if (existsSync(path)) {
-        await rm(path, { force: true });
+    if (nodeFs.existsSync({ path })) {
+        await nodeFs.removeFile({ path });
     }
     await pruneExampleExclusion({ repoRoot: workingRoot });
 }
@@ -89,9 +86,11 @@ export async function writeExample({
     notify: (line: string) => void;
 }): Promise<void> {
     const path = join(workingRoot, ESLINT_EXAMPLE_NAME);
-    const current = existsSync(path) ? await readFile(path, "utf8") : "";
+    const current = nodeFs.existsSync({ path })
+        ? await nodeFs.readText({ path })
+        : "";
     if (current !== desired) {
-        await writeFile(path, desired);
+        await nodeFs.writeText({ path, text: desired });
     }
     const excluded = await excludeExample({ repoRoot: workingRoot });
     notify(

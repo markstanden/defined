@@ -26,6 +26,7 @@ import {
     mkdir,
     readText,
     readTextSync,
+    removeFile,
     removeTree,
     removeTreeSync,
     writeText,
@@ -202,6 +203,28 @@ test("makeTempDirSync creates a directory under the parent with the prefix", asy
     assert.equal(dirname(dir), root);
     assert.match(basename(dir), /^work-/u);
     assert.equal(statSync(dir).isDirectory(), true);
+});
+
+test("removeFile removes an existing file", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-remove-file-");
+    const path = join(root, "a.txt");
+    fsWriteFileSync(path, "hello\n");
+
+    // Act
+    await removeFile({ path });
+
+    // Assert
+    assert.equal(fsExistsSync(path), false);
+});
+
+test("removeFile tolerates a missing path", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-remove-file-missing-");
+    const path = join(root, "missing.txt");
+
+    // Act & Assert
+    await assert.doesNotReject(() => removeFile({ path }));
 });
 
 test("removeTree removes a nested directory tree", async () => {

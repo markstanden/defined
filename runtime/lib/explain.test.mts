@@ -4,8 +4,9 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 
+import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
 import { explainTopic } from "./explain.mts";
 import { isKnownTopic, STEP_IDS, unknownTopic } from "./explain-topics.mts";
 import { renderExplanation } from "../core/explain-render.mts";
@@ -15,6 +16,8 @@ import {
     SUPPRESSIBLE_RULES,
 } from "../core/test-review/rules.mts";
 import type { DefinedConfig } from "./config.mts";
+
+afterEach(cleanupTempDirs);
 
 /** Deps that never touch the filesystem: fake docs, fake config, fake probe. */
 function fakeDeps({
@@ -914,6 +917,26 @@ test("explainTopic_everyHouseCodeShapeRule_routesToNodeEslint", async () => {
     assert.ok(
         explanations.every((explanation) => explanation.owner.side === "house"),
     );
+});
+
+test("explainTopic_defaultFsDeps_readsTheStandardsDoc", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("explain-default-");
+
+    // Act
+    const e = await explainTopic({
+        topic: "shell",
+        repoRoot,
+        deps: {
+            standardsDirFn: () =>
+                resolve(import.meta.dirname, "../../standards"),
+            loadConfigFn: async () => ({ version: "" }),
+        },
+    });
+
+    // Assert
+    assert.equal(e.doc, "standards/shell.md");
+    assert.ok((e.guidance ?? "").startsWith("# Shell standards"));
 });
 
 test("explainTopic_trims the topic before resolving", async () => {
