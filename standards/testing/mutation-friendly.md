@@ -202,25 +202,25 @@ A change is mutation-friendly when:
 ## Running the audit
 
 The private `tools/mutation` package pins TypeScript and runs StrykerJS over
-`git ls-files` test selection. It writes one gitignored artefact directory and
-supports `dry`, `force` and `incremental`. Read survivor clusters per module and
-per operator family, never one percentage: `StringLiteral` and
-`ConditionalExpression` usually lead in CLI/report code, `Regex` in parsers,
-and `ObjectLiteral`/`BlockStatement`/`ArrowFunction` defaults in wiring.
+`git ls-files` test selection; the digest-pinned mutation-harness engine
+orchestrates the audit in a container. It writes one gitignored
+`.mutation-testing/` directory and supports `dry`, `force` and `incremental`.
+Read survivor clusters per module and per operator family, never one
+percentage: `StringLiteral` and `ConditionalExpression` usually lead in
+CLI/report code, `Regex` in parsers, and
+`ObjectLiteral`/`BlockStatement`/`ArrowFunction` defaults in wiring.
 
 A survivor on a covered line means the test executed the line without pinning
 its result. Classify it as a missing assertion, a boundary never crossed, an
 equivalent mutant (with the argument) or wiring that belongs in an integration
 test. Fix the test or delete the dead code; do not exclude the module.
 
-Tee the run so the summary can record its dry-run net time, then diff two
-audits by survivor identity:
+Run the audit container so the summary can record the run's dry-run net time,
+then diff two audits by survivor identity with the engine's `compare` command:
 
 ```bash
-npm --prefix tools/mutation run mutation 2>&1 | tee .mutation-testing/run.log
-npm --prefix tools/mutation run mutation:summary
-npm --prefix tools/mutation run mutation:compare -- \
-  before/survivors.csv .mutation-testing/summary/survivors.csv
+mutation-harness audit --foreground
+mutation-harness compare before/survivors.csv .mutation-testing/summary/survivors.csv
 ```
 
 ### Reading a round
