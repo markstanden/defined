@@ -8,8 +8,10 @@ import {
     cpSync,
     existsSync as fsExistsSync,
     lstatSync as fsLstatSync,
+    mkdirSync as fsMkdirSync,
     mkdtempSync,
     readFileSync,
+    renameSync as fsRenameSync,
     rmSync,
     statSync,
     writeFileSync,
@@ -43,6 +45,8 @@ export interface FileSystem {
     readText(input: { path: string }): Promise<string>;
     /** Read a UTF-8 text file synchronously. */
     readTextSync(input: { path: string }): string;
+    /** Read a file's bytes synchronously. */
+    readBytesSync(input: { path: string }): Buffer;
     /** Write UTF-8 text to a file. */
     writeText(input: { path: string; text: string }): Promise<void>;
     /** Write UTF-8 text to a file synchronously. */
@@ -57,10 +61,14 @@ export interface FileSystem {
     stat(input: { path: string }): Promise<Stats>;
     /** Rename a path. */
     rename(input: { from: string; to: string }): Promise<void>;
+    /** Rename a path synchronously. */
+    renameSync(input: { from: string; to: string }): void;
     /** List a directory's entries. */
     list(input: { path: string }): Promise<DirEntry[]>;
     /** Create a directory and any missing parents. */
     mkdir(input: { path: string }): Promise<void>;
+    /** Create a directory and any missing parents synchronously. */
+    mkdirSync(input: { path: string }): void;
     /** Create a temporary directory under `parent` with `prefix`. */
     makeTempDir(input: { parent: string; prefix: string }): Promise<string>;
     /** Create a temporary directory synchronously under `parent`. */
@@ -95,6 +103,17 @@ export async function readText({ path }: { path: string }): Promise<string> {
  */
 export function readTextSync({ path }: { path: string }): string {
     return readFileSync(path, "utf8");
+}
+
+/**
+ * Read a file's bytes synchronously.
+ *
+ * @param input The file to read.
+ * @param input.path Path of the file.
+ * @returns The file's bytes.
+ */
+export function readBytesSync({ path }: { path: string }): Buffer {
+    return readFileSync(path);
 }
 
 /**
@@ -193,6 +212,17 @@ export async function rename({
 }
 
 /**
+ * Rename a path synchronously.
+ *
+ * @param input The source and destination paths.
+ * @param input.from Source path.
+ * @param input.to Destination path.
+ */
+export function renameSync({ from, to }: { from: string; to: string }): void {
+    fsRenameSync(from, to);
+}
+
+/**
  * List a directory's entries.
  *
  * @param input The directory to list.
@@ -216,6 +246,16 @@ export async function list({ path }: { path: string }): Promise<DirEntry[]> {
  */
 export async function mkdir({ path }: { path: string }): Promise<void> {
     await fsMkdir(path, { recursive: true });
+}
+
+/**
+ * Create a directory and any missing parents synchronously.
+ *
+ * @param input The directory to create.
+ * @param input.path Directory path.
+ */
+export function mkdirSync({ path }: { path: string }): void {
+    fsMkdirSync(path, { recursive: true });
 }
 
 /**
@@ -299,6 +339,7 @@ export function copyTreeSync({ from, to }: { from: string; to: string }): void {
 export const nodeFs = {
     readText,
     readTextSync,
+    readBytesSync,
     writeText,
     writeTextSync,
     existsSync,
@@ -307,7 +348,9 @@ export const nodeFs = {
     lstatSync,
     stat,
     rename,
+    renameSync,
     mkdir,
+    mkdirSync,
     makeTempDir,
     makeTempDirSync,
     removeFile,

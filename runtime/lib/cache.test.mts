@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
@@ -55,6 +56,46 @@ test("resolveCacheDir ignores a blank override", () => {
 
     // Assert
     assert.equal(dir, "/h/.cache/defined");
+});
+
+// Why use ambient-environment here: resolveCacheDir defaults env to the live process environment; the test sets and restores DEFINED_CACHE_DIR.
+test("resolveCacheDir reads the override from the process environment by default", () => {
+    // Arrange
+    const previous = process.env.DEFINED_CACHE_DIR;
+    process.env.DEFINED_CACHE_DIR = "/caches/env";
+    try {
+        // Act
+        const dir = resolveCacheDir();
+
+        // Assert
+        assert.equal(dir, "/caches/env");
+    } finally {
+        if (previous === undefined) {
+            delete process.env.DEFINED_CACHE_DIR;
+        } else {
+            process.env.DEFINED_CACHE_DIR = previous;
+        }
+    }
+});
+
+// Why use ambient-environment here: resolveCacheDir defaults home to the live OS home and env to the process environment; the test removes DEFINED_CACHE_DIR and restores it.
+test("resolveCacheDir falls back to the OS home cache when no override is set", () => {
+    // Arrange
+    const previous = process.env.DEFINED_CACHE_DIR;
+    delete process.env.DEFINED_CACHE_DIR;
+    try {
+        // Act
+        const dir = resolveCacheDir();
+
+        // Assert
+        assert.equal(dir, join(homedir(), ".cache", "defined"));
+    } finally {
+        if (previous === undefined) {
+            delete process.env.DEFINED_CACHE_DIR;
+        } else {
+            process.env.DEFINED_CACHE_DIR = previous;
+        }
+    }
 });
 
 test("identityHash is order-independent", () => {
@@ -643,6 +684,28 @@ test("tofuPluginEnv returns undefined when the plugin cache directory cannot be 
 
     // Assert
     assert.equal(env, undefined);
+});
+
+// Why use ambient-environment here: tofuPluginEnv defaults env to the live process environment; the test sets and restores a unique variable.
+test("tofuPluginEnv includes the process environment when env is omitted", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-tofu-cache-default-");
+    const key = "DEFINED_TOFU_ENV_TEST";
+    const previous = process.env[key];
+    process.env[key] = "yes";
+    try {
+        // Act
+        const env = tofuPluginEnv({ cacheDir: root });
+
+        // Assert
+        assert.equal(env?.[key], "yes");
+    } finally {
+        if (previous === undefined) {
+            delete process.env[key];
+        } else {
+            process.env[key] = previous;
+        }
+    }
 });
 
 test("sha256Hex matches node's crypto for buffers", () => {
