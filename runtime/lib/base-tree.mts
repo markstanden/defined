@@ -23,9 +23,6 @@
 // reads as null. That is the stricter direction for the guard — a missing base
 // file cannot grandfather a finding — never a weaker one.
 
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile as readTextFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { run } from "../../lib/proc.mts";
@@ -36,6 +33,8 @@ import {
     runGit,
     type BaseTreeRunner,
 } from "../core/base-tree-git.mts";
+import { nodeEnv } from "./adapters/env.mts";
+import { nodeFs } from "./adapters/fs.mts";
 
 /** The environment variable that names the base revision in CI. */
 export const BASE_REF_ENV = "DEFINED_BASE_REF";
@@ -82,7 +81,7 @@ export interface BaseTree {
  */
 export async function resolveBaseRef({
     repoRoot,
-    env = process.env,
+    env = nodeEnv.all(),
     runner = run,
 }: {
     repoRoot: string;
@@ -138,7 +137,7 @@ async function extractTree({
             `tar extraction of ${commit} failed (exit ${result.status}): ${detail}`,
         );
     }
-    await rm(archive, { force: true });
+    await nodeFs.removeFile({ path: archive });
 }
 
 /**
@@ -161,10 +160,13 @@ export async function materialiseBaseTree({
     runner?: BaseTreeRunner;
 }): Promise<BaseTree> {
     const resolved = await resolveCommit({ repoRoot, ref: commit, runner });
-    const root = await mkdtemp(join(tmpdir(), "defined-base-"));
+    const root = await nodeFs.makeTempDir({
+        parent: nodeEnv.tmpdir(),
+        prefix: "defined-base-",
+    });
     try {
         const dir = join(root, "tree");
-        await mkdir(dir, { recursive: true });
+        await nodeFs.mkdir({ path: dir });
         await extractTree({ repoRoot, dir, root, commit: resolved, runner });
         const files = await listFiles({
             repoRoot,
@@ -174,8 +176,8 @@ export async function materialiseBaseTree({
         const tracked = new Set(files);
         const readTracked = async (path: string): Promise<string | null> => {
             const absolute = join(dir, path);
-            return tracked.has(path) && existsSync(absolute)
-                ? readTextFile(absolute, "utf8")
+            return tracked.has(path) && nodeFs.existsSync({ path: absolute })
+                ? nodeFs.readText({ path: absolute })
                 : null;
         };
         return {
@@ -184,10 +186,10 @@ export async function materialiseBaseTree({
             files,
             configText: await readTracked(CONFIG_FILE),
             readFile: readTracked,
-            dispose: () => rm(root, { recursive: true, force: true }),
+            dispose: () => nodeFs.removeTree({ path: root }),
         };
     } catch (error) {
-        await rm(root, { recursive: true, force: true });
+        await nodeFs.removeTree({ path: root });
         throw error;
     }
 }
