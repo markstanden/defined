@@ -14,7 +14,7 @@ test("latestRunRecord reports null for an empty candidate list", () => {
     assert.equal(latest, null);
 });
 
-test("latestRunRecord returns only the verb and text for a single candidate", () => {
+test("latestRunRecord returns the sole candidate record", () => {
     // Arrange
     const record = {
         verb: "comply" as const,
@@ -29,7 +29,7 @@ test("latestRunRecord returns only the verb and text for a single candidate", ()
     assert.deepEqual(latest, { verb: "comply", text: "comply\n" });
 });
 
-test("latestRunRecord picks the candidate with the latest modification time", () => {
+test("latestRunRecord picks the newest candidate by modification time", () => {
     // Arrange
     const records = [
         { verb: "comply" as const, text: "comply\n", modifiedMs: 100 },
