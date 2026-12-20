@@ -258,6 +258,7 @@ filesystem surface is the whole set the gate's steps use:
 | `list({ path })`                                     | `readdir(path, { withFileTypes: true })`, mapped to `DirEntry { name, isDirectory, isFile }` |
 | `mkdir({ path })`                                    | `mkdir(path, { recursive: true })`                                                           |
 | `makeTempDir({ parent, prefix })`, `makeTempDirSync` | `mkdtemp`/`mkdtempSync` on `join(parent, prefix)`                                            |
+| `removeFile({ path })`                               | `rm(path, { force: true })`                                                                  |
 | `removeTree({ path })`, `removeTreeSync`             | `rm`/`rmSync(path, { recursive: true, force: true })`                                        |
 | `copyTreeSync({ from, to })`                         | `cpSync(from, to, { recursive: true, verbatimSymlinks: true })`                              |
 
