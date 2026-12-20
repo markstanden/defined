@@ -872,7 +872,7 @@ function mergePackage(
     working: NodePackageConfig,
 ): NodePackageConfig {
     return {
-        dir: base.dir ?? working.dir,
+        ...(base.dir === undefined ? {} : { dir: base.dir }),
         install: base.install,
         checks: unionChecks(base.checks, working.checks),
     };

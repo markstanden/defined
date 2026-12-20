@@ -17,11 +17,11 @@
 // monorepo packages are discovered without a filesystem walk. With exactly one
 // tracked package.json, a flat config needs no `dir`. Several manifests
 // without an explicit `dir` fail loudly rather than guessing.
-import { lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
+import { nodeEnv } from "./adapters/env.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 import { npmLockfileIsCurrent } from "../core/node-lockfile.mts";
 import {
@@ -97,14 +97,15 @@ export async function runWithLocalBin({
         join(packageDir, "node_modules", ".bin"),
         join(workingRoot, "node_modules", ".bin"),
     ];
+    const environment = nodeEnv.all();
     return runner({
         cmd: "sh",
         args: ["-c", command],
         cwd: packageDir,
         env: {
-            ...process.env,
+            ...environment,
             ...env,
-            PATH: [...binDirs, process.env.PATH ?? ""].join(":"),
+            PATH: [...binDirs, environment.PATH ?? ""].join(":"),
         },
     });
 }
@@ -155,9 +156,9 @@ function manifestsMatch({
     for (const name of ["package.json", lockfile]) {
         try {
             if (
-                !readFileSync(join(warmDir, name)).equals(
-                    readFileSync(join(workDir, name)),
-                )
+                !nodeFs
+                    .readBytesSync({ path: join(warmDir, name) })
+                    .equals(nodeFs.readBytesSync({ path: join(workDir, name) }))
             ) {
                 return false;
             }
@@ -177,7 +178,9 @@ function filesEqual({
     second: string;
 }): boolean {
     try {
-        return readFileSync(first).equals(readFileSync(second));
+        return nodeFs
+            .readBytesSync({ path: first })
+            .equals(nodeFs.readBytesSync({ path: second }));
     } catch {
         return false;
     }
@@ -193,11 +196,10 @@ function npmWarmTreeIsCurrent({
 }): boolean {
     try {
         return npmLockfileIsCurrent({
-            tracked: readFileSync(join(warmDir, lockfile), "utf8"),
-            installed: readFileSync(
-                join(warmDir, "node_modules", ".package-lock.json"),
-                "utf8",
-            ),
+            tracked: nodeFs.readTextSync({ path: join(warmDir, lockfile) }),
+            installed: nodeFs.readTextSync({
+                path: join(warmDir, "node_modules", ".package-lock.json"),
+            }),
         });
     } catch {
         return false;
@@ -293,7 +295,10 @@ function reuseWarmTree({
         const before = snapshotTree(source);
         // `before` always holds the source itself, so one entry is an empty
         // tree: a cold volume mount, not a warm restore.
-        if (!lstatSync(source).isSymbolicLink() && before.size > 1) {
+        if (
+            !nodeFs.lstatSync({ path: source }).isSymbolicLink() &&
+            before.size > 1
+        ) {
             // Keep relative bin links relative: resolving them would bake the
             // source tree's absolute path into the copy (#67).
             fs.copyTreeSync({ from: source, to: destination });
@@ -305,7 +310,7 @@ function reuseWarmTree({
         // A copy that threw (the source vanished mid-copy) is as unusable as
         // drift: fall through to the cleanup and a fresh install.
     }
-    rmSync(destination, { recursive: true, force: true });
+    nodeFs.removeTreeSync({ path: destination });
     return false;
 }
 
@@ -315,8 +320,8 @@ type RestoreVerdict = "restored" | "reused" | "skipped";
 /** Best-effort empty of a warm volume that failed mid-copy. */
 function clearWarmDestination(destination: string): void {
     try {
-        for (const entry of readdirSync(destination)) {
-            rmSync(join(destination, entry), { recursive: true, force: true });
+        for (const entry of nodeFs.readdirSync({ path: destination })) {
+            nodeFs.removeTreeSync({ path: join(destination, entry) });
         }
     } catch {
         // A volume that vanished or cannot be cleaned stays unused.
@@ -366,12 +371,12 @@ function warmVolumeAfterScratchInstall({
     const destination = join(warmRoot, "node_modules");
     try {
         if (
-            !lstatSync(destination).isDirectory() ||
-            readdirSync(destination).length > 0
+            !nodeFs.lstatSync({ path: destination }).isDirectory() ||
+            nodeFs.readdirSync({ path: destination }).length > 0
         ) {
             return;
         }
-        for (const entry of readdirSync(source)) {
+        for (const entry of nodeFs.readdirSync({ path: source })) {
             // The scratch that made these links is deleted after the run;
             // verbatim keeps `.bin` symlinks relative so the volume moves.
             fs.copyTreeSync({
