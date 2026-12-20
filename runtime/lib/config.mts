@@ -19,7 +19,6 @@
 //
 // The runner is injected so tests need no filesystem.
 
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { parseConfigText, type SeedToken } from "../core/config-parse.mts";
@@ -444,7 +443,7 @@ export async function loadWorkingConfig({
     fs?: Pick<FileSystem, "readText">;
 }): Promise<DefinedConfig | undefined> {
     const path = join(repoRoot, CONFIG_FILE);
-    return existsSync(path)
+    return nodeFs.existsSync({ path })
         ? parseConfigText({ content: await fs.readText({ path }) })
         : undefined;
 }

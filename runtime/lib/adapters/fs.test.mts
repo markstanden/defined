@@ -21,6 +21,7 @@ import {
     existsSync,
     isFileSync,
     list,
+    lstatSync as adapterLstatSync,
     makeTempDir as makeAdapterTempDir,
     makeTempDirSync,
     mkdir,
@@ -158,6 +159,26 @@ test("mkdir creates missing parent directories", async () => {
 
     // Assert
     assert.equal(statSync(path).isDirectory(), true);
+});
+
+test("lstatSync reports a symlink without following it", async () => {
+    // Arrange
+    const root = await makeTempDir("adapters-fs-lstat-");
+    mkdirSync(join(root, "target"));
+    const link = join(root, "link");
+    symlinkSync("target", link);
+
+    // Act
+    const stats = adapterLstatSync({ path: link });
+
+    // Assert
+    assert.deepEqual(
+        {
+            isDirectory: stats.isDirectory(),
+            isSymbolicLink: stats.isSymbolicLink(),
+        },
+        { isDirectory: false, isSymbolicLink: true },
+    );
 });
 
 test("list returns each entry's name and kind", async () => {

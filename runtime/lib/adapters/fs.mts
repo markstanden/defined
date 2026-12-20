@@ -7,11 +7,13 @@
 import {
     cpSync,
     existsSync as fsExistsSync,
+    lstatSync as fsLstatSync,
     mkdtempSync,
     readFileSync,
     rmSync,
     statSync,
     writeFileSync,
+    type Stats,
 } from "node:fs";
 import {
     mkdir as fsMkdir,
@@ -47,6 +49,8 @@ export interface FileSystem {
     existsSync(input: { path: string }): boolean;
     /** Report whether a path is an existing regular file. */
     isFileSync(input: { path: string }): boolean;
+    /** Stat a path without following a final symlink. */
+    lstatSync(input: { path: string }): Stats;
     /** List a directory's entries. */
     list(input: { path: string }): Promise<DirEntry[]>;
     /** Create a directory and any missing parents. */
@@ -141,6 +145,17 @@ export function existsSync({ path }: { path: string }): boolean {
  */
 export function isFileSync({ path }: { path: string }): boolean {
     return fsExistsSync(path) && statSync(path).isFile();
+}
+
+/**
+ * Stat a path without following a final symlink.
+ *
+ * @param input The path to stat.
+ * @param input.path Path to stat.
+ * @returns The path's link stats.
+ */
+export function lstatSync({ path }: { path: string }): Stats {
+    return fsLstatSync(path);
 }
 
 /**
@@ -255,6 +270,7 @@ export const nodeFs = {
     existsSync,
     isFileSync,
     list,
+    lstatSync,
     mkdir,
     makeTempDir,
     makeTempDirSync,
