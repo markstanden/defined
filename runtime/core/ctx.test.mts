@@ -93,7 +93,7 @@ test("resolveScanPath rejects a path outside the repository", () => {
     );
 });
 
-test("resolveScanPath rejects an absolute relative path", () => {
+test("resolveScanPath rejects an absolute path from a different root", () => {
     // Act & Assert
     assert.throws(
         () =>
