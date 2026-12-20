@@ -108,9 +108,17 @@ function reportHarness({
                 if (path === "lcov.info") {
                     return "SF:lib/a.mts\nDA:10,1\nend_of_record\n";
                 }
-                return log ?? "";
+                if (path === "run.log") {
+                    return log ?? "";
+                }
+                throw new Error(`unexpected read: ${String(path)}`);
             },
-            exists: (path) => path === "run.log" && log !== null,
+            exists: (path) => {
+                if (path === "run.log") {
+                    return log !== null;
+                }
+                throw new Error(`unexpected exists: ${String(path)}`);
+            },
             mkdir: (path) => mkdirs.push(path),
             writeFile: (path, content) => writes.set(path, content),
             log: (line) => logs.push(line),
@@ -371,6 +379,51 @@ test("runBaseline skips the dry-run net when the run log is absent", () => {
         writes.get("BASELINE.md") ?? "",
         /\*\*Dry-run net:\*\*/u,
     );
+});
+
+test("runBaseline skips the dry-run net when no log argument is given", () => {
+    // Arrange
+    const { io, writes } = reportHarness({
+        argv: ["report.json", "lcov.info", "BASELINE.md"],
+    });
+
+    // Act
+    const status = runBaseline(io);
+
+    // Assert
+    assert.equal(status, 0);
+    assert.doesNotMatch(
+        writes.get("BASELINE.md") ?? "",
+        /\*\*Dry-run net:\*\*/u,
+    );
+});
+
+test("runBaseline prints the usage when the report path is missing", () => {
+    // Arrange
+    const { io, writes, logs } = reportHarness({ argv: [] });
+
+    // Act
+    const status = runBaseline(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.equal(writes.size, 0);
+    assert.match(logs.join("\n"), /^error usage: node mutation-baseline\.mts/u);
+});
+
+test("runBaseline prints the usage when the lcov path is missing", () => {
+    // Arrange
+    const { io, writes, logs } = reportHarness({
+        argv: ["report.json"],
+    });
+
+    // Act
+    const status = runBaseline(io);
+
+    // Assert
+    assert.equal(status, 2);
+    assert.equal(writes.size, 0);
+    assert.match(logs.join("\n"), /^error usage: node mutation-baseline\.mts/u);
 });
 
 test("runBaseline prints the usage and writes nothing when an argument is missing", () => {

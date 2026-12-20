@@ -945,6 +945,7 @@ test("renderMutationBaseline_ReportWithAllStatuses_RendersTotalsScoresTableAndNo
                 ],
             },
             "tests/b.test.mts": { tests: [{ id: "3", name: "b" }] },
+            "tests/c.test.mts": { tests: [{ id: "4", name: "c" }] },
             "tests/empty.test.mts": { tests: [] },
         },
     };
@@ -979,12 +980,12 @@ test("renderMutationBaseline_ReportWithAllStatuses_RendersTotalsScoresTableAndNo
             "and `mutation:summary`.",
             "",
             "- **Scope:** 2 source files, 7 mutants.",
-            "- **Test selection:** 3 test files.",
+            "- **Test selection:** 4 test files.",
             "- **Result:** 2 killed, 2 survived, 1 timeout, 1 no coverage, 1 runtime errors.",
             "- **Scores:** 42.86% total, 60.00% covered, 28.57% strict kills (timeouts excluded).",
             "- **Dry-run net:** 1234 ms (the timeout comparison input).",
             "- **Timeout fan-out:** coveredBy median 2, p90 2, max 2 (n=1).",
-            "- **Not covering:** 1 — `tests/b.test.mts`.",
+            "- **Not covering:** 2 — `tests/b.test.mts`, `tests/c.test.mts`.",
             "",
             "| Module | Mutants | Killed | Survived | Timeout | No cov | Score | Covered | Survivor lines | Covered survivor lines |",
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
@@ -996,6 +997,31 @@ test("renderMutationBaseline_ReportWithAllStatuses_RendersTotalsScoresTableAndNo
             "rather than relying on the aggregate score alone.",
             "",
         ].join("\n"),
+    );
+});
+
+test("renderMutationBaseline_ExtraStrykerStatuses_CountsOnlyRuntimeAndCompileErrors", () => {
+    // Arrange
+    const report: MutationReport = {
+        files: {
+            "lib/a.mts": {
+                mutants: [
+                    mutant("Killed", 1),
+                    mutant("RuntimeError", 2),
+                    mutant("CompileError", 3),
+                    mutant("Ignored", 4),
+                ],
+            },
+        },
+    };
+
+    // Act
+    const markdown = renderMutationBaseline({ report, lcov: "" });
+
+    // Assert
+    assert.match(
+        markdown,
+        /- \*\*Result:\*\* 1 killed, 0 survived, 0 timeout, 0 no coverage, 2 runtime errors\./u,
     );
 });
 

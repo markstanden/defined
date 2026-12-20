@@ -616,11 +616,8 @@ export function renderMutationBaseline({
     const summary = summariseMutation({ report, lcov, dryRunNetMs });
     const { totals } = summary;
     const errors =
-        totals.mutants -
-        totals.killed -
-        totals.survived -
-        totals.timeout -
-        totals.noCoverage;
+        (summary.mutantsByStatus["RuntimeError"] ?? 0) +
+        (summary.mutantsByStatus["CompileError"] ?? 0);
     const totalScore = percent(totals.killed + totals.timeout, totals.mutants);
     const coveredScore = percent(
         totals.killed + totals.timeout,
