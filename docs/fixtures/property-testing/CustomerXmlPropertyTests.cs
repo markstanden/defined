@@ -50,14 +50,14 @@ public sealed class CustomerXmlPropertyTests
         names.ShouldBe("Ada,Alan,Grace");
     }
 
-    private static readonly Customer Original = new(1, "Alan");
+    private static readonly Customer _original = new(1, "Alan");
 
     public static TheoryData<MutationCase> ComposesToIdentityMutations() =>
     [
         new MutationCase("control: the real render and parse restore the customer", Expected: true,
-            () => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, Original)),
+            () => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, _original)),
         new MutationCase("a parse that uppercases the name must be caught by the equality clause", Expected: false,
-            () => ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, Original))
+            () => ComposesToIdentityByParsing(CustomerXml.Render, UppercasingParse, _original))
     ];
 
     [Theory]
@@ -89,7 +89,7 @@ public sealed class CustomerXmlPropertyTests
         Replay replay = new(new Rnd(seedValue, gamma), null);
         Property law = Prop.ForAll(
             CustomerArbitraries.ValidCustomer(),
-            (Customer original) => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original));
+            original => ComposesToIdentityByParsing(CustomerXml.Render, CustomerXml.Parse, original));
 
         // Act / Assert
         Check.One(Config.QuickThrowOnFailure.WithReplay(FSharpOption<Replay>.Some(replay)), law);
