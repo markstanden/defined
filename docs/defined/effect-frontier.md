@@ -269,7 +269,7 @@ filesystem surface is the whole set the gate's steps use:
 | `mkdirSync({ path })`                                | `mkdirSync(path, { recursive: true })`                                                       |
 | `makeTempDir({ parent, prefix })`, `makeTempDirSync` | `mkdtemp`/`mkdtempSync` on `join(parent, prefix)`                                            |
 | `removeFile({ path })`                               | `rm(path, { force: true })`                                                                  |
-| `removeFileSync({ path })`                           | `rmSync(path, { force: true })`                                                              |
+| `unlinkSync({ path })`                               | `unlinkSync(path)`                                                                           |
 | `removeTree({ path })`, `removeTreeSync`             | `rm`/`rmSync(path, { recursive: true, force: true })`                                        |
 | `copySync({ from, to })`                             | `cpSync(from, to)`                                                                           |
 | `copyTreeSync({ from, to })`                         | `cpSync(from, to, { recursive: true, verbatimSymlinks: true })`                              |

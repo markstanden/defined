@@ -15,6 +15,7 @@ import {
     renameSync as fsRenameSync,
     rmSync,
     statSync as fsStatSync,
+    unlinkSync as fsUnlinkSync,
     utimesSync as fsUtimesSync,
     writeFileSync,
     type Stats,
@@ -83,8 +84,8 @@ export interface FileSystem {
     makeTempDirSync(input: { parent: string; prefix: string }): string;
     /** Remove a file, tolerating a missing path. */
     removeFile(input: { path: string }): Promise<void>;
-    /** Remove a file synchronously, tolerating a missing path. */
-    removeFileSync(input: { path: string }): void;
+    /** Remove a file synchronously; rejects when the path is absent. */
+    unlinkSync(input: { path: string }): void;
     /** Remove a directory tree, tolerating a missing path. */
     removeTree(input: { path: string }): Promise<void>;
     /** Remove a directory tree synchronously, tolerating a missing path. */
@@ -358,13 +359,13 @@ export async function removeFile({ path }: { path: string }): Promise<void> {
 }
 
 /**
- * Remove a file synchronously, tolerating a missing path.
+ * Remove a file synchronously; rejects when the path is absent.
  *
  * @param input The file to remove.
  * @param input.path Path of the file.
  */
-export function removeFileSync({ path }: { path: string }): void {
-    rmSync(path, { force: true });
+export function unlinkSync({ path }: { path: string }): void {
+    fsUnlinkSync(path);
 }
 
 /**
@@ -452,7 +453,7 @@ export const nodeFs = {
     makeTempDir,
     makeTempDirSync,
     removeFile,
-    removeFileSync,
+    unlinkSync,
     removeTree,
     removeTreeSync,
     copySync,

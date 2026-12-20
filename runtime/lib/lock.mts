@@ -203,7 +203,7 @@ function makeHandle({
             released = true;
             timer.close();
             try {
-                nodeFs.removeFileSync({ path });
+                nodeFs.unlinkSync({ path });
             } catch {
                 // Already gone.
             }
@@ -278,7 +278,7 @@ export function acquireLock({
         // Stale or malformed: drop it and retry. Two racers may both unlink;
         // the exclusive create above still elects a single winner.
         try {
-            nodeFs.removeFileSync({ path });
+            nodeFs.unlinkSync({ path });
         } catch {
             // Already gone.
         }

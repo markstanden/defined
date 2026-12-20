@@ -33,13 +33,13 @@ import {
     readText,
     readTextSync,
     removeFile,
-    removeFileSync,
     removeTree,
     removeTreeSync,
     rename,
     renameSync as adapterRenameSync,
     stat as adapterStat,
     statSync as adapterStatSync,
+    unlinkSync as adapterUnlinkSync,
     utimesSync as adapterUtimesSync,
     writeText,
     writeTextSync,
@@ -387,26 +387,26 @@ test("removeFile tolerates a missing path", async () => {
     await assert.doesNotReject(() => removeFile({ path }));
 });
 
-test("removeFileSync removes an existing file", async () => {
+test("unlinkSync removes an existing file", async () => {
     // Arrange
-    const root = await makeTempDir("adapters-fs-remove-file-sync-");
+    const root = await makeTempDir("adapters-fs-unlink-sync-");
     const path = join(root, "a.txt");
     fsWriteFileSync(path, "hello\n");
 
     // Act
-    removeFileSync({ path });
+    adapterUnlinkSync({ path });
 
     // Assert
     assert.equal(fsExistsSync(path), false);
 });
 
-test("removeFileSync tolerates a missing path", async () => {
+test("unlinkSync rejects a missing path", async () => {
     // Arrange
-    const root = await makeTempDir("adapters-fs-remove-file-sync-missing-");
+    const root = await makeTempDir("adapters-fs-unlink-sync-missing-");
     const path = join(root, "missing.txt");
 
     // Act & Assert
-    assert.doesNotThrow(() => removeFileSync({ path }));
+    assert.throws(() => adapterUnlinkSync({ path }), { code: "ENOENT" });
 });
 
 test("removeTree removes a nested directory tree", async () => {
