@@ -682,7 +682,7 @@ test("explainTopic_purityRules_routeToThePurityDoc", async () => {
     );
 });
 
-test("explainTopic_auditRuleIds_routeToTheRunModesDoc", async () => {
+test("explainTopic_auditRuleIds_routeToTheAuditDoc", async () => {
     // Arrange — the ten canon audit rule ids.
     const topics = [
         "audit/config-weakening",
@@ -707,7 +707,7 @@ test("explainTopic_auditRuleIds_routeToTheRunModesDoc", async () => {
     // Assert
     assert.deepEqual(
         explanations.map((explanation) => [explanation.kind, explanation.doc]),
-        topics.map(() => ["rule", "standards/run-modes.md"]),
+        topics.map(() => ["rule", "standards/audit.md"]),
     );
 });
 
@@ -717,6 +717,14 @@ test("unknownTopic_listsAuditAmongHouseGuides", () => {
 
     // Assert
     assert.match(message, /house guides: [^;]*audit/u);
+});
+
+test("unknownTopic_listsAuditRuleFamily", () => {
+    // Act
+    const message = unknownTopic("no-such-topic").message;
+
+    // Assert
+    assert.match(message, /audit\/<rule>/u);
 });
 
 /** Rule ids listed in the test-review standards tables, in document order. */
@@ -976,6 +984,27 @@ test("explainTopic_defaultFsDeps_readsTheStandardsDoc", async () => {
     // Assert
     assert.equal(e.doc, "standards/shell.md");
     assert.ok((e.guidance ?? "").startsWith("# Shell standards"));
+});
+
+test("explainTopic_auditRule_defaultFsDeps_readsTheAuditDoc", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("explain-audit-");
+
+    // Act
+    const e = await explainTopic({
+        topic: "audit/suppression-marker",
+        repoRoot,
+        deps: {
+            standardsDirFn: () =>
+                resolve(import.meta.dirname, "../../standards"),
+            loadConfigFn: async () => ({ version: "" }),
+        },
+    });
+
+    // Assert
+    assert.equal(e.doc, "standards/audit.md");
+    assert.match(e.guidance ?? "", /audit\/suppression-marker/u);
+    assert.match(e.guidance ?? "", /docs\/defined\/audit\.md/u);
 });
 
 test("explainTopic_trims the topic before resolving", async () => {

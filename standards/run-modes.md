@@ -48,7 +48,8 @@ that rule;
 `--full` adds the `scope` and `declarations` blocks. It exits 0 whenever the
 report rendered, 1 on a runtime failure and 2 on a usage error. It holds no
 lock, writes no ratchet, cache or run record, and runs with the repo mounted
-read-only and no network. The remedies and rule ids are catalogued in
+read-only and no network. The rule contract is
+[`standards/audit.md`](audit.md); the remedies and rule ids are catalogued in
 [`docs/defined/audit.md`](../docs/defined/audit.md); run `defined verify` or
 `comply` alongside it for the verdict.
 

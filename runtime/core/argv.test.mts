@@ -158,7 +158,10 @@ test("parseCommand_rejectsArgumentsAfterHelp", () => {
 
 test("parseCommand_rejectsAMissingCommand", () => {
     // Act & Assert
-    assert.throws(() => parseCommand({ argv: [] }), /missing command/u);
+    assert.throws(
+        () => parseCommand({ argv: [] }),
+        /missing command — expected 'comply', 'verify', 'scan', 'explain', 'reflect' or 'audit'/u,
+    );
 });
 
 test("parseCommand_rejectsUnknownVerbs", () => {

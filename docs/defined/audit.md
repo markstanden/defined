@@ -51,8 +51,9 @@ Summary: Run `defined explain audit` for the read-only gate-circumvention report
       `defined explain audit/config-invalid`.
 - A marker is a candidate, not a verdict: a recorded why-note may justify one.
 - The verb contract and modes are in
-  [`standards/run-modes.md`](../../standards/run-modes.md); the rule ids are
-  registered in [`runtime/lib/explain-topics.mts`](../../runtime/lib/explain-topics.mts).
+  [`standards/run-modes.md`](../../standards/run-modes.md), the rule contract in
+  [`standards/audit.md`](../../standards/audit.md); the rule ids are registered
+  in [`runtime/lib/explain-topics.mts`](../../runtime/lib/explain-topics.mts).
 
 ## The preferred move
 

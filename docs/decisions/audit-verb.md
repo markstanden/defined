@@ -25,8 +25,8 @@ Summary: A read-only `defined audit` verb reports gate-circumvention evidence â€
   `finding`, rule, message, file, line, source, and a `defined explain <rule>`
   hint). `--min` is the default; `--full` adds the `scope` and `declarations`
   blocks. Config findings carry `file` but no `line`.
-- The canon is ten rule ids, each resolving through `defined explain` and
-  nudged from the remedy doc `docs/defined/audit.md`:
+- The canon is ten rule ids, each resolving through `defined explain` to
+  `standards/audit.md` and nudged from the remedy doc `docs/defined/audit.md`:
   `audit/config-weakening` (one per `configDrift` notice, called not
   re-derived), `audit/coverage-exclusion`, `audit/legacy-migration`,
   `audit/sonar-exclusion`, `audit/suppression-marker`, `audit/skip-or-focus`,

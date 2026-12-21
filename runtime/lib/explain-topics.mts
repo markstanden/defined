@@ -548,8 +548,8 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
     },
     audit: {
         kind: "rule",
-        docRel: "run-modes.md",
-        owner: house("standards/run-modes.md"),
+        docRel: "audit.md",
+        owner: house("standards/audit.md"),
     },
     "test-review": {
         kind: "rule",
@@ -670,7 +670,7 @@ export function unknownTopic(raw: string): Error {
             "defined/cqs-command, defined/cqs-query, defined/cqs-targets, " +
             "defined/effect-adapter, defined/adapter-surface, " +
             "defined/import-boundary, defined/import-cycle, " +
-            "defined/layer-direction, coverage/<rule>, " +
+            "defined/layer-direction, coverage/<rule>, audit/<rule>, " +
             "and the test-review rule ids (standards/testing/test-review.md)",
     );
 }

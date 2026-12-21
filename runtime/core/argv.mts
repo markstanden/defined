@@ -33,7 +33,7 @@ export type ResultVerb = Exclude<Verb, "explain" | "reflect" | "audit">;
 const DEFAULT_PRESENTATION: Presentation = "min";
 
 export interface ParsedCommand {
-    /** The parsed verb: comply, verify, scan or explain. */
+    /** The parsed verb: comply, verify, scan, explain, reflect or audit. */
     verb: Verb;
     /** True when `--help` was requested (usage text, exit 2). */
     help: boolean;
@@ -326,7 +326,7 @@ const RESULT_VERBS: ReadonlySet<string> = new Set(["comply", "verify", "scan"]);
 export function parseCommand({ argv }: { argv: string[] }): ParsedCommand {
     if (argv.length === 0) {
         throw new Error(
-            "missing command — expected 'comply', 'verify' or 'scan'",
+            "missing command — expected 'comply', 'verify', 'scan', 'explain', 'reflect' or 'audit'",
         );
     }
     if (argv[0] === "-h" || argv[0] === "--help") {
