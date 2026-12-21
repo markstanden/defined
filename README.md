@@ -673,15 +673,15 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     "seed": ["editorconfig", "gitattributes", "eslintConfig", "dotnetProps", "tsconfig", "agentsBlock", "workflow"]
     ```
 
-    | token           | installs                                              | before you opt in                                                                                                                                                                                                                                                                                                                                         |
-    | --------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                                                                                                                     |
-    | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                                                                                                                            |
-    | `eslintConfig`  | `eslint.config.mjs` + its sibling modules             | the house ESLint config at your root, gate-owned, with every sibling module it imports; its external imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                                                                                     |
-    | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; a multi-targeting project must also set `<TargetFramework></TargetFramework>`                                                                                                      |
-    | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); pair it with `editorconfig` — the installed file is prettier-formatted, so a different effective indent drifts every run. The repo must declare `@types/node`; a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead |
-    | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                                                                                                                      |
-    | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                                                                                                                         |
+    | token           | installs                                              | before you opt in                                                                                                                                                                                                                                                                                                                                                   |
+    | --------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                                                                                                                               |
+    | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                                                                                                                                      |
+    | `eslintConfig`  | `eslint.config.mjs` + its sibling modules             | the house ESLint config at your root, gate-owned, with every sibling module it imports; its external imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                                                                                               |
+    | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; language version follows the target framework's default (an explicit `<LangVersion>` belongs in your targets); a multi-targeting project must also set `<TargetFramework></TargetFramework>` |
+    | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); pair it with `editorconfig` — the installed file is prettier-formatted, so a different effective indent drifts every run. The repo must declare `@types/node`; a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead           |
+    | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                                                                                                                                |
+    | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                                                                                                                                   |
 
     ### SonarQube and gate-owned files
 
@@ -994,13 +994,16 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     resident MSBuild server or worker nodes behind; a large solution that wants
     its build servers would need those defaults changed.
 
-    The step reads `global.json` in the directory it runs `dotnet` from (the
-    repo, or the scratch copy for read-only `verify`). When `test.runner` is
-    `Microsoft.Testing.Platform`, it runs `dotnet test --solution <workspace>`
-    or `--project <workspace>` (MTP mode rejects a positional solution); any
-    other value, or no file, keeps the default VSTest positional call. MTP mode
-    requires a `.sln`, `.slnx` or `.csproj` workspace, so a directory
-    `TOOL_WORKSPACE` fails before restore.
+    The image ships .NET SDKs 8, 10 and 11 (.NET 11 is the default `dotnet`) so
+    repositories targeting `net8.0`, `net10.0` or `net11.0` format, build and
+    test. The step reads `DOTNET_TEST_RUNNER` first (`Microsoft.Testing.Platform`
+    or `VSTest`; a recognised value overrides `global.json`), then `global.json`
+    in the directory it runs `dotnet` from (the repo, or the scratch copy for
+    read-only `verify`). When MTP is selected, it runs
+    `dotnet test --solution <workspace>` or `--project <workspace>` (MTP mode
+    rejects a positional solution); any other value, or no file, keeps the
+    default VSTest positional call. MTP mode requires a `.sln`, `.slnx` or
+    `.csproj` workspace, so a directory `TOOL_WORKSPACE` fails before restore.
 
     The `tofu` step runs `fmt`, `tflint`, `init` and `validate` — `fmt` over the
     tracked `.tf` files, and the rest once per module directory (the top-most

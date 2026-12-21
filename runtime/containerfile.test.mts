@@ -81,6 +81,12 @@ const DOTNET_SDKS = [
     },
 ] as const;
 
+const DOTNET_SDK_PINS = [
+    { major: "11", versionPin: "DOTNET_SDK_VERSION" },
+    { major: "10", versionPin: "DOTNET_SDK_10_VERSION" },
+    { major: "8", versionPin: "DOTNET_SDK_8_VERSION" },
+] as const;
+
 for (const { major, versionPin, versionPattern } of DOTNET_SDKS) {
     test(`the dotnet pin for SDK ${major} carries a version`, async () => {
         // Arrange
@@ -121,6 +127,96 @@ for (const { major, versionPin, revisionPin } of DOTNET_SDKS) {
     });
 }
 
+test("the dotnet pin for SDK 8 carries a version", async () => {
+    // Arrange
+    const pins = await readPins();
+
+    // Act & Assert
+    assert.match(pins.get("DOTNET_SDK_8_VERSION") ?? "", /^8\.0\.\d+$/u);
+});
+
+for (const arch of ["AMD64", "ARM64"] as const) {
+    test(`the dotnet SDK 8 tarball pin carries a ${arch} sha256`, async () => {
+        // Arrange
+        const pins = await readPins();
+
+        // Act & Assert
+        assert.match(
+            pins.get(`DOTNET_SDK_8_SHA256_${arch}`) ?? "",
+            /^[0-9a-f]{64}$/u,
+            `DOTNET_SDK_8_SHA256_${arch} must be a pinned sha256`,
+        );
+    });
+}
+
+test("the Containerfile downloads the pinned SDK 8 tarball for the host arch", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.ok(
+        text.includes(
+            "https://builds.dotnet.microsoft.com/dotnet/Sdk/${DOTNET_SDK_8_VERSION}/dotnet-sdk-${DOTNET_SDK_8_VERSION}-linux-${DOTNET_ARCH}.tar.gz",
+        ),
+        "the SDK 8 tarball URL is not built from the pinned version and host arch",
+    );
+});
+
+// Why not use property here: each row is a distinct architecture variable mapping, not a value sweep.
+for (const row of [
+    {
+        label: "x86_64 selects the amd64 pin",
+        hostArch: "x86_64",
+        selector: 'DOTNET_8_SHA256="${DOTNET_SDK_8_SHA256_AMD64}"',
+    },
+    {
+        label: "aarch64 selects the arm64 pin",
+        hostArch: "aarch64",
+        selector: 'DOTNET_8_SHA256="${DOTNET_SDK_8_SHA256_ARM64}"',
+    },
+]) {
+    test(`the Containerfile SDK 8 arch case ${row.label}`, async () => {
+        // Act
+        const text = await readContainerfile();
+
+        // Assert
+        assert.ok(
+            text.includes(`${row.hostArch})`),
+            `the SDK 8 arch branch for ${row.hostArch} is missing`,
+        );
+        assert.ok(
+            text.includes(row.selector),
+            `the SDK 8 tarball sha256 is not selected for ${row.hostArch}`,
+        );
+    });
+}
+
+test("the Containerfile verifies the SDK 8 tarball against the selected sha256", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.ok(
+        text.includes(
+            "printf '%s  %s\\n' \"${DOTNET_8_SHA256}\" /tmp/dotnet-sdk-8.tar.gz | sha256sum -c -",
+        ),
+        "the SDK 8 tarball is not verified against DOTNET_8_SHA256",
+    );
+});
+
+test("the Containerfile extracts SDK 8 without replacing the default dotnet muxer", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.ok(
+        text.includes(
+            'tar -xzf /tmp/dotnet-sdk-8.tar.gz -C /usr/share/dotnet --exclude="./dotnet"',
+        ),
+        "the SDK 8 tarball is not extracted into /usr/share/dotnet without replacing the muxer",
+    );
+});
+
 test("the Containerfile asserts the default dotnet version", async () => {
     // Arrange
     const text = await readContainerfile();
@@ -132,7 +228,7 @@ test("the Containerfile asserts the default dotnet version", async () => {
     );
 });
 
-for (const { major, versionPin } of DOTNET_SDKS) {
+for (const { major, versionPin } of DOTNET_SDK_PINS) {
     test(`the Containerfile asserts .NET SDK ${major} is listed by dotnet`, async () => {
         // Arrange
         const text = await readContainerfile();
@@ -147,7 +243,7 @@ for (const { major, versionPin } of DOTNET_SDKS) {
     });
 }
 
-for (const major of ["11", "10"] as const) {
+for (const major of ["11", "10", "8"] as const) {
     test(`the Containerfile asserts the .NET ${major} runtime is installed`, async () => {
         // Arrange
         const text = await readContainerfile();

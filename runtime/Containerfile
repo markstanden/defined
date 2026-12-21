@@ -134,10 +134,12 @@ RUN git config --system --add safe.directory /repo
 # result is asserted at build time like the other tools, so a feed that no
 # longer carries the pin fails the build.
 #
-# SDK 11 is the default `dotnet` and gates net11 projects; SDK 10 remains
-# installed so existing net10 consumers keep a build/test runtime. The SDKs
-# share /usr/share/dotnet; keep both package pins until the estate moves off
-# net10.
+# SDK 11 is the default `dotnet` and gates net11 projects; SDK 10 and SDK 8
+# remain installed so net10 and net8 consumers keep a build/test runtime. All
+# SDKs share /usr/share/dotnet; keep every pin until the estate moves off that
+# framework. SDK 8 comes from the official build tarball (pinned by sha256)
+# because the Debian-13 feed lacks the arm64 8.0 package; it is extracted
+# without its top-level `dotnet` muxer so the newer apt host stays default.
 RUN set -eux; \
     . /usr/local/share/defined/tool-versions.env; \
     apt-get update; \
@@ -155,11 +157,27 @@ RUN set -eux; \
         "dotnet-sdk-11.0=${DOTNET_SDK_VERSION}-${DOTNET_SDK_DEB_REVISION}" \
     ; \
     rm -rf /var/lib/apt/lists/*; \
+    arch="$(uname -m)"; \
+    case "${arch}" in \
+        x86_64) DOTNET_ARCH="x64"; \
+                DOTNET_8_SHA256="${DOTNET_SDK_8_SHA256_AMD64}" ;; \
+        aarch64) DOTNET_ARCH="arm64"; \
+                DOTNET_8_SHA256="${DOTNET_SDK_8_SHA256_ARM64}" ;; \
+        *) echo "Unsupported arch: ${arch}" >&2; exit 1 ;; \
+    esac; \
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors \
+        -o /tmp/dotnet-sdk-8.tar.gz \
+        "https://builds.dotnet.microsoft.com/dotnet/Sdk/${DOTNET_SDK_8_VERSION}/dotnet-sdk-${DOTNET_SDK_8_VERSION}-linux-${DOTNET_ARCH}.tar.gz"; \
+    printf '%s  %s\n' "${DOTNET_8_SHA256}" /tmp/dotnet-sdk-8.tar.gz | sha256sum -c -; \
+    tar -xzf /tmp/dotnet-sdk-8.tar.gz -C /usr/share/dotnet --exclude="./dotnet"; \
+    rm /tmp/dotnet-sdk-8.tar.gz; \
     test "$(dotnet --version)" = "${DOTNET_SDK_VERSION}"; \
     dotnet --list-sdks | grep -Fq "${DOTNET_SDK_VERSION} ["; \
     dotnet --list-sdks | grep -Fq "${DOTNET_SDK_10_VERSION} ["; \
+    dotnet --list-sdks | grep -Fq "${DOTNET_SDK_8_VERSION} ["; \
     dotnet --list-runtimes | grep -Eq "^Microsoft\.NETCore\.App 11\."; \
     dotnet --list-runtimes | grep -Eq "^Microsoft\.NETCore\.App 10\."; \
+    dotnet --list-runtimes | grep -Eq "^Microsoft\.NETCore\.App 8\."; \
     dotnet --info >/dev/null
 
 # Suppress the .NET first-run experience (welcome banner, ASP.NET dev-cert

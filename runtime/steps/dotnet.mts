@@ -50,25 +50,50 @@ type Runner = typeof run;
 /** Which `dotnet test` CLI mode the workspace opts into. */
 export type TestPlatform = "vstest" | "mtp";
 
+/** The platform a recognised `DOTNET_TEST_RUNNER` value selects, or null. */
+function runnerOverride({
+    env,
+}: {
+    env: Pick<Environment, "read">;
+}): TestPlatform | null {
+    const override = env.read({ name: "DOTNET_TEST_RUNNER" });
+    if (override === "Microsoft.Testing.Platform") {
+        return "mtp";
+    }
+    if (override === "VSTest") {
+        return "vstest";
+    }
+    return null;
+}
+
 /**
  * Decide which `dotnet test` CLI mode a workspace uses.
  *
- * Reads only `global.json` in `workspaceRoot`, the directory the SDK starts
- * its lookup from; an absent, unparseable or non-MTP document keeps the default
- * VSTest shape.
+ * A recognised `DOTNET_TEST_RUNNER` environment value overrides `global.json`
+ * (SDK 11 semantics: `Microsoft.Testing.Platform` or `VSTest`). Otherwise reads
+ * `global.json` in `workspaceRoot`, the directory the SDK starts its lookup
+ * from; an absent, unparseable or non-MTP document keeps the default VSTest
+ * shape.
  *
- * @param input the filesystem and working root to inspect
+ * @param input the filesystem, environment and working root to inspect
  * @param input.fs filesystem port; injectable for tests
+ * @param input.env environment port; injectable for tests
  * @param input.workspaceRoot the directory `dotnet` runs in
  * @returns `"mtp"` when the workspace opts into Microsoft.Testing.Platform
  */
 export function resolveTestPlatform({
     fs,
     workspaceRoot,
+    env = nodeEnv,
 }: {
     fs: Pick<FileSystem, "existsSync" | "readTextSync">;
     workspaceRoot: string;
+    env?: Pick<Environment, "read">;
 }): TestPlatform {
+    const override = runnerOverride({ env });
+    if (override !== null) {
+        return override;
+    }
     const path = join(workspaceRoot, "global.json");
     if (!fs.existsSync({ path })) {
         return "vstest";
@@ -656,7 +681,7 @@ export async function runDotNetStep({
     }
 
     const workspaceRoot = resolveWorkspaceRoot({ ctx, scratchFiles });
-    const platform = resolveTestPlatform({ fs, workspaceRoot });
+    const platform = resolveTestPlatform({ fs, workspaceRoot, env });
     const resolved = resolveGateWorkspaces({
         configured,
         trackedFiles,

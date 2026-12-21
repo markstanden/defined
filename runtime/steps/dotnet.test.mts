@@ -744,6 +744,124 @@ test("MTP global.json uses --solution then --project for declared workspaces", a
     }
 });
 
+test("DOTNET_TEST_RUNNER selects MTP without a global.json", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    const env = {
+        read: ({ name }: { name: string }) =>
+            name === "DOTNET_TEST_RUNNER"
+                ? "Microsoft.Testing.Platform"
+                : undefined,
+    };
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: ["MyProj.csproj"],
+            runner,
+            env,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        const scratchDir = scratch.dir;
+        assert.ok(scratchDir !== null);
+        assert.deepEqual(calls[3], [
+            "dotnet",
+            "test",
+            "--project",
+            join(scratchDir, "MyProj.csproj"),
+            "--no-build",
+            "--no-restore",
+            scratchDir,
+        ]);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("DOTNET_TEST_RUNNER VSTest overrides global.json MTP", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    const env = {
+        read: ({ name }: { name: string }) =>
+            name === "DOTNET_TEST_RUNNER" ? "VSTest" : undefined,
+    };
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: ["MyProj.csproj", "global.json"],
+            runner,
+            env,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        const scratchDir = scratch.dir;
+        assert.ok(scratchDir !== null);
+        assert.deepEqual(calls[3], [
+            "dotnet",
+            "test",
+            join(scratchDir, "MyProj.csproj"),
+            "--no-build",
+            "--no-restore",
+            scratchDir,
+        ]);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+// Why not use property here: each row is an unrecognised env override shape that must defer to global.json, not a law.
+for (const row of [
+    { label: "absent", value: undefined },
+    { label: "empty", value: "" },
+    { label: "unknown", value: "Other" },
+]) {
+    test(`unrecognised DOTNET_TEST_RUNNER (${row.label}) keeps the global.json MTP choice`, async () => {
+        // Arrange
+        const repoRoot = await makeDotnetRepo();
+        await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
+        const scratch = { dir: null as string | null };
+        const { runner, calls } = fakeRunner({}, true);
+        const env = {
+            read: ({ name }: { name: string }) =>
+                name === "DOTNET_TEST_RUNNER" ? row.value : undefined,
+        };
+        try {
+            // Act
+            const result = await runDotNetStep({
+                ctx: { mode: "no-fix", repoRoot, scratch },
+                trackedFiles: ["MyProj.csproj", "global.json"],
+                runner,
+                env,
+            });
+
+            // Assert
+            assert.equal(result.status, "pass");
+            const scratchDir = scratch.dir;
+            assert.ok(scratchDir !== null);
+            assert.deepEqual(calls[3], [
+                "dotnet",
+                "test",
+                "--project",
+                join(scratchDir, "MyProj.csproj"),
+                "--no-build",
+                "--no-restore",
+                scratchDir,
+            ]);
+        } finally {
+            cleanupScratch(scratch);
+        }
+    });
+}
+
 test("MTP global.json rejects a directory TOOL_WORKSPACE before any dotnet call", async () => {
     // Arrange
     const repoRoot = await makeDotnetRepo();

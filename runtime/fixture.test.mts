@@ -126,69 +126,74 @@ test("the tofu fixture declares no provider and fetches nothing over the network
     );
 });
 
-// Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
-// removes the root through an imported cleanup helper.
-test(
-    "a net11 project formats and builds through the gate image",
-    { skip: !hasContainerEngine() },
-    async () => {
-        // Arrange — a clean project whose own csproj overrides the seeded
-        // net10 default. A gate image without SDK 11 fails the build here.
-        const root = await makeTemp();
-        try {
-            await createFixture({
-                root,
-                files: {
-                    ".defined.json":
-                        '{ "seed": ["editorconfig", "dotnetProps"] }\n',
-                    ".gitignore": "obj/\nbin/\n",
-                    "src/Contracts/Contracts.csproj":
-                        '<Project Sdk="Microsoft.NET.Sdk">\n' +
-                        "  <PropertyGroup>\n" +
-                        "    <TargetFramework>net11.0</TargetFramework>\n" +
-                        "  </PropertyGroup>\n" +
-                        "</Project>\n",
-                    "src/Contracts/Probe.cs":
-                        "namespace Contracts;\n\n" +
-                        "/// <summary>Exposes a probe value for the net11 fixture.</summary>\n" +
-                        "public static class Probe\n" +
-                        "{\n" +
-                        "    /// <summary>Returns the supplied value unchanged.</summary>\n" +
-                        '    /// <param name="value">The value to return.</param>\n' +
-                        "    /// <returns>The value supplied by the caller.</returns>\n" +
-                        "    public static int Measure(int value)\n" +
-                        "    {\n" +
-                        "        return value;\n" +
-                        "    }\n" +
-                        "}\n",
-                },
-            });
+for (const row of [
+    { label: "net8", targetFramework: "net8.0", major: "8" },
+    { label: "net11", targetFramework: "net11.0", major: "11" },
+]) {
+    // Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
+    // removes the root through an imported cleanup helper.
+    test(
+        `a ${row.label} project formats and builds through the gate image`,
+        { skip: !hasContainerEngine() },
+        async () => {
+            // Arrange — a clean project whose own csproj overrides the seeded
+            // net10 default. A gate image without SDK ${row.major} fails here.
+            const root = await makeTemp();
+            try {
+                await createFixture({
+                    root,
+                    files: {
+                        ".defined.json":
+                            '{ "seed": ["editorconfig", "dotnetProps"] }\n',
+                        ".gitignore": "obj/\nbin/\n",
+                        "src/Contracts/Contracts.csproj":
+                            '<Project Sdk="Microsoft.NET.Sdk">\n' +
+                            "  <PropertyGroup>\n" +
+                            `    <TargetFramework>${row.targetFramework}</TargetFramework>\n` +
+                            "  </PropertyGroup>\n" +
+                            "</Project>\n",
+                        "src/Contracts/Probe.cs":
+                            "namespace Contracts;\n\n" +
+                            `/// <summary>Exposes a probe value for the ${row.label} fixture.</summary>\n` +
+                            "public static class Probe\n" +
+                            "{\n" +
+                            "    /// <summary>Returns the supplied value unchanged.</summary>\n" +
+                            '    /// <param name="value">The value to return.</param>\n' +
+                            "    /// <returns>The value supplied by the caller.</returns>\n" +
+                            "    public static int Measure(int value)\n" +
+                            "    {\n" +
+                            "        return value;\n" +
+                            "    }\n" +
+                            "}\n",
+                    },
+                });
 
-            // Act
-            const comply = await run({
-                cmd: gateShim(),
-                args: ["--full"],
-                cwd: root,
-            });
+                // Act
+                const comply = await run({
+                    cmd: gateShim(),
+                    args: ["--full"],
+                    cwd: root,
+                });
 
-            // Assert
-            assert.equal(
-                comply.status,
-                0,
-                `net11 comply should pass, got:\n${comply.stdout}\n${comply.stderr}`,
-            );
-            const gate = parseGate(comply.stdout);
-            assert.equal(gate.status, "compliant");
-            assert.equal(
-                gate.results.dotnet,
-                "pass",
-                "the dotnet step must format and build the net11.0 project",
-            );
-        } finally {
-            await removeFixtureRepo(root);
-        }
-    },
-);
+                // Assert
+                assert.equal(
+                    comply.status,
+                    0,
+                    `${row.label} comply should pass, got:\n${comply.stdout}\n${comply.stderr}`,
+                );
+                const gate = parseGate(comply.stdout);
+                assert.equal(gate.status, "compliant");
+                assert.equal(
+                    gate.results.dotnet,
+                    "pass",
+                    `the dotnet step must format and build the ${row.targetFramework} project`,
+                );
+            } finally {
+                await removeFixtureRepo(root);
+            }
+        },
+    );
+}
 
 // Why use assertion-in-loop here: the ecosystem rows are one behaviour — the
 // broken fixture must be picked up in full — and each row's message names the
