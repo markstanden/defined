@@ -115,7 +115,8 @@ the knowledge lake (`projects/defined/2026-12-11_regex-policy-trial-p0.md`,
   documented exemptions. Adding an unescaped site fails it.
 - `./runtime/comply.sh --check-only` → `{"status":"compliant"}`; 2,049 tests
   pass.
-- Mutation: `tools/mutation/stryker-trial.conf.json`, 2,950 mutants, 3 m 29 s;
+- Mutation: `setups.trial` in `tools/mutation/mutation-harness.config.json`
+  (`mutation-harness audit --setup trial`), 2,950 mutants, 3 m 29 s;
   after the control-arm rows 3 m 25 s, 83.56% / 85.21%. A later run on the
   pre-review head: 2,948 mutants, 83.58% / 85.23%, 427 survivors, Regex
   survivors 123.
