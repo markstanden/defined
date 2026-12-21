@@ -286,6 +286,91 @@ test("auditDeclarations_undeclaredFile_reportsOneFindingAndListsFrontier", () =>
     });
 });
 
+test("auditDeclarations_declarationsAcrossFiles_areDeterministicallySorted", () => {
+    // Arrange — config order is deliberately non-sorted for files and adapters.
+    const config = configWith({
+        commands: [
+            { file: "lib/z.mts", name: "saveZ" },
+            { file: "lib/a.mts", name: "saveA" },
+            { file: "lib/z.mts", name: "voidZ" },
+        ],
+        queries: [
+            { file: "lib/z.mts", name: "readZ" },
+            { file: "lib/a.mts", name: "readA" },
+        ],
+        effects: {
+            scope: ["lib/**"],
+            allow: {
+                "lib/z.mts": ["fs"],
+                "lib/a.mts": ["clock"],
+            },
+        },
+    });
+    const files = ["lib/a.mts", "lib/n.mts", "lib/z.mts"];
+
+    // Act
+    const audit = auditDeclarations({ config, files, allFiles: files });
+
+    // Assert
+    assert.deepEqual(audit.declarations, {
+        pureModules: [],
+        commands: [
+            { file: "lib/a.mts", name: "saveA" },
+            { file: "lib/z.mts", name: "saveZ" },
+            { file: "lib/z.mts", name: "voidZ" },
+        ],
+        queries: [
+            { file: "lib/a.mts", name: "readA" },
+            { file: "lib/z.mts", name: "readZ" },
+        ],
+        adapters: ["lib/a.mts", "lib/z.mts"],
+        frontier: ["lib/a.mts", "lib/n.mts", "lib/z.mts"],
+    });
+});
+
+test("auditDeclarations_cqsFileInOtherRoles_listsCqsWithThem", () => {
+    // Arrange
+    const config = configWith({
+        pureModules: ["lib/**"],
+        commands: [{ file: "lib/a.mts", name: "save" }],
+        effects: {
+            scope: ["lib/**"],
+            allow: { "lib/proc.mts": ["fs"] },
+        },
+    });
+    const files = ["lib/a.mts", "lib/proc.mts"];
+
+    // Act
+    const audit = auditDeclarations({ config, files, allFiles: files });
+
+    // Assert
+    assert.deepEqual(audit.roles, [
+        { path: "lib/a.mts", roles: ["pure", "frontier", "cqs"] },
+        { path: "lib/proc.mts", roles: ["pure", "adapter", "frontier"] },
+    ]);
+});
+
+test("auditDeclarations_nonInventoryOrderedFiles_preserveInputOrder", () => {
+    // Arrange
+    const config = configWith({
+        effects: { scope: ["lib/a.mts"], allow: {} },
+    });
+    const files = ["src/z.mts", "lib/a.mts", "src/b.mts"];
+
+    // Act
+    const audit = auditDeclarations({ config, files, allFiles: files });
+
+    // Assert
+    assert.deepEqual(
+        audit.roles.map((entry) => entry.path),
+        ["src/z.mts", "lib/a.mts", "src/b.mts"],
+    );
+    assert.deepEqual(
+        audit.findings.map((finding) => finding.file),
+        ["src/z.mts", "src/b.mts"],
+    );
+});
+
 test("auditDeclarations_noJsTsFiles_returnsNoFindingsOrRoles", () => {
     // Arrange
     const config = configWith({});
