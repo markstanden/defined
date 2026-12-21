@@ -67,6 +67,8 @@ const GATE_CONFIG_FILES = new Set([
     ".gitattributes",
 ]);
 
+const DEFINED_CONFIG = ".defined.json";
+
 const GATE_VERIFY_WORKFLOW = ".github/workflows/defined--verify.yml";
 const ESLINT_CONFIG_FILE = /^eslint\.config\.[^/]+$/u;
 const TEST_FILE_PATH = /\.(?:test|spec)\.[^/]+$/u;
@@ -103,9 +105,14 @@ function isTestFile({ path }: { path: string }): boolean {
     return TEST_FILE_PATH.test(path) || path.endsWith("Tests.cs");
 }
 
+/** The final path segment of a repo-relative path. */
+function fileName({ path }: { path: string }): string {
+    return path.slice(path.lastIndexOf("/") + 1);
+}
+
 /** True when the path is a gate-owned configuration file. */
 function isGateConfig({ path }: { path: string }): boolean {
-    const base = path.slice(path.lastIndexOf("/") + 1);
+    const base = fileName({ path });
     return (
         GATE_CONFIG_FILES.has(base) ||
         ESLINT_CONFIG_FILE.test(base) ||
@@ -392,6 +399,118 @@ function readDiffLine({
     return current;
 }
 
+/** True when the value is a JSON object rather than an array or scalar. */
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Structural equality of two JSON arrays. */
+function jsonArraysEqual(
+    left: readonly unknown[],
+    right: readonly unknown[],
+): boolean {
+    return (
+        left.length === right.length &&
+        left.every((element, index) =>
+            jsonEqual({ left: element, right: right[index] }),
+        )
+    );
+}
+
+/** Structural equality of two JSON objects. */
+function jsonObjectsEqual(
+    left: Record<string, unknown>,
+    right: Record<string, unknown>,
+): boolean {
+    const leftKeys = Object.keys(left);
+    return (
+        leftKeys.length === Object.keys(right).length &&
+        leftKeys.every(
+            (key) =>
+                Object.prototype.hasOwnProperty.call(right, key) &&
+                jsonEqual({ left: left[key], right: right[key] }),
+        )
+    );
+}
+
+/** Structural equality over parsed JSON values. */
+function jsonEqual({
+    left,
+    right,
+}: {
+    left: unknown;
+    right: unknown;
+}): boolean {
+    if (Array.isArray(left) && Array.isArray(right)) {
+        return jsonArraysEqual(left, right);
+    }
+    if (isJsonObject(left) && isJsonObject(right)) {
+        return jsonObjectsEqual(left, right);
+    }
+    return left === right;
+}
+
+/** True when `after` removes elements from `before` as a multiset subset. */
+function arrayRemovesOnly({
+    before,
+    after,
+}: {
+    before: readonly unknown[];
+    after: readonly unknown[];
+}): boolean {
+    const remaining = [...before];
+    for (const element of after) {
+        const index = remaining.findIndex((candidate) =>
+            jsonEqual({ left: candidate, right: element }),
+        );
+        if (index === -1) {
+            return false;
+        }
+        remaining.splice(index, 1);
+    }
+    return true;
+}
+
+/** True when every key of `after` exists in `before` and recurses. */
+function objectRemovesOnly({
+    before,
+    after,
+}: {
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+}): boolean {
+    return Object.keys(after).every(
+        (key) =>
+            Object.prototype.hasOwnProperty.call(before, key) &&
+            isRemovalOnly({ before: before[key], after: after[key] }),
+    );
+}
+
+/**
+ * Whether `after` is a removal-only narrowing of `before`: objects only lose
+ * keys, arrays only lose elements (as a multiset), and scalars are equal.
+ *
+ * @param input The parsed JSON values before and after the change.
+ * @param input.before The value at the base commit.
+ * @param input.after The value at the head commit.
+ * @returns True when every difference removes or equals content.
+ */
+export function isRemovalOnly({
+    before,
+    after,
+}: {
+    before: unknown;
+    after: unknown;
+}): boolean {
+    if (Array.isArray(after)) {
+        return Array.isArray(before) && arrayRemovesOnly({ before, after });
+    }
+    if (isJsonObject(after)) {
+        return isJsonObject(before) && objectRemovesOnly({ before, after });
+    }
+    return before === after;
+}
+
 /**
  * Analyse a unified diff (zero context) for mechanical circumvention
  * candidates, keeping diff order: per file, whole-file candidates then marker
@@ -419,10 +538,66 @@ export function analyseDiff({
     return [...parser.candidates, ...finalizeFile({ file: parser.file })];
 }
 
+type ParsedJsonBlob =
+    { readonly ok: true; readonly value: unknown } | { readonly ok: false };
+
+/** Read and parse a commit's blob, refusing absent or unparseable content. */
+async function readJsonBlob({
+    repoRoot,
+    commit,
+    path,
+    runner,
+}: {
+    repoRoot: string;
+    commit: string;
+    path: string;
+    runner: BaseTreeRunner;
+}): Promise<ParsedJsonBlob> {
+    const result = await runner({
+        cmd: "git",
+        args: ["show", `${commit}:${path}`],
+        cwd: repoRoot,
+    });
+    if (result.status !== 0) {
+        return { ok: false };
+    }
+    try {
+        return { ok: true, value: JSON.parse(result.stdout) };
+    } catch {
+        return { ok: false };
+    }
+}
+
+/** True when a `.defined.json` change only removes or equals content. */
+async function isRemovalOnlyDefinedConfig({
+    repoRoot,
+    base,
+    head,
+    path,
+    runner,
+}: {
+    repoRoot: string;
+    base: string;
+    head: string;
+    path: string;
+    runner: BaseTreeRunner;
+}): Promise<boolean> {
+    const before = await readJsonBlob({ repoRoot, commit: base, path, runner });
+    if (!before.ok) {
+        return false;
+    }
+    const after = await readJsonBlob({ repoRoot, commit: head, path, runner });
+    if (!after.ok) {
+        return false;
+    }
+    return isRemovalOnly({ before: before.value, after: after.value });
+}
+
 /**
  * Scan the effort diff `base...head` for mechanical circumvention
  * candidates. Candidate evidence only; the reviewer confirms or explains
- * each one.
+ * each one. Rename detection stays on; a `.defined.json` change that only
+ * removes or equals content is suppressed.
  *
  * @param input The checkout, range and command runner.
  * @param input.repoRoot The checkout to diff in.
@@ -450,5 +625,30 @@ export async function scanCircumventions({
         runner,
         what: `diff ${range}`,
     });
-    return analyseDiff({ text: result.stdout });
+    const candidates = analyseDiff({ text: result.stdout });
+    const verdicts = new Map<string, boolean>();
+    const kept: CircumventionCandidate[] = [];
+    for (const candidate of candidates) {
+        if (
+            candidate.kind === "gate-config-changed" &&
+            fileName({ path: candidate.file }) === DEFINED_CONFIG
+        ) {
+            let removalOnly = verdicts.get(candidate.file);
+            if (removalOnly === undefined) {
+                removalOnly = await isRemovalOnlyDefinedConfig({
+                    repoRoot,
+                    base,
+                    head,
+                    path: candidate.file,
+                    runner,
+                });
+                verdicts.set(candidate.file, removalOnly);
+            }
+            if (removalOnly) {
+                continue;
+            }
+        }
+        kept.push(candidate);
+    }
+    return kept;
 }

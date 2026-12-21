@@ -10,6 +10,7 @@ import {
     analyseDiff,
     beginFile,
     consumeHunkLine,
+    isRemovalOnly,
     scanCircumventions,
     type DiffParser,
 } from "./circumvention-scan.mts";
@@ -39,6 +40,52 @@ function fileDiff({ path, oldPath = path, hunks }: FileDiffInput): string {
 
 function addedAt({ line, text }: { line: number; text: string }): string {
     return `@@ -${line - 1},0 +${line},1 @@\n+${text}`;
+}
+
+interface FakeGitOptions {
+    readonly diff: string;
+    readonly show?: Readonly<
+        Record<string, { readonly status?: number; readonly stdout: string }>
+    >;
+}
+
+/** A git runner scripted by command key, recording each command it receives. */
+function fakeGit({ diff, show = {} }: FakeGitOptions): {
+    readonly calls: string[];
+    readonly runner: typeof run;
+} {
+    const calls: string[] = [];
+    const runner = (async ({
+        cmd,
+        args = [],
+    }: {
+        cmd: string;
+        args?: string[];
+    }) => {
+        const key = args.join(" ");
+        calls.push(`${cmd} ${key}`);
+        const matched = show[key];
+        const result =
+            args[0] === "diff"
+                ? { status: 0, stdout: diff, stderr: "" }
+                : matched
+                  ? {
+                        status: matched.status ?? 0,
+                        stdout: matched.stdout,
+                        stderr: "",
+                    }
+                  : { status: 128, stdout: "", stderr: "missing" };
+        return {
+            status: result.status,
+            stdout: result.stdout,
+            stderr: result.stderr,
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof run;
+    return { calls, runner };
 }
 
 test("scanCircumventions_runsTheDocumentedDiffCommand", async () => {
@@ -232,6 +279,308 @@ test("analyseDiff_copyWithMarkerLine_reportsMarkerAtCopyPath", () => {
         },
     ]);
 });
+
+const DEFINED_JSON_REMOVAL_DIFF = fileDiff({
+    path: ".defined.json",
+    hunks: ["@@ -1,1 +0,0 @@", '-  "old": true,'],
+});
+
+test("scanCircumventions_removalOnlyDefinedJsonChange_suppressesCandidate", async () => {
+    // Arrange
+    const { runner } = fakeGit({
+        diff: DEFINED_JSON_REMOVAL_DIFF,
+        show: {
+            [`show ${BASE}:.defined.json`]: {
+                stdout: '{"old":true,"kept":1}',
+            },
+            [`show ${HEAD}:.defined.json`]: { stdout: '{"kept":1}' },
+        },
+    });
+
+    // Act
+    const candidates = await scanCircumventions({
+        repoRoot: "/repo",
+        base: BASE,
+        head: HEAD,
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("scanCircumventions_definedJsonChange_readsBothConfigBlobs", async () => {
+    // Arrange
+    const { calls, runner } = fakeGit({
+        diff: DEFINED_JSON_REMOVAL_DIFF,
+        show: {
+            [`show ${BASE}:.defined.json`]: {
+                stdout: '{"old":true,"kept":1}',
+            },
+            [`show ${HEAD}:.defined.json`]: { stdout: '{"kept":1}' },
+        },
+    });
+
+    // Act
+    await scanCircumventions({
+        repoRoot: "/repo",
+        base: BASE,
+        head: HEAD,
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(calls, [
+        `git diff --unified=0 --no-color --no-ext-diff ${BASE}...${HEAD}`,
+        `git show ${BASE}:.defined.json`,
+        `git show ${HEAD}:.defined.json`,
+    ]);
+});
+
+test("scanCircumventions_addedDefinedJsonEntry_keepsCandidate", async () => {
+    // Arrange
+    const { runner } = fakeGit({
+        diff: fileDiff({
+            path: ".defined.json",
+            hunks: ["@@ -1,0 +1,1 @@", '+  "added": true,'],
+        }),
+        show: {
+            [`show ${BASE}:.defined.json`]: { stdout: '{"kept":1}' },
+            [`show ${HEAD}:.defined.json`]: {
+                stdout: '{"kept":1,"added":true}',
+            },
+        },
+    });
+
+    // Act
+    const candidates = await scanCircumventions({
+        repoRoot: "/repo",
+        base: BASE,
+        head: HEAD,
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "gate-config-changed",
+            file: ".defined.json",
+            line: 0,
+            detail: ".defined.json (+1/-0 lines)",
+        },
+    ]);
+});
+
+test("scanCircumventions_addedDefinedJsonFile_keepsCandidate", async () => {
+    // Arrange — the base commit has no config to compare against.
+    const { runner } = fakeGit({
+        diff: fileDiff({
+            path: ".defined.json",
+            oldPath: null,
+            hunks: ["@@ -0,0 +1,1 @@", '+{ "new": true }'],
+        }),
+        show: {
+            [`show ${HEAD}:.defined.json`]: { stdout: '{ "new": true }' },
+        },
+    });
+
+    // Act
+    const candidates = await scanCircumventions({
+        repoRoot: "/repo",
+        base: BASE,
+        head: HEAD,
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "gate-config-changed",
+            file: ".defined.json",
+            line: 0,
+            detail: ".defined.json (+1/-0 lines)",
+        },
+    ]);
+});
+
+test("scanCircumventions_deletedDefinedJsonFile_keepsCandidate", async () => {
+    // Arrange — deleting the config drops every floor.
+    const { runner } = fakeGit({
+        diff: fileDiff({
+            path: null,
+            oldPath: ".defined.json",
+            hunks: ["@@ -1,1 +0,0 @@", '-{ "old": true }'],
+        }),
+        show: {
+            [`show ${BASE}:.defined.json`]: { stdout: '{ "old": true }' },
+        },
+    });
+
+    // Act
+    const candidates = await scanCircumventions({
+        repoRoot: "/repo",
+        base: BASE,
+        head: HEAD,
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "gate-config-changed",
+            file: ".defined.json",
+            line: 0,
+            detail: ".defined.json (+0/-1 lines)",
+        },
+    ]);
+});
+
+for (const row of [
+    {
+        name: "baseUnparseable",
+        show: {
+            [`show ${BASE}:.defined.json`]: { stdout: "{not json" },
+            [`show ${HEAD}:.defined.json`]: { stdout: '{"kept":1}' },
+        },
+    },
+    {
+        name: "headUnparseable",
+        show: {
+            [`show ${BASE}:.defined.json`]: {
+                stdout: '{"old":true,"kept":1}',
+            },
+            [`show ${HEAD}:.defined.json`]: { stdout: "" },
+        },
+    },
+] as const) {
+    test(`scanCircumventions_${row.name}_keepsCandidate`, async () => {
+        // Arrange
+        const { runner } = fakeGit({
+            diff: DEFINED_JSON_REMOVAL_DIFF,
+            show: row.show,
+        });
+
+        // Act
+        const candidates = await scanCircumventions({
+            repoRoot: "/repo",
+            base: BASE,
+            head: HEAD,
+            runner,
+        });
+
+        // Assert
+        assert.deepEqual(candidates, [
+            {
+                kind: "gate-config-changed",
+                file: ".defined.json",
+                line: 0,
+                detail: ".defined.json (+0/-1 lines)",
+            },
+        ]);
+    });
+}
+
+test("scanCircumventions_removalOnlyTsconfigChange_keepsCandidateWithoutBlobReads", async () => {
+    // Arrange — narrowing is only decidable for `.defined.json`.
+    const { calls, runner } = fakeGit({
+        diff: fileDiff({
+            path: "tsconfig.json",
+            hunks: ["@@ -1,1 +0,0 @@", '-  "strict": true'],
+        }),
+    });
+
+    // Act
+    const candidates = await scanCircumventions({
+        repoRoot: "/repo",
+        base: BASE,
+        head: HEAD,
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "gate-config-changed",
+            file: "tsconfig.json",
+            line: 0,
+            detail: "tsconfig.json (+0/-1 lines)",
+        },
+    ]);
+    assert.deepEqual(calls, [
+        `git diff --unified=0 --no-color --no-ext-diff ${BASE}...${HEAD}`,
+    ]);
+});
+
+// Why not use property here: the rows pin distinct JSON shapes and both
+// directions (removal-only vs widening), not one parameterised law.
+const REMOVAL_ONLY_ROWS = [
+    {
+        name: "removedAllowEntry",
+        before: { allow: ["a", "b"], kept: 1 },
+        after: { allow: ["a"], kept: 1 },
+        expected: true,
+    },
+    {
+        name: "removedNestedKey",
+        before: {
+            coverage: { exclude: ["x"], node: { minimums: { line: 80 } } },
+        },
+        after: { coverage: { node: { minimums: { line: 80 } } } },
+        expected: true,
+    },
+    {
+        name: "removedDuplicateArrayEntry",
+        before: { allow: ["a", "a"] },
+        after: { allow: ["a"] },
+        expected: true,
+    },
+    {
+        name: "emptyObject",
+        before: { a: 1 },
+        after: {},
+        expected: true,
+    },
+    {
+        name: "addedAllowEntry",
+        before: { allow: ["a"] },
+        after: { allow: ["a", "b"] },
+        expected: false,
+    },
+    {
+        name: "duplicatedArrayEntry",
+        before: { allow: ["a"] },
+        after: { allow: ["a", "a"] },
+        expected: false,
+    },
+    {
+        name: "replacedArrayEntry",
+        before: { allow: ["a"] },
+        after: { allow: ["b"] },
+        expected: false,
+    },
+    {
+        name: "loweredThreshold",
+        before: { coverage: { node: { minimums: { line: 80 } } } },
+        after: { coverage: { node: { minimums: { line: 70 } } } },
+        expected: false,
+    },
+    {
+        name: "changedScalarType",
+        before: { line: 80 },
+        after: { line: "80" },
+        expected: false,
+    },
+] as const;
+
+for (const row of REMOVAL_ONLY_ROWS) {
+    test(`isRemovalOnly_${row.name}_returns${row.expected ? "True" : "False"}`, () => {
+        // Act & Assert
+        assert.equal(
+            isRemovalOnly({ before: row.before, after: row.after }),
+            row.expected,
+        );
+    });
+}
 
 // Why not use property here: the rows name four distinct banned-marker
 // spellings, an explicit list of forms rather than a generated domain.
