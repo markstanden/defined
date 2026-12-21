@@ -226,13 +226,16 @@ test("renderAudit_knownRule_getsAHint", () => {
 });
 
 test("renderAudit_unknownRule_getsNoHint", () => {
-    // Arrange
-    const finding = rawFinding("custom/unknown");
+    // Arrange — include a ranked finding so ordering compares the unknown rank.
+    const findings = [
+        rawFinding("audit/config-weakening"),
+        rawFinding("custom/unknown"),
+    ];
 
     // Act
     const parsed = JSON.parse(
         renderAudit({
-            findings: [finding],
+            findings,
             scope: REPO_SCOPE,
             declarations: EMPTY_DECLARATIONS,
             presentation: "min",
@@ -241,7 +244,10 @@ test("renderAudit_unknownRule_getsNoHint", () => {
     ) as { findings: Diagnostic[] };
 
     // Assert
-    assert.equal(Object.hasOwn(parsed.findings[0]!, "hint"), false);
+    const unknown = parsed.findings.find(
+        (finding) => finding.rule === "custom/unknown",
+    )!;
+    assert.equal(Object.hasOwn(unknown, "hint"), false);
 });
 
 test("renderAudit_withoutAKnownRuleChecker_addsNoHint", () => {
