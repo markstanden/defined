@@ -541,7 +541,7 @@ test("explainTopic_propertyTestingConventionsGuide_routesToTheSharedDoc", async 
 
 test("explainTopic_runModeGuides_routeToTheRunModesDoc", async () => {
     // Arrange
-    const topics = ["comply", "verify", "scan"];
+    const topics = ["comply", "verify", "scan", "audit"];
 
     // Act
     const explanations = await Promise.all(
@@ -566,6 +566,8 @@ test("explainTopic_runModeGuides_routeToTheRunModesDoc", async () => {
     );
     assert.match(explanations[2]!.notice ?? "", /static tier/u);
     assert.match(explanations[2]!.notice ?? "", /never after comply/u);
+    assert.match(explanations[3]!.notice ?? "", /read-only/u);
+    assert.match(explanations[3]!.notice ?? "", /JSON/u);
 });
 
 test("explainTopic_mutationFriendlyGuide_routesToTheMutationDoc", async () => {
@@ -678,6 +680,43 @@ test("explainTopic_purityRules_routeToThePurityDoc", async () => {
         explanations.map((explanation) => [explanation.kind, explanation.doc]),
         topics.map(() => ["rule", "standards/node-purity.md"]),
     );
+});
+
+test("explainTopic_auditRuleIds_routeToTheRunModesDoc", async () => {
+    // Arrange — the ten canon audit rule ids.
+    const topics = [
+        "audit/config-weakening",
+        "audit/coverage-exclusion",
+        "audit/legacy-migration",
+        "audit/sonar-exclusion",
+        "audit/suppression-marker",
+        "audit/skip-or-focus",
+        "audit/purity-undeclared",
+        "audit/undeclared-file",
+        "audit/declaration-error",
+        "audit/config-invalid",
+    ];
+
+    // Act
+    const explanations = await Promise.all(
+        topics.map((topic) =>
+            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
+        ),
+    );
+
+    // Assert
+    assert.deepEqual(
+        explanations.map((explanation) => [explanation.kind, explanation.doc]),
+        topics.map(() => ["rule", "standards/run-modes.md"]),
+    );
+});
+
+test("unknownTopic_listsAuditAmongHouseGuides", () => {
+    // Act
+    const message = unknownTopic("no-such-topic").message;
+
+    // Assert
+    assert.match(message, /house guides: [^;]*audit/u);
 });
 
 /** Rule ids listed in the test-review standards tables, in document order. */

@@ -374,6 +374,12 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
         notice: "the canonical PT1–PT17 property conventions shared by the C# and TypeScript shapes",
         owner: house("standards/testing/property-testing-conventions.md"),
     },
+    audit: {
+        kind: "guide",
+        docRel: "run-modes.md",
+        notice: "read-only gate-circumvention report: repo config weakenings, exclusions, declarations and source markers as one JSON line of findings; not a gate verdict — exits 0 whenever the report rendered",
+        owner: house("standards/run-modes.md"),
+    },
 };
 
 /** yamllint rule names the gate recognises (house overrides + common defaults). */
@@ -450,6 +456,20 @@ export const COVERAGE_RULE_IDS: readonly string[] = [
     "coverage/fileMinimums.function",
 ];
 
+/** The canon audit rule ids, in the order docs/defined/audit.md lists them. */
+export const AUDIT_RULE_IDS: readonly string[] = [
+    "audit/config-weakening",
+    "audit/coverage-exclusion",
+    "audit/legacy-migration",
+    "audit/sonar-exclusion",
+    "audit/suppression-marker",
+    "audit/skip-or-focus",
+    "audit/purity-undeclared",
+    "audit/undeclared-file",
+    "audit/declaration-error",
+    "audit/config-invalid",
+];
+
 /** The fixed rule ids the gate can emit outside the test-review engine. */
 export const OWNED_RULE_IDS: readonly string[] = [
     ...HOUSE_ESLINT_RULES,
@@ -459,6 +479,7 @@ export const OWNED_RULE_IDS: readonly string[] = [
     "defined/import-cycle",
     "defined/layer-direction",
     ...COVERAGE_RULE_IDS,
+    ...AUDIT_RULE_IDS,
 ];
 
 const RULE_ENTRIES: Record<string, TopicEntry> = {
@@ -525,6 +546,11 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
         docRel: "coverage.md",
         owner: coverageOwner,
     },
+    audit: {
+        kind: "rule",
+        docRel: "run-modes.md",
+        owner: house("standards/run-modes.md"),
+    },
     "test-review": {
         kind: "rule",
         docRel: "testing/test-review.md",
@@ -570,6 +596,9 @@ function familyRuleEntry(topic: string): TopicEntry | undefined {
     }
     if (COVERAGE_RULE_RE.test(topic)) {
         return RULE_ENTRIES.coverage;
+    }
+    if (AUDIT_RULE_IDS.includes(topic)) {
+        return RULE_ENTRIES.audit;
     }
     return undefined;
 }
@@ -628,7 +657,7 @@ export function isKnownTopic(topic: string): boolean {
 export function unknownTopic(raw: string): Error {
     return new Error(
         `unknown topic '${raw}' — known steps: ${STEP_IDS.join(", ")}; ` +
-            "house guides: comply, verify, scan, mutation-friendly, " +
+            "house guides: comply, verify, scan, audit, mutation-friendly, " +
             "legacyCodebase, property-testing, " +
             "property-testing-typescript, property-testing-conventions; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
