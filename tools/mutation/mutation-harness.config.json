@@ -1,12 +1,48 @@
 {
-    "schemaVersion": 1,
-    "image": "ghcr.io/markstanden/mutation-harness-node:0a46267771cc@sha256:1a94eb097d9fad3b4ebe4ecc0bd401eda75b21cc10d5d128dbb4856af1f22b89",
+    "schemaVersion": 2,
+    "image": "ghcr.io/markstanden/mutation-harness-node:v0.2.0@sha256:4534f6dd79e9814c4341e36e8a7cf086747fda3a18b302a00948b482c53c12e4",
     "coverage": {
         "command": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-exclude='**/*.test.mts' --test-coverage-exclude='**/test-helpers.mts' --test-coverage-exclude='**/fixture.mts' --test-coverage-exclude='runtime/config/**' --test-coverage-exclude='standards/eslint.config.mjs' --test-coverage-exclude='standards/*.d.mts' --test-coverage-exclude='tools/**' --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'cli/*.test.mts' 'lib/*.test.mts' 'runtime/**/*.test.mts'"
     },
     "stryker": {
         "cwd": ".",
-        "command": "tools/mutation/node_modules/.bin/stryker run tools/mutation/stryker.config.mts",
-        "report": ".mutation-testing/report.json"
+        "runner": "tap",
+        "testGlobs": [
+            "*.test.mts",
+            "*.test.ts"
+        ],
+        "mutate": [
+            "lib/**/*.mts",
+            "runtime/**/*.mts",
+            "standards/*.mjs",
+            "!**/*.test.mts",
+            "!**/*.test.ts",
+            "!**/fixture.mts",
+            "!**/test-helpers.mts",
+            "!**/fixture-files.mts",
+            "!**/*.d.mts",
+            "!runtime/config/**",
+            "!standards/eslint.config.mjs",
+            "!runtime/lib/property-seed.mts",
+            "!runtime/core/cognitive-corpus.mts"
+        ],
+        "excludedTests": {
+            "runtime/fixture.test.mts": "59 s container integration; imports lib/proc.mts, so every proc mutant would pay it",
+            "runtime/core/regex-trial/self-audit.test.mts": "asserts the source population verbatim; Stryker's instrumented copy changes it",
+            "runtime/lib/effect-frontier-snippets.test.mts": "docs snippet guard; reads instrumented adapters verbatim",
+            "runtime/cognitive-fixture.test.mts": "container fixture; no container engine inside the audit container, so corpus mutations are skipped",
+            "runtime/comply-sh.test.mts": "shell/container integration; not in-process",
+            "runtime/containerfile.test.mts": "container build; not in-process",
+            "runtime/purity-fixture.test.mts": "container fixture; not in-process"
+        },
+        "timeoutMS": 10000,
+        "timeoutFactor": 0.1,
+        "dryRunTimeoutMinutes": 20,
+        "thresholds": {
+            "high": 100,
+            "low": 0,
+            "break": null
+        },
+        "incremental": false
     }
 }
