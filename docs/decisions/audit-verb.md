@@ -71,7 +71,8 @@ Summary: A read-only `defined audit` verb reports gate-circumvention evidence â€
   proves repo, files and diff modes over a temp git repo.
 - `defined comply` is compliant with 100% line/branch/function coverage on the
   new audit core modules; `./runtime/comply.sh audit --diff` exits 0 with a
-  `{"status":"audited"}` line; `defined explain audit/suppression-marker`
+  JSON line carrying `"status":"audited"` (and findings on this repo);
+  `defined explain audit/suppression-marker`
   resolves to `standards/audit.md` with a pointer to `docs/defined/audit.md`.
 - `./runtime/comply.sh audit`, `audit --files runtime/core/argv.mts` and
   `audit --full --diff --base no-such-ref` were probed through the source shim:
@@ -79,8 +80,8 @@ Summary: A read-only `defined audit` verb reports gate-circumvention evidence â€
 
 ## Open questions
 
-- The `:ro` working-tree `git diff` / `ls-files -o` commands are proven through
-  the shim when the wiring lands; if the diff cannot run in the mount, the
-  fallback is the committed `base...HEAD` list with a stderr notice.
+- The `:ro` working-tree `git diff` / `ls-files -o` path was probed through the
+  source shim on 2026-12-21 (`./runtime/comply.sh audit --diff`, exit 0); the
+  committed `base...HEAD` fallback is not needed and is not implemented.
 - Wiring `defined audit --diff` into `_reflect` / `_pr` and an optional
   gate-verdict section are separate follow-up efforts.

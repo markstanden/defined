@@ -177,8 +177,8 @@ the source scan to named files/directories (directories expand recursively; a
 path outside the git scope is a usage error). `--diff` scans every changed
 file whole, including untracked files, from the merge base of the base ref;
 the base resolves from `--base`, else `DEFINED_BASE_REF`, else `origin/HEAD`.
-`--diff` and `--files` conflict, and `--base` without `--diff` or `--timings`
-is a usage error.
+`--diff` and `--files` conflict; `--base` without `--diff` is a usage error,
+and `--timings` is not accepted.
 
 The JSON contract matches the result verbs: `{"status":"audited"}` plus
 `findings` when any exist, each finding carrying its canon `audit/*` rule id
