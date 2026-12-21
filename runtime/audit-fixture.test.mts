@@ -8,8 +8,18 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { auditReport } from "./lib/audit-wiring.mts";
+import type { Environment } from "./lib/adapters/env.mts";
 import type { Diagnostic } from "./core/report.mts";
 import { makeGitRepo, removeFixtureRepo } from "./test-helpers.mts";
+
+const NO_BASE_ENV: Environment = {
+    read: () => undefined,
+    all: () => ({}),
+    tmpdir: () => "/tmp",
+    homedir: () => "/home",
+    cpuModel: () => "Test CPU",
+    logicalCores: () => 1,
+};
 
 const CONFIG = JSON.stringify(
     {
@@ -106,6 +116,7 @@ test("auditFixture_repoMode_reportsConfigDeclarationsAndAllMarkers", async () =>
             repoRoot: root,
             mode: "repo",
             presentation: "full",
+            deps: { env: NO_BASE_ENV },
         });
 
         // Assert
@@ -146,6 +157,7 @@ test("auditFixture_filesMode_scansOnlyNamedMarkerFiles", async () => {
             mode: "files",
             files: ["lib/adapter.mts"],
             presentation: "full",
+            deps: { env: NO_BASE_ENV },
         });
 
         // Assert
@@ -191,6 +203,7 @@ test("auditFixture_diffMode_scansWholeChangedAndUntrackedFiles", async () => {
             repoRoot: root,
             mode: "diff",
             presentation: "full",
+            deps: { env: NO_BASE_ENV },
         });
 
         // Assert
@@ -229,6 +242,7 @@ test("auditFixture_diffMode_untrackedOnly_reportsOnlyUntrackedMarkers", async ()
             repoRoot: root,
             mode: "diff",
             presentation: "min",
+            deps: { env: NO_BASE_ENV },
         });
 
         // Assert
