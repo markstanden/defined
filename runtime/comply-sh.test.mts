@@ -321,6 +321,34 @@ test("mounts no deps volume and creates no mount point for explain", async () =>
     });
 });
 
+test("mounts no deps volume and creates no mount point for audit", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        const deps = join(fixture.repo, "node_modules");
+        await fakeEngine(fixture.bin, { FAKE_RUN_OBSERVE: deps });
+
+        // Act
+        const r = await runShim(fixture, ["audit", "--diff"]);
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.ok(run, "audit must invoke the engine");
+        assert.match(
+            run!,
+            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
+        );
+        assert.doesNotMatch(run!, /defined-node-/u, "audit writes nothing");
+        assert.doesNotMatch(run!, /defined-cache-/u, "audit writes nothing");
+        assert.ok(
+            !r.log.some((line) => line.startsWith("volume create")),
+            "audit creates no volumes",
+        );
+        assert.deepEqual(r.observed, ["absent:0:0"]);
+        await assert.rejects(stat(deps));
+    });
+});
+
 test("mounts the repo read-only with the content cache only for reflect", async () => {
     await withFixture(async (fixture) => {
         // Arrange
@@ -432,6 +460,7 @@ test("propagates the gate's exit status", async () => {
 for (const row of [
     { label: "explain", args: ["explain", "shell"] },
     { label: "reflect", args: ["reflect", "--effort", "e"] },
+    { label: "audit", args: ["audit", "--diff"] },
 ]) {
     test(`${row.label} defaults to no container network`, async () => {
         await withFixture(async (fixture) => {

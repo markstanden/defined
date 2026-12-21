@@ -23,10 +23,11 @@ set -euo pipefail
 
 EXPLAIN="explain"
 REFLECT="reflect"
+AUDIT="audit"
 
 # Map the default verb and the read-only/scan verbs to the runtime contract.
-# `explain` passes through with its topic and `reflect` with its flags as the
-# remaining arguments.
+# `explain` passes through with its topic, `reflect` with its flags, and
+# `audit` with its flags as the remaining arguments.
 VERB="comply"
 if [[ "${1:-}" == "--check-only" ]]; then
     VERB="verify"
@@ -36,6 +37,9 @@ elif [[ "${1:-}" == "${EXPLAIN}" ]]; then
     shift
 elif [[ "${1:-}" == "${REFLECT}" ]]; then
     VERB="${REFLECT}"
+    shift
+elif [[ "${1:-}" == "${AUDIT}" ]]; then
+    VERB="${AUDIT}"
     shift
 elif [[ "${1:-}" == "scan" ]]; then
     VERB="scan"
@@ -124,7 +128,7 @@ fi
 NET_ARGS=()
 if [[ -n "${DEFINED_NETWORK:-}" ]]; then
     NET_ARGS=(--network="${DEFINED_NETWORK}")
-elif [[ -n "${DEFINED_OFFLINE:-}" || "${VERB}" == "${EXPLAIN}" || "${VERB}" == "${REFLECT}" ]]; then
+elif [[ -n "${DEFINED_OFFLINE:-}" || "${VERB}" == "${EXPLAIN}" || "${VERB}" == "${REFLECT}" || "${VERB}" == "${AUDIT}" ]]; then
     NET_ARGS=(--network=none)
 fi
 
@@ -148,7 +152,7 @@ fi
 DEPS_DIR="${REPO_ROOT}/node_modules"
 DEPS_ARGS=()
 MADE_DEPS_DIR=""
-if [[ "${VERB}" != "${EXPLAIN}" && "${VERB}" != "${REFLECT}" ]]; then
+if [[ "${VERB}" != "${EXPLAIN}" && "${VERB}" != "${REFLECT}" && "${VERB}" != "${AUDIT}" ]]; then
     DEPS_ARGS=(-v "defined-node-${PINHASH}-${REPO_HASH}:/repo/node_modules")
     # Label the per-repo volumes with their path, exactly as cli/defined does,
     # so `defined prune` can attribute a leftover after a fixture's temp repo
@@ -186,13 +190,13 @@ if [[ -n "${DEFINED_CONCURRENCY:-}" ]]; then
 fi
 
 # Reflect is read-only and needs only the content cache read-only, to read the
-# last timed run record; explain mounts no dependency volumes either.
+# last timed run record; explain and audit mount no cache volumes either.
 CACHE_ARGS=()
 if [[ "${VERB}" == "${REFLECT}" ]]; then
     CACHE_ARGS=(
         -v "defined-cache-${PINHASH}-${REPO_HASH}:/home/node/.cache/defined:ro"
     )
-elif [[ "${VERB}" != "${EXPLAIN}" ]]; then
+elif [[ "${VERB}" != "${EXPLAIN}" && "${VERB}" != "${AUDIT}" ]]; then
     CACHE_ARGS=(
         -v "defined-npm:/home/node/.npm"
         -v "defined-nuget:/home/node/.nuget/packages"
@@ -203,7 +207,7 @@ fi
 
 # The read-only guidance and report verbs never write the checkout.
 REPO_MOUNT="${REPO_ROOT}:/repo"
-if [[ "${VERB}" == "${EXPLAIN}" || "${VERB}" == "${REFLECT}" ]]; then
+if [[ "${VERB}" == "${EXPLAIN}" || "${VERB}" == "${REFLECT}" || "${VERB}" == "${AUDIT}" ]]; then
     REPO_MOUNT="${REPO_ROOT}:/repo:ro"
 fi
 
