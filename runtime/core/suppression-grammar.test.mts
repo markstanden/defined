@@ -210,3 +210,43 @@ test("scanSuppressionLine ignores a whitespace-only line", () => {
     // Act & Assert
     assert.deepEqual(scanSuppressionLine({ text: "   ", line: 1 }), []);
 });
+
+// Why not use property here: three audit-only spellings outside the reflect
+// surface's historical marker set, an explicit contract list.
+const REFLECT_EXCLUDED_ROWS = [
+    { name: "nosonar", text: "// NOSONAR" },
+    { name: "v8Ignore", text: "/* v8 ignore next */" },
+    { name: "todoCall", text: 'test.todo("later");' },
+] as const;
+
+for (const row of REFLECT_EXCLUDED_ROWS) {
+    test(`scanSuppressionLine reflect surface ignores ${row.name}`, () => {
+        // Act & Assert
+        assert.deepEqual(
+            scanSuppressionLine({
+                text: row.text,
+                line: 1,
+                surface: "reflect",
+            }),
+            [],
+        );
+    });
+}
+
+test("scanSuppressionLine reflect surface keeps an original marker", () => {
+    // Arrange
+    const text = "// eslint-disable-next-line complexity";
+
+    // Act & Assert
+    assert.deepEqual(
+        scanSuppressionLine({ text, line: 3, surface: "reflect" }),
+        [
+            {
+                kind: "disabled-rule",
+                line: 3,
+                marker: "eslint-disable",
+                text,
+            },
+        ],
+    );
+});

@@ -161,7 +161,11 @@ function markersFor({
     isTest: boolean;
 }): CircumventionKind[] {
     const kinds: CircumventionKind[] = [];
-    for (const match of scanSuppressionLine({ text, line: 0 })) {
+    for (const match of scanSuppressionLine({
+        text,
+        line: 0,
+        surface: "reflect",
+    })) {
         if (match.kind === "skip-or-focus" && !isTest) {
             continue;
         }
