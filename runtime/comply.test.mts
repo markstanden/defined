@@ -24,6 +24,7 @@ import {
     guardFailure,
     reviewFilesInput,
     runExplain,
+    runAudit,
     runGate,
     runParsed,
     runPass,
@@ -2107,6 +2108,157 @@ test("runGate passes the diagnostics sink only when the caller supplies it", asy
     assert.deepEqual(received, [false, true]);
 });
 
+test("runAudit_ok_printsTheLineWithoutExit", async () => {
+    // Arrange
+    const printed: string[] = [];
+    const errors: string[] = [];
+    const exits: number[] = [];
+
+    // Act
+    await runAudit({
+        repoRoot: "/repo",
+        mode: "repo",
+        presentation: "min",
+        deps: {
+            auditFn: async () => ({
+                kind: "ok",
+                line: '{"status":"audited"}',
+            }),
+            printFn: (line) => printed.push(line),
+            errorFn: (line) => errors.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    assert.deepEqual(printed, ['{"status":"audited"}']);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(exits, []);
+});
+
+test("runAudit_usageError_printsTheErrorAndExitsTwo", async () => {
+    // Arrange
+    const errors: string[] = [];
+    const exits: number[] = [];
+
+    // Act
+    await runAudit({
+        repoRoot: "/repo",
+        mode: "diff",
+        base: "nope",
+        presentation: "min",
+        deps: {
+            auditFn: async () => ({
+                kind: "usage-error",
+                message: 'base ref "nope" does not resolve',
+            }),
+            printFn: () => undefined,
+            errorFn: (line) => errors.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    assert.deepEqual(errors, ['audit: base ref "nope" does not resolve']);
+    assert.deepEqual(exits, [2]);
+});
+
+test("runAudit_failure_printsTheErrorAndExitsOne", async () => {
+    // Arrange
+    const errors: string[] = [];
+    const exits: number[] = [];
+
+    // Act
+    await runAudit({
+        repoRoot: "/repo",
+        mode: "repo",
+        presentation: "min",
+        deps: {
+            auditFn: async () => ({
+                kind: "failure",
+                message: "git ls-files failed",
+            }),
+            printFn: () => undefined,
+            errorFn: (line) => errors.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    assert.deepEqual(errors, ["audit: git ls-files failed"]);
+    assert.deepEqual(exits, [1]);
+});
+
+test("runAudit_selection_expandsDirectoriesAndHandsFilesToTheAudit", async () => {
+    // Arrange
+    const seen: Array<{
+        repoRoot: string;
+        mode: string;
+        files?: readonly string[];
+        presentation: string;
+    }> = [];
+
+    // Act
+    await runAudit({
+        repoRoot: "/repo",
+        mode: "files",
+        selection: [{ path: "src", directory: true }],
+        presentation: "full",
+        deps: {
+            trackedFilesFn: async () => ["src/a.mts", "src/b.mts", "other.ts"],
+            auditFn: async (input) => {
+                seen.push(input);
+                return { kind: "ok", line: '{"status":"audited"}' };
+            },
+            printFn: () => undefined,
+            errorFn: () => undefined,
+            exitFn: () => undefined,
+        },
+    });
+
+    // Assert
+    assert.deepEqual(seen, [
+        {
+            repoRoot: "/repo",
+            mode: "files",
+            files: ["src/a.mts", "src/b.mts"],
+            presentation: "full",
+        },
+    ]);
+});
+
+test("runAudit_selectionError_printsTheErrorAndExitsTwo", async () => {
+    // Arrange
+    const errors: string[] = [];
+    const exits: number[] = [];
+    let audited = false;
+
+    // Act
+    await runAudit({
+        repoRoot: "/repo",
+        mode: "files",
+        selection: [{ path: "missing.ts", directory: false }],
+        presentation: "min",
+        deps: {
+            trackedFilesFn: async () => ["src/a.mts"],
+            auditFn: async () => {
+                audited = true;
+                return { kind: "ok", line: "{}" };
+            },
+            printFn: () => undefined,
+            errorFn: (line) => errors.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    assert.equal(audited, false);
+    assert.deepEqual(errors, [
+        "audit: --files: not in the git scope: missing.ts",
+    ]);
+    assert.deepEqual(exits, [2]);
+});
+
 test("runReflect_ok_printsTheDocumentAndGuideWithoutExit", async () => {
     // Arrange
     const printed: string[] = [];
@@ -2313,12 +2465,13 @@ test("printUsage prints the result-verb usage line with flags", () => {
     // Assert
     assert.deepEqual(lines, [
         [
-            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule> | defined reflect --effort <name> [--base <ref>]",
+            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule> | defined reflect --effort <name> [--base <ref>] | defined audit [--diff [--base <ref>]] [--files <paths…>] [--min|--full]",
             "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone",
             "  verify: read-only CI pipeline check; scan: read-only static-tier try-out that never adopts (run comply for the full verdict)",
             "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal.",
             "  defined explain comply | verify | scan explains the run modes in full.",
             "  defined reflect renders the reflection report on stdout and its fill guide on stderr.",
+            "  defined audit lists gate-circumvention findings as one JSON line; it is not a gate.",
         ].join("\n"),
     ]);
 });
@@ -3908,6 +4061,96 @@ test("runParsed returns when context creation fails", async () => {
 
     // Assert
     assert.equal(prepared, false);
+});
+
+test("runParsed audit dispatches without ratchet, lock or gate", async () => {
+    // Arrange
+    const parsed = parseCommand({
+        argv: ["audit", "--diff", "--base", "main"],
+    });
+    const seen: Array<{
+        repoRoot: string;
+        mode: string;
+        base?: string;
+        presentation: string;
+    }> = [];
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process: fakeProcess(),
+            createContextFn: async () => ({
+                verb: "audit",
+                repoRoot: "/repo",
+                presentation: "full",
+                timings: false,
+            }),
+            runAuditFn: async (input) => {
+                seen.push(input);
+            },
+            prepareRunFn: async () => {
+                throw new Error("audit must not open the ratchet");
+            },
+            acquireLockFn: async () => {
+                throw new Error("audit must not take the lock");
+            },
+            runGateFn: async () => {
+                throw new Error("audit must not run the gate");
+            },
+        },
+    );
+
+    // Assert
+    assert.deepEqual(seen, [
+        {
+            repoRoot: "/repo",
+            mode: "diff",
+            base: "main",
+            presentation: "full",
+        },
+    ]);
+});
+
+test("runParsed audit files mode forwards the resolved selection", async () => {
+    // Arrange
+    const parsed = parseCommand({ argv: ["audit", "--files", "src/a.mts"] });
+    const seen: Array<{
+        repoRoot: string;
+        mode: string;
+        selection?: readonly { path: string; directory: boolean }[];
+        presentation: string;
+    }> = [];
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process: fakeProcess(),
+            createContextFn: async () => ({
+                verb: "audit",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: false,
+                files: [{ path: "src/a.mts", directory: false }],
+            }),
+            runAuditFn: async (input) => {
+                seen.push(input);
+            },
+        },
+    );
+
+    // Assert
+    assert.deepEqual(seen, [
+        {
+            repoRoot: "/repo",
+            mode: "files",
+            selection: [{ path: "src/a.mts", directory: false }],
+            presentation: "min",
+        },
+    ]);
 });
 
 test("runParsed reflect dispatches without ratchet, lock or gate", async () => {
