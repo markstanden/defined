@@ -1,14 +1,13 @@
 ---
 Area: defined
 Keywords: audit, audit/config-weakening, audit/coverage-exclusion, audit/legacy-migration, audit/sonar-exclusion, audit/suppression-marker, audit/skip-or-focus, audit/purity-undeclared, audit/undeclared-file, audit/declaration-error, audit/config-invalid, gate circumvention, exclusions, suppression markers, purity declarations
-Summary: Run `defined explain audit` for the read-only gate-circumvention report and its rule ids; this doc is the remedy catalogue from `defined explain audit/config-weakening` to `defined explain audit/config-invalid`, so a weakening or marker is removed or justified rather than hidden.
+Summary: Run `defined explain audit` for the read-only gate-circumvention report and its rule ids; this doc is the remedy catalogue for every audit finding, so a weakening or marker is removed or justified rather than hidden.
 ---
 
 # audit: the gate-circumvention report and its remedies
 
-> **Rule and owner:** run `defined explain audit` for the verb guide and
-> `defined explain audit/config-weakening` for the first canon rule. This doc is
-> the remedy, not the rule text.
+> **Rule and owner:** run `defined explain audit` for the verb guide and its
+> rule ids. This doc is the remedy, not the rule text.
 
 ## Facts
 
