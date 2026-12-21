@@ -113,7 +113,7 @@ test("renderAudit_full_addsScopeAndDeclarations", () => {
     });
 });
 
-test("renderAudit_outOfOrderFindings_areOrderedByTheCanonTable", () => {
+test("renderAudit_configAndMarkerFindings_orderConfigFirstThenCallerOrder", () => {
     // Arrange
     const findings = [
         rawFinding("audit/config-invalid"),
@@ -138,9 +138,67 @@ test("renderAudit_outOfOrderFindings_areOrderedByTheCanonTable", () => {
         parsed.findings.map((finding) => finding.rule),
         [
             "audit/config-weakening",
-            "audit/suppression-marker",
             "audit/purity-undeclared",
             "audit/config-invalid",
+            "audit/suppression-marker",
+        ],
+    );
+});
+
+test("renderAudit_mixedMarkersAcrossLines_keepCallerFileAndLineOrder", () => {
+    // Arrange — markers arrive in inventory file order then line order.
+    const lateSuppression: Diagnostic = {
+        check: "audit",
+        kind: "finding",
+        rule: "audit/suppression-marker",
+        message: "suppression marker: eslint-disable",
+        file: "lib/b.mts",
+        line: 10,
+        source: "// eslint-disable-next-line complexity",
+    };
+    const earlySkip: Diagnostic = {
+        check: "audit",
+        kind: "finding",
+        rule: "audit/skip-or-focus",
+        message: "skip or focus marker: .skip(",
+        file: "lib/a.mts",
+        line: 2,
+        source: 'test.skip("later", () => {});',
+    };
+    const sameFileLateSuppression: Diagnostic = {
+        ...lateSuppression,
+        file: "lib/a.mts",
+        line: 8,
+    };
+
+    // Act
+    const parsed = JSON.parse(
+        renderAudit({
+            findings: [
+                rawFinding("audit/config-invalid"),
+                earlySkip,
+                sameFileLateSuppression,
+                lateSuppression,
+            ],
+            scope: REPO_SCOPE,
+            declarations: EMPTY_DECLARATIONS,
+            presentation: "min",
+            isKnownRule: knownAuditRule,
+        }),
+    ) as { findings: Diagnostic[] };
+
+    // Assert
+    assert.deepEqual(
+        parsed.findings.map((finding) => [
+            finding.rule,
+            finding.file,
+            finding.line,
+        ]),
+        [
+            ["audit/config-invalid", ".defined.json", undefined],
+            ["audit/skip-or-focus", "lib/a.mts", 2],
+            ["audit/suppression-marker", "lib/a.mts", 8],
+            ["audit/suppression-marker", "lib/b.mts", 10],
         ],
     );
 });

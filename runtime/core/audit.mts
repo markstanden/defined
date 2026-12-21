@@ -86,10 +86,28 @@ function ruleRank(rule: string | undefined): number {
     return rank === -1 ? AUDIT_RULE_IDS.length : rank;
 }
 
+const MARKER_RULE_IDS: ReadonlySet<string> = new Set(
+    Object.values(MARKER_RULES).map((info) => info.rule),
+);
+
+function isMarkerFinding(finding: Diagnostic): boolean {
+    return finding.rule !== undefined && MARKER_RULE_IDS.has(finding.rule);
+}
+
 function orderFindings(findings: readonly Diagnostic[]): Diagnostic[] {
-    return [...findings].sort(
+    const configFindings: Diagnostic[] = [];
+    const markerFindings: Diagnostic[] = [];
+    for (const finding of findings) {
+        if (isMarkerFinding(finding)) {
+            markerFindings.push(finding);
+        } else {
+            configFindings.push(finding);
+        }
+    }
+    configFindings.sort(
         (left, right) => ruleRank(left.rule) - ruleRank(right.rule),
     );
+    return [...configFindings, ...markerFindings];
 }
 
 function withHint({
