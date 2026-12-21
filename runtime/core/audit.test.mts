@@ -192,6 +192,31 @@ test("renderAudit_withoutAKnownRuleChecker_addsNoHint", () => {
     assert.equal(Object.hasOwn(parsed.findings[0]!, "hint"), false);
 });
 
+test("renderAudit_findingWithoutRule_hasNoHintAndSortsLast", () => {
+    // Arrange
+    const finding: Diagnostic = {
+        check: "audit",
+        kind: "finding",
+        message: "rule-less finding",
+        file: ".defined.json",
+    };
+
+    // Act
+    const parsed = JSON.parse(
+        renderAudit({
+            findings: [finding, rawFinding("audit/config-weakening")],
+            scope: REPO_SCOPE,
+            declarations: EMPTY_DECLARATIONS,
+            presentation: "min",
+            isKnownRule: knownAuditRule,
+        }),
+    ) as { findings: Diagnostic[] };
+
+    // Assert
+    assert.equal(parsed.findings.at(-1)!.message, "rule-less finding");
+    assert.equal(Object.hasOwn(parsed.findings.at(-1)!, "hint"), false);
+});
+
 test("renderAudit_doesNotMutateTheInputFindings", () => {
     // Arrange
     const finding = rawFinding("audit/config-weakening");

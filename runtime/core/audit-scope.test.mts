@@ -55,6 +55,11 @@ test("parseNameStatus_emptyOutput_returnsEmpty", () => {
     assert.deepEqual(parseNameStatus({ text: "" }), []);
 });
 
+test("parseNameStatus_emptyStatusOrPathTokens_areSkipped", () => {
+    // Act & Assert
+    assert.deepEqual(parseNameStatus({ text: "A\0\0\0path\0" }), []);
+});
+
 test("parseUntrackedFiles_nulSeparatedPaths_areReturnedInOrder", () => {
     // Arrange
     const text = "new.ts\0dir/other.ts\0";
