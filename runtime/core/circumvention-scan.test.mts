@@ -73,7 +73,7 @@ test("scanCircumventions_runsTheDocumentedDiffCommand", async () => {
 
     // Assert
     assert.deepEqual(calls, [
-        `git diff --unified=0 --no-color --no-ext-diff --no-renames ${BASE}...${HEAD}`,
+        `git diff --unified=0 --no-color --no-ext-diff ${BASE}...${HEAD}`,
     ]);
     assert.deepEqual(candidates, []);
 });
@@ -95,6 +95,142 @@ test("analyseDiff_cleanAddedLines_returnsNoCandidates", () => {
 
     // Assert
     assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_pureRenameUnderRenameDetection_returnsNoCandidates", () => {
+    // Arrange — git's default rename detection emits no ---/+++ headers.
+    const diff = [
+        "diff --git a/runtime/old.test.mts b/runtime/new.test.mts",
+        "similarity index 100%",
+        "rename from runtime/old.test.mts",
+        "rename to runtime/new.test.mts",
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_renameWithEditUnderRenameDetection_returnsNoCandidates", () => {
+    // Arrange — the edit adds no assertion, so nothing is a circumvention.
+    const diff = [
+        "diff --git a/runtime/old.test.mts b/runtime/new.test.mts",
+        "similarity index 90%",
+        "rename from runtime/old.test.mts",
+        "rename to runtime/new.test.mts",
+        "index 1111111..2222222 100644",
+        "--- a/runtime/old.test.mts",
+        "+++ b/runtime/new.test.mts",
+        "@@ -1,1 +1,2 @@",
+        ' test("works", () => {',
+        "+    const ready = true;",
+        " });",
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_moveWithoutRenameDetection_stillReportsDeleteAndRemoval", () => {
+    // Arrange — a rewrite past git's 50% similarity threshold splits the move.
+    const diff = [
+        "diff --git a/runtime/old.test.mts b/runtime/old.test.mts",
+        "deleted file mode 100644",
+        "--- a/runtime/old.test.mts",
+        "+++ /dev/null",
+        "@@ -1,1 +0,0 @@",
+        '-test("works", () => { assert.equal(a, 1); });',
+        "diff --git a/runtime/new.test.mts b/runtime/new.test.mts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/runtime/new.test.mts",
+        "@@ -0,0 +1,1 @@",
+        '+test("works", () => { assert.equal(a, 1); });',
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "deleted-test-file",
+            file: "runtime/old.test.mts",
+            line: 0,
+            detail: "deleted test file",
+        },
+        {
+            kind: "net-removed-assertions",
+            file: "runtime/old.test.mts",
+            line: 0,
+            detail: "net -1 assertions (removed 1, added 0)",
+        },
+    ]);
+});
+
+test("analyseDiff_genuineNewTestFile_returnsNoCandidates", () => {
+    // Arrange — a new file is all additions, never a deletion.
+    const diff = [
+        "diff --git a/runtime/new.test.mts b/runtime/new.test.mts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/runtime/new.test.mts",
+        "@@ -0,0 +1,1 @@",
+        '+test("works", () => { assert.ok(true); });',
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_pureCopySection_returnsNoCandidates", () => {
+    // Arrange — a copy leaves the source in place and is not a rename.
+    const diff = [
+        "diff --git a/runtime/original.test.mts b/runtime/copy.test.mts",
+        "similarity index 100%",
+        "copy from runtime/original.test.mts",
+        "copy to runtime/copy.test.mts",
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, []);
+});
+
+test("analyseDiff_copyWithMarkerLine_reportsMarkerAtCopyPath", () => {
+    // Arrange — copy headers carry no candidate of their own.
+    const diff = [
+        "diff --git a/runtime/original.test.mts b/runtime/copy.test.mts",
+        "similarity index 90%",
+        "copy from runtime/original.test.mts",
+        "copy to runtime/copy.test.mts",
+        "--- a/runtime/original.test.mts",
+        "+++ b/runtime/copy.test.mts",
+        addedAt({ line: 2, text: "// @ts-ignore" }),
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "disabled-rule",
+            file: "runtime/copy.test.mts",
+            line: 2,
+            detail: "// @ts-ignore",
+        },
+    ]);
 });
 
 // Why not use property here: the rows name four distinct banned-marker

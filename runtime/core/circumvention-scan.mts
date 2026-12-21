@@ -5,6 +5,11 @@
 // These are candidates the reviewer/agent must triage, never verdicts; a diff
 // cannot show retry-until-green or a check that never ran, so the report says
 // so beside the list.
+//
+// Rename detection is git's default: a pure rename, or a rename with small
+// edits, yields rename headers and no candidates. Ceiling: a test rewritten
+// past git's 50% similarity threshold is still shown as delete + add and
+// still reports.
 
 import { runGit, type BaseTreeRunner } from "../core/base-tree-git.mts";
 import {
@@ -441,14 +446,7 @@ export async function scanCircumventions({
     const range = `${base}...${head}`;
     const result = await runGit({
         repoRoot,
-        args: [
-            "diff",
-            "--unified=0",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-renames",
-            range,
-        ],
+        args: ["diff", "--unified=0", "--no-color", "--no-ext-diff", range],
         runner,
         what: `diff ${range}`,
     });
