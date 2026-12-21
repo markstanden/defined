@@ -50,39 +50,83 @@ type Runner = typeof run;
 /** Which `dotnet test` CLI mode the workspace opts into. */
 export type TestPlatform = "vstest" | "mtp";
 
-/**
- * Decide which `dotnet test` CLI mode a workspace uses.
- *
- * Reads only `global.json` in `workspaceRoot`, the directory the SDK starts
- * its lookup from; an absent, unparseable or non-MTP document keeps the default
- * VSTest shape.
- *
- * @param input the filesystem and working root to inspect
- * @param input.fs filesystem port; injectable for tests
- * @param input.workspaceRoot the directory `dotnet` runs in
- * @returns `"mtp"` when the workspace opts into Microsoft.Testing.Platform
- */
-export function resolveTestPlatform({
+/** Where the resolved test platform came from. */
+export type TestPlatformSource = "env" | "global.json";
+
+/** The resolved mode and the selector that chose it. */
+export interface TestPlatformChoice {
+    /** Resolved `dotnet test` CLI mode. */
+    platform: TestPlatform;
+    /** Selector that won: `DOTNET_TEST_RUNNER` or `global.json`. */
+    source: TestPlatformSource;
+}
+
+/** The platform a recognised `DOTNET_TEST_RUNNER` value selects, or null. */
+function runnerOverride({
+    env,
+}: {
+    env: Pick<Environment, "read">;
+}): TestPlatform | null {
+    const override = env
+        .read({ name: "DOTNET_TEST_RUNNER" })
+        ?.trim()
+        .toLowerCase();
+    if (override === "microsoft.testing.platform") {
+        return "mtp";
+    }
+    if (override === "vstest") {
+        return "vstest";
+    }
+    return null;
+}
+
+/** Parse a workspace global.json document, or null when absent/invalid. */
+function readGlobalJson({
     fs,
     workspaceRoot,
 }: {
     fs: Pick<FileSystem, "existsSync" | "readTextSync">;
     workspaceRoot: string;
-}): TestPlatform {
+}): unknown {
     const path = join(workspaceRoot, "global.json");
     if (!fs.existsSync({ path })) {
-        return "vstest";
+        return null;
     }
-    let parsed: unknown;
     try {
-        parsed = JSON.parse(fs.readTextSync({ path }));
+        return JSON.parse(fs.readTextSync({ path }));
     } catch {
-        return "vstest";
+        return null;
     }
-    if (parsed === null || typeof parsed !== "object") {
-        return "vstest";
+}
+
+/** Root object of a global.json document, or null when not an object. */
+function globalJsonRecord({ document }: { document: unknown }): unknown {
+    return document !== null && typeof document === "object" ? document : null;
+}
+
+/** The sdk.version major pin in global.json, or null when unpinned. */
+function sdkMajor({ document }: { document: unknown }): number | null {
+    const record = globalJsonRecord({ document }) as {
+        sdk?: unknown;
+    } | null;
+    const sdk = record?.sdk;
+    if (sdk === null || typeof sdk !== "object") {
+        return null;
     }
-    const test = (parsed as { test?: unknown }).test;
+    const version = (sdk as { version?: unknown }).version;
+    if (typeof version !== "string") {
+        return null;
+    }
+    const match = /^(\d+)(?:\.|$)/u.exec(version.trim());
+    return match === null ? null : Number(match[1]);
+}
+
+/** The platform global.json selects, defaulting to VSTest. */
+function globalJsonPlatform({ document }: { document: unknown }): TestPlatform {
+    const record = globalJsonRecord({ document }) as {
+        test?: unknown;
+    } | null;
+    const test = record?.test;
     if (test === null || typeof test !== "object") {
         return "vstest";
     }
@@ -90,6 +134,44 @@ export function resolveTestPlatform({
         "Microsoft.Testing.Platform"
         ? "mtp"
         : "vstest";
+}
+
+/**
+ * Decide which `dotnet test` CLI mode a workspace uses.
+ *
+ * A recognised `DOTNET_TEST_RUNNER` value (trimmed, case-insensitive; SDK 11
+ * semantics) overrides `global.json` only when the resolved SDK supports the
+ * variable — SDK 11+, which is the image default when `global.json` pins no
+ * SDK. Otherwise `global.json` in `workspaceRoot` decides; an absent,
+ * unparseable or non-MTP document keeps VSTest.
+ *
+ * @param input the filesystem, environment and working root to inspect
+ * @param input.fs filesystem port; injectable for tests
+ * @param input.env environment port; injectable for tests
+ * @param input.workspaceRoot the directory `dotnet` runs in
+ * @returns the resolved platform and its selector
+ */
+export function resolveTestPlatform({
+    fs,
+    workspaceRoot,
+    env = nodeEnv,
+}: {
+    fs: Pick<FileSystem, "existsSync" | "readTextSync">;
+    workspaceRoot: string;
+    env?: Pick<Environment, "read">;
+}): TestPlatformChoice {
+    const document = readGlobalJson({ fs, workspaceRoot });
+    const major = sdkMajor({ document });
+    if (major === null || major >= 11) {
+        const override = runnerOverride({ env });
+        if (override !== null) {
+            return { platform: override, source: "env" };
+        }
+    }
+    return {
+        platform: globalJsonPlatform({ document }),
+        source: "global.json",
+    };
 }
 
 /** The MTP option naming a workspace file, or null for a directory. */
@@ -537,17 +619,21 @@ function resolveWorkspaceList({
 /** The failure for an MTP directory workspace, or null when all are files. */
 function unsupportedMtpWorkspace({
     platform,
+    source,
     workspaces,
 }: {
     platform: TestPlatform;
+    source: TestPlatformSource;
     workspaces: string[];
 }): StepResult | null {
     if (
         platform === "mtp" &&
         workspaces.some((workspace) => mtpTargetOption(workspace) === null)
     ) {
+        const selector =
+            source === "env" ? "DOTNET_TEST_RUNNER" : "global.json";
         return failed({
-            notice: "dotnet: TOOL_WORKSPACE names a directory and global.json selects Microsoft.Testing.Platform — name the .sln, .slnx or .csproj file, or declare dotnet.workspaces",
+            notice: `dotnet: TOOL_WORKSPACE names a directory and ${selector} selects Microsoft.Testing.Platform — name the .sln, .slnx or .csproj file, or declare dotnet.workspaces`,
         });
     }
     return null;
@@ -560,12 +646,14 @@ function resolveGateWorkspaces({
     workspaceRoot,
     env,
     platform,
+    platformSource,
 }: {
     configured: string[] | undefined;
     trackedFiles: string[];
     workspaceRoot: string;
     env: Pick<Environment, "read">;
     platform: TestPlatform;
+    platformSource: TestPlatformSource;
 }): { workspaces: string[] } | { failure: StepResult } {
     const resolved = resolveWorkspaceList({
         configured,
@@ -578,6 +666,7 @@ function resolveGateWorkspaces({
     }
     const unsupported = unsupportedMtpWorkspace({
         platform,
+        source: platformSource,
         workspaces: resolved.workspaces,
     });
     return unsupported === null
@@ -656,13 +745,18 @@ export async function runDotNetStep({
     }
 
     const workspaceRoot = resolveWorkspaceRoot({ ctx, scratchFiles });
-    const platform = resolveTestPlatform({ fs, workspaceRoot });
+    const { platform, source } = resolveTestPlatform({
+        fs,
+        workspaceRoot,
+        env,
+    });
     const resolved = resolveGateWorkspaces({
         configured,
         trackedFiles,
         workspaceRoot,
         env,
         platform,
+        platformSource: source,
     });
     if ("failure" in resolved) {
         return resolved.failure;

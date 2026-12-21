@@ -85,6 +85,28 @@ test("runSetup seeds Directory.Build.props only when opted in, whatever is track
     }
 });
 
+test("the seeded Directory.Build.props leaves the language version to the target framework", async () => {
+    // Arrange
+    const repo = await makeTempRepo();
+    try {
+        await writeSeed(repo, ["dotnetProps"]);
+
+        // Act
+        await runSetup({ startDir: repo });
+
+        // Assert — pinning latest makes SDK 11 format net10 code into syntax the
+        // SDK 10 host cannot compile; the TFM default and repo-owned targets rule.
+        const props = await readFile(
+            join(repo, "Directory.Build.props"),
+            "utf8",
+        );
+        assert.doesNotMatch(props, /<LangVersion>/u);
+        assert.match(props, /<TargetFramework>net10\.0<\/TargetFramework>/u);
+    } finally {
+        await rm(repo, { recursive: true, force: true });
+    }
+});
+
 test("runSetup installs the artefact each seed token names", async () => {
     // Arrange
     const landed: boolean[] = [];

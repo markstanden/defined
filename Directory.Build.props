@@ -7,8 +7,10 @@
          net10.0 only. -->
     <TargetFramework>net10.0</TargetFramework>
 
-    <!-- Common build properties -->
-    <LangVersion>latest</LangVersion>
+    <!-- Common build properties. LangVersion is deliberately left to the
+         target framework default: pinning "latest" made the SDK 11 formatter
+         emit C# 15 syntax that SDK 10 hosts and CI reject. A repo that wants
+         an explicit version sets it in its own Directory.Build.targets. -->
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

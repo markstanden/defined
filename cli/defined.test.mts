@@ -850,6 +850,39 @@ test("forwards no concurrency env when the caller names none", async () => {
     });
 });
 
+test("forwards DOTNET_TEST_RUNNER to the engine when the caller names one", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { DOTNET_TEST_RUNNER: "Microsoft.Testing.Platform" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(
+            run!,
+            /-e DOTNET_TEST_RUNNER=Microsoft\.Testing\.Platform( |$)/u,
+        );
+    });
+});
+
+test("forwards no DOTNET_TEST_RUNNER env when the caller names none", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { DOTNET_TEST_RUNNER: "" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.doesNotMatch(run!, /DOTNET_TEST_RUNNER/u);
+    });
+});
+
 test("forwards the host machine name as DEFINED_HOST for timings identity", async () => {
     await withFixture("abc12345", async (fixture) => {
         // Arrange
