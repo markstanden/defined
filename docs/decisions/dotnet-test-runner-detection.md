@@ -1,7 +1,7 @@
 ---
 Area: decisions
 Keywords: dotnet, dotnet test, Microsoft.Testing.Platform, MTP, VSTest, global.json, DOTNET_TEST_RUNNER, xunit, test runner, discovery parity
-Summary: The gate detects the .NET test CLI mode from DOTNET_TEST_RUNNER or global.json (a recognised env value overrides global.json) and uses the named --solution or --project options under MTP, keeping the positional call for VSTest consumers.
+Summary: The gate detects the .NET test CLI mode from DOTNET_TEST_RUNNER or global.json (a recognised env value overrides global.json when the SDK that will run is .NET 11 or later) and uses the named --solution or --project options under MTP, keeping the positional call for VSTest consumers.
 ---
 
 # Decision — detect the .NET test runner from `DOTNET_TEST_RUNNER` or `global.json`
@@ -22,12 +22,18 @@ Summary: The gate detects the .NET test CLI mode from DOTNET_TEST_RUNNER or glob
   positional directory; the synopsis names `--solution`, `--project` and
   `--test-modules` instead (`dotnet/sdk` `TestCommandValidationTests.cs`,
   `release/10.0.4xx`).
-- `resolveTestPlatform` reads `global.json` first to resolve the sdk.version
-  major pin, then applies a recognised trimmed, case-insensitive
-  `DOTNET_TEST_RUNNER` only when the resolved SDK is 11 or newer (the image
-  default when no SDK is pinned). `Microsoft.Testing.Platform` selects `"mtp"`,
-  `VSTest` selects `"vstest"`, and absent, empty, unrecognised or
-  SDK-too-old values defer to `<workspaceRoot>/global.json`. `global.json` is
+- `resolveTestPlatform` applies a recognised trimmed, case-insensitive
+  `DOTNET_TEST_RUNNER` only when the SDK that will run reads the variable. It
+  asks the SDK itself — `dotnet --version` in `workspaceRoot`, the directory
+  every other `dotnet` call runs in — so a pin's `rollForward` counts exactly
+  as the SDK applies it; the first version gated on the `sdk.version` as
+  written and disagreed with a `latestMajor` roll-forward. The SDK is asked
+  only when a recognised value makes the answer matter, so a run without the
+  variable spawns nothing extra. `Microsoft.Testing.Platform` selects `"mtp"`,
+  `VSTest` selects `"vstest"`, and absent, empty, whitespace-only, unrecognised
+  or SDK-too-old values defer to `<workspaceRoot>/global.json`; a version
+  `dotnet --version` cannot report counts as unpinned, and the first restore
+  then fails with the SDK's own resolution error either way. `global.json` is
   read from the directory the SDK starts its lookup from — the repo for
   `comply`/fix, the scratch copy for read-only `verify`. An absent, unparseable
   or non-MTP document returns `"vstest"`, leaving the existing positional call
@@ -39,7 +45,9 @@ Summary: The gate detects the .NET test CLI mode from DOTNET_TEST_RUNNER or glob
 - MTP runs call `dotnet test --solution <workspace>` for `.sln`/`.slnx` and
   `--project <workspace>` for `.csproj`. A directory workspace under MTP fails
   before restore with a notice naming `TOOL_WORKSPACE` and
-  `dotnet.workspaces`; no new `.defined.json` key was added.
+  `dotnet.workspaces`; when `DOTNET_TEST_RUNNER` selected MTP, only the
+  read-only `dotnet --version` probe precedes the failure. No new
+  `.defined.json` key was added.
 - The MTP invocation is never positional, even though the SDK accepts some
   positional forms; the named options are what the synopsis and the SDK tests
   document, and the lake's MTP consumer on 10.0.404 (`magento-auto-auditing`)
@@ -61,17 +69,25 @@ Summary: The gate detects the .NET test CLI mode from DOTNET_TEST_RUNNER or glob
 - The same option-target rule will read a flag-first MTP coverage command
   (`dotnet test --coverage ... --solution App.slnx`) without a separate
   extension-flag list.
+- Asking the SDK beats modelling its resolution rules: only the SDK knows every
+  `rollForward` policy, an `allowPrerelease` pin and the installed set.
 
 ## Tested
 
 - `runtime/steps/dotnet.test.mts`: MTP solution, MTP project, declared mixed
   solution/project workspaces in order, directory `TOOL_WORKSPACE` rejected
-  before any `dotnet` call (noticing `DOTNET_TEST_RUNNER` vs `global.json` as
-  the selector), `DOTNET_TEST_RUNNER` selecting MTP without `global.json`,
+  before restore (noticing `DOTNET_TEST_RUNNER` vs `global.json` as the
+  selector; the env-selected failure follows only the version probe),
+  `DOTNET_TEST_RUNNER` selecting MTP without `global.json`,
   `DOTNET_TEST_RUNNER=VSTest` overriding a MTP `global.json`, mixed-case and
-  whitespace values, SDK 8/10 pins ignoring the env override while SDK 11
-  honours it, unrecognised env values deferring to `global.json`, and VSTest
-  fallback for absent/null/non-object/unparseable/other-runner `global.json`.
+  whitespace values, whitespace-only values deferring to `global.json`, the
+  resolved SDK gating the override — SDK 8 and 10 ignore it; SDK 11, a
+  pre-release SDK 11 and a `latestMajor` roll-forward over an SDK 10 pin
+  honour it; an unreadable version counts as unpinned — unrecognised env
+  values deferring to `global.json`, and VSTest fallback for
+  absent/null/non-object/unparseable/other-runner `global.json`. The
+  `latestMajor` row was written first and failed against the pin-based gate
+  with the positional call.
 - `cli/defined.test.mts` and `runtime/comply-sh.test.mts`: both launchers
   forward a non-empty `DOTNET_TEST_RUNNER` into the engine and omit an empty
   one.
@@ -81,6 +97,8 @@ Summary: The gate detects the .NET test CLI mode from DOTNET_TEST_RUNNER or glob
 
 ## Open questions
 
-- Should a `global.json` in an ancestor of the workspace root be followed, or
-  is the working-root file the intended contract? (Current ceiling is the
-  working-root file only.)
+- Should a `global.json` in an ancestor of the workspace root be followed for
+  the `test.runner` read, or is the working-root file the intended contract?
+  (Current ceiling: the SDK-side gating follows ancestors because
+  `dotnet --version` does; the `test.runner` read is the working-root file
+  only.)

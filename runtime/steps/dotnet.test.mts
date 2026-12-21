@@ -39,6 +39,11 @@ async function makeDotnetRepo(): Promise<string> {
     return repoRoot;
 }
 
+/** Outcomes for a fake runner whose `dotnet` resolves the given SDK version. */
+function resolvesSdk(version: string): Parameters<typeof fakeRunner>[0] {
+    return { "dotnet --version": { status: 0, stdout: `${version}\n` } };
+}
+
 test("filterDotNetFiles finds csproj, sln, slnx files", () => {
     // Act & Assert
     assert.deepEqual(
@@ -753,7 +758,7 @@ test("DOTNET_TEST_RUNNER selects MTP without a global.json", async () => {
     // Arrange
     const repoRoot = await makeDotnetRepo();
     const scratch = { dir: null as string | null };
-    const { runner, calls } = fakeRunner({}, true);
+    const { runner, calls } = fakeRunner(resolvesSdk("11.0.101"), true);
     const env = {
         read: ({ name }: { name: string }) =>
             name === "DOTNET_TEST_RUNNER"
@@ -773,7 +778,7 @@ test("DOTNET_TEST_RUNNER selects MTP without a global.json", async () => {
         assert.equal(result.status, "pass");
         const scratchDir = scratch.dir;
         assert.ok(scratchDir !== null);
-        assert.deepEqual(calls[3], [
+        assert.deepEqual(calls[4], [
             "dotnet",
             "test",
             "--project",
@@ -792,7 +797,7 @@ test("DOTNET_TEST_RUNNER VSTest overrides global.json MTP", async () => {
     const repoRoot = await makeDotnetRepo();
     await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
     const scratch = { dir: null as string | null };
-    const { runner, calls } = fakeRunner({}, true);
+    const { runner, calls } = fakeRunner(resolvesSdk("11.0.101"), true);
     const env = {
         read: ({ name }: { name: string }) =>
             name === "DOTNET_TEST_RUNNER" ? "VSTest" : undefined,
@@ -810,7 +815,7 @@ test("DOTNET_TEST_RUNNER VSTest overrides global.json MTP", async () => {
         assert.equal(result.status, "pass");
         const scratchDir = scratch.dir;
         assert.ok(scratchDir !== null);
-        assert.deepEqual(calls[3], [
+        assert.deepEqual(calls[4], [
             "dotnet",
             "test",
             join(scratchDir, "MyProj.csproj"),
@@ -827,6 +832,8 @@ test("DOTNET_TEST_RUNNER VSTest overrides global.json MTP", async () => {
 for (const row of [
     { label: "absent", value: undefined },
     { label: "empty", value: "" },
+    { label: "space", value: " " },
+    { label: "tab", value: "\t" },
     { label: "unknown", value: "Other" },
 ]) {
     test(`unrecognised DOTNET_TEST_RUNNER (${row.label}) keeps the global.json MTP choice`, async () => {
@@ -878,7 +885,7 @@ for (const row of [
         const repoRoot = await makeDotnetRepo();
         await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
         const scratch = { dir: null as string | null };
-        const { runner, calls } = fakeRunner({}, true);
+        const { runner, calls } = fakeRunner(resolvesSdk("11.0.101"), true);
         const env = {
             read: ({ name }: { name: string }) =>
                 name === "DOTNET_TEST_RUNNER" ? row.value : undefined,
@@ -896,7 +903,7 @@ for (const row of [
             assert.equal(result.status, "pass");
             const scratchDir = scratch.dir;
             assert.ok(scratchDir !== null);
-            assert.deepEqual(calls[3], [
+            assert.deepEqual(calls[4], [
                 "dotnet",
                 "test",
                 join(scratchDir, "MyProj.csproj"),
@@ -924,7 +931,7 @@ for (const row of [
             '{"test":{"runner":"VSTest"}}',
         );
         const scratch = { dir: null as string | null };
-        const { runner, calls } = fakeRunner({}, true);
+        const { runner, calls } = fakeRunner(resolvesSdk("11.0.101"), true);
         const env = {
             read: ({ name }: { name: string }) =>
                 name === "DOTNET_TEST_RUNNER" ? row.value : undefined,
@@ -942,7 +949,7 @@ for (const row of [
             assert.equal(result.status, "pass");
             const scratchDir = scratch.dir;
             assert.ok(scratchDir !== null);
-            assert.deepEqual(calls[3], [
+            assert.deepEqual(calls[4], [
                 "dotnet",
                 "test",
                 "--project",
@@ -957,20 +964,25 @@ for (const row of [
     });
 }
 
-// Why not use property here: each row is a distinct global.json sdk pin outcome, not a value sweep.
+// Why not use property here: each row is a distinct SDK below 11 the working root can resolve to, not a value sweep.
 for (const row of [
-    { label: "SDK 10", version: "10.0.404" },
-    { label: "SDK 8", version: "8.0.319" },
+    {
+        label: "an SDK 10 pin",
+        globalJson: '{"sdk":{"version":"10.0.404"}}',
+        resolved: "10.0.404",
+    },
+    {
+        label: "an SDK 8 pin",
+        globalJson: '{"sdk":{"version":"8.0.319"}}',
+        resolved: "8.0.319",
+    },
 ]) {
-    test(`DOTNET_TEST_RUNNER is ignored when global.json pins ${row.label}`, async () => {
+    test(`DOTNET_TEST_RUNNER is ignored when the working root resolves ${row.label}`, async () => {
         // Arrange
         const repoRoot = await makeDotnetRepo();
-        await writeFile(
-            join(repoRoot, "global.json"),
-            `{"sdk":{"version":"${row.version}"}}`,
-        );
+        await writeFile(join(repoRoot, "global.json"), row.globalJson);
         const scratch = { dir: null as string | null };
-        const { runner, calls } = fakeRunner({}, true);
+        const { runner, calls } = fakeRunner(resolvesSdk(row.resolved), true);
         const env = {
             read: ({ name }: { name: string }) =>
                 name === "DOTNET_TEST_RUNNER"
@@ -990,7 +1002,8 @@ for (const row of [
             assert.equal(result.status, "pass");
             const scratchDir = scratch.dir;
             assert.ok(scratchDir !== null);
-            assert.deepEqual(calls[3], [
+            const testCall = calls.find((call) => call[1] === "test");
+            assert.deepEqual(testCall, [
                 "dotnet",
                 "test",
                 join(scratchDir, "MyProj.csproj"),
@@ -1004,7 +1017,7 @@ for (const row of [
     });
 }
 
-test("DOTNET_TEST_RUNNER is ignored when global.json pins SDK 10 and selects MTP", async () => {
+test("DOTNET_TEST_RUNNER VSTest is ignored when the working root resolves an SDK 10 pin and global.json selects MTP", async () => {
     // Arrange
     const repoRoot = await makeDotnetRepo();
     await writeFile(
@@ -1012,7 +1025,7 @@ test("DOTNET_TEST_RUNNER is ignored when global.json pins SDK 10 and selects MTP
         '{"sdk":{"version":"10.0.404"},"test":{"runner":"Microsoft.Testing.Platform"}}',
     );
     const scratch = { dir: null as string | null };
-    const { runner, calls } = fakeRunner({}, true);
+    const { runner, calls } = fakeRunner(resolvesSdk("10.0.404"), true);
     const env = {
         read: ({ name }: { name: string }) =>
             name === "DOTNET_TEST_RUNNER" ? "VSTest" : undefined,
@@ -1030,7 +1043,8 @@ test("DOTNET_TEST_RUNNER is ignored when global.json pins SDK 10 and selects MTP
         assert.equal(result.status, "pass");
         const scratchDir = scratch.dir;
         assert.ok(scratchDir !== null);
-        assert.deepEqual(calls[3], [
+        const testCall = calls.find((call) => call[1] === "test");
+        assert.deepEqual(testCall, [
             "dotnet",
             "test",
             "--project",
@@ -1044,53 +1058,122 @@ test("DOTNET_TEST_RUNNER is ignored when global.json pins SDK 10 and selects MTP
     }
 });
 
-test("DOTNET_TEST_RUNNER applies when global.json pins SDK 11", async () => {
-    // Arrange
-    const repoRoot = await makeDotnetRepo();
-    await writeFile(
-        join(repoRoot, "global.json"),
-        '{"sdk":{"version":"11.0.101"}}',
-    );
-    const scratch = { dir: null as string | null };
-    const { runner, calls } = fakeRunner({}, true);
-    const env = {
-        read: ({ name }: { name: string }) =>
-            name === "DOTNET_TEST_RUNNER"
-                ? "Microsoft.Testing.Platform"
-                : undefined,
-    };
-    try {
-        // Act
-        const result = await runDotNetStep({
-            ctx: { mode: "no-fix", repoRoot, scratch },
-            trackedFiles: ["MyProj.csproj", "global.json"],
-            runner,
-            env,
-        });
+// Why not use property here: each row is a distinct way the working root resolves to SDK 11 or later, not a value sweep.
+for (const row of [
+    {
+        label: "an SDK 11 pin",
+        globalJson: '{"sdk":{"version":"11.0.101"}}',
+        resolved: "11.0.101",
+    },
+    {
+        label: "a pre-release SDK 11 pin",
+        globalJson: '{"sdk":{"version":"11.0.100-preview.1"}}',
+        resolved: "11.0.100-preview.1",
+    },
+    {
+        label: "a latestMajor rollForward over an SDK 10 pin",
+        globalJson:
+            '{"sdk":{"version":"10.0.100","rollForward":"latestMajor"}}',
+        resolved: "11.0.101",
+    },
+]) {
+    test(`DOTNET_TEST_RUNNER applies when the working root resolves ${row.label}`, async () => {
+        // Arrange
+        const repoRoot = await makeDotnetRepo();
+        await writeFile(join(repoRoot, "global.json"), row.globalJson);
+        const scratch = { dir: null as string | null };
+        const { runner, calls } = fakeRunner(resolvesSdk(row.resolved), true);
+        const env = {
+            read: ({ name }: { name: string }) =>
+                name === "DOTNET_TEST_RUNNER"
+                    ? "Microsoft.Testing.Platform"
+                    : undefined,
+        };
+        try {
+            // Act
+            const result = await runDotNetStep({
+                ctx: { mode: "no-fix", repoRoot, scratch },
+                trackedFiles: ["MyProj.csproj", "global.json"],
+                runner,
+                env,
+            });
 
-        // Assert
-        assert.equal(result.status, "pass");
-        const scratchDir = scratch.dir;
-        assert.ok(scratchDir !== null);
-        assert.deepEqual(calls[3], [
-            "dotnet",
-            "test",
-            "--project",
-            join(scratchDir, "MyProj.csproj"),
-            "--no-build",
-            "--no-restore",
-            scratchDir,
-        ]);
-    } finally {
-        cleanupScratch(scratch);
-    }
-});
+            // Assert
+            assert.equal(result.status, "pass");
+            const scratchDir = scratch.dir;
+            assert.ok(scratchDir !== null);
+            const testCall = calls.find((call) => call[1] === "test");
+            assert.deepEqual(testCall, [
+                "dotnet",
+                "test",
+                "--project",
+                join(scratchDir, "MyProj.csproj"),
+                "--no-build",
+                "--no-restore",
+                scratchDir,
+            ]);
+        } finally {
+            cleanupScratch(scratch);
+        }
+    });
+}
+
+// Why not use property here: each row is a distinct way dotnet --version fails to name an SDK, not a value sweep.
+for (const row of [
+    { label: "a non-zero exit", outcome: { status: 145, stdout: "" } },
+    {
+        label: "output with no version",
+        outcome: { status: 0, stdout: "No SDK version was resolved.\n" },
+    },
+]) {
+    test(`DOTNET_TEST_RUNNER applies as unpinned when dotnet --version gives ${row.label}`, async () => {
+        // Arrange
+        const repoRoot = await makeDotnetRepo();
+        const scratch = { dir: null as string | null };
+        const { runner, calls } = fakeRunner(
+            { "dotnet --version": row.outcome },
+            true,
+        );
+        const env = {
+            read: ({ name }: { name: string }) =>
+                name === "DOTNET_TEST_RUNNER"
+                    ? "Microsoft.Testing.Platform"
+                    : undefined,
+        };
+        try {
+            // Act
+            const result = await runDotNetStep({
+                ctx: { mode: "no-fix", repoRoot, scratch },
+                trackedFiles: ["MyProj.csproj"],
+                runner,
+                env,
+            });
+
+            // Assert
+            assert.equal(result.status, "pass");
+            const scratchDir = scratch.dir;
+            assert.ok(scratchDir !== null);
+            const testCall = calls.find((call) => call[1] === "test");
+            assert.deepEqual(testCall, [
+                "dotnet",
+                "test",
+                "--project",
+                join(scratchDir, "MyProj.csproj"),
+                "--no-build",
+                "--no-restore",
+                scratchDir,
+            ]);
+        } finally {
+            cleanupScratch(scratch);
+        }
+    });
+}
 
 test("DOTNET_TEST_RUNNER MTP rejects a directory TOOL_WORKSPACE naming the env", async () => {
     // Arrange
     const repoRoot = await makeDotnetRepo();
     const scratch = { dir: null as string | null };
-    const { runner, calls } = fakeRunner({}, true);
+    const { runner, calls } = fakeRunner(resolvesSdk("11.0.101"), true);
     const env = {
         read: ({ name }: { name: string }) =>
             name === "TOOL_WORKSPACE"
@@ -1114,7 +1197,11 @@ test("DOTNET_TEST_RUNNER MTP rejects a directory TOOL_WORKSPACE naming the env",
             result.notice,
             "dotnet: TOOL_WORKSPACE names a directory and DOTNET_TEST_RUNNER selects Microsoft.Testing.Platform — name the .sln, .slnx or .csproj file, or declare dotnet.workspaces",
         );
-        assert.deepEqual(calls, []);
+        // The read-only version probe is the only dotnet call: nothing was
+        // restored, built or tested.
+        const scratchDir = scratch.dir;
+        assert.ok(scratchDir !== null);
+        assert.deepEqual(calls, [["dotnet", "--version", scratchDir]]);
     } finally {
         cleanupScratch(scratch);
     }
