@@ -167,15 +167,22 @@ test("the Containerfile downloads the pinned SDK 8 tarball for the host arch", a
 /**
  * The Containerfile's SDK 8 block, from its architecture case to the SDK
  * assertions that close the install — so a string from an earlier arch case
- * cannot satisfy an assertion meant for this one.
+ * cannot satisfy an assertion meant for this one. The markers are asserted, so
+ * a renamed or missing marker fails the calling test loudly instead of widening
+ * the slice.
  */
 async function readSdk8Block(): Promise<string> {
     const text = await readContainerfile();
     const tarball = text.indexOf(
         "dotnet-sdk-${DOTNET_SDK_8_VERSION}-linux-${DOTNET_ARCH}.tar.gz",
     );
+    const runStart = text.lastIndexOf("RUN ", tarball);
     const start = text.lastIndexOf('arch="$(uname -m)"', tarball);
     const end = text.indexOf("dotnet --info >/dev/null", tarball);
+    assert.ok(
+        tarball !== -1 && runStart !== -1 && start > runStart && end > start,
+        "the Containerfile SDK 8 block markers are missing or out of order",
+    );
     return text.slice(start, end);
 }
 

@@ -20,7 +20,7 @@ Summary: The gate image installs .NET SDK 11.0.101 as the default alongside SDK 
 
 ## Tested
 
-- `node --test runtime/containerfile.test.mts` proves `tool-versions.env` pins all three SDK versions (plus Debian revisions for 10/11 and sha256 pins for the SDK 8 tarball), and the Containerfile installs, verifies, extracts and asserts them; the SDK 8 arch case and its unsupported-arch branch are read inside the SDK 8 block alone, so a string from the earlier tool-install arch case cannot satisfy them.
+- `node --test runtime/containerfile.test.mts` proves `tool-versions.env` pins all three SDK versions (plus Debian revisions for 10/11 and sha256 pins for the SDK 8 tarball), and the Containerfile installs, verifies, extracts and asserts them; the SDK 8 arch case and its unsupported-arch branch are read inside the SDK 8 block alone — its markers are asserted, so a missing marker fails the test loudly — and a string from the earlier tool-install arch case cannot satisfy them.
 - `node --test runtime/fixture.test.mts` runs net8, net10 and net11 fixture projects through the rebuilt gate image and asserts the `dotnet` step passes.
 - `node --test runtime/setup.test.mts` proves the seeded `Directory.Build.props` has no `<LangVersion>` pin.
 

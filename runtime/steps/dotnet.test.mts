@@ -834,6 +834,7 @@ for (const row of [
     { label: "empty", value: "" },
     { label: "space", value: " " },
     { label: "tab", value: "\t" },
+    { label: "non-breaking space", value: "\u00a0" },
     { label: "unknown", value: "Other" },
 ]) {
     test(`unrecognised DOTNET_TEST_RUNNER (${row.label}) keeps the global.json MTP choice`, async () => {
@@ -1076,6 +1077,16 @@ for (const row of [
             '{"sdk":{"version":"10.0.100","rollForward":"latestMajor"}}',
         resolved: "11.0.101",
     },
+    {
+        label: "an SDK 12 pin",
+        globalJson: '{"sdk":{"version":"12.0.100"}}',
+        resolved: "12.0.100",
+    },
+    {
+        label: "an SDK 11 pin with padded output",
+        globalJson: '{"sdk":{"version":"11.0.101"}}',
+        resolved: " 11.0.101 ",
+    },
 ]) {
     test(`DOTNET_TEST_RUNNER applies when the working root resolves ${row.label}`, async () => {
         // Arrange
@@ -1120,7 +1131,10 @@ for (const row of [
 
 // Why not use property here: each row is a distinct way dotnet --version fails to name an SDK, not a value sweep.
 for (const row of [
-    { label: "a non-zero exit", outcome: { status: 145, stdout: "" } },
+    {
+        label: "a non-zero exit with an SDK 10 version printed",
+        outcome: { status: 145, stdout: "10.0.404\n" },
+    },
     {
         label: "output with no version",
         outcome: { status: 0, stdout: "No SDK version was resolved.\n" },
@@ -1168,6 +1182,52 @@ for (const row of [
         }
     });
 }
+
+test("DOTNET_TEST_RUNNER is ignored when dotnet --version prints a warning above an SDK 10 version", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner(
+        {
+            "dotnet --version": {
+                status: 0,
+                stdout: "warning: something\n10.0.404\n",
+            },
+        },
+        true,
+    );
+    const env = {
+        read: ({ name }: { name: string }) =>
+            name === "DOTNET_TEST_RUNNER"
+                ? "Microsoft.Testing.Platform"
+                : undefined,
+    };
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: ["MyProj.csproj"],
+            runner,
+            env,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        const scratchDir = scratch.dir;
+        assert.ok(scratchDir !== null);
+        const testCall = calls.find((call) => call[1] === "test");
+        assert.deepEqual(testCall, [
+            "dotnet",
+            "test",
+            join(scratchDir, "MyProj.csproj"),
+            "--no-build",
+            "--no-restore",
+            scratchDir,
+        ]);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
 
 test("DOTNET_TEST_RUNNER MTP rejects a directory TOOL_WORKSPACE naming the env", async () => {
     // Arrange
