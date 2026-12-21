@@ -553,6 +553,36 @@ const REMOVAL_ONLY_ROWS = [
         expected: false,
     },
     {
+        name: "removedNestedObjectArrayEntry",
+        before: { allow: [{ file: "a.ts", rules: [1, 2] }] },
+        after: { allow: [{ file: "a.ts", rules: [1, 2] }] },
+        expected: true,
+    },
+    {
+        name: "changedNestedArrayEntry",
+        before: { allow: [{ file: "a.ts", rules: [1, 2] }] },
+        after: { allow: [{ file: "a.ts", rules: [1] }] },
+        expected: false,
+    },
+    {
+        name: "renamedNestedObjectKey",
+        before: { allow: [{ file: "a.ts" }] },
+        after: { allow: [{ path: "a.ts" }] },
+        expected: false,
+    },
+    {
+        name: "objectVersusArrayEntry",
+        before: { allow: [{}] },
+        after: { allow: [[1]] },
+        expected: false,
+    },
+    {
+        name: "arrayVersusObjectEntry",
+        before: { allow: [[1]] },
+        after: { allow: [{}] },
+        expected: false,
+    },
+    {
         name: "replacedArrayEntry",
         before: { allow: ["a"] },
         after: { allow: ["b"] },
