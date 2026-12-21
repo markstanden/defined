@@ -37,8 +37,9 @@ fixes is [`docs/defined/audit.md`](../docs/defined/audit.md).
   purity declaration selects, when a policy exists. Add the selector, adapter
   or frontier entry the file needs, or remove the orphan file.
 - `audit/declaration-error` — a purity policy error: a stale selector, a target
-  outside the gated files, an adapter outside the frontier, or a frontier that
-  covers only adapters. Fix the selector or declaration.
+  outside the gated files, an adapter outside the frontier, a frontier that
+  covers only adapters, a layer selector that matches nothing, or a file
+  claimed by two `purity.layers` ranks. Fix the selector or declaration.
 - `audit/config-invalid` — `.defined.json` fails to parse or validate; the
   audit cannot assess the rest until it is fixed.
 

@@ -69,6 +69,9 @@ function emptyDeclarations(): AuditDeclarations {
     };
 }
 
+// ponytail: config/declaration findings carry file but no line; locating a
+// JSON key's line robustly is not worth the complexity — upgrade only if
+// line-accurate config diagnostics become a requirement.
 function finding({
     rule,
     message,

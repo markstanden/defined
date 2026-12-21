@@ -224,7 +224,7 @@ test("auditDeclarations_layerFileInTwoRanks_returnsDeclarationError", () => {
     ]);
 });
 
-test("auditDeclarations_cqsTargets_assignCqsRoleAndListTargets", () => {
+test("auditDeclarations_cqsTargets_returnsTheFullAuditShape", () => {
     // Arrange
     const config = configWith({
         commands: [{ file: "lib/receipts.mts", name: "saveReceipt" }],
@@ -236,19 +236,20 @@ test("auditDeclarations_cqsTargets_assignCqsRoleAndListTargets", () => {
     const audit = auditDeclarations({ config, files, allFiles: files });
 
     // Assert
-    assert.deepEqual(audit.findings, []);
-    assert.deepEqual(audit.roles, [
-        { path: "lib/receipts.mts", roles: ["cqs"] },
-    ]);
-    assert.deepEqual(audit.declarations.commands, [
-        { file: "lib/receipts.mts", name: "saveReceipt" },
-    ]);
-    assert.deepEqual(audit.declarations.queries, [
-        { file: "lib/receipts.mts", name: "readReceipt" },
-    ]);
+    assert.deepEqual(audit, {
+        findings: [],
+        roles: [{ path: "lib/receipts.mts", roles: ["cqs"] }],
+        declarations: {
+            pureModules: [],
+            commands: [{ file: "lib/receipts.mts", name: "saveReceipt" }],
+            queries: [{ file: "lib/receipts.mts", name: "readReceipt" }],
+            adapters: [],
+            frontier: [],
+        },
+    });
 });
 
-test("auditDeclarations_undeclaredFile_reportsOneFindingAndListsFrontier", () => {
+test("auditDeclarations_undeclaredFile_returnsTheFullAuditShape", () => {
     // Arrange
     const config = configWith({
         effects: {
@@ -262,27 +263,29 @@ test("auditDeclarations_undeclaredFile_reportsOneFindingAndListsFrontier", () =>
     const audit = auditDeclarations({ config, files, allFiles: files });
 
     // Assert
-    assert.deepEqual(audit.findings, [
-        {
-            check: "audit",
-            kind: "finding",
-            rule: "audit/undeclared-file",
-            message:
-                "undeclared file: src/orphan.mts is not selected by any purity declaration",
-            file: "src/orphan.mts",
+    assert.deepEqual(audit, {
+        findings: [
+            {
+                check: "audit",
+                kind: "finding",
+                rule: "audit/undeclared-file",
+                message:
+                    "undeclared file: src/orphan.mts is not selected by any purity declaration",
+                file: "src/orphan.mts",
+            },
+        ],
+        roles: [
+            { path: "lib/a.mts", roles: ["frontier"] },
+            { path: "lib/proc.mts", roles: ["adapter", "frontier"] },
+            { path: "src/orphan.mts", roles: ["undeclared"] },
+        ],
+        declarations: {
+            pureModules: [],
+            commands: [],
+            queries: [],
+            adapters: ["lib/proc.mts"],
+            frontier: ["lib/a.mts", "lib/proc.mts"],
         },
-    ]);
-    assert.deepEqual(audit.roles, [
-        { path: "lib/a.mts", roles: ["frontier"] },
-        { path: "lib/proc.mts", roles: ["adapter", "frontier"] },
-        { path: "src/orphan.mts", roles: ["undeclared"] },
-    ]);
-    assert.deepEqual(audit.declarations, {
-        pureModules: [],
-        commands: [],
-        queries: [],
-        adapters: ["lib/proc.mts"],
-        frontier: ["lib/a.mts", "lib/proc.mts"],
     });
 });
 

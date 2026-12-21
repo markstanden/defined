@@ -182,8 +182,9 @@ and `--timings` is not accepted.
 
 The JSON contract matches the result verbs: `{"status":"audited"}` plus
 `findings` when any exist, each finding carrying its canon `audit/*` rule id
-and a `defined explain <rule>` hint; `--full` adds the `scope` (mode, files,
-base, mergeBase, head) and `declarations` (resolved purity lists) blocks. The
+and a `defined explain <rule>` hint; `--full` adds the `scope` (`mode`,
+`files`, plus `base`, `mergeBase`, `head` in `--diff` mode) and `declarations`
+(resolved purity lists) blocks. The
 verb exits 0 whenever the report rendered (findings or not), 1 on a runtime
 failure (git/fs probe) and 2 on a usage error. It holds no lock, writes no
 ratchet, cache or run record, and runs with the repo mounted read-only and no
@@ -432,9 +433,9 @@ set another mode explicitly (`--network=<mode>`; `host` needs no `tun`). The
 gate's checks need no network, and offline mode avoids podman's pasta backend,
 which fails on hosts without the `tun` kernel module; dependency restore then
 uses the named volumes' cache, so the image must already be present locally.
-The read-only `explain` and `reflect` verbs default to `--network=none` (they
-never restore dependencies); `DEFINED_NETWORK` overrides that default for any
-verb. On an engine failure containing a pasta or `/dev/net/tun` error the
+The read-only `explain`, `reflect` and `audit` verbs default to `--network=none`
+(they never restore dependencies); `DEFINED_NETWORK` overrides that default for
+any verb. On an engine failure containing a pasta or `/dev/net/tun` error the
 launcher keeps the engine's output and appends a hint naming
 `DEFINED_NETWORK=host` and `DEFINED_OFFLINE=1`; it never retries automatically.
 The two settings may not disagree: the only mode that combines with offline is
@@ -483,6 +484,7 @@ defined explain property-testing-typescript   # the TypeScript shape
 defined explain property-testing-conventions   # the shared PT1–PT17 rule set
 defined explain mutation-friendly   # mutation-friendly code and test rules
 defined explain legacyCodebase   # the staged-migration contract
+defined explain audit   # the audit verb guide
 ```
 
 `explain` answers "what does this check mean?" from the house guidance **inside

@@ -45,7 +45,9 @@ Summary: Run `defined explain audit` for the read-only gate-circumvention report
       no purity declaration selects, when a policy exists. Run
       `defined explain audit/undeclared-file`.
     - `audit/declaration-error` — a purity policy error: a stale selector, a
-      target outside the gated files, or an adapter outside the frontier. Run
+      target outside the gated files, an adapter outside the frontier, a
+      frontier that covers only adapters, a layer selector matching nothing, or
+      a file claimed by two `purity.layers` ranks. Run
       `defined explain audit/declaration-error`.
     - `audit/config-invalid` — `.defined.json` fails to parse or validate. Run
       `defined explain audit/config-invalid`.

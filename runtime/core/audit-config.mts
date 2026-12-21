@@ -21,6 +21,9 @@ export interface SonarExclusion {
     text: string;
 }
 
+// ponytail: config findings carry file but no line; locating a JSON key's line
+// robustly is not worth the complexity — upgrade only if line-accurate config
+// diagnostics become a requirement.
 /** Build one audit diagnostic in the gate's Diagnostic shape. */
 function finding({
     rule,

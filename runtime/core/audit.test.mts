@@ -203,17 +203,14 @@ test("renderAudit_mixedMarkersAcrossLines_keepCallerFileAndLineOrder", () => {
     );
 });
 
-test("renderAudit_knownRule_getsAHintAndUnknownRuleGetsNone", () => {
+test("renderAudit_knownRule_getsAHint", () => {
     // Arrange
-    const findings = [
-        rawFinding("audit/config-weakening"),
-        rawFinding("custom/unknown"),
-    ];
+    const finding = rawFinding("audit/config-weakening");
 
     // Act
     const parsed = JSON.parse(
         renderAudit({
-            findings,
+            findings: [finding],
             scope: REPO_SCOPE,
             declarations: EMPTY_DECLARATIONS,
             presentation: "min",
@@ -222,14 +219,29 @@ test("renderAudit_knownRule_getsAHintAndUnknownRuleGetsNone", () => {
     ) as { findings: Diagnostic[] };
 
     // Assert
-    const known = parsed.findings.find(
-        (finding) => finding.rule === "audit/config-weakening",
-    )!;
-    const unknown = parsed.findings.find(
-        (finding) => finding.rule === "custom/unknown",
-    )!;
-    assert.equal(known.hint, "defined explain audit/config-weakening");
-    assert.equal(Object.hasOwn(unknown, "hint"), false);
+    assert.equal(
+        parsed.findings[0]!.hint,
+        "defined explain audit/config-weakening",
+    );
+});
+
+test("renderAudit_unknownRule_getsNoHint", () => {
+    // Arrange
+    const finding = rawFinding("custom/unknown");
+
+    // Act
+    const parsed = JSON.parse(
+        renderAudit({
+            findings: [finding],
+            scope: REPO_SCOPE,
+            declarations: EMPTY_DECLARATIONS,
+            presentation: "min",
+            isKnownRule: (rule) => rule === "audit/config-weakening",
+        }),
+    ) as { findings: Diagnostic[] };
+
+    // Assert
+    assert.equal(Object.hasOwn(parsed.findings[0]!, "hint"), false);
 });
 
 test("renderAudit_withoutAKnownRuleChecker_addsNoHint", () => {
