@@ -127,8 +127,9 @@ test("the tofu fixture declares no provider and fetches nothing over the network
 });
 
 for (const row of [
-    { label: "net8", targetFramework: "net8.0", major: "8" },
-    { label: "net11", targetFramework: "net11.0", major: "11" },
+    { label: "net8", targetFramework: "net8.0" },
+    { label: "net10", targetFramework: "net10.0" },
+    { label: "net11", targetFramework: "net11.0" },
 ]) {
     // Why use temp-cleanup-missing here: finally calls removeFixtureRepo, which
     // removes the root through an imported cleanup helper.
@@ -136,8 +137,8 @@ for (const row of [
         `a ${row.label} project formats and builds through the gate image`,
         { skip: !hasContainerEngine() },
         async () => {
-            // Arrange — a clean project whose own csproj overrides the seeded
-            // net10 default. A gate image without SDK ${row.major} fails here.
+            // Arrange — a clean project whose own csproj sets the target
+            // framework. Exercises that SDK through the gate image.
             const root = await makeTemp();
             try {
                 await createFixture({

@@ -167,11 +167,13 @@ for (const row of [
     {
         label: "x86_64 selects the amd64 pin",
         hostArch: "x86_64",
+        archVariable: 'DOTNET_ARCH="x64"',
         selector: 'DOTNET_8_SHA256="${DOTNET_SDK_8_SHA256_AMD64}"',
     },
     {
         label: "aarch64 selects the arm64 pin",
         hostArch: "aarch64",
+        archVariable: 'DOTNET_ARCH="arm64"',
         selector: 'DOTNET_8_SHA256="${DOTNET_SDK_8_SHA256_ARM64}"',
     },
 ]) {
@@ -185,11 +187,26 @@ for (const row of [
             `the SDK 8 arch branch for ${row.hostArch} is missing`,
         );
         assert.ok(
+            text.includes(row.archVariable),
+            `the SDK 8 download arch for ${row.hostArch} is not ${row.archVariable}`,
+        );
+        assert.ok(
             text.includes(row.selector),
             `the SDK 8 tarball sha256 is not selected for ${row.hostArch}`,
         );
     });
 }
+
+test("the Containerfile rejects an unsupported SDK 8 architecture", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.ok(
+        text.includes('*) echo "Unsupported arch: ${arch}" >&2; exit 1 ;;'),
+        "the SDK 8 arch case has no loud unsupported-arch branch",
+    );
+});
 
 test("the Containerfile verifies the SDK 8 tarball against the selected sha256", async () => {
     // Arrange
@@ -201,6 +218,31 @@ test("the Containerfile verifies the SDK 8 tarball against the selected sha256",
             "printf '%s  %s\\n' \"${DOTNET_8_SHA256}\" /tmp/dotnet-sdk-8.tar.gz | sha256sum -c -",
         ),
         "the SDK 8 tarball is not verified against DOTNET_8_SHA256",
+    );
+});
+
+test("the Containerfile verifies the SDK 8 tarball before extracting it", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act
+    const [download, verify, extract] = [
+        "-o /tmp/dotnet-sdk-8.tar.gz",
+        "printf '%s  %s\\n' \"${DOTNET_8_SHA256}\" /tmp/dotnet-sdk-8.tar.gz | sha256sum -c -",
+        "tar -xzf /tmp/dotnet-sdk-8.tar.gz",
+    ].map((needle) => text.indexOf(needle));
+
+    // Assert
+    assert.ok(download !== -1, "the SDK 8 tarball download is missing");
+    assert.ok(verify !== -1, "the SDK 8 tarball verification is missing");
+    assert.ok(extract !== -1, "the SDK 8 tarball extraction is missing");
+    assert.ok(
+        download! < verify!,
+        "the SDK 8 tarball is not downloaded before verifying",
+    );
+    assert.ok(
+        verify! < extract!,
+        "the SDK 8 tarball is extracted before it is verified",
     );
 });
 

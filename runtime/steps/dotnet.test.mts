@@ -11,9 +11,14 @@ import { afterEach, test } from "node:test";
 import {
     filterDotNetFiles,
     discoverWorkspace,
-    runDotNetStep,
+    runDotNetStep as runDotNetStepReal,
     testArgs,
 } from "./dotnet.mts";
+
+/** Run the step with no ambient DOTNET_TEST_RUNNER; passed env still wins. */
+function runDotNetStep(input: Parameters<typeof runDotNetStepReal>[0]) {
+    return runDotNetStepReal({ env: { read: () => undefined }, ...input });
+}
 import {
     baseCtx,
     cleanupTempDirs,
@@ -861,6 +866,259 @@ for (const row of [
         }
     });
 }
+
+// Why not use property here: each row is a case or whitespace variant the SDK normalises, not a value sweep.
+for (const row of [
+    { label: "lowercase vstest", value: "vstest" },
+    { label: "uppercase VSTEST", value: "VSTEST" },
+    { label: "padded VSTest", value: " VSTest " },
+]) {
+    test(`DOTNET_TEST_RUNNER ${row.label} overrides global.json MTP`, async () => {
+        // Arrange
+        const repoRoot = await makeDotnetRepo();
+        await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
+        const scratch = { dir: null as string | null };
+        const { runner, calls } = fakeRunner({}, true);
+        const env = {
+            read: ({ name }: { name: string }) =>
+                name === "DOTNET_TEST_RUNNER" ? row.value : undefined,
+        };
+        try {
+            // Act
+            const result = await runDotNetStep({
+                ctx: { mode: "no-fix", repoRoot, scratch },
+                trackedFiles: ["MyProj.csproj", "global.json"],
+                runner,
+                env,
+            });
+
+            // Assert
+            assert.equal(result.status, "pass");
+            const scratchDir = scratch.dir;
+            assert.ok(scratchDir !== null);
+            assert.deepEqual(calls[3], [
+                "dotnet",
+                "test",
+                join(scratchDir, "MyProj.csproj"),
+                "--no-build",
+                "--no-restore",
+                scratchDir,
+            ]);
+        } finally {
+            cleanupScratch(scratch);
+        }
+    });
+}
+
+// Why not use property here: each row is a case or whitespace variant the SDK normalises, not a value sweep.
+for (const row of [
+    { label: "lowercase MTP", value: "microsoft.testing.platform" },
+    { label: "uppercase MTP", value: "MICROSOFT.TESTING.PLATFORM" },
+    { label: "padded MTP", value: " Microsoft.Testing.Platform " },
+]) {
+    test(`DOTNET_TEST_RUNNER ${row.label} overrides global.json VSTest`, async () => {
+        // Arrange
+        const repoRoot = await makeDotnetRepo();
+        await writeFile(
+            join(repoRoot, "global.json"),
+            '{"test":{"runner":"VSTest"}}',
+        );
+        const scratch = { dir: null as string | null };
+        const { runner, calls } = fakeRunner({}, true);
+        const env = {
+            read: ({ name }: { name: string }) =>
+                name === "DOTNET_TEST_RUNNER" ? row.value : undefined,
+        };
+        try {
+            // Act
+            const result = await runDotNetStep({
+                ctx: { mode: "no-fix", repoRoot, scratch },
+                trackedFiles: ["MyProj.csproj", "global.json"],
+                runner,
+                env,
+            });
+
+            // Assert
+            assert.equal(result.status, "pass");
+            const scratchDir = scratch.dir;
+            assert.ok(scratchDir !== null);
+            assert.deepEqual(calls[3], [
+                "dotnet",
+                "test",
+                "--project",
+                join(scratchDir, "MyProj.csproj"),
+                "--no-build",
+                "--no-restore",
+                scratchDir,
+            ]);
+        } finally {
+            cleanupScratch(scratch);
+        }
+    });
+}
+
+// Why not use property here: each row is a distinct global.json sdk pin outcome, not a value sweep.
+for (const row of [
+    { label: "SDK 10", version: "10.0.404" },
+    { label: "SDK 8", version: "8.0.319" },
+]) {
+    test(`DOTNET_TEST_RUNNER is ignored when global.json pins ${row.label}`, async () => {
+        // Arrange
+        const repoRoot = await makeDotnetRepo();
+        await writeFile(
+            join(repoRoot, "global.json"),
+            `{"sdk":{"version":"${row.version}"}}`,
+        );
+        const scratch = { dir: null as string | null };
+        const { runner, calls } = fakeRunner({}, true);
+        const env = {
+            read: ({ name }: { name: string }) =>
+                name === "DOTNET_TEST_RUNNER"
+                    ? "Microsoft.Testing.Platform"
+                    : undefined,
+        };
+        try {
+            // Act
+            const result = await runDotNetStep({
+                ctx: { mode: "no-fix", repoRoot, scratch },
+                trackedFiles: ["MyProj.csproj", "global.json"],
+                runner,
+                env,
+            });
+
+            // Assert
+            assert.equal(result.status, "pass");
+            const scratchDir = scratch.dir;
+            assert.ok(scratchDir !== null);
+            assert.deepEqual(calls[3], [
+                "dotnet",
+                "test",
+                join(scratchDir, "MyProj.csproj"),
+                "--no-build",
+                "--no-restore",
+                scratchDir,
+            ]);
+        } finally {
+            cleanupScratch(scratch);
+        }
+    });
+}
+
+test("DOTNET_TEST_RUNNER is ignored when global.json pins SDK 10 and selects MTP", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    await writeFile(
+        join(repoRoot, "global.json"),
+        '{"sdk":{"version":"10.0.404"},"test":{"runner":"Microsoft.Testing.Platform"}}',
+    );
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    const env = {
+        read: ({ name }: { name: string }) =>
+            name === "DOTNET_TEST_RUNNER" ? "VSTest" : undefined,
+    };
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: ["MyProj.csproj", "global.json"],
+            runner,
+            env,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        const scratchDir = scratch.dir;
+        assert.ok(scratchDir !== null);
+        assert.deepEqual(calls[3], [
+            "dotnet",
+            "test",
+            "--project",
+            join(scratchDir, "MyProj.csproj"),
+            "--no-build",
+            "--no-restore",
+            scratchDir,
+        ]);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("DOTNET_TEST_RUNNER applies when global.json pins SDK 11", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    await writeFile(
+        join(repoRoot, "global.json"),
+        '{"sdk":{"version":"11.0.101"}}',
+    );
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    const env = {
+        read: ({ name }: { name: string }) =>
+            name === "DOTNET_TEST_RUNNER"
+                ? "Microsoft.Testing.Platform"
+                : undefined,
+    };
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: ["MyProj.csproj", "global.json"],
+            runner,
+            env,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        const scratchDir = scratch.dir;
+        assert.ok(scratchDir !== null);
+        assert.deepEqual(calls[3], [
+            "dotnet",
+            "test",
+            "--project",
+            join(scratchDir, "MyProj.csproj"),
+            "--no-build",
+            "--no-restore",
+            scratchDir,
+        ]);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("DOTNET_TEST_RUNNER MTP rejects a directory TOOL_WORKSPACE naming the env", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    const scratch = { dir: null as string | null };
+    const { runner, calls } = fakeRunner({}, true);
+    const env = {
+        read: ({ name }: { name: string }) =>
+            name === "TOOL_WORKSPACE"
+                ? "/repo/tools"
+                : name === "DOTNET_TEST_RUNNER"
+                  ? "Microsoft.Testing.Platform"
+                  : undefined,
+    };
+    try {
+        // Act
+        const result = await runDotNetStep({
+            ctx: { mode: "no-fix", repoRoot, scratch },
+            trackedFiles: ["MyProj.csproj"],
+            runner,
+            env,
+        });
+
+        // Assert
+        assert.equal(result.status, "fail");
+        assert.equal(
+            result.notice,
+            "dotnet: TOOL_WORKSPACE names a directory and DOTNET_TEST_RUNNER selects Microsoft.Testing.Platform — name the .sln, .slnx or .csproj file, or declare dotnet.workspaces",
+        );
+        assert.deepEqual(calls, []);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
 
 test("MTP global.json rejects a directory TOOL_WORKSPACE before any dotnet call", async () => {
     // Arrange

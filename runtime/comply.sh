@@ -189,6 +189,13 @@ if [[ -n "${DEFINED_CONCURRENCY:-}" ]]; then
     CONCURRENCY_ARGS=(-e "DEFINED_CONCURRENCY=${DEFINED_CONCURRENCY}")
 fi
 
+# The consumer's .NET test-runner choice: forwarded when set, so the gate
+# inside the container resolves the same CLI shape as the repo asked for.
+DOTNET_RUNNER_ARGS=()
+if [[ -n "${DOTNET_TEST_RUNNER:-}" ]]; then
+    DOTNET_RUNNER_ARGS=(-e "DOTNET_TEST_RUNNER=${DOTNET_TEST_RUNNER}")
+fi
+
 # Reflect is read-only and needs only the content cache read-only, to read the
 # last timed run record; explain and audit mount no cache volumes either.
 CACHE_ARGS=()
@@ -243,6 +250,7 @@ STATUS=0
     "${CACHE_ARGS[@]}" \
     "${BASE_ARGS[@]}" \
     "${CONCURRENCY_ARGS[@]}" \
+    "${DOTNET_RUNNER_ARGS[@]}" \
     "${HOST_ARGS[@]}" \
     "${LOCAL_RUNTIME_ARGS[@]}" \
     --workdir /repo \

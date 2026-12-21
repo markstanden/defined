@@ -996,14 +996,18 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
 
     The image ships .NET SDKs 8, 10 and 11 (.NET 11 is the default `dotnet`) so
     repositories targeting `net8.0`, `net10.0` or `net11.0` format, build and
-    test. The step reads `DOTNET_TEST_RUNNER` first (`Microsoft.Testing.Platform`
-    or `VSTest`; a recognised value overrides `global.json`), then `global.json`
-    in the directory it runs `dotnet` from (the repo, or the scratch copy for
-    read-only `verify`). When MTP is selected, it runs
-    `dotnet test --solution <workspace>` or `--project <workspace>` (MTP mode
-    rejects a positional solution); any other value, or no file, keeps the
-    default VSTest positional call. MTP mode requires a `.sln`, `.slnx` or
-    `.csproj` workspace, so a directory `TOOL_WORKSPACE` fails before restore.
+    test. The step reads `DOTNET_TEST_RUNNER` first when the resolved SDK is
+    .NET 11 (`Microsoft.Testing.Platform` or `VSTest`, trimmed and
+    case-insensitive; a `global.json` `sdk.version` below 11 ignores it as the
+    SDK itself does), then `global.json` in the directory it runs `dotnet` from
+    (the repo, or the scratch copy for read-only `verify`). Both launchers
+    forward a non-empty `DOTNET_TEST_RUNNER` into the container, and the
+    managed workflow forwards the repository variable of the same name. When
+    MTP is selected, it runs `dotnet test --solution <workspace>` or
+    `--project <workspace>` (MTP mode rejects a positional solution); any other
+    value, or no file, keeps the default VSTest positional call. MTP mode
+    requires a `.sln`, `.slnx` or `.csproj` workspace, so a directory
+    `TOOL_WORKSPACE` fails before restore.
 
     The `tofu` step runs `fmt`, `tflint`, `init` and `validate` — `fmt` over the
     tracked `.tf` files, and the rest once per module directory (the top-most

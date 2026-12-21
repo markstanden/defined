@@ -54,6 +54,9 @@
 #   DEFINED_HOST     host machine name forwarded to the container for
 #                    `--timings` identity metadata (defaults to the shell's
 #                    HOSTNAME; the container hostname is only the container ID).
+#   DOTNET_TEST_RUNNER  .NET 11 test-runner override (`Microsoft.Testing.Platform`
+#                    or `VSTest`) forwarded when set so a repo can choose its
+#                    runner without a global.json (ignored by SDKs below 11).
 
 set -euo pipefail
 
@@ -1191,6 +1194,13 @@ main() {
         concurrency_args=(-e "DEFINED_CONCURRENCY=${DEFINED_CONCURRENCY}")
     fi
 
+    # The consumer's .NET test-runner choice: forwarded when set, so the gate
+    # inside the container resolves the same CLI shape as the repo asked for.
+    local -a dotnet_runner_args=()
+    if [[ -n "${DOTNET_TEST_RUNNER:-}" ]]; then
+        dotnet_runner_args=(-e "DOTNET_TEST_RUNNER=${DOTNET_TEST_RUNNER}")
+    fi
+
     # The container hostname is its container ID, so forward the host machine
     # name for `--timings` identity metadata.
     local host_name="${DEFINED_HOST:-${HOSTNAME:-unknown}}"
@@ -1218,6 +1228,7 @@ main() {
         "${cache_args[@]}" \
         "${base_args[@]}" \
         "${concurrency_args[@]}" \
+        "${dotnet_runner_args[@]}" \
         "${host_args[@]}" \
         "${launcher_args[@]}" \
         --workdir /repo \
