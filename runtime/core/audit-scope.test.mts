@@ -164,15 +164,20 @@ test("collectDiffScope_gitFailure_throwsWithTheCommandInTheMessage", async () =>
         }
         return result();
     }) as typeof run;
+    const expectedMessage = `git merge-base ${BASE} HEAD failed (exit 1): fatal: no merge base`;
 
-    // Act & Assert
-    await assert.rejects(
-        collectDiffScope({ repoRoot: "/repo", baseRef: "main", runner }),
-        new RegExp(
-            `git merge-base ${BASE} HEAD failed \\(exit 1\\): fatal: no merge base`,
-            "u",
-        ),
+    // Act
+    const thrown = await collectDiffScope({
+        repoRoot: "/repo",
+        baseRef: "main",
+        runner,
+    }).then(
+        () => new Error("expected collectDiffScope to reject"),
+        (error: Error) => error,
     );
+
+    // Assert
+    assert.equal(thrown.message, expectedMessage);
 });
 
 test("markerScanFiles_listsAddedModifiedTypechangedUntrackedAndSkipsDeleted", () => {
