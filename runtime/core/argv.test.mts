@@ -308,3 +308,122 @@ test("parseCommand_rejectsFilesForVerify", () => {
         /scan flag/u,
     );
 });
+
+test("parseCommand_acceptsAudit_defaultingToMin", () => {
+    // Act & Assert
+    assert.deepEqual(parseCommand({ argv: ["audit"] }), {
+        verb: "audit",
+        help: false,
+        presentation: "min",
+        timings: false,
+    });
+});
+
+test("parseCommand_acceptsAuditDiff", () => {
+    // Act & Assert
+    assert.deepEqual(parseCommand({ argv: ["audit", "--diff"] }), {
+        verb: "audit",
+        help: false,
+        presentation: "min",
+        timings: false,
+        diff: true,
+    });
+});
+
+test("parseCommand_acceptsAuditDiffWithBase", () => {
+    // Act & Assert
+    assert.deepEqual(
+        parseCommand({ argv: ["audit", "--diff", "--base", "main"] }),
+        {
+            verb: "audit",
+            help: false,
+            presentation: "min",
+            timings: false,
+            diff: true,
+            base: "main",
+        },
+    );
+});
+
+test("parseCommand_acceptsAuditFiles", () => {
+    // Act & Assert
+    assert.deepEqual(
+        parseCommand({ argv: ["audit", "--files", "a.ts", "b.ts"] }),
+        {
+            verb: "audit",
+            help: false,
+            presentation: "min",
+            timings: false,
+            files: ["a.ts", "b.ts"],
+        },
+    );
+});
+
+test("parseCommand_acceptsAuditFullPresentation", () => {
+    // Act & Assert
+    assert.deepEqual(parseCommand({ argv: ["audit", "--full"] }), {
+        verb: "audit",
+        help: false,
+        presentation: "full",
+        timings: false,
+    });
+});
+
+test("parseCommand_rejectsAuditBaseWithoutDiff", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["audit", "--base", "main"] }),
+        /--base requires --diff/u,
+    );
+});
+
+test("parseCommand_rejectsAuditBaseWithoutValue", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["audit", "--diff", "--base"] }),
+        /--base needs a value/u,
+    );
+});
+
+test("parseCommand_rejectsAuditFilesWithoutValues", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["audit", "--files"] }),
+        /at least one path/u,
+    );
+});
+
+test("parseCommand_rejectsAuditDiffCombinedWithFiles", () => {
+    // Act & Assert
+    assert.throws(
+        () =>
+            parseCommand({
+                argv: ["audit", "--files", "a.ts", "--diff"],
+            }),
+        /--diff and --files cannot be combined/u,
+    );
+});
+
+test("parseCommand_rejectsAuditTimings", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["audit", "--timings"] }),
+        /audit takes no --timings/u,
+    );
+});
+
+test("parseCommand_rejectsUnknownAuditArguments", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["audit", "extra"] }),
+        /unexpected argument: extra/u,
+    );
+});
+
+test("parseCommand_listsAuditAmongExpectedVerbs", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["wat"] }),
+        /unknown command 'wat' — expected .*'audit'/u,
+    );
+});

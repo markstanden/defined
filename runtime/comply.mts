@@ -2360,7 +2360,9 @@ async function runParsedWithPorts(
         });
         return;
     }
-    const verb: ResultVerb = ctx.verb;
+    // ponytail: audit dispatch lands with its wiring (P3); no launcher routes
+    // audit here until then, so this cast narrows what the gate can receive.
+    const verb: ResultVerb = ctx.verb as ResultVerb;
     // `main` owns the timings sink so the work before `runGate` (the ratchet
     // and the inventory) is accounted for on the same channel as the passes.
     // A timed run also keeps its channel lines and verdict for `reflect`.

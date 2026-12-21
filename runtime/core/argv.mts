@@ -23,10 +23,11 @@
 
 import type { Presentation } from "./report.mts";
 
-export type Verb = "comply" | "verify" | "scan" | "explain" | "reflect";
+export type Verb =
+    "comply" | "verify" | "scan" | "explain" | "reflect" | "audit";
 
 /** A result verb: the timed gate run, never the guidance or report verb. */
-export type ResultVerb = Exclude<Verb, "explain" | "reflect">;
+export type ResultVerb = Exclude<Verb, "explain" | "reflect" | "audit">;
 
 /** Concise output is the default; `--full` opts into the results map. */
 const DEFAULT_PRESENTATION: Presentation = "min";
@@ -42,12 +43,14 @@ export interface ParsedCommand {
     timings: boolean;
     /** `explain` only: the step id or rule id to look up. */
     topic?: string;
-    /** `scan` only: exactly the files the pass is narrowed to. */
+    /** `scan` and `audit` only: exactly the files the pass is narrowed to. */
     files?: readonly string[];
     /** `reflect` only: the effort name the report is filed under. */
     effort?: string;
-    /** `reflect` only: the base ref the boundary is measured from. */
+    /** `reflect` and `audit` only: the base ref the boundary is measured from. */
     base?: string;
+    /** `audit` only: scan files changed since the merge base. */
+    diff?: boolean;
 }
 
 /** Retired public surface: the one-line reason it went away. */
@@ -217,6 +220,69 @@ function parseFileFlags({ argv }: { argv: string[] }): {
     return { flags };
 }
 
+/** Split `--diff` and `--base <ref>` out of the audit's remaining flags. */
+function parseAuditFlags({ flags }: { flags: string[] }): {
+    diff: boolean;
+    base?: string;
+    rest: string[];
+} {
+    if (flags.includes("--timings")) {
+        throw new Error("audit takes no --timings");
+    }
+    let diff = false;
+    let base: string | undefined;
+    const rest: string[] = [];
+    for (let index = 0; index < flags.length; index += 1) {
+        const arg = flags[index]!;
+        if (arg === "--diff") {
+            diff = true;
+            continue;
+        }
+        if (arg === "--base") {
+            base = reflectFlagValue({ argv: flags, index, flag: "--base" });
+            index += 1;
+            continue;
+        }
+        rest.push(arg);
+    }
+    return { diff, ...(base === undefined ? {} : { base }), rest };
+}
+
+/** Reject the audit's incompatible flag combinations. */
+function validateAuditScope({
+    diff,
+    base,
+    files,
+}: {
+    diff: boolean;
+    base?: string;
+    files?: readonly string[];
+}): void {
+    if (base !== undefined && !diff) {
+        throw new Error("--base requires --diff");
+    }
+    if (diff && files !== undefined) {
+        throw new Error("--diff and --files cannot be combined");
+    }
+}
+
+/** Parse `audit [--diff [--base <ref>]] [--files <paths…>] [--min|--full]`. */
+function parseAudit({ argv }: { argv: string[] }): ParsedCommand {
+    const { files, flags } = parseFileFlags({ argv: argv.slice(1) });
+    const { diff, base, rest } = parseAuditFlags({ flags });
+    validateAuditScope({ diff, base, files });
+    const { presentation } = parseOutputFlags({ argv: rest });
+    return {
+        verb: "audit",
+        help: false,
+        presentation,
+        timings: false,
+        ...(diff ? { diff: true } : {}),
+        ...(base === undefined ? {} : { base }),
+        ...(files === undefined ? {} : { files }),
+    };
+}
+
 /** Parse a result verb's files and output flags. */
 function parseResultVerb({
     verb,
@@ -239,6 +305,19 @@ function parseResultVerb({
     };
 }
 
+/** The verbs served by their own parser rather than the result-verb shape. */
+const DEDICATED_PARSERS = new Map<
+    string,
+    (input: { argv: string[] }) => ParsedCommand
+>([
+    ["explain", parseExplain],
+    ["reflect", parseReflect],
+    ["audit", parseAudit],
+]);
+
+/** The result verbs: the timed gate run, dispatched through parseResultVerb. */
+const RESULT_VERBS: ReadonlySet<string> = new Set(["comply", "verify", "scan"]);
+
 /**
  * Parse the positional verb and its flags. Returns help for `-h`/`--help`;
  * throws a concise usage error for anything else so typos never silently
@@ -254,19 +333,17 @@ export function parseCommand({ argv }: { argv: string[] }): ParsedCommand {
         return parseHelp({ argv });
     }
     const verb = argv[0] as string;
-    if (verb === "explain") {
-        return parseExplain({ argv });
+    const dedicated = DEDICATED_PARSERS.get(verb);
+    if (dedicated !== undefined) {
+        return dedicated({ argv });
     }
-    if (verb === "reflect") {
-        return parseReflect({ argv });
-    }
-    if (verb !== "comply" && verb !== "verify" && verb !== "scan") {
+    if (!RESULT_VERBS.has(verb)) {
         if (RETIRED[verb] !== undefined) {
             throw new Error(RETIRED[verb]!);
         }
         throw new Error(
-            `unknown command '${verb}' — expected 'comply', 'verify', 'scan', 'explain' or 'reflect'`,
+            `unknown command '${verb}' — expected 'comply', 'verify', 'scan', 'explain', 'reflect' or 'audit'`,
         );
     }
-    return parseResultVerb({ verb, argv: argv.slice(1) });
+    return parseResultVerb({ verb: verb as ResultVerb, argv: argv.slice(1) });
 }
