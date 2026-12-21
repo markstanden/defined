@@ -2428,6 +2428,16 @@ async function runReflectCommand({
 }
 
 /** The command input for `audit`, including the resolved `--files` selection. */
+function auditModeFor({ parsed }: { parsed: ParsedCommand }): AuditMode {
+    if (parsed.diff === true) {
+        return "diff";
+    }
+    if (parsed.files !== undefined) {
+        return "files";
+    }
+    return "repo";
+}
+
 async function runAuditCommand({
     parsed,
     ctx,
@@ -2437,12 +2447,7 @@ async function runAuditCommand({
     ctx: RunContext;
     runAuditFn: typeof runAudit;
 }): Promise<void> {
-    const mode: AuditMode =
-        parsed.diff === true
-            ? "diff"
-            : parsed.files === undefined
-              ? "repo"
-              : "files";
+    const mode = auditModeFor({ parsed });
     await runAuditFn({
         repoRoot: ctx.repoRoot,
         mode,

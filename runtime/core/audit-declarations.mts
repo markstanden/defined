@@ -164,7 +164,7 @@ function rolesFor({
     if (effects !== undefined && Object.hasOwn(effects.allow, file)) {
         roles.push("adapter");
     }
-    if (effects !== undefined && effects.scope.includes(file)) {
+    if (effects?.scope.includes(file) === true) {
         roles.push("frontier");
     }
     if (Object.hasOwn(policy.cqs, file)) {
