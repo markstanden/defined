@@ -112,6 +112,7 @@ for (const { major, revisionPin } of DOTNET_SDKS) {
 }
 
 for (const { major, versionPin, revisionPin } of DOTNET_SDKS) {
+    // Why use identical-body-shape here: pins the apt package clause per SDK; the SDK 8 URL, verification and extraction clauses are separate contracts
     test(`the Containerfile installs .NET SDK ${major} at its exact pin`, async () => {
         // Arrange
         const text = await readContainerfile();
@@ -149,6 +150,7 @@ for (const arch of ["AMD64", "ARM64"] as const) {
     });
 }
 
+// Why use identical-body-shape here: pins the tarball URL clause; the apt-pin, verification and extraction clauses are separate contracts
 test("the Containerfile downloads the pinned SDK 8 tarball for the host arch", async () => {
     // Arrange
     const text = await readContainerfile();
@@ -161,6 +163,28 @@ test("the Containerfile downloads the pinned SDK 8 tarball for the host arch", a
         "the SDK 8 tarball URL is not built from the pinned version and host arch",
     );
 });
+
+/**
+ * The Containerfile's SDK 8 block, from its architecture case to the SDK
+ * assertions that close the install — so a string from an earlier arch case
+ * cannot satisfy an assertion meant for this one. The markers are asserted, so
+ * a renamed or missing marker fails the calling test loudly instead of widening
+ * the slice.
+ */
+async function readSdk8Block(): Promise<string> {
+    const text = await readContainerfile();
+    const tarball = text.indexOf(
+        "dotnet-sdk-${DOTNET_SDK_8_VERSION}-linux-${DOTNET_ARCH}.tar.gz",
+    );
+    const runStart = text.lastIndexOf("RUN ", tarball);
+    const start = text.lastIndexOf('arch="$(uname -m)"', tarball);
+    const end = text.indexOf("dotnet --info >/dev/null", tarball);
+    assert.ok(
+        tarball !== -1 && runStart !== -1 && start > runStart && end > start,
+        "the Containerfile SDK 8 block markers are missing or out of order",
+    );
+    return text.slice(start, end);
+}
 
 // Why not use property here: each row is a distinct architecture variable mapping, not a value sweep.
 for (const row of [
@@ -179,19 +203,19 @@ for (const row of [
 ]) {
     test(`the Containerfile SDK 8 arch case ${row.label}`, async () => {
         // Act
-        const text = await readContainerfile();
+        const block = await readSdk8Block();
 
         // Assert
         assert.ok(
-            text.includes(`${row.hostArch})`),
+            block.includes(`${row.hostArch})`),
             `the SDK 8 arch branch for ${row.hostArch} is missing`,
         );
         assert.ok(
-            text.includes(row.archVariable),
+            block.includes(row.archVariable),
             `the SDK 8 download arch for ${row.hostArch} is not ${row.archVariable}`,
         );
         assert.ok(
-            text.includes(row.selector),
+            block.includes(row.selector),
             `the SDK 8 tarball sha256 is not selected for ${row.hostArch}`,
         );
     });
@@ -199,15 +223,16 @@ for (const row of [
 
 test("the Containerfile rejects an unsupported SDK 8 architecture", async () => {
     // Arrange
-    const text = await readContainerfile();
+    const block = await readSdk8Block();
 
     // Act & Assert
     assert.ok(
-        text.includes('*) echo "Unsupported arch: ${arch}" >&2; exit 1 ;;'),
+        block.includes('*) echo "Unsupported arch: ${arch}" >&2; exit 1 ;;'),
         "the SDK 8 arch case has no loud unsupported-arch branch",
     );
 });
 
+// Why use identical-body-shape here: pins the sha256 verification clause; the apt-pin, URL and extraction clauses are separate contracts
 test("the Containerfile verifies the SDK 8 tarball against the selected sha256", async () => {
     // Arrange
     const text = await readContainerfile();
@@ -246,6 +271,7 @@ test("the Containerfile verifies the SDK 8 tarball before extracting it", async 
     );
 });
 
+// Why use identical-body-shape here: pins the muxer-exclusion clause; the apt-pin, URL and verification clauses are separate contracts
 test("the Containerfile extracts SDK 8 without replacing the default dotnet muxer", async () => {
     // Arrange
     const text = await readContainerfile();

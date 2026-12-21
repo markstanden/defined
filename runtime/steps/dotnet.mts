@@ -104,21 +104,26 @@ function globalJsonRecord({ document }: { document: unknown }): unknown {
     return document !== null && typeof document === "object" ? document : null;
 }
 
-/** The sdk.version major pin in global.json, or null when unpinned. */
-function sdkMajor({ document }: { document: unknown }): number | null {
-    const record = globalJsonRecord({ document }) as {
-        sdk?: unknown;
-    } | null;
-    const sdk = record?.sdk;
-    if (sdk === null || typeof sdk !== "object") {
-        return null;
-    }
-    const version = (sdk as { version?: unknown }).version;
-    if (typeof version !== "string") {
-        return null;
-    }
-    const match = /^(\d+)(?:\.|$)/u.exec(version.trim());
-    return match === null ? null : Number(match[1]);
+/**
+ * The major version of the SDK `dotnet` resolves in `workspaceRoot`, where the
+ * SDK applies `global.json` itself — pins and `rollForward` included — or null
+ * when `dotnet --version` fails or prints no version.
+ *
+ * @param input The command runner and the directory `dotnet` runs in.
+ * @param input.runner Command runner; injectable for tests.
+ * @param input.workspaceRoot The directory `dotnet` runs in.
+ * @returns The resolved SDK major, or null when it cannot be read.
+ */
+async function resolvedSdkMajor({
+    runner,
+    workspaceRoot,
+}: {
+    runner: Runner;
+    workspaceRoot: string;
+}): Promise<number | null> {
+    const result = await runDotNetCommand(runner, ["--version"], workspaceRoot);
+    const match = /^(\d+)\.\d+\.\d+/mu.exec(result.stdout.trim());
+    return result.status === 0 && match !== null ? Number(match[1]) : null;
 }
 
 /** The platform global.json selects, defaulting to VSTest. */
@@ -140,31 +145,37 @@ function globalJsonPlatform({ document }: { document: unknown }): TestPlatform {
  * Decide which `dotnet test` CLI mode a workspace uses.
  *
  * A recognised `DOTNET_TEST_RUNNER` value (trimmed, case-insensitive; SDK 11
- * semantics) overrides `global.json` only when the resolved SDK supports the
- * variable — SDK 11+, which is the image default when `global.json` pins no
- * SDK. Otherwise `global.json` in `workspaceRoot` decides; an absent,
- * unparseable or non-MTP document keeps VSTest.
+ * semantics) overrides `global.json` only when the SDK that will run reads the
+ * variable — .NET 11 or later, as `dotnet --version` reports it in
+ * `workspaceRoot`, so a pin's `rollForward` counts exactly as the SDK applies
+ * it. A version that cannot be read counts as unpinned. The SDK is asked only
+ * when a recognised value makes the answer matter. Otherwise `global.json` in
+ * `workspaceRoot` decides; an absent, unparseable or non-MTP document keeps
+ * VSTest.
  *
- * @param input the filesystem, environment and working root to inspect
+ * @param input the filesystem, environment, command runner and working root to inspect
  * @param input.fs filesystem port; injectable for tests
  * @param input.env environment port; injectable for tests
+ * @param input.runner command runner; injectable for tests
  * @param input.workspaceRoot the directory `dotnet` runs in
  * @returns the resolved platform and its selector
  */
-export function resolveTestPlatform({
+export async function resolveTestPlatform({
     fs,
     workspaceRoot,
     env = nodeEnv,
+    runner,
 }: {
     fs: Pick<FileSystem, "existsSync" | "readTextSync">;
     workspaceRoot: string;
     env?: Pick<Environment, "read">;
-}): TestPlatformChoice {
+    runner: Runner;
+}): Promise<TestPlatformChoice> {
     const document = readGlobalJson({ fs, workspaceRoot });
-    const major = sdkMajor({ document });
-    if (major === null || major >= 11) {
-        const override = runnerOverride({ env });
-        if (override !== null) {
+    const override = runnerOverride({ env });
+    if (override !== null) {
+        const major = await resolvedSdkMajor({ runner, workspaceRoot });
+        if (major === null || major >= 11) {
             return { platform: override, source: "env" };
         }
     }
@@ -745,10 +756,11 @@ export async function runDotNetStep({
     }
 
     const workspaceRoot = resolveWorkspaceRoot({ ctx, scratchFiles });
-    const { platform, source } = resolveTestPlatform({
+    const { platform, source } = await resolveTestPlatform({
         fs,
         workspaceRoot,
         env,
+        runner,
     });
     const resolved = resolveGateWorkspaces({
         configured,
