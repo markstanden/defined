@@ -635,6 +635,32 @@ test("mounts read-only with no cache volumes for explain", async () => {
     });
 });
 
+test("mounts read-only with no cache volumes for audit", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        // Act
+        const r = await runLauncher({
+            fixture,
+            args: ["audit", "--diff", "--base", "main"],
+        });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.ok(run, "audit must invoke the engine");
+        assert.match(
+            run!,
+            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
+        );
+        assert.doesNotMatch(run!, /defined-node-/, "audit writes nothing");
+        assert.doesNotMatch(run!, /defined-cache-/, "audit writes nothing");
+        assert.ok(
+            run!.endsWith(`${IMAGE_REPO}:abc12345 audit --diff --base main`),
+            `the audit flags must reach the container, got: ${run}`,
+        );
+    });
+});
+
 test("mounts the repo read-only with the content cache only for reflect", async () => {
     // Arrange
     await withFixture("abc12345", async (fixture) => {
@@ -1246,6 +1272,21 @@ test("reports an unknown revision for a hand-installed launcher", async () => {
     });
 });
 
+test("usage lists the audit verb", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        // Act
+        const r = await runLauncher({ fixture, args: ["--help"] });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.match(
+            r.stderr,
+            /audit \[--diff \[--base <ref>\]\] \[--files <paths…>\] \[--min\|--full\]/u,
+        );
+    });
+});
+
 test("forwards unknown verbs to usage and exits non-zero", async () => {
     // Arrange
     await withFixture("abc12345", async (fixture) => {
@@ -1351,6 +1392,7 @@ test("DEFINED_OFFLINE and DEFINED_NETWORK may not disagree", async () => {
 for (const row of [
     { label: "explain", args: ["explain", "shell"] },
     { label: "reflect", args: ["reflect", "--effort", "e"] },
+    { label: "audit", args: ["audit", "--diff"] },
 ]) {
     test(`${row.label} defaults to no container network`, async () => {
         // Arrange
@@ -2146,6 +2188,36 @@ test("runs the local runtime for comply and verify in the source repo", async ()
         assert.equal(scan.status, 0);
         assert.equal(scan.stdout.trim(), "shim:scan --full");
         assert.deepEqual(scan.log, [], "no engine runs in the source repo");
+    });
+});
+
+test("runs the local runtime for audit in the source repo", async () => {
+    await withFixture(PIN, async (fixture) => {
+        // Arrange
+        const shimDir = join(fixture.repo, "runtime");
+        await mkdir(shimDir, { recursive: true });
+        const shim = join(shimDir, "comply.sh");
+        await writeFile(
+            shim,
+            "#!/usr/bin/env bash\nprintf 'shim:%s\\n' \"$*\"\n",
+        );
+        await chmod(shim, 0o755);
+
+        // Act
+        const audit = await runLauncher({
+            fixture,
+            args: ["audit", "--diff", "--base", "main"],
+            env: {
+                FAKE_GIT_REMOTE: "origin",
+                FAKE_GIT_REMOTE_URL: "git@github.com:markstanden/defined.git",
+            },
+        });
+
+        // Assert
+        assert.equal(audit.status, 0);
+        assert.match(audit.stderr, /source repo/u);
+        assert.equal(audit.stdout.trim(), "shim:audit --diff --base main");
+        assert.deepEqual(audit.log, [], "no engine runs in the source repo");
     });
 });
 

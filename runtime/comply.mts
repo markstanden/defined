@@ -102,6 +102,12 @@ import { saveRunRecord } from "./lib/run-record.mts";
 import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";
 import { reflectReport } from "./lib/reflect-wiring.mts";
+import {
+    auditReport,
+    type AuditOutcome,
+    type AuditRequest,
+} from "./lib/audit-wiring.mts";
+import type { AuditMode } from "./core/audit.mts";
 import { renderExplanation } from "./core/explain-render.mts";
 
 /** Child-process runner a pass injects into its steps (lib/proc.mts). */
@@ -1341,12 +1347,13 @@ export function printUsage({
 } = {}): void {
     output.writeStdoutLine({
         line: [
-            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule> | defined reflect --effort <name> [--base <ref>]",
+            "usage: defined comply [--min|--full] [--timings] | defined verify [--min|--full] [--timings] | defined scan [--files <paths…>] [--min|--full] [--timings] | defined explain <step-or-rule> | defined reflect --effort <name> [--base <ref>] | defined audit [--diff [--base <ref>]] [--files <paths…>] [--min|--full]",
             "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone",
             "  verify: read-only CI pipeline check; scan: read-only static-tier try-out that never adopts (run comply for the full verdict)",
             "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal.",
             "  defined explain comply | verify | scan explains the run modes in full.",
             "  defined reflect renders the reflection report on stdout and its fill guide on stderr.",
+            "  defined audit lists gate-circumvention findings as one JSON line; it is not a gate.",
         ].join("\n"),
     });
 }
@@ -1863,6 +1870,188 @@ export async function runReflect({
     exitFn(outcome.kind === "usage-error" ? 2 : 1);
 }
 
+/** Injectable seams for {@link runAudit}. */
+export interface RunAuditDeps {
+    /** Audit report runner; injected so tests need no checkout. */
+    auditFn?: typeof auditReport;
+    /** Git-scope inventory reader for `--files` selection; defaults to trackedFiles. */
+    trackedFilesFn?: typeof trackedFiles;
+    /** Output sink (stdout): the JSON report line. */
+    printFn?: (line: string) => void;
+    /** Error sink (stderr): the concise error. */
+    errorFn?: (line: string) => void;
+    /** Process exit; injected so tests observe the exit code. */
+    exitFn?: (code: number) => void;
+}
+
+interface ResolvedRunAuditDeps {
+    auditFn: typeof auditReport;
+    trackedFilesFn: typeof trackedFiles;
+    printFn: (line: string) => void;
+    errorFn: (line: string) => void;
+    exitFn: (code: number) => void;
+}
+
+/** Resolve the audit runner, inventory reader, sinks and exit seams. */
+export function resolveRunAuditDeps(deps: RunAuditDeps): ResolvedRunAuditDeps {
+    return {
+        auditFn: deps.auditFn ?? auditReport,
+        trackedFilesFn: deps.trackedFilesFn ?? trackedFiles,
+        printFn:
+            deps.printFn ?? ((line) => nodeProcess.writeStdoutLine({ line })),
+        errorFn:
+            deps.errorFn ?? ((line) => nodeProcess.writeStderrLine({ line })),
+        exitFn: deps.exitFn ?? ((code) => nodeProcess.setExitCode({ code })),
+    };
+}
+
+function auditErrorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+function auditRequestFor({
+    repoRoot,
+    mode,
+    files,
+    base,
+    presentation,
+}: {
+    repoRoot: string;
+    mode: AuditMode;
+    files: readonly string[] | undefined;
+    base: string | undefined;
+    presentation: Presentation;
+}): AuditRequest {
+    return {
+        repoRoot,
+        mode,
+        presentation,
+        ...(files === undefined ? {} : { files }),
+        ...(base === undefined ? {} : { base }),
+    };
+}
+
+function reportAuditOutcome({
+    outcome,
+    printFn,
+    errorFn,
+    exitFn,
+}: {
+    outcome: AuditOutcome;
+    printFn: (line: string) => void;
+    errorFn: (line: string) => void;
+    exitFn: (code: number) => void;
+}): void {
+    if (outcome.kind === "ok") {
+        printFn(outcome.line);
+        return;
+    }
+    errorFn(`audit: ${outcome.message}`);
+    exitFn(outcome.kind === "usage-error" ? 2 : 1);
+}
+
+/** Select `--files` paths against the inventory; reports its own failure. */
+async function selectAuditFiles({
+    repoRoot,
+    files,
+    selection,
+    trackedFilesFn,
+    errorFn,
+    exitFn,
+}: {
+    repoRoot: string;
+    files: readonly string[] | undefined;
+    selection: readonly ScanPath[] | undefined;
+    trackedFilesFn: typeof trackedFiles;
+    errorFn: (line: string) => void;
+    exitFn: (code: number) => void;
+}): Promise<{ proceed: false } | { proceed: true; files?: readonly string[] }> {
+    if (selection === undefined) {
+        return files === undefined
+            ? { proceed: true }
+            : { proceed: true, files };
+    }
+    let inventory: string[];
+    try {
+        inventory = await trackedFilesFn({ repoRoot });
+    } catch (err) {
+        errorFn(`audit: ${auditErrorMessage(err)}`);
+        exitFn(1);
+        return { proceed: false };
+    }
+    try {
+        return {
+            proceed: true,
+            files: selectReviewFiles({ files: inventory, selection }),
+        };
+    } catch (err) {
+        errorFn(`audit: ${auditErrorMessage(err)}`);
+        exitFn(2);
+        return { proceed: false };
+    }
+}
+
+/**
+ * `audit [--diff [--base <ref>]] [--files <paths…>] [--min|--full]`: select
+ * `--files` paths against the git inventory, render the audit report on stdout
+ * and exit 0 whenever the line rendered, 2 for a usage error, 1 for a runtime
+ * failure.
+ *
+ * @param input The checkout, scope mode, optional files/base, presentation and deps.
+ * @param input.repoRoot The checkout to audit.
+ * @param input.mode The audit scope mode.
+ * @param input.files Pre-narrowed files in `files` mode.
+ * @param input.selection Resolved `--files` scan paths to validate and expand.
+ * @param input.base Explicit base ref in `diff` mode.
+ * @param input.presentation Presentation mode.
+ * @param input.deps Injectable effects; production passes none.
+ */
+export async function runAudit({
+    repoRoot,
+    mode,
+    files,
+    selection,
+    base,
+    presentation,
+    deps = {},
+}: {
+    repoRoot: string;
+    mode: AuditMode;
+    files?: readonly string[];
+    selection?: readonly ScanPath[];
+    base?: string;
+    presentation: Presentation;
+    deps?: RunAuditDeps;
+}): Promise<void> {
+    const resolved = resolveRunAuditDeps(deps);
+    const selected = await selectAuditFiles({
+        repoRoot,
+        files,
+        selection,
+        trackedFilesFn: resolved.trackedFilesFn,
+        errorFn: resolved.errorFn,
+        exitFn: resolved.exitFn,
+    });
+    if (!selected.proceed) {
+        return;
+    }
+    const outcome = await resolved.auditFn(
+        auditRequestFor({
+            repoRoot,
+            mode,
+            files: selected.files,
+            base,
+            presentation,
+        }),
+    );
+    reportAuditOutcome({
+        outcome,
+        printFn: resolved.printFn,
+        errorFn: resolved.errorFn,
+        exitFn: resolved.exitFn,
+    });
+}
+
 /**
  * Assemble the run context, or report the usage error (a bad `--files` path
  * reached the context) and set exit code 2.
@@ -2167,6 +2356,8 @@ export interface RunParsedDeps {
     runExplainFn?: typeof runExplain;
     /** Reflection runner; defaults to runReflect. */
     runReflectFn?: typeof runReflect;
+    /** Audit runner; defaults to runAudit. */
+    runAuditFn?: typeof runAudit;
     /** Run-record writer; defaults to saveRunRecord. */
     saveRunRecordFn?: typeof saveRunRecord;
     /** Cache directory for the run record; defaults to resolveCacheDir. */
@@ -2183,6 +2374,7 @@ interface ResolvedRunParsedDeps {
     acquireLockFn: typeof acquireComplyLock;
     runExplainFn: typeof runExplain;
     runReflectFn: typeof runReflect;
+    runAuditFn: typeof runAudit;
     saveRunRecordFn: typeof saveRunRecord;
     cacheDir: string;
 }
@@ -2212,6 +2404,7 @@ function resolveRunParsedDeps(deps: RunParsedDeps): ResolvedRunParsedDeps {
         env,
         runExplainFn: deps.runExplainFn ?? runExplain,
         runReflectFn: deps.runReflectFn ?? runReflect,
+        runAuditFn: deps.runAuditFn ?? runAudit,
         saveRunRecordFn: deps.saveRunRecordFn ?? saveRunRecord,
         cacheDir: defaultCacheDir(env, deps.cacheDir),
     };
@@ -2231,6 +2424,36 @@ async function runReflectCommand({
         effort: parsed.effort!,
         repoRoot,
         ...(parsed.base === undefined ? {} : { base: parsed.base }),
+    });
+}
+
+/** The command input for `audit`, including the resolved `--files` selection. */
+function auditModeFor({ parsed }: { parsed: ParsedCommand }): AuditMode {
+    if (parsed.diff === true) {
+        return "diff";
+    }
+    if (parsed.files !== undefined) {
+        return "files";
+    }
+    return "repo";
+}
+
+async function runAuditCommand({
+    parsed,
+    ctx,
+    runAuditFn,
+}: {
+    parsed: ParsedCommand;
+    ctx: RunContext;
+    runAuditFn: typeof runAudit;
+}): Promise<void> {
+    const mode = auditModeFor({ parsed });
+    await runAuditFn({
+        repoRoot: ctx.repoRoot,
+        mode,
+        presentation: ctx.presentation,
+        ...(parsed.base === undefined ? {} : { base: parsed.base }),
+        ...(ctx.files === undefined ? {} : { selection: ctx.files }),
     });
 }
 
@@ -2327,6 +2550,39 @@ export async function runParsed(
     return runParsedWithPorts(parsed, io, resolveRunParsedDeps(deps));
 }
 
+/** Dispatch explain, reflect and audit; return the result verb otherwise. */
+async function runReportVerb({
+    parsed,
+    ctx,
+    runExplainFn,
+    runReflectFn,
+    runAuditFn,
+}: {
+    parsed: ParsedCommand;
+    ctx: RunContext;
+    runExplainFn: typeof runExplain;
+    runReflectFn: typeof runReflect;
+    runAuditFn: typeof runAudit;
+}): Promise<ResultVerb | undefined> {
+    if (ctx.verb === "explain") {
+        await runExplainFn({ topic: parsed.topic!, repoRoot: ctx.repoRoot });
+        return undefined;
+    }
+    if (ctx.verb === "reflect") {
+        await runReflectCommand({
+            parsed,
+            repoRoot: ctx.repoRoot,
+            runReflectFn,
+        });
+        return undefined;
+    }
+    if (ctx.verb === "audit") {
+        await runAuditCommand({ parsed, ctx, runAuditFn });
+        return undefined;
+    }
+    return ctx.verb;
+}
+
 async function runParsedWithPorts(
     parsed: ParsedCommand,
     io: CliIo,
@@ -2340,6 +2596,7 @@ async function runParsedWithPorts(
         acquireLockFn,
         runExplainFn,
         runReflectFn,
+        runAuditFn,
         saveRunRecordFn,
         cacheDir,
     }: ResolvedRunParsedDeps,
@@ -2348,19 +2605,16 @@ async function runParsedWithPorts(
     if (ctx === undefined) {
         return;
     }
-    if (ctx.verb === "explain") {
-        await runExplainFn({ topic: parsed.topic!, repoRoot: ctx.repoRoot });
+    const verb = await runReportVerb({
+        parsed,
+        ctx,
+        runExplainFn,
+        runReflectFn,
+        runAuditFn,
+    });
+    if (verb === undefined) {
         return;
     }
-    if (ctx.verb === "reflect") {
-        await runReflectCommand({
-            parsed,
-            repoRoot: ctx.repoRoot,
-            runReflectFn,
-        });
-        return;
-    }
-    const verb: ResultVerb = ctx.verb;
     // `main` owns the timings sink so the work before `runGate` (the ratchet
     // and the inventory) is accounted for on the same channel as the passes.
     // A timed run also keeps its channel lines and verdict for `reflect`.

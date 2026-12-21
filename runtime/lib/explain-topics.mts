@@ -7,11 +7,14 @@
 // adapter reach (#74, 2026-12-12).
 
 import type { DefinedConfig } from "./config.mts";
+import { AUDIT_RULE_IDS } from "../core/audit-rules.mts";
 import {
     DEFECT_RULES,
     INTENT_LEAD_RULES,
     SUPPRESSIBLE_RULES,
 } from "../core/test-review/rules.mts";
+
+export { AUDIT_RULE_IDS };
 
 export type OwnerSide = "house" | "consumer" | "mixed" | "n/a";
 
@@ -374,6 +377,12 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
         notice: "the canonical PT1–PT17 property conventions shared by the C# and TypeScript shapes",
         owner: house("standards/testing/property-testing-conventions.md"),
     },
+    audit: {
+        kind: "guide",
+        docRel: "run-modes.md",
+        notice: "read-only gate-circumvention report: repo config weakenings, exclusions, declarations and source markers as one JSON line of findings; not a gate verdict — exits 0 whenever the report rendered",
+        owner: house("standards/run-modes.md"),
+    },
 };
 
 /** yamllint rule names the gate recognises (house overrides + common defaults). */
@@ -459,6 +468,7 @@ export const OWNED_RULE_IDS: readonly string[] = [
     "defined/import-cycle",
     "defined/layer-direction",
     ...COVERAGE_RULE_IDS,
+    ...AUDIT_RULE_IDS,
 ];
 
 const RULE_ENTRIES: Record<string, TopicEntry> = {
@@ -525,6 +535,11 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
         docRel: "coverage.md",
         owner: coverageOwner,
     },
+    audit: {
+        kind: "rule",
+        docRel: "audit.md",
+        owner: house("standards/audit.md"),
+    },
     "test-review": {
         kind: "rule",
         docRel: "testing/test-review.md",
@@ -570,6 +585,9 @@ function familyRuleEntry(topic: string): TopicEntry | undefined {
     }
     if (COVERAGE_RULE_RE.test(topic)) {
         return RULE_ENTRIES.coverage;
+    }
+    if (AUDIT_RULE_IDS.includes(topic)) {
+        return RULE_ENTRIES.audit;
     }
     return undefined;
 }
@@ -628,7 +646,7 @@ export function isKnownTopic(topic: string): boolean {
 export function unknownTopic(raw: string): Error {
     return new Error(
         `unknown topic '${raw}' — known steps: ${STEP_IDS.join(", ")}; ` +
-            "house guides: comply, verify, scan, mutation-friendly, " +
+            "house guides: comply, verify, scan, audit, mutation-friendly, " +
             "legacyCodebase, property-testing, " +
             "property-testing-typescript, property-testing-conventions; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
@@ -641,7 +659,7 @@ export function unknownTopic(raw: string): Error {
             "defined/cqs-command, defined/cqs-query, defined/cqs-targets, " +
             "defined/effect-adapter, defined/adapter-surface, " +
             "defined/import-boundary, defined/import-cycle, " +
-            "defined/layer-direction, coverage/<rule>, " +
+            "defined/layer-direction, coverage/<rule>, audit/<rule>, " +
             "and the test-review rule ids (standards/testing/test-review.md)",
     );
 }

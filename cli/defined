@@ -75,12 +75,13 @@ UPDATE_WORK=""
 LAUNCHER_REV=""
 
 usage() {
-    echo "usage: ${PROGRAM} comply [--min|--full] [--timings] | ${PROGRAM} verify [--min|--full] [--timings] | ${PROGRAM} scan [--min|--full] [--timings] | ${PROGRAM} explain <step-or-rule> | ${PROGRAM} reflect --effort <name> [--base <ref>] | ${PROGRAM} version | ${PROGRAM} update [<sha>|latest] | ${PROGRAM} prune [--dry-run] | ${PROGRAM} --version" >&2
+    echo "usage: ${PROGRAM} comply [--min|--full] [--timings] | ${PROGRAM} verify [--min|--full] [--timings] | ${PROGRAM} scan [--min|--full] [--timings] | ${PROGRAM} explain <step-or-rule> | ${PROGRAM} reflect --effort <name> [--base <ref>] | ${PROGRAM} audit [--diff [--base <ref>]] [--files <paths…>] [--min|--full] | ${PROGRAM} version | ${PROGRAM} update [<sha>|latest] | ${PROGRAM} prune [--dry-run] | ${PROGRAM} --version" >&2
     echo "  comply: bootstrap, repair and verify in one pass — the local and agent command; run it alone" >&2
     echo "  verify: read-only CI pipeline check; scan: read-only install-less try-out that never adopts" >&2
     echo "  Never chain comply && scan (or comply && verify): comply already ends with the same no-fix verification pass, so the second verb repeats every check and doubles CPU time for no new signal." >&2
     echo "  ${PROGRAM} explain comply | verify | scan explains the run modes in full." >&2
     echo "  ${PROGRAM} reflect --effort <name> [--base <ref>] renders the reflection report on stdout and its fill guide on stderr." >&2
+    echo "  ${PROGRAM} audit lists gate-circumvention findings as one JSON line; it is not a gate." >&2
     return 0
 }
 
@@ -1026,7 +1027,7 @@ main() {
         run_prune "${2:-}"
         return 0
     fi
-    if [[ "${verb}" != "comply" && "${verb}" != "verify" && "${verb}" != "scan" && "${verb}" != "explain" && "${verb}" != "reflect" ]]; then
+    if [[ "${verb}" != "comply" && "${verb}" != "verify" && "${verb}" != "scan" && "${verb}" != "explain" && "${verb}" != "reflect" && "${verb}" != "audit" ]]; then
         usage
         return 2
     fi
@@ -1068,6 +1069,10 @@ main() {
             echo "${PROGRAM}: defined source repo — running the local runtime (${shim} reflect)" >&2
             exec "${shim}" reflect "${forward[@]}"
         fi
+        if [[ "${verb}" == "audit" ]]; then
+            echo "${PROGRAM}: defined source repo — running the local runtime (${shim} audit)" >&2
+            exec "${shim}" audit "${forward[@]}"
+        fi
         echo "${PROGRAM}: defined source repo — running the local runtime (${shim})" >&2
         exec "${shim}" "${forward[@]}"
     fi
@@ -1093,10 +1098,11 @@ main() {
     repo_hash="$(repo_hash_of "${root}")"
     # `explain` only reads the pinned image and the repo's .defined.json, so it
     # mounts read-only and needs no dependency caches (unlike comply/verify/scan).
+    # `audit` is read-only too and needs no cache volumes at all.
     # `reflect` is read-only too and needs only the content cache read-only, to
     # read the last timed run record.
     mount_arg="-v ${root}:/repo"
-    if [[ "${verb}" == "verify" || "${verb}" == "scan" || "${verb}" == "explain" || "${verb}" == "reflect" ]]; then
+    if [[ "${verb}" == "verify" || "${verb}" == "scan" || "${verb}" == "explain" || "${verb}" == "reflect" || "${verb}" == "audit" ]]; then
         mount_arg="-v ${root}:/repo:ro"
     fi
     local -a cache_args=()
@@ -1104,7 +1110,7 @@ main() {
         cache_args=(
             -v "defined-cache-${pin}-${repo_hash}:/home/node/.cache/defined:ro"
         )
-    elif [[ "${verb}" != "explain" ]]; then
+    elif [[ "${verb}" != "explain" && "${verb}" != "audit" ]]; then
         cache_args=(
             -v "defined-node-${pin}-${repo_hash}:/repo/node_modules"
             -v "defined-npm:/home/node/.npm"
@@ -1136,15 +1142,15 @@ main() {
     fi
 
     # Network mode: DEFINED_OFFLINE=1 is the `--network=none` shortcut, and the
-    # read-only `explain`/`reflect` verbs default to no network because they
-    # never restore dependencies. `none` sidesteps podman's pasta backend on
-    # hosts without the tun module. DEFINED_NETWORK=<mode> overrides both (the
+    # read-only `explain`/`reflect`/`audit` verbs default to no network because
+    # they never restore dependencies. `none` sidesteps podman's pasta backend
+    # on hosts without the tun module. DEFINED_NETWORK=<mode> overrides both (the
     # escape hatch that lets such a host warm the machine-global stores once;
     # host networking needs no tun).
     local -a net_args
     if [[ -n "${DEFINED_NETWORK:-}" ]]; then
         net_args=(--network="${DEFINED_NETWORK}")
-    elif [[ -n "${offline}" || "${verb}" == "explain" || "${verb}" == "reflect" ]]; then
+    elif [[ -n "${offline}" || "${verb}" == "explain" || "${verb}" == "reflect" || "${verb}" == "audit" ]]; then
         net_args=(--network=none)
     else
         net_args=()
@@ -1158,7 +1164,7 @@ main() {
     # as the invoking user instead — an existing dir is left exactly as it is —
     # and drop it again after the run when it was ours and the run left it empty.
     local deps_dir="${root}/node_modules" made_deps_dir=""
-    if [[ "${verb}" != "explain" && "${verb}" != "reflect" ]]; then
+    if [[ "${verb}" != "explain" && "${verb}" != "reflect" && "${verb}" != "audit" ]]; then
         if [[ ! -e "${deps_dir}" ]]; then
             if mkdir -p "${deps_dir}"; then
                 made_deps_dir=1

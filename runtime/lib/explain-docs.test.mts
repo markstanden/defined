@@ -123,6 +123,33 @@ test("remedyDocs_coverEveryFixedRule", () => {
     );
 });
 
+test("remedyDocs_coverEveryCanonAuditRule", () => {
+    // Arrange — the ten audit rule ids the verb's findings can carry.
+    const required = [
+        "audit/config-weakening",
+        "audit/coverage-exclusion",
+        "audit/legacy-migration",
+        "audit/sonar-exclusion",
+        "audit/suppression-marker",
+        "audit/skip-or-focus",
+        "audit/purity-undeclared",
+        "audit/undeclared-file",
+        "audit/declaration-error",
+        "audit/config-invalid",
+    ];
+
+    // Act
+    const documented = documentedTerms();
+
+    // Assert
+    const missing = required.filter((term) => !documented.has(term));
+    assert.deepEqual(
+        missing,
+        [],
+        `undocumented audit rule ids: ${missing.join(", ")}`,
+    );
+});
+
 test("remedyDocs_representEachUnboundedFamily", () => {
     // Arrange — an unbounded family is served by one doc, so a representative
     // per family stands in for the family.

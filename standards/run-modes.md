@@ -30,6 +30,29 @@ test execution need `comply` for the full verdict. Use
 and directories you changed; a named directory expands to the git-scope files
 beneath it.
 
+## audit
+
+`defined audit [--diff [--base <ref>]] [--files <paths…>] [--min|--full]` is a
+read-only gate-circumvention report, not a gate and never a verdict. It audits
+`.defined.json` and `sonar-project.properties` in every mode, plus suppression
+and skip/focus markers in source files: the whole git inventory by default,
+`--files` narrowed like `scan --files`, or `--diff` scanning every file changed
+since the merge base — whole files, including untracked files — with the base
+from `--base`, else `DEFINED_BASE_REF`, else `origin/HEAD`. `--diff` and
+`--files` conflict, and `--base` without `--diff` or `--timings` is a usage
+error.
+
+It prints one compact JSON line (`{"status":"audited"}` plus `findings`), each
+finding carrying its canon audit rule id and a `defined explain` hint naming
+that rule;
+`--full` adds the `scope` and `declarations` blocks. It exits 0 whenever the
+report rendered, 1 on a runtime failure and 2 on a usage error. It holds no
+lock, writes no ratchet, cache or run record, and runs with the repo mounted
+read-only and no network. The rule contract is
+[`standards/audit.md`](audit.md); the remedies and rule ids are catalogued in
+[`docs/defined/audit.md`](../docs/defined/audit.md); run `defined verify` or
+`comply` alongside it for the verdict.
+
 ## Never chain comply with a read-only verb
 
 Run `defined comply` alone. `comply` already runs the full verification pass

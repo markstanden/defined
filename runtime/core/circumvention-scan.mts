@@ -7,6 +7,10 @@
 // so beside the list.
 
 import { runGit, type BaseTreeRunner } from "../core/base-tree-git.mts";
+import {
+    isMarkerSourceFile,
+    scanSuppressionLine,
+} from "../core/suppression-grammar.mts";
 
 /** The mechanical candidate classes the scan reports. */
 export type CircumventionKind =
@@ -29,27 +33,6 @@ export interface CircumventionCandidate {
     /** Short evidence text for the report. */
     detail: string;
 }
-
-const DISABLED_RULE_PATTERNS = [
-    /eslint-disable/u,
-    /@ts-ignore/u,
-    /@ts-expect-error/u,
-    /@ts-nocheck/u,
-    /\bSuppressMessage\b/u,
-    /\bnoqa\b/u,
-    /#pragma\s+warning\s+disable/u,
-    /\bc8\s+ignore\b/u,
-    /\bistanbul\s+ignore\b/u,
-    /\bExcludeFromCodeCoverage\b/u,
-] as const;
-
-const SKIP_FOCUS_PATTERNS = [
-    /\.skip\s*\(/u,
-    /\.only\s*\(/u,
-    /\bxit\s*\(/u,
-    /\bfit\s*\(/u,
-    /\bSkip\s*=/u,
-] as const;
 
 const WHY_NOTE_PATTERN = /Why (?:not )?use [a-z0-9-]+ here:/u;
 
@@ -85,7 +68,6 @@ const TEST_FILE_PATH = /\.(?:test|spec)\.[^/]+$/u;
 const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
 const STRING_LITERAL =
     /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gu;
-const NON_CODE_EXTENSIONS = [".md", ".json"] as const;
 
 /** One file's diff evidence accumulated while parsing. */
 export interface FileScan {
@@ -167,11 +149,6 @@ function maskStringLiterals({ text }: { text: string }): string {
     return text.replace(STRING_LITERAL, '""');
 }
 
-/** True when per-line marker scanning applies to the file's extension. */
-function isMarkerFile({ path }: { path: string }): boolean {
-    return !NON_CODE_EXTENSIONS.some((extension) => path.endsWith(extension));
-}
-
 /** The marker classes one added line matches, in fixed kind order. */
 function markersFor({
     text,
@@ -181,11 +158,17 @@ function markersFor({
     isTest: boolean;
 }): CircumventionKind[] {
     const kinds: CircumventionKind[] = [];
-    if (DISABLED_RULE_PATTERNS.some((pattern) => pattern.test(text))) {
-        kinds.push("disabled-rule");
-    }
-    if (isTest && SKIP_FOCUS_PATTERNS.some((pattern) => pattern.test(text))) {
-        kinds.push("skip-or-focus");
+    for (const match of scanSuppressionLine({
+        text,
+        line: 0,
+        surface: "reflect",
+    })) {
+        if (match.kind === "skip-or-focus" && !isTest) {
+            continue;
+        }
+        if (!kinds.includes(match.kind)) {
+            kinds.push(match.kind);
+        }
     }
     if (WHY_NOTE_PATTERN.test(text)) {
         kinds.push("why-note");
@@ -206,7 +189,7 @@ function addedLineCandidates({
     line: number;
     text: string;
 }): CircumventionCandidate[] {
-    if (!isMarkerFile({ path })) {
+    if (!isMarkerSourceFile({ file: path })) {
         return [];
     }
     const masked = maskStringLiterals({ text });
