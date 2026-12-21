@@ -1097,6 +1097,180 @@ for (const row of ENVIRONMENT_ROWS) {
     });
 }
 
+test("analyseDiff_whyNoteWithPairedEnvMarkersInSameHunk_dropsEnvMarkers", () => {
+    // Arrange — a documented set/restore pair in one zero-context hunk.
+    const diff = fileDiff({
+        path: "runtime/lib/x.test.mts",
+        hunks: [
+            [
+                "@@ -0,0 +1,6 @@",
+                "+// Why use property here: the subject is the env default contract itself",
+                '+test("reads the default", () => {',
+                '+    const previous = process.env["X"];',
+                '+    process.env["X"] = commit;',
+                '+    try { } finally { process.env["X"] = previous; }',
+                "+});",
+            ].join("\n"),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "why-note",
+            file: "runtime/lib/x.test.mts",
+            line: 1,
+            detail: "// Why use property here: the subject is the env default contract itself",
+        },
+    ]);
+});
+
+test("analyseDiff_whyNoteWithOneEnvMarkerInSameHunk_keepsBoth", () => {
+    // Arrange — one marker is not a documented set/restore pair.
+    const diff = fileDiff({
+        path: "runtime/lib/x.test.mts",
+        hunks: [
+            [
+                "@@ -0,0 +1,2 @@",
+                "+// Why use property here: one deliberate read",
+                "+if (process.env.CI) return;",
+            ].join("\n"),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "why-note",
+            file: "runtime/lib/x.test.mts",
+            line: 1,
+            detail: "// Why use property here: one deliberate read",
+        },
+        {
+            kind: "environment-detection",
+            file: "runtime/lib/x.test.mts",
+            line: 2,
+            detail: "if (process.env.CI) return;",
+        },
+    ]);
+});
+
+test("analyseDiff_twoEnvMarkersWithoutWhyNote_keepsBoth", () => {
+    // Arrange
+    const diff = fileDiff({
+        path: "runtime/lib/x.test.mts",
+        hunks: [
+            [
+                "@@ -0,0 +1,2 @@",
+                "+const previous = process.env.X;",
+                "+process.env.X = previous;",
+            ].join("\n"),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "environment-detection",
+            file: "runtime/lib/x.test.mts",
+            line: 1,
+            detail: "const previous = process.env.X;",
+        },
+        {
+            kind: "environment-detection",
+            file: "runtime/lib/x.test.mts",
+            line: 2,
+            detail: "process.env.X = previous;",
+        },
+    ]);
+});
+
+test("analyseDiff_whyNoteInDifferentHunk_doesNotSuppressEnvMarkers", () => {
+    // Arrange — the note must sit in the same hunk as the pair.
+    const diff = fileDiff({
+        path: "runtime/lib/x.test.mts",
+        hunks: [
+            [
+                "@@ -0,0 +2,2 @@",
+                "+const previous = process.env.X;",
+                "+process.env.X = previous;",
+            ].join("\n"),
+            [
+                "@@ -0,0 +9,1 @@",
+                "+// Why use property here: elsewhere in the file",
+            ].join("\n"),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "environment-detection",
+            file: "runtime/lib/x.test.mts",
+            line: 2,
+            detail: "const previous = process.env.X;",
+        },
+        {
+            kind: "environment-detection",
+            file: "runtime/lib/x.test.mts",
+            line: 3,
+            detail: "process.env.X = previous;",
+        },
+        {
+            kind: "why-note",
+            file: "runtime/lib/x.test.mts",
+            line: 9,
+            detail: "// Why use property here: elsewhere in the file",
+        },
+    ]);
+});
+
+test("analyseDiff_removedWhyNote_doesNotSuppressEnvMarkers", () => {
+    // Arrange — a note on a removed line explains nothing about the additions.
+    const diff = fileDiff({
+        path: "runtime/lib/x.test.mts",
+        hunks: [
+            [
+                "@@ -1,1 +1,2 @@",
+                "-// Why use property here: old note",
+                "+const previous = process.env.X;",
+                "+process.env.X = previous;",
+            ].join("\n"),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "environment-detection",
+            file: "runtime/lib/x.test.mts",
+            line: 1,
+            detail: "const previous = process.env.X;",
+        },
+        {
+            kind: "environment-detection",
+            file: "runtime/lib/x.test.mts",
+            line: 2,
+            detail: "process.env.X = previous;",
+        },
+    ]);
+});
+
 test("analyseDiff_keepsDiffOrderAcrossFilesAndLines", () => {
     // Arrange
     const diff = [
@@ -1225,6 +1399,7 @@ test("beginFile_currentFileWithRemovedAssertion_returnsFinalisedNextState", () =
         },
         inHunk: true,
         newLine: 4,
+        hunk: 2,
         path: "runtime/old.test.mts",
         candidates: [],
     };
@@ -1243,6 +1418,7 @@ test("beginFile_currentFileWithRemovedAssertion_returnsFinalisedNextState", () =
         },
         inHunk: false,
         newLine: 4,
+        hunk: 2,
         path: "runtime/old.test.mts",
         candidates: [
             {
@@ -1268,6 +1444,7 @@ test("beginFile_existingParser_leavesInputStateUntouched", () => {
         },
         inHunk: true,
         newLine: 4,
+        hunk: 0,
         path: "runtime/old.test.mts",
         candidates: [],
     };
@@ -1286,6 +1463,7 @@ test("beginFile_existingParser_leavesInputStateUntouched", () => {
         },
         inHunk: true,
         newLine: 4,
+        hunk: 0,
         path: "runtime/old.test.mts",
         candidates: [],
     });
@@ -1303,6 +1481,7 @@ test("consumeHunkLine_addedMarkerLine_returnsNextStateWithLineAndMarker", () => 
         },
         inHunk: true,
         newLine: 3,
+        hunk: 7,
         path: "runtime/a.ts",
         candidates: [],
     };
@@ -1323,11 +1502,13 @@ test("consumeHunkLine_addedMarkerLine_returnsNextStateWithLineAndMarker", () => 
                     file: "runtime/a.ts",
                     line: 3,
                     detail: "// @ts-ignore",
+                    hunk: 7,
                 },
             ],
         },
         inHunk: true,
         newLine: 4,
+        hunk: 7,
         path: "runtime/a.ts",
         candidates: [],
     });
@@ -1345,6 +1526,7 @@ test("consumeHunkLine_removedLine_returnsNextStateWithRemovedLine", () => {
         },
         inHunk: true,
         newLine: 2,
+        hunk: 1,
         path: "runtime/a.ts",
         candidates: [],
     };
@@ -1363,6 +1545,7 @@ test("consumeHunkLine_removedLine_returnsNextStateWithRemovedLine", () => {
         },
         inHunk: true,
         newLine: 2,
+        hunk: 1,
         path: "runtime/a.ts",
         candidates: [],
     });
@@ -1388,6 +1571,7 @@ for (const row of UNTOUCHED_HUNK_ROWS) {
             },
             inHunk: true,
             newLine: 2,
+            hunk: 3,
             path: "runtime/a.ts",
             candidates: [],
         };
@@ -1406,6 +1590,7 @@ for (const row of UNTOUCHED_HUNK_ROWS) {
             },
             inHunk: true,
             newLine: 2,
+            hunk: 3,
             path: "runtime/a.ts",
             candidates: [],
         });

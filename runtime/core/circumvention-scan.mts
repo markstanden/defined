@@ -39,6 +39,12 @@ export interface CircumventionCandidate {
     detail: string;
 }
 
+/** One per-line marker stamped with the hunk it came from. */
+export interface HunkMarker extends CircumventionCandidate {
+    /** 1-based hunk number within the parsed diff. */
+    hunk: number;
+}
+
 const WHY_NOTE_PATTERN = /Why (?:not )?use [a-z0-9-]+ here:/u;
 
 const ENVIRONMENT_MARKERS = [
@@ -87,7 +93,7 @@ export interface FileScan {
     /** Removed line contents with the leading `-` stripped. */
     removed: string[];
     /** Per-line candidates recorded from added source lines. */
-    markers: CircumventionCandidate[];
+    markers: HunkMarker[];
 }
 
 function emptyFile(): FileScan {
@@ -196,11 +202,13 @@ function addedLineCandidates({
     path,
     line,
     text,
+    hunk,
 }: {
     path: string;
     line: number;
     text: string;
-}): CircumventionCandidate[] {
+    hunk: number;
+}): HunkMarker[] {
     if (!isMarkerSourceFile({ file: path })) {
         return [];
     }
@@ -208,7 +216,59 @@ function addedLineCandidates({
     return markersFor({
         text: masked,
         isTest: isTestFile({ path }),
-    }).map((kind) => ({ kind, file: path, line, detail: text.trim() }));
+    }).map((kind) => ({
+        kind,
+        file: path,
+        line,
+        detail: text.trim(),
+        hunk,
+    }));
+}
+
+/** Hunks whose why-note covers a set/restore pair of env markers. */
+function suppressedEnvHunks({
+    markers,
+}: {
+    markers: readonly HunkMarker[];
+}): Set<number> {
+    const byHunk = new Map<number, HunkMarker[]>();
+    for (const marker of markers) {
+        const group = byHunk.get(marker.hunk) ?? [];
+        group.push(marker);
+        byHunk.set(marker.hunk, group);
+    }
+    const suppressed = new Set<number>();
+    for (const [hunk, group] of byHunk) {
+        const hasWhyNote = group.some(({ kind }) => kind === "why-note");
+        const envCount = group.filter(
+            ({ kind }) => kind === "environment-detection",
+        ).length;
+        if (hasWhyNote && envCount >= 2) {
+            suppressed.add(hunk);
+        }
+    }
+    return suppressed;
+}
+
+/** Per-line candidates for one file, dropping covered env markers. */
+function fileMarkers({ file }: { file: FileScan }): CircumventionCandidate[] {
+    const suppressed = suppressedEnvHunks({ markers: file.markers });
+    const kept: CircumventionCandidate[] = [];
+    for (const marker of file.markers) {
+        if (
+            marker.kind === "environment-detection" &&
+            suppressed.has(marker.hunk)
+        ) {
+            continue;
+        }
+        kept.push({
+            kind: marker.kind,
+            file: marker.file,
+            line: marker.line,
+            detail: marker.detail,
+        });
+    }
+    return kept;
 }
 
 /** The whole-file candidates and per-line markers for one file. */
@@ -250,7 +310,7 @@ function finalizeFile({ file }: { file: FileScan }): CircumventionCandidate[] {
             detail: `${path} (+${file.added.length}/-${file.removed.length} lines)`,
         });
     }
-    return [...whole, ...file.markers];
+    return [...whole, ...fileMarkers({ file })];
 }
 
 /** The new-file path a file scan's diff belongs to, when any header named it. */
@@ -266,6 +326,8 @@ export interface DiffParser {
     inHunk: boolean;
     /** 1-based new-file line number of the next hunk line. */
     newLine: number;
+    /** 1-based hunk number; markers are stamped with it. */
+    hunk: number;
     /** Current hunk's file path, or null before a valid hunk header. */
     path: string | null;
     /** Candidates finalised from earlier files. */
@@ -307,6 +369,7 @@ function beginHunk({
         ...parser,
         path,
         newLine: Number(match[1]),
+        hunk: parser.hunk + 1,
         inHunk: true,
     };
 }
@@ -333,6 +396,7 @@ export function consumeHunkLine({
             path: parser.path!,
             line: parser.newLine,
             text,
+            hunk: parser.hunk,
         });
         return {
             ...parser,
@@ -514,7 +578,8 @@ export function isRemovalOnly({
 /**
  * Analyse a unified diff (zero context) for mechanical circumvention
  * candidates, keeping diff order: per file, whole-file candidates then marker
- * lines in hunk order.
+ * lines in hunk order. A hunk whose added lines carry a why-note and at least
+ * two environment-detection markers drops those env markers.
  *
  * @param input The captured diff text.
  * @param input.text The unified diff stdout.
@@ -529,6 +594,7 @@ export function analyseDiff({
         file: emptyFile(),
         inHunk: false,
         newLine: 0,
+        hunk: 0,
         path: null,
         candidates: [],
     };
