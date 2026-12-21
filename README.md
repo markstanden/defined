@@ -996,13 +996,14 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
 
     The image ships .NET SDKs 8, 10 and 11 (.NET 11 is the default `dotnet`) so
     repositories targeting `net8.0`, `net10.0` or `net11.0` format, build and
-    test. The step reads `DOTNET_TEST_RUNNER` first when the SDK that will run
-    is .NET 11 or later — it asks `dotnet --version` in the directory it runs
-    `dotnet` from, so a pin's `rollForward` counts as the SDK applies it
-    (`Microsoft.Testing.Platform` or `VSTest`, trimmed and case-insensitive;
-    SDKs 10 and 8 ignore the variable as the SDKs themselves do) — and then
-    `global.json` in that directory (the repo, or the scratch copy for
-    read-only `verify`). Both launchers
+    test. When a recognised `DOTNET_TEST_RUNNER` is set
+    (`Microsoft.Testing.Platform` or `VSTest`, trimmed and case-insensitive),
+    the step asks `dotnet --version` in the directory it runs `dotnet` from and
+    honours the value only when the SDK that will run is .NET 11 or later — so
+    a pin's `rollForward` counts as the SDK applies it, and SDKs 10 and 8
+    ignore the variable as the SDKs themselves do. A run without the variable
+    spawns nothing extra. `global.json` is read from that directory (the repo,
+    or the scratch copy for read-only `verify`). Both launchers
     forward a non-empty `DOTNET_TEST_RUNNER` into the container, and the
     managed workflow forwards the repository variable of the same name. When
     MTP is selected, it runs `dotnet test --solution <workspace>` or
