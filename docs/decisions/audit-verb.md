@@ -66,6 +66,16 @@ Summary: A read-only `defined audit` verb reports gate-circumvention evidence â€
   `197160d82915c009503bad8fd1df6879719f1929`, `defined comply` compliant,
   `node --test runtime/core/argv.test.mts` 21 pass, and the absence of `audit`
   from the parser before this effort.
+- Unit and fixture suites: `node --test` passes with the audit parser, pure
+  core, wiring, launcher and fixture suites; `runtime/audit-fixture.test.mts`
+  proves repo, files and diff modes over a temp git repo.
+- `defined comply` is compliant with 100% line/branch/function coverage on the
+  new audit core modules; `./runtime/comply.sh audit --diff` exits 0 with a
+  `{"status":"audited"}` line; `defined explain audit/suppression-marker`
+  resolves to `standards/audit.md` with a pointer to `docs/defined/audit.md`.
+- `./runtime/comply.sh audit`, `audit --files runtime/core/argv.mts` and
+  `audit --full --diff --base no-such-ref` were probed through the source shim:
+  the first two render JSON and exit 0, the last exits 2 naming the bad base.
 
 ## Open questions
 

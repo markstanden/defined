@@ -156,6 +156,42 @@ usage error, so a typo or an ignored path never silently narrows the run.
 (always current), while a repo pinned to an older gate image reports that
 image's usage error until `defined update`.
 
+## `defined audit`: gate-circumvention findings
+
+`defined audit [--diff [--base <ref>]] [--files <paths…>] [--min|--full]` is a
+read-only report, not a gate: it lists gate-circumvention evidence in one
+compact JSON line and never changes the verdict or the checkout. It audits
+repo config (`.defined.json` and `sonar-project.properties`) in every mode,
+plus suppression and skip/focus markers in source files:
+
+```bash
+defined audit                      # whole git inventory
+defined audit --diff               # every file changed since the merge base
+defined audit --diff --base main   # explicit base ref
+defined audit --files src/order.ts # exact files or directories
+defined audit --full               # add scope and declarations blocks
+```
+
+The default scope is the whole git scope (`trackedFiles`). `--files` narrows
+the source scan to named files/directories (directories expand recursively; a
+path outside the git scope is a usage error). `--diff` scans every changed
+file whole, including untracked files, from the merge base of the base ref;
+the base resolves from `--base`, else `DEFINED_BASE_REF`, else `origin/HEAD`.
+`--diff` and `--files` conflict, and `--base` without `--diff` or `--timings`
+is a usage error.
+
+The JSON contract matches the result verbs: `{"status":"audited"}` plus
+`findings` when any exist, each finding carrying its canon `audit/*` rule id
+and a `defined explain <rule>` hint; `--full` adds the `scope` (mode, files,
+base, mergeBase, head) and `declarations` (resolved purity lists) blocks. The
+verb exits 0 whenever the report rendered (findings or not), 1 on a runtime
+failure (git/fs probe) and 2 on a usage error. It holds no lock, writes no
+ratchet, cache or run record, and runs with the repo mounted read-only and no
+network, like `explain`. The rule contract is
+[`standards/audit.md`](standards/audit.md), the remedies are catalogued in
+[`docs/defined/audit.md`](docs/defined/audit.md), and
+`defined explain audit` serves the run-modes guide.
+
 ## Output: one JSON result line
 
 Every result verb prints exactly one compact JSON object (plus a newline) to
