@@ -6,12 +6,12 @@ later audits against these counts.
 
 ## Script audit
 
-- **Scope:** 112 source files, 21733 mutants.
-- **Test selection:** 126 test files.
-- **Result:** 18539 killed, 2824 survived, 181 timeout, 183 no coverage, 6 errors.
-- **Scores:** 86.16% total, 86.89% covered, 85.33% strict kills (timeouts excluded).
-- **Dry-run net:** 8638 ms (the timeout comparison input).
-- **Timeout fan-out:** coveredBy median 2, p90 6, max 13 (n=181).
+- **Scope:** 119 source files, 22525 mutants.
+- **Test selection:** 133 test files.
+- **Result:** 19265 killed, 2881 survived, 187 timeout, 186 no coverage, 6 errors.
+- **Scores:** 86.38% total, 87.10% covered, 85.55% strict kills (timeouts excluded).
+- **Dry-run net:** 9519 ms (the timeout comparison input).
+- **Timeout fan-out:** coveredBy median 2, p90 7, max 16 (n=187).
 - **Not covering:** 5 — `cli/scan.test.mts`, `runtime/core/fixture-files.test.mts`, `runtime/editorconfig.test.mts`, `runtime/gate-fixture-cleanup.test.mts`, `runtime/lib/purity-rules.test.mts`.
 
 | Module                             |   Mutants |    Killed | Survived | Timeout |  No cov |      Score |    Covered | Survivor lines | Covered survivor lines |
@@ -23,16 +23,21 @@ later audits against these counts.
 | `proc-errors.mts`                  |         7 |         7 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
 | `proc-result.mts`                  |        47 |        45 |        2 |       0 |       0 |     95.74% |     95.74% |              2 |                      2 |
 | `proc.mts`                         |        90 |        31 |       27 |      32 |       0 |     70.00% |     70.00% |             20 |                     20 |
-| `runtime`                          |      1085 |       913 |      115 |      11 |      45 |     85.24% |     88.93% |             98 |                     98 |
-| `comply.mts`                       |       977 |       811 |      110 |      11 |      44 |     84.22% |     88.20% |             93 |                     93 |
+| `runtime`                          |      1195 |      1010 |      125 |      11 |      48 |     85.51% |     89.09% |            107 |                    107 |
+| `comply.mts`                       |      1087 |       908 |      120 |      11 |      47 |     84.62% |     88.45% |            102 |                    102 |
 | `setup.mts`                        |       108 |       102 |        5 |       0 |       1 |     94.44% |     95.33% |              5 |                      5 |
-| `runtime/core`                     |     12215 |     10656 |     1417 |     115 |      25 |     88.19% |     88.37% |            851 |                    851 |
+| `runtime/core`                     |     12771 |     11174 |     1449 |     121 |      25 |     88.46% |     88.63% |            874 |                    874 |
 | `agents-block.mts`                 |       121 |       108 |       13 |       0 |       0 |     89.26% |     89.26% |              6 |                      6 |
-| `argv.mts`                         |       231 |       226 |        2 |       3 |       0 |     99.13% |     99.13% |              2 |                      2 |
+| `argv.mts`                         |       293 |       285 |        2 |       6 |       0 |     99.32% |     99.32% |              2 |                      2 |
+| `audit-config.mts`                 |        91 |        83 |        8 |       0 |       0 |     91.21% |     91.21% |              2 |                      2 |
+| `audit-declarations.mts`           |       128 |       126 |        2 |       0 |       0 |     98.44% |     98.44% |              2 |                      2 |
+| `audit-rules.mts`                  |        11 |        11 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
+| `audit-scope.mts`                  |        69 |        63 |        4 |       2 |       0 |     94.20% |     94.20% |              3 |                      3 |
+| `audit.mts`                        |        81 |        74 |        6 |       1 |       0 |     92.59% |     92.59% |              5 |                      5 |
 | `base-session.mts`                 |        24 |        19 |        5 |       0 |       0 |     79.17% |     79.17% |              5 |                      5 |
 | `base-tree-git.mts`                |        59 |        46 |       13 |       0 |       0 |     77.97% |     77.97% |              4 |                      4 |
 | `bounded-output.mts`               |        57 |        51 |        6 |       0 |       0 |     89.47% |     89.47% |              5 |                      5 |
-| `circumvention-scan.mts`           |       294 |       255 |       39 |       0 |       0 |     86.73% |     86.73% |             25 |                     25 |
+| `circumvention-scan.mts`           |       292 |       251 |       41 |       0 |       0 |     85.96% |     85.96% |             27 |                     27 |
 | `config-parse.mts`                 |      1094 |      1011 |       80 |       3 |       0 |     92.69% |     92.69% |             51 |                     51 |
 | `coverage-diagnostic.mts`          |       155 |       133 |       18 |       4 |       0 |     88.39% |     88.39% |             11 |                     11 |
 | `coverage-population.mts`          |        56 |        51 |        5 |       0 |       0 |     91.07% |     91.07% |              5 |                      5 |
@@ -51,7 +56,7 @@ later audits against these counts.
 | `migrations.mts`                   |       155 |       145 |       10 |       0 |       0 |     93.55% |     93.55% |              9 |                      9 |
 | `node-lockfile.mts`                |        73 |        51 |       22 |       0 |       0 |     69.86% |     69.86% |             10 |                     10 |
 | `node-package-plan.mts`            |        87 |        77 |       10 |       0 |       0 |     88.51% |     88.51% |              4 |                      4 |
-| `ownership-drift.mts`              |        31 |        29 |        2 |       0 |       0 |     93.55% |     93.55% |              2 |                      2 |
+| `ownership-drift.mts`              |        31 |        30 |        1 |       0 |       0 |     96.77% |     96.77% |              1 |                      1 |
 | `perf-bench.mts`                   |       326 |       310 |       12 |       4 |       0 |     96.32% |     96.32% |              6 |                      6 |
 | `prettier-config.mts`              |         8 |         8 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
 | `property-seed-resolve.mts`        |        23 |        21 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
@@ -71,6 +76,7 @@ later audits against these counts.
 | `severities.mts`                   |        21 |        20 |        1 |       0 |       0 |     95.24% |     95.24% |              1 |                      1 |
 | `snippet-guard.mts`                |        96 |        80 |       11 |       1 |       4 |     84.38% |     88.04% |              6 |                      6 |
 | `step-result.mts`                  |        33 |        33 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
+| `suppression-grammar.mts`          |       116 |       105 |       11 |       0 |       0 |     90.52% |     90.52% |             10 |                     10 |
 | `test-review/declarations.mts`     |      1163 |      1021 |      120 |      19 |       3 |     89.42% |     89.66% |             66 |                     66 |
 | `test-review/discovery.mts`        |       258 |       203 |       55 |       0 |       0 |     78.68% |     78.68% |             28 |                     28 |
 | `test-review/dotnet-discovery.mts` |       459 |       397 |       57 |       5 |       0 |     87.58% |     87.58% |             47 |                     47 |
@@ -83,7 +89,7 @@ later audits against these counts.
 | `timings.mts`                      |        24 |        24 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
 | `tree-snapshot.mts`                |        13 |        13 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
 | `workflow-files.mts`               |        41 |        35 |        6 |       0 |       0 |     85.37% |     85.37% |              2 |                      2 |
-| `runtime/lib`                      |      1722 |      1534 |      183 |       3 |       2 |     89.26% |     89.36% |            143 |                    143 |
+| `runtime/lib`                      |      1848 |      1645 |      198 |       3 |       2 |     89.18% |     89.27% |            157 |                    157 |
 | `adapters/clock.mts`               |         5 |         5 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
 | `adapters/console.mts`             |         5 |         4 |        1 |       0 |       0 |     80.00% |     80.00% |              1 |                      1 |
 | `adapters/env.mts`                 |        11 |        11 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
@@ -92,6 +98,7 @@ later audits against these counts.
 | `adapters/random.mts`              |         2 |         1 |        1 |       0 |       0 |     50.00% |     50.00% |              1 |                      1 |
 | `adapters/timer.mts`               |         6 |         6 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
 | `agents-block.mts`                 |        18 |        17 |        1 |       0 |       0 |     94.44% |     94.44% |              1 |                      1 |
+| `audit-wiring.mts`                 |       114 |       100 |       14 |       0 |       0 |     87.72% |     87.72% |             13 |                     13 |
 | `base-tree.mts`                    |        84 |        79 |        4 |       0 |       1 |     94.05% |     95.18% |              3 |                      3 |
 | `cache-metrics.mts`                |        36 |        28 |        8 |       0 |       0 |     77.78% |     77.78% |              3 |                      3 |
 | `cache.mts`                        |       147 |       133 |       14 |       0 |       0 |     90.48% |     90.48% |             10 |                     10 |
@@ -99,7 +106,7 @@ later audits against these counts.
 | `config.mts`                       |        16 |        16 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
 | `ctx.mts`                          |        14 |        14 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
 | `eslint-example.mts`               |        56 |        51 |        5 |       0 |       0 |     91.07% |     91.07% |              5 |                      5 |
-| `explain-topics.mts`               |       521 |       439 |       82 |       0 |       0 |     84.26% |     84.26% |             74 |                     74 |
+| `explain-topics.mts`               |       533 |       450 |       83 |       0 |       0 |     84.43% |     84.43% |             75 |                     75 |
 | `explain.mts`                      |        24 |        21 |        3 |       0 |       0 |     87.50% |     87.50% |              2 |                      2 |
 | `lock.mts`                         |       117 |        99 |       17 |       1 |       0 |     85.47% |     85.47% |             10 |                     10 |
 | `managed-files.mts`                |        25 |        21 |        4 |       0 |       0 |     84.00% |     84.00% |              2 |                      2 |
@@ -134,7 +141,7 @@ later audits against these counts.
 | `eslint-env.mjs`                   |         1 |         1 |        0 |       0 |       0 |    100.00% |    100.00% |              0 |                      0 |
 | `no-boolean-flag.mjs`              |       518 |       375 |      128 |       0 |      15 |     72.39% |     74.55% |             65 |                     65 |
 | `regex-density.mjs`                |       191 |       143 |       46 |       2 |       0 |     75.92% |     75.92% |             27 |                     27 |
-| **All**                            | **21733** | **18539** | **2824** | **181** | **183** | **86.16%** | **86.89%** |          **—** |                  **—** |
+| **All**                            | **22525** | **19265** | **2881** | **187** | **186** | **86.38%** | **87.10%** |          **—** |                  **—** |
 
 Survivors are audit follow-up, not a gate failure; triage by survivor cluster
 rather than relying on the aggregate score alone.
