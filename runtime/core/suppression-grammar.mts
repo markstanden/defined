@@ -144,6 +144,20 @@ export const SUPPRESSION_MARKERS: readonly SuppressionMarker[] = [
     },
 ];
 
+const NON_CODE_EXTENSIONS = [".md", ".json"] as const;
+
+/**
+ * True when per-line marker scanning applies to the file's extension; docs
+ * and JSON data mention markers as prose without suppressing anything.
+ *
+ * @param input The repo-relative file path.
+ * @param input.file Path whose extension is checked.
+ * @returns True when the file is marker-scannable source.
+ */
+export function isMarkerSourceFile({ file }: { file: string }): boolean {
+    return !NON_CODE_EXTENSIONS.some((extension) => file.endsWith(extension));
+}
+
 /**
  * Find every suppression marker on one line, in grammar order.
  *

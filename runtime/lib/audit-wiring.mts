@@ -23,6 +23,7 @@ import { isErrno } from "../core/errno.mts";
 import { BaseRefError } from "../core/reflect-facts.mts";
 import type { Diagnostic, Presentation } from "../core/report.mts";
 import { resolveScope } from "../core/scope.mts";
+import { isMarkerSourceFile } from "../core/suppression-grammar.mts";
 import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 import { BASE_REF_ENV } from "./base-tree.mts";
@@ -31,7 +32,6 @@ import { isKnownTopic } from "./explain-topics.mts";
 
 const CONFIG_FILE = ".defined.json";
 const SONAR_FILE = "sonar-project.properties";
-const NON_SOURCE_EXTENSIONS = [".md", ".json"] as const;
 
 /** Injectable production seams; omitted keys use the real gate ports. */
 export interface AuditDeps {
@@ -120,10 +120,6 @@ function emptyDeclarations(): AuditDeclarations {
     };
 }
 
-function isSourceFile({ file }: { file: string }): boolean {
-    return !NON_SOURCE_EXTENSIONS.some((extension) => file.endsWith(extension));
-}
-
 async function readOptionalText({
     path,
     readTextFn,
@@ -186,7 +182,7 @@ async function scopeFor({
         return {
             mode,
             files: markerScanFiles({ entries: diffScope.entries }).filter(
-                (file) => isSourceFile({ file }),
+                (file) => isMarkerSourceFile({ file }),
             ),
             base: diffScope.base,
             mergeBase: diffScope.mergeBase,
@@ -196,12 +192,12 @@ async function scopeFor({
     if (mode === "files") {
         return {
             mode,
-            files: (files ?? []).filter((file) => isSourceFile({ file })),
+            files: (files ?? []).filter((file) => isMarkerSourceFile({ file })),
         };
     }
     return {
         mode,
-        files: inventory.filter((file) => isSourceFile({ file })),
+        files: inventory.filter((file) => isMarkerSourceFile({ file })),
     };
 }
 

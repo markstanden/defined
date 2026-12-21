@@ -149,6 +149,7 @@ test("auditReport_repoMode_returnsConfigDeclarationAndMarkerFindings", async () 
         "src/a.mts": "// eslint-disable-next-line\nconst x = 1;\n",
         "src/b.test.mts": 'test.skip("later", () => {});\n',
         "README.md": "eslint-disable\n",
+        "meta.json": '{"note":"NOSONAR"}\n',
     });
 
     // Act
@@ -161,6 +162,7 @@ test("auditReport_repoMode_returnsConfigDeclarationAndMarkerFindings", async () 
                 "src/a.mts",
                 "src/b.test.mts",
                 "README.md",
+                "meta.json",
             ],
             readTextFn,
             loadConfigFn: async () => ({
@@ -492,6 +494,51 @@ test("auditReport_gitInventoryFailure_returnsFailure", async () => {
     assert.deepEqual(outcome, {
         kind: "failure",
         message: "git ls-files failed",
+    });
+});
+
+test("auditReport_unreadableConfig_returnsFailure", async () => {
+    // Arrange
+    const denied = new Error("permission denied") as NodeJS.ErrnoException;
+    denied.code = "EACCES";
+    const { fn: readTextFn } = fakeReadText({ ".defined.json": denied });
+
+    // Act
+    const outcome = await auditReport({
+        repoRoot: "/repo",
+        mode: "repo",
+        presentation: "min",
+        deps: {
+            trackedFilesFn: async () => [],
+            readTextFn,
+        },
+    });
+
+    // Assert
+    assert.deepEqual(outcome, {
+        kind: "failure",
+        message: "permission denied",
+    });
+});
+
+test("auditReport_nonErrorFailure_stringifiesIt", async () => {
+    // Act
+    const outcome = await auditReport({
+        repoRoot: "/repo",
+        mode: "repo",
+        presentation: "min",
+        deps: {
+            trackedFilesFn: async () => {
+                throw "plain failure";
+            },
+            readTextFn: async () => "",
+        },
+    });
+
+    // Assert
+    assert.deepEqual(outcome, {
+        kind: "failure",
+        message: "plain failure",
     });
 });
 

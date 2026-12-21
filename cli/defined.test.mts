@@ -1272,6 +1272,21 @@ test("reports an unknown revision for a hand-installed launcher", async () => {
     });
 });
 
+test("usage lists the audit verb", async () => {
+    // Arrange
+    await withFixture("abc12345", async (fixture) => {
+        // Act
+        const r = await runLauncher({ fixture, args: ["--help"] });
+
+        // Assert
+        assert.equal(r.status, 0);
+        assert.match(
+            r.stderr,
+            /audit \[--diff \[--base <ref>\]\] \[--files <paths…>\] \[--min\|--full\]/u,
+        );
+    });
+});
+
 test("forwards unknown verbs to usage and exits non-zero", async () => {
     // Arrange
     await withFixture("abc12345", async (fixture) => {

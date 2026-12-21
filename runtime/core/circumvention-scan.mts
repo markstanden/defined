@@ -7,7 +7,10 @@
 // so beside the list.
 
 import { runGit, type BaseTreeRunner } from "../core/base-tree-git.mts";
-import { scanSuppressionLine } from "../core/suppression-grammar.mts";
+import {
+    isMarkerSourceFile,
+    scanSuppressionLine,
+} from "../core/suppression-grammar.mts";
 
 /** The mechanical candidate classes the scan reports. */
 export type CircumventionKind =
@@ -65,7 +68,6 @@ const TEST_FILE_PATH = /\.(?:test|spec)\.[^/]+$/u;
 const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
 const STRING_LITERAL =
     /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gu;
-const NON_CODE_EXTENSIONS = [".md", ".json"] as const;
 
 /** One file's diff evidence accumulated while parsing. */
 export interface FileScan {
@@ -147,11 +149,6 @@ function maskStringLiterals({ text }: { text: string }): string {
     return text.replace(STRING_LITERAL, '""');
 }
 
-/** True when per-line marker scanning applies to the file's extension. */
-function isMarkerFile({ path }: { path: string }): boolean {
-    return !NON_CODE_EXTENSIONS.some((extension) => path.endsWith(extension));
-}
-
 /** The marker classes one added line matches, in fixed kind order. */
 function markersFor({
     text,
@@ -192,7 +189,7 @@ function addedLineCandidates({
     line: number;
     text: string;
 }): CircumventionCandidate[] {
-    if (!isMarkerFile({ path })) {
+    if (!isMarkerSourceFile({ file: path })) {
         return [];
     }
     const masked = maskStringLiterals({ text });

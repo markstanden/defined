@@ -340,6 +340,7 @@ test("mounts no deps volume and creates no mount point for audit", async () => {
         );
         assert.doesNotMatch(run!, /defined-node-/u, "audit writes nothing");
         assert.doesNotMatch(run!, /defined-cache-/u, "audit writes nothing");
+        assert.match(run!, / audit --diff$/u);
         assert.ok(
             !r.log.some((line) => line.startsWith("volume create")),
             "audit creates no volumes",

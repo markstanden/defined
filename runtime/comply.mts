@@ -1892,7 +1892,8 @@ interface ResolvedRunAuditDeps {
     exitFn: (code: number) => void;
 }
 
-function resolveRunAuditDeps(deps: RunAuditDeps): ResolvedRunAuditDeps {
+/** Resolve the audit runner, inventory reader, sinks and exit seams. */
+export function resolveRunAuditDeps(deps: RunAuditDeps): ResolvedRunAuditDeps {
     return {
         auditFn: deps.auditFn ?? auditReport,
         trackedFilesFn: deps.trackedFilesFn ?? trackedFiles,
@@ -1902,6 +1903,10 @@ function resolveRunAuditDeps(deps: RunAuditDeps): ResolvedRunAuditDeps {
             deps.errorFn ?? ((line) => nodeProcess.writeStderrLine({ line })),
         exitFn: deps.exitFn ?? ((code) => nodeProcess.setExitCode({ code })),
     };
+}
+
+function auditErrorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
 }
 
 function auditRequestFor({
@@ -1970,8 +1975,7 @@ async function selectAuditFiles({
     try {
         inventory = await trackedFilesFn({ repoRoot });
     } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        errorFn(`audit: ${message}`);
+        errorFn(`audit: ${auditErrorMessage(err)}`);
         exitFn(1);
         return { proceed: false };
     }
@@ -1981,8 +1985,7 @@ async function selectAuditFiles({
             files: selectReviewFiles({ files: inventory, selection }),
         };
     } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        errorFn(`audit: ${message}`);
+        errorFn(`audit: ${auditErrorMessage(err)}`);
         exitFn(2);
         return { proceed: false };
     }

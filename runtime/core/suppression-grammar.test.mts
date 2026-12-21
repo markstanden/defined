@@ -5,7 +5,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { scanSuppressionLine } from "./suppression-grammar.mts";
+import {
+    isMarkerSourceFile,
+    scanSuppressionLine,
+} from "./suppression-grammar.mts";
 
 interface MarkerRow {
     readonly name: string;
@@ -250,3 +253,18 @@ test("scanSuppressionLine reflect surface keeps an original marker", () => {
         ],
     );
 });
+
+// Why not use property here: the two non-code extensions are a fixed
+// contract list, not a generated domain.
+const SOURCE_FILE_ROWS = [
+    { file: "src/a.mts", expected: true },
+    { file: "README.md", expected: false },
+    { file: "meta.json", expected: false },
+] as const;
+
+for (const row of SOURCE_FILE_ROWS) {
+    test(`isMarkerSourceFile ${row.file} returns ${row.expected}`, () => {
+        // Act & Assert
+        assert.equal(isMarkerSourceFile({ file: row.file }), row.expected);
+    });
+}

@@ -21,6 +21,7 @@ import {
     printUsage,
     prepareRun,
     resolveConcurrency,
+    resolveRunAuditDeps,
     guardFailure,
     reviewFilesInput,
     runExplain,
@@ -41,6 +42,8 @@ import {
     WHOLE_REPO_STEP_IDS,
 } from "./comply.mts";
 import { parseCommand } from "./core/argv.mts";
+import { trackedFiles } from "../lib/git.mts";
+import { auditReport } from "./lib/audit-wiring.mts";
 import type { Environment } from "./lib/adapters/env.mts";
 import type { ProcessHost } from "./lib/adapters/process.mts";
 import { STEP_IDS as EXPLAIN_STEP_IDS } from "./lib/explain-topics.mts";
@@ -2108,6 +2111,87 @@ test("runGate passes the diagnostics sink only when the caller supplies it", asy
     assert.deepEqual(received, [false, true]);
 });
 
+test("resolveRunAuditDeps_empty_usesProductionDefaults", () => {
+    // Act
+    const resolved = resolveRunAuditDeps({});
+
+    // Assert
+    assert.equal(resolved.auditFn, auditReport);
+    assert.equal(resolved.trackedFilesFn, trackedFiles);
+    assert.equal(typeof resolved.printFn, "function");
+    assert.equal(typeof resolved.errorFn, "function");
+    assert.equal(typeof resolved.exitFn, "function");
+});
+
+test("runAudit_filesWithoutSelection_forwardsTheFiles", async () => {
+    // Arrange
+    const seen: Array<{
+        repoRoot: string;
+        mode: string;
+        files?: readonly string[];
+        presentation: string;
+    }> = [];
+
+    // Act
+    await runAudit({
+        repoRoot: "/repo",
+        mode: "files",
+        files: ["src/a.mts"],
+        presentation: "min",
+        deps: {
+            auditFn: async (input) => {
+                seen.push(input);
+                return { kind: "ok", line: '{"status":"audited"}' };
+            },
+            printFn: () => undefined,
+            errorFn: () => undefined,
+            exitFn: () => undefined,
+        },
+    });
+
+    // Assert
+    assert.deepEqual(seen, [
+        {
+            repoRoot: "/repo",
+            mode: "files",
+            files: ["src/a.mts"],
+            presentation: "min",
+        },
+    ]);
+});
+
+test("runAudit_selectionInventoryFailure_printsTheErrorAndExitsOne", async () => {
+    // Arrange
+    const errors: string[] = [];
+    const exits: number[] = [];
+    let audited = false;
+
+    // Act
+    await runAudit({
+        repoRoot: "/repo",
+        mode: "files",
+        selection: [{ path: "src", directory: true }],
+        presentation: "min",
+        deps: {
+            trackedFilesFn: async () => {
+                throw "git ls-files failed";
+            },
+            auditFn: async () => {
+                audited = true;
+                return { kind: "ok", line: "{}" };
+            },
+            printFn: () => undefined,
+            errorFn: (line) => errors.push(line),
+            exitFn: (code) => exits.push(code),
+        },
+    });
+
+    // Assert
+    assert.equal(audited, false);
+    assert.deepEqual(errors, ["audit: git ls-files failed"]);
+    assert.deepEqual(exits, [1]);
+});
+
 test("runAudit_ok_printsTheLineWithoutExit", async () => {
     // Arrange
     const printed: string[] = [];
@@ -4110,6 +4194,39 @@ test("runParsed audit dispatches without ratchet, lock or gate", async () => {
             base: "main",
             presentation: "full",
         },
+    ]);
+});
+
+test("runParsed audit repo mode is the default dispatch", async () => {
+    // Arrange
+    const parsed = parseCommand({ argv: ["audit"] });
+    const seen: Array<{
+        repoRoot: string;
+        mode: string;
+        presentation: string;
+    }> = [];
+
+    // Act
+    await runParsed(
+        parsed,
+        { print: () => undefined, error: () => undefined },
+        {
+            process: fakeProcess(),
+            createContextFn: async () => ({
+                verb: "audit",
+                repoRoot: "/repo",
+                presentation: "min",
+                timings: false,
+            }),
+            runAuditFn: async (input) => {
+                seen.push(input);
+            },
+        },
+    );
+
+    // Assert
+    assert.deepEqual(seen, [
+        { repoRoot: "/repo", mode: "repo", presentation: "min" },
     ]);
 });
 
