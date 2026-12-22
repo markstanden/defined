@@ -11,6 +11,7 @@ import {
     scanSuppressionLine,
     type SuppressionKind,
 } from "./suppression-grammar.mts";
+import { maskTestSource } from "./test-review/mask.mts";
 
 /** The audit scope modes rendered in the `--full` scope block. */
 export type AuditMode = "repo" | "diff" | "files";
@@ -57,10 +58,18 @@ export function markerFindings({
 }): Diagnostic[] {
     const findings: Diagnostic[] = [];
     const lines = text.split(/\r?\n/u);
+    // Strings, templates and regex literals are data, not marker sites; mask
+    // them across the whole file so a marker-looking line inside a multi-line
+    // template is not read as a comment. Comments stay readable, so real
+    // `// @ts-ignore` / `// eslint-disable` lines still report.
+    const maskedLines = maskTestSource(text, { comments: "keep" }).split(
+        /\r?\n/u,
+    );
     for (let index = 0; index < lines.length; index += 1) {
         const sourceLine = lines[index]!;
+        const maskedLine = maskedLines[index] ?? "";
         for (const match of scanSuppressionLine({
-            text: sourceLine,
+            text: maskedLine,
             line: index + 1,
         })) {
             const info = MARKER_RULES[match.kind];

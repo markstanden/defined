@@ -338,3 +338,59 @@ test("markerFindings_cleanSource_returnsNoFindings", () => {
         [],
     );
 });
+
+test("markerFindings_stringLiteral_returnsNoFindings", () => {
+    // Act & Assert
+    assert.deepEqual(
+        markerFindings({
+            file: "lib/a.mts",
+            text: 'const sample = "test.skip(1); // @ts-ignore";\n',
+        }),
+        [],
+    );
+});
+
+test("markerFindings_templateLiteralAcrossLines_returnsNoFindings", () => {
+    // Arrange — the marker-like line sits inside a multi-line template literal.
+    const text = [
+        "const template = `",
+        "script:post-response {",
+        "  // @ts-ignore",
+        "  expect(res.status).to.equal(200);",
+        "}",
+        "`;",
+        "",
+    ].join("\n");
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "fixtures/build.mjs", text }), []);
+});
+
+test("markerFindings_regexLiteral_returnsNoFindings", () => {
+    // Act & Assert
+    assert.deepEqual(
+        markerFindings({
+            file: "lib/scan.mts",
+            text: "const skip = /pytest\\.mark\\.skip(?:if)?\\b/.exec(text);\n",
+        }),
+        [],
+    );
+});
+
+test("markerFindings_stringAndCodeOnOneLine_reportsOnlyTheRealMarker", () => {
+    // Arrange
+    const text = 'const sample = "test.skip("; test.only("x", () => {});\n';
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "lib/a.test.mts", text }), [
+        {
+            check: "audit",
+            kind: "finding",
+            rule: "audit/skip-or-focus",
+            message: "skip or focus marker: .only(",
+            file: "lib/a.test.mts",
+            line: 1,
+            source: text.trim(),
+        },
+    ]);
+});
