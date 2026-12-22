@@ -708,6 +708,63 @@ test("scanTestDeclarations leaves a named computed loop table unread", () => {
     assert.equal(declaration?.dataRowCount, undefined);
 });
 
+test("scanTestDeclarations leaves a named array transformed after the bracket unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const INVALID = [1, 2, 3, 4].reverse();\nfor (const raw of INVALID) {\n    it("checks", () => {});\n}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations leaves an unbraced named loop table unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const INVALID = [1, 2, 3, 4];\nfor (const raw of INVALID)\n    it("checks", () => {});`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations leaves a named loop with junk after the name unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const INVALID = [1, 2, 3, 4];\nfor (const raw of INVALID junk) {\n    it("checks", () => {});\n}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
+test("scanTestDeclarations does not lend a named loop table to a later declaration", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const INVALID = [1, 2, 3, 4];\nfor (const raw of INVALID) {\n    it("inside", () => {});\n}\nit("outside", () => {});`;
+
+    // Act
+    const declarations = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declarations.length, 2);
+    assert.equal("dataRowCount" in (declarations[1] ?? {}), false);
+});
+
 test("scanTestDeclarations counts C# InlineData rows", () => {
     // Arrange
     const content = [
