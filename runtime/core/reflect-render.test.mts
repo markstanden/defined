@@ -880,6 +880,132 @@ test("renderReflection_formatterTimingEntries_useTheResolvedPairMetadata", () =>
     });
 });
 
+const DOTNET_FIRST_RECORD = {
+    kind: "record" as const,
+    verb: "comply" as const,
+    stale: false,
+    record: {
+        entries: [
+            { kind: "identity" as const, sha: HEAD, host: "stormtrooper" },
+            {
+                kind: "formatters" as const,
+                node: "prettier",
+                dotnet: "dotnet-format",
+            },
+            {
+                kind: "timing" as const,
+                label: "formatter/no-fix/dotnet-format",
+                ms: 3800,
+            },
+            {
+                kind: "timing" as const,
+                label: "formatter/fix/prettier",
+                ms: 312,
+            },
+            { kind: "timing" as const, label: "comply total", ms: 3200 },
+        ],
+        verdict: '{"status":"compliant"}',
+    },
+};
+
+test("renderReflection_formatterTimingsLine_followsRecordOrderNotTableOrder", () => {
+    // Arrange
+    const input = sampleInput({ measurements: DOTNET_FIRST_RECORD });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.equal(
+        lineStarting(document, "- **Formatter timings:**"),
+        "- **Formatter timings:** `no-fix/dotnet-format 3800ms`, `fix/prettier 312ms`",
+    );
+});
+
+test("renderReflection_formatterTimingsMetadata_keepsRecordKeyOrder", () => {
+    // Act
+    const run = metadataFrom(
+        renderReflection(sampleInput({ measurements: DOTNET_FIRST_RECORD })),
+    ).run as {
+        formatter_timings_ms: Record<string, number>;
+    };
+
+    // Assert
+    assert.deepEqual(Object.entries(run.formatter_timings_ms), [
+        ["no-fix/dotnet-format", 3800],
+        ["fix/prettier", 312],
+    ]);
+});
+
+test("renderReflection_recordWithFormattersButNoFormatterTimings_rendersFormatterLines", () => {
+    // Arrange
+    const input = sampleInput({
+        measurements: {
+            kind: "record",
+            verb: "comply",
+            stale: false,
+            record: {
+                entries: [
+                    { kind: "identity", sha: HEAD, host: "stormtrooper" },
+                    {
+                        kind: "formatters",
+                        node: "oxfmt",
+                        dotnet: "csharpier",
+                    },
+                    { kind: "timing", label: "comply total", ms: 3200 },
+                ],
+                verdict: '{"status":"compliant"}',
+            },
+        },
+    });
+
+    // Act
+    const document = renderReflection(input);
+
+    // Assert
+    assert.equal(
+        lineStarting(document, "- **Formatters:**"),
+        "- **Formatters:** node=oxfmt; dotnet=csharpier",
+    );
+    assert.equal(
+        lineStarting(document, "- **Formatter timings:**"),
+        "- **Formatter timings:** not measured",
+    );
+});
+
+test("renderReflection_recordWithFormattersButNoFormatterTimings_usesResolvedMetadata", () => {
+    // Arrange
+    const input = sampleInput({
+        measurements: {
+            kind: "record",
+            verb: "comply",
+            stale: false,
+            record: {
+                entries: [
+                    { kind: "identity", sha: HEAD, host: "stormtrooper" },
+                    {
+                        kind: "formatters",
+                        node: "oxfmt",
+                        dotnet: "csharpier",
+                    },
+                    { kind: "timing", label: "comply total", ms: 3200 },
+                ],
+                verdict: '{"status":"compliant"}',
+            },
+        },
+    });
+
+    // Act
+    const run = metadataFrom(renderReflection(input)).run as {
+        formatters: unknown;
+        formatter_timings_ms: unknown;
+    };
+
+    // Assert
+    assert.deepEqual(run.formatters, { node: "oxfmt", dotnet: "csharpier" });
+    assert.deepEqual(run.formatter_timings_ms, {});
+});
+
 test("renderReflection_recordWithOnlyPassTimings_reportsNoFixStepsNotMeasured", () => {
     // Arrange
     const input = sampleInput({
