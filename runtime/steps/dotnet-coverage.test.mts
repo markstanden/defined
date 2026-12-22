@@ -28,6 +28,7 @@ import {
 } from "../core/base-session.mts";
 import {
     cleanupTempDirs,
+    fakeRunner,
     makeTempDir,
     runCoverageScenario,
     setupCoverageRepo,
@@ -50,7 +51,7 @@ function reportWriterRunner({
 }: {
     calls: string[][];
     xml: string;
-    location: "coverage.cobertura.xml" | "TestResults/coverage.cobertura.xml";
+    location: string;
 }): typeof import("../../lib/proc.mts").run {
     return (async ({ cmd, args, cwd }) => {
         calls.push([cmd, ...(args ?? []), cwd ?? ""]);
@@ -499,6 +500,7 @@ test("a coverlet root-relative report passes the source population check", async
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj", "src/Core/Greeter.cs"],
@@ -549,6 +551,7 @@ test("reports with different source roots merge onto one repo-relative file", as
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj", "src/a.cs"],
@@ -725,6 +728,7 @@ test("skips when no coverage.dotnet in config", async () => {
     // Act
     const { result, calls } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         trackedFiles: ["App.csproj"],
     });
@@ -741,6 +745,7 @@ test("skips when no .defined.json exists", async () => {
     // Act
     const { result, calls } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         trackedFiles: ["App.csproj"],
     });
@@ -761,6 +766,7 @@ test("skips when dotnet is disabled by .defined.json", async () => {
     // Act
     const { result, calls } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         trackedFiles: ["App.csproj"],
     });
@@ -784,6 +790,7 @@ test("fails when the coverage command fails", async () => {
     // Act
     const { result, notes } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj"],
@@ -813,6 +820,7 @@ test("names captured-empty output as possibly consumed by the reporter", async (
     // Act
     const { result, notes } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj"],
@@ -842,6 +850,7 @@ test("fails when the command writes no cobertura report", async () => {
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj"],
@@ -867,6 +876,7 @@ test("repair skips coverage generation entirely (verification-only, #65)", async
     // Act
     const { result, calls } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         mode: "fix",
         trackedFiles: ["App.csproj"],
@@ -895,6 +905,7 @@ test("write-capable no-fix runs in the repo so the report survives (#65)", async
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         mode: "no-fix",
         repoWritable: true,
@@ -925,6 +936,7 @@ test("the pass notice names the line and branch rates", async () => {
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         mode: "no-fix",
         repoWritable: true,
@@ -956,6 +968,7 @@ test("the pass notice omits branch when Cobertura reports none", async () => {
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         mode: "no-fix",
         repoWritable: true,
@@ -1712,6 +1725,7 @@ test("no-fix runs the consumer command once", async () => {
     // Act
     const { calls } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj"],
@@ -1756,6 +1770,7 @@ async function populationRepo({
         run: async () => {
             const { result } = await runCoverageScenario({
                 step: runDotNetCoverageStep,
+                refreshReports: true,
                 repoRoot: dir,
                 scratchDir: dir,
                 trackedFiles,
@@ -1931,6 +1946,7 @@ test("a summary-only report cannot prove a declared source population", async ()
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj", "src/Thing.cs"],
@@ -2116,6 +2132,7 @@ test("coverage.dotnet.reports merges globbed reports before the aggregate and fl
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj", "src/a.cs", "src/b.cs", "src/c.cs"],
@@ -2149,6 +2166,7 @@ test("coverage.dotnet.reports unions per-file coverage across reports for the fl
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj", "src/b.cs"],
@@ -2157,6 +2175,174 @@ test("coverage.dotnet.reports unions per-file coverage across reports for the fl
 
     // Assert
     assert.equal(result.status, "pass");
+});
+
+test("default report path ignores a stale root report and reads fresh TestResults", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-stale-default-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: { command: "dotnet test", minimums: { line: 80 } },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    writeFileSync(
+        join(dir, "coverage.cobertura.xml"),
+        classReport({
+            lineRate: "0",
+            classes: [{ file: "src/a.cs", hits: [0] }],
+        }),
+    );
+    const runner = reportWriterRunner({
+        calls: [],
+        xml: classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+        location: "TestResults/coverage.cobertura.xml",
+    });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /100\.0% line/u);
+    assert.match(
+        result.notice ?? "",
+        /ignored 1 stale report\(s\) not written by this run: coverage\.cobertura\.xml/u,
+    );
+});
+
+test("configured reports read only the fresh report and name the stale one", async () => {
+    // Arrange — the stale report is 100%; reading it would inflate the total.
+    const dir = await makeTempDir("quality-dc-stale-fresh-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    reports: ["reports/**/*.xml"],
+                    minimums: { line: 40 },
+                },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    mkdirSync(join(dir, "reports"), { recursive: true });
+    writeFileSync(
+        join(dir, "reports/stale.xml"),
+        classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1, 1] }],
+        }),
+    );
+    const runner = reportWriterRunner({
+        calls: [],
+        xml: classReport({
+            lineRate: "0.5",
+            classes: [{ file: "src/a.cs", hits: [1, 0] }],
+        }),
+        location: "reports/fresh.xml",
+    });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /50\.0% line/u);
+    assert.match(
+        result.notice ?? "",
+        /ignored 1 stale report\(s\) not written by this run: reports\/stale\.xml/u,
+    );
+});
+
+test("all stale configured reports fail naming the stale paths", async () => {
+    // Arrange
+    const dir = await reportsRepo({
+        reports: ["reports/**/*.xml"],
+        reportFiles: {
+            "reports/one.xml": classReport({
+                lineRate: "1",
+                classes: [{ file: "src/a.cs", hits: [1] }],
+            }),
+        },
+    });
+    const { runner } = fakeRunner({ sh: { status: 0 } });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /matched no report files written by this run.*reports\/one\.xml/u,
+    );
+    assert.match(
+        result.notice ?? "",
+        /ignored 1 stale report\(s\) not written by this run: reports\/one\.xml/u,
+    );
+});
+
+test("an all-stale default report fails with the no-report notice and stale path", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-all-stale-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: { command: "dotnet test", minimums: { line: 80 } },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    writeFileSync(
+        join(dir, "coverage.cobertura.xml"),
+        classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+    );
+    const { runner } = fakeRunner({ sh: { status: 0 } });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /no coverage report at coverage\.cobertura\.xml/u,
+    );
+    assert.match(
+        result.notice ?? "",
+        /ignored 1 stale report\(s\) not written by this run: coverage\.cobertura\.xml/u,
+    );
 });
 
 test("coverage.dotnet.reports fails when no report matches the selectors", async () => {
@@ -2169,6 +2355,7 @@ test("coverage.dotnet.reports fails when no report matches the selectors", async
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj"],
@@ -2196,6 +2383,7 @@ test("coverage.dotnet.reports fails when the matched reports have no per-file da
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj"],
@@ -2228,6 +2416,7 @@ test("coverage.dotnet.reports globs skip .git and node_modules directories", asy
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj", "src/a.cs"],
@@ -2249,6 +2438,7 @@ test("coverage.dotnet.reports fails when an exact selector matches no file", asy
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj"],
@@ -2273,6 +2463,7 @@ test("coverage.dotnet.reports fails with a named notice when a glob base is not 
     // Act
     const { result } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj"],
@@ -2301,6 +2492,7 @@ test("coverage.dotnet command failure names a missing .NET runtime", async () =>
     // Act
     const { result, notes } = await runCoverageScenario({
         step: runDotNetCoverageStep,
+        refreshReports: true,
         repoRoot: dir,
         scratchDir: dir,
         trackedFiles: ["App.csproj"],

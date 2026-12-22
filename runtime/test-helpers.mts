@@ -8,7 +8,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import {
+    existsSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -141,6 +148,7 @@ export async function runCoverageScenario<T>({
     runnerOutcomes = {},
     scratchDir,
     repoWritable = false,
+    refreshReports = false,
 }: {
     step: StepFn<T>;
     repoRoot: string;
@@ -151,8 +159,23 @@ export async function runCoverageScenario<T>({
     scratchDir?: string;
     /** Write-capable invocation: no-fix keeps reports in the repo. */
     repoWritable?: boolean;
+    /** Simulate the command rewriting every Cobertura report under cwd. */
+    refreshReports?: boolean;
 }): Promise<{ result: T; calls: string[][]; notes: string[] }> {
-    const { runner, calls } = fakeRunner(runnerOutcomes);
+    const base = fakeRunner(runnerOutcomes);
+    const calls = base.calls;
+    const runner = refreshReports
+        ? ((async (
+              options: Parameters<typeof base.runner>[0],
+              spawnFn?: Parameters<typeof base.runner>[1],
+          ) => {
+              const result = await base.runner(options, spawnFn);
+              if (options.cmd === "sh" && result.status === 0) {
+                  refreshCoberturaReports(options.cwd);
+              }
+              return result;
+          }) as typeof base.runner)
+        : base.runner;
     const scratch = { dir: scratchDir ?? null };
     const notes: string[] = [];
     const process: Pick<ProcessHost, "writeStderrLine"> = {
@@ -174,6 +197,21 @@ export async function runCoverageScenario<T>({
         // by cleanupTempDirs); only a scratch this helper created.
         if (scratchDir === undefined) {
             cleanupScratch(scratch);
+        }
+    }
+}
+
+/** Append a byte to each Cobertura XML under root, faking a fresh rewrite. */
+function refreshCoberturaReports(root: string | undefined): void {
+    if (root === undefined || !existsSync(root)) {
+        return;
+    }
+    for (const name of readdirSync(root)) {
+        const full = join(root, name);
+        if (statSync(full).isDirectory()) {
+            refreshCoberturaReports(full);
+        } else if (name.endsWith(".xml")) {
+            writeFileSync(full, `${readFileSync(full, "utf8")} `);
         }
     }
 }
