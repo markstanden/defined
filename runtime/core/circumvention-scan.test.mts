@@ -553,7 +553,7 @@ const REMOVAL_ONLY_ROWS = [
         expected: false,
     },
     {
-        name: "removedNestedObjectArrayEntry",
+        name: "equalNestedObjectArrayEntry",
         before: { allow: [{ file: "a.ts", rules: [1, 2] }] },
         after: { allow: [{ file: "a.ts", rules: [1, 2] }] },
         expected: true,
@@ -562,6 +562,36 @@ const REMOVAL_ONLY_ROWS = [
         name: "changedNestedArrayEntry",
         before: { allow: [{ file: "a.ts", rules: [1, 2] }] },
         after: { allow: [{ file: "a.ts", rules: [1] }] },
+        expected: false,
+    },
+    {
+        name: "changedNestedArrayElement",
+        before: { allow: [{ file: "a.ts", rules: [1, 2] }] },
+        after: { allow: [{ file: "a.ts", rules: [1, 3] }] },
+        expected: false,
+    },
+    {
+        name: "gainedNestedObjectKey",
+        before: { allow: [{ file: "a.ts" }] },
+        after: { allow: [{ file: "a.ts", extra: 1 }] },
+        expected: false,
+    },
+    {
+        name: "lostNestedObjectKey",
+        before: { allow: [{ file: "a.ts", extra: 1 }] },
+        after: { allow: [{ file: "a.ts" }] },
+        expected: false,
+    },
+    {
+        name: "arrayToObjectProperty",
+        before: { coverage: [] },
+        after: { coverage: {} },
+        expected: false,
+    },
+    {
+        name: "objectToArrayProperty",
+        before: { coverage: {} },
+        after: { coverage: [] },
         expected: false,
     },
     {
@@ -1263,6 +1293,46 @@ test("analyseDiff_whyNoteInDifferentHunk_doesNotSuppressEnvMarkers", () => {
             file: "runtime/lib/x.test.mts",
             line: 9,
             detail: "// Why use property here: elsewhere in the file",
+        },
+    ]);
+});
+
+test("analyseDiff_whyNoteWithEnvMarkersSplitAcrossHunks_keepsAll", () => {
+    // Arrange — one marker in the note's hunk and one in the next hunk.
+    const diff = fileDiff({
+        path: "runtime/lib/x.test.mts",
+        hunks: [
+            [
+                "@@ -0,0 +1,2 @@",
+                "+// Why use property here: hunk one note",
+                "+const first = process.env.X;",
+            ].join("\n"),
+            ["@@ -0,0 +10,1 @@", "+const second = process.env.Y;"].join("\n"),
+        ],
+    });
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "why-note",
+            file: "runtime/lib/x.test.mts",
+            line: 1,
+            detail: "// Why use property here: hunk one note",
+        },
+        {
+            kind: "environment-detection",
+            file: "runtime/lib/x.test.mts",
+            line: 2,
+            detail: "const first = process.env.X;",
+        },
+        {
+            kind: "environment-detection",
+            file: "runtime/lib/x.test.mts",
+            line: 10,
+            detail: "const second = process.env.Y;",
         },
     ]);
 });
