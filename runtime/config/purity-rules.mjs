@@ -1115,10 +1115,7 @@ function effectClassifier({ sourceCode, references }) {
     }
 
     function importExpressionEffect(node) {
-        return loader(
-            "uses dynamic import()",
-            literalSpecifier(node.source),
-        );
+        return loader("uses dynamic import()", literalSpecifier(node.source));
     }
 
     function importEqualsEffect(node) {
@@ -1367,6 +1364,30 @@ export const effectAdapterRule = {
             );
         }
 
+        /** Record or report the literal effect a loader's specifier carries. */
+        function visitLoaderEffect(node, loaderEffect, noted) {
+            if (noted) {
+                reportEffect(
+                    node,
+                    loaderEffect.capability,
+                    loaderEffect.detail,
+                );
+                return;
+            }
+            used.add(loaderEffect.capability);
+        }
+
+        /** Report a dynamic loader and any literal effect its specifier names. */
+        function visitLoader(node, site) {
+            const noted = loadNoted(node);
+            if (site.effect !== null) {
+                visitLoaderEffect(node, site.effect, noted);
+            }
+            if (!noted) {
+                reportLoader(node, site.detail);
+            }
+        }
+
         /** Report the effect a node carries, if any; the loader has its own text. */
         function visit(node) {
             const site = effectAt(node);
@@ -1374,21 +1395,7 @@ export const effectAdapterRule = {
                 return;
             }
             if (site.capability === "loader") {
-                const noted = loadNoted(node);
-                if (site.effect !== null) {
-                    if (noted) {
-                        reportEffect(
-                            node,
-                            site.effect.capability,
-                            site.effect.detail,
-                        );
-                    } else {
-                        used.add(site.effect.capability);
-                    }
-                }
-                if (!noted) {
-                    reportLoader(node, site.detail);
-                }
+                visitLoader(node, site);
                 return;
             }
             reportEffect(node, site.capability, site.detail);

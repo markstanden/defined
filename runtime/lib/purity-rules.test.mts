@@ -666,7 +666,7 @@ function evaluateLoader({
         effectAdapterRule as {
             create: (
                 value: Record<string, unknown>,
-            ) => Record<string, (value: unknown) => void>;
+            ) => Record<string, (value?: unknown) => void>;
         }
     ).create(context);
     visitor[node.type as string]?.(node);
@@ -714,10 +714,7 @@ for (const form of LOADER_FORMS) {
 
         // Assert
         assert.equal(reports.length, 1);
-        assert.match(
-            (reports[0] as { message: string }).message,
-            form.detail,
-        );
+        assert.match((reports[0] as { message: string }).message, form.detail);
     });
 
     test(`effectAdapterRule reports an unnoted ${form.label} without the effect declared once`, () => {
@@ -730,10 +727,7 @@ for (const form of LOADER_FORMS) {
 
         // Assert
         assert.equal(reports.length, 1);
-        assert.match(
-            (reports[0] as { message: string }).message,
-            form.detail,
-        );
+        assert.match((reports[0] as { message: string }).message, form.detail);
     });
 }
 
