@@ -1086,7 +1086,9 @@ async function loadConfiguredReports({
     const merged = parseCoberturaReports({ contents });
     if (merged.files.length === 0) {
         return failed({
-            notice: "dotnet-coverage: coverage.dotnet.reports matched no per-file Cobertura records",
+            notice: `dotnet-coverage: coverage.dotnet.reports matched no per-file Cobertura records${
+                stale.length === 0 ? "" : `; ${staleNotice({ stale })}`
+            }`,
         });
     }
     return { ...merged, ignored: stale };
@@ -1102,7 +1104,7 @@ async function loadDefaultReport({
     before: TreeSnapshot;
     fs: DotNetCoverageFs;
 }): Promise<StepResult | LoadedCobertura> {
-    const missingNotice = `dotnet-coverage: no coverage report at ${COBERTURA_NAME} (or TestResults/coverage.cobertura.xml) — run coverage in a prior step or check command`;
+    const missingNotice = `dotnet-coverage: no coverage report at ${COBERTURA_NAME} (or TestResults/coverage.cobertura.xml) — coverage.dotnet.command must write the report during this run; reports present before it are stale`;
     const existing: string[] = DEFAULT_REPORT_PATHS.filter((path) =>
         fs.existsSync({ path: join(workingRoot, path) }),
     );
@@ -1114,7 +1116,7 @@ async function loadDefaultReport({
         paths: [...DEFAULT_REPORT_PATHS],
         before,
     });
-    const report = usable.find((path) => existing.includes(path));
+    const report = usable[0];
     if (report === undefined) {
         return failed({
             notice: `${missingNotice}; ${staleNotice({ stale: existing })}`,
@@ -1125,15 +1127,19 @@ async function loadDefaultReport({
         workingRoot,
     });
     const summary = parseCobertura({ content });
+    const ignoredStale = stale.filter((path) => existing.includes(path));
     if (summary.lineRate.value === 0n && summary.branchRate === undefined) {
         return failed({
-            notice: "dotnet-coverage: Cobertura XML contains no coverage data",
+            notice:
+                ignoredStale.length === 0
+                    ? "dotnet-coverage: Cobertura XML contains no coverage data"
+                    : `dotnet-coverage: Cobertura XML contains no coverage data; ${staleNotice({ stale: ignoredStale })}`,
         });
     }
     return {
         summary,
         files: parseCoberturaFiles({ content }),
-        ignored: stale.filter((path) => existing.includes(path)),
+        ignored: ignoredStale,
     };
 }
 

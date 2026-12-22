@@ -3,7 +3,7 @@
 // Run: node --test runtime/steps/dotnet-coverage.test.mts
 
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -2272,12 +2272,105 @@ test("configured reports read only the fresh report and name the stale one", asy
     );
 });
 
+test("a same-size report rewritten with a newer mtime is fresh", async () => {
+    // Arrange — old and new reports differ only in the line-rate digit.
+    const dir = await makeTempDir("quality-dc-mtime-only-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: { command: "dotnet test", minimums: { line: 80 } },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    const path = join(dir, "coverage.cobertura.xml");
+    writeFileSync(
+        path,
+        classReport({
+            lineRate: "0",
+            classes: [{ file: "src/a.cs", hits: [0] }],
+        }),
+    );
+    utimesSync(path, new Date(1000), new Date(1000));
+    const runner = reportWriterRunner({
+        calls: [],
+        xml: classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+        location: "coverage.cobertura.xml",
+    });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /100\.0% line/u);
+});
+
+test("a fresh invalid report still names its stale sibling", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-fresh-invalid-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    reports: ["reports/**/*.xml"],
+                    minimums: { line: 80 },
+                },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    mkdirSync(join(dir, "reports"), { recursive: true });
+    writeFileSync(
+        join(dir, "reports/stale.xml"),
+        classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+    );
+    const runner = reportWriterRunner({
+        calls: [],
+        xml: '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
+        location: "reports/fresh.xml",
+    });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /no per-file Cobertura records; dotnet-coverage: ignored 1 stale report\(s\) not written by this run: reports\/stale\.xml/u,
+    );
+});
+
 test("all stale configured reports fail naming the stale paths", async () => {
     // Arrange
     const dir = await reportsRepo({
         reports: ["reports/**/*.xml"],
         reportFiles: {
             "reports/one.xml": classReport({
+                lineRate: "1",
+                classes: [{ file: "src/a.cs", hits: [1] }],
+            }),
+            "reports/two.xml": classReport({
                 lineRate: "1",
                 classes: [{ file: "src/a.cs", hits: [1] }],
             }),
@@ -2296,11 +2389,11 @@ test("all stale configured reports fail naming the stale paths", async () => {
     assert.equal(result.status, "fail");
     assert.match(
         result.notice ?? "",
-        /matched no report files written by this run.*reports\/one\.xml/u,
+        /matched no report files written by this run: reports\/\*\*\/\*\.xml;/u,
     );
     assert.match(
         result.notice ?? "",
-        /ignored 1 stale report\(s\) not written by this run: reports\/one\.xml/u,
+        /ignored 2 stale report\(s\) not written by this run: reports\/one\.xml, reports\/two\.xml/u,
     );
 });
 
