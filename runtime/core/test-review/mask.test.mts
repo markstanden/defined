@@ -200,10 +200,7 @@ test("maskTestSource leaves a slash after a name as division", () => {
 
 test("maskTestSource leaves a slash after a close bracket as division", () => {
     // Act & Assert
-    assert.equal(
-        maskTestSource("if (ok) /x/.test(s)"),
-        "if (ok) /x/.test(s)",
-    );
+    assert.equal(maskTestSource("if (ok) /x/.test(s)"), "if (ok) /x/.test(s)");
 });
 
 test("maskTestSource leaves a slash after a keyword-named property as division", () => {
