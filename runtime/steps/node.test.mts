@@ -936,6 +936,7 @@ test("editing a consumer prettier config invalidates the cached verdicts", async
     assert.deepEqual(second.calls, [["a.md"]], "new config: miss");
 });
 
+// Why not use property here: fixed config-change inputs, not a generated domain
 const CONSUMER_CONFIG_INPUTS = [
     { file: "package.json", content: '{"name":"changed"}\n' },
     {

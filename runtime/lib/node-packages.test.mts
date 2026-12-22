@@ -1000,6 +1000,7 @@ test("warmTreeIsCurrent accepts an npm tree that omits a skipped optional packag
     );
 });
 
+// Why not use property here: fixed lockfile-mismatch cases, not a generated domain
 const NPM_MISMATCHES = [
     {
         name: "a missing lockfile package",

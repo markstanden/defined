@@ -679,6 +679,35 @@ test("scanTestDeclarations leaves a computed loop table unread", () => {
     assert.equal(declaration?.dataRowCount, undefined);
 });
 
+test("scanTestDeclarations counts a same-file named const table iterated by a loop", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const INVALID = [1, 2, 3, 4];\nfor (const raw of INVALID) {\n    it("checks", () => {});\n}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 4);
+    assert.equal(declaration?.dataRowLine, 2);
+});
+
+test("scanTestDeclarations leaves a named computed loop table unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const INVALID = makeCases();\nfor (const raw of INVALID) {\n    it("checks", () => {});\n}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
 test("scanTestDeclarations counts C# InlineData rows", () => {
     // Arrange
     const content = [

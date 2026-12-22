@@ -2120,7 +2120,7 @@ const FAST_CHECK_IMPORT =
  * why-note. The trigger is file-level: one property in the file answers every
  * table in it. A table whose rows the scanner cannot count is unread, so the
  * rule stays silent rather than guess; a loop table reports and suppresses at
- * its loop line, where the note sits.
+ * its loop line, and a same-file named const table at the table line.
  */
 function propertyTriggerFindings({
     source,

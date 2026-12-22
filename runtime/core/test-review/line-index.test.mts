@@ -9,6 +9,7 @@ import { createLineIndex } from "./line-index.mts";
 const LINES = ["first", "second", "third"] as const;
 const CONTENT = LINES.join("\n");
 
+// Why not use property here: fixed line-boundary offsets, not a law
 const OFFSET_CASES = [
     { name: "the start of line 1", offset: 0, line: 1 },
     { name: "inside line 1", offset: 4, line: 1 },

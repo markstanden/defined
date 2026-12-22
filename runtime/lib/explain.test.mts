@@ -539,6 +539,7 @@ test("explainTopic_propertyTestingConventionsGuide_routesToTheSharedDoc", async 
     });
 });
 
+// Why not use property here: fixed guide-alias list, not a relationship over a domain
 const TESTING_GUIDE_ALIASES = [
     {
         topic: "node-testing",

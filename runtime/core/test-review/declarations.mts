@@ -74,7 +74,7 @@ export interface TestDeclaration {
     readonly dataSourceMissing?: boolean;
     /** Static data rows in a table or loop, or undefined when unread. */
     readonly dataRowCount?: number;
-    /** 1-based line of the loop table when it differs from the declaration. */
+    /** 1-based line of the loop or named-table declaration when it differs from the test. */
     readonly dataRowLine?: number;
     /** Whether the declaration is an FsCheck property. */
     readonly property?: boolean;
@@ -658,9 +658,81 @@ function enclosedLoopRows(
     return tableRowCount(masked.slice(body.open, body.end))!;
 }
 
+/** A same-file `const NAME = [...]` array table declared before `before`. */
+function namedArrayTable({
+    masked,
+    name,
+    before,
+}: {
+    masked: string;
+    name: string;
+    before: number;
+}): LoopTable | null {
+    const pattern = new RegExp(
+        `\\bconst\\s+${escapeRegex(name)}\\s*=\\s*`,
+        "gu",
+    );
+    const tables = [...masked.matchAll(pattern)]
+        .filter((match) => match.index! < before)
+        .map((match): LoopTable | null => {
+            const start = match.index!;
+            const bracket = start + match[0].length;
+            if (masked[bracket] !== "[") {
+                return null;
+            }
+            const end = bracketEnd(masked, bracket)!;
+            if (
+                !/^\s*(?:(?:as const)\s*)?(?:;|\n|$)/u.test(masked.slice(end))
+            ) {
+                return null;
+            }
+            return {
+                start,
+                rows: tableRowCount(masked.slice(bracket, end))!,
+            };
+        });
+    return tables.length === 1 ? tables[0]! : null;
+}
+
+/** The named loop table when `for (... of NAME) { ... }` encloses `index`. */
+function namedLoopTable({
+    masked,
+    afterOf,
+    index,
+    loopStart,
+}: {
+    masked: string;
+    afterOf: number;
+    index: number;
+    loopStart: number;
+}): LoopTable | null {
+    const header = /^([A-Za-z_$][\w$]*)\s*\)/u.exec(masked.slice(afterOf));
+    if (header === null) {
+        return null;
+    }
+    const headerClose = afterOf + header[0].length - 1;
+    const bodyOpen = masked.indexOf("{", headerClose);
+    if (
+        bodyOpen === -1 ||
+        masked.slice(headerClose + 1, bodyOpen).trim() !== ""
+    ) {
+        return null;
+    }
+    const bodyEnd = bracketEnd(masked, bodyOpen)!;
+    if (index <= bodyOpen || index >= bodyEnd) {
+        return null;
+    }
+    return namedArrayTable({
+        masked,
+        name: header[1]!,
+        before: loopStart,
+    });
+}
+
 /**
- * The nearest enclosing brace-bodied `for (... of [...])` table, or null. A
- * computed iterable or an unbraced body is unread, matching the scanner.
+ * The nearest enclosing brace-bodied `for (... of [...])` table, literal or
+ * same-file named const array, or null. A computed iterable or an unbraced
+ * body is unread, matching the scanner.
  */
 function loopTable(masked: string, index: number): LoopTable | null {
     const windowStart = Math.max(0, index - 20_000);
@@ -675,6 +747,15 @@ function loopTable(masked: string, index: number): LoopTable | null {
         const rows = enclosedLoopRows(masked, candidate.afterOf, index);
         if (rows !== null) {
             return { start: candidate.start, rows };
+        }
+        const named = namedLoopTable({
+            masked,
+            afterOf: candidate.afterOf,
+            index,
+            loopStart: candidate.start,
+        });
+        if (named !== null) {
+            return named;
         }
     }
     return null;

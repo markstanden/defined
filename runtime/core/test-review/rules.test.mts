@@ -4856,6 +4856,33 @@ test("a why-note above the loop table suppresses the trigger", () => {
     assert.deepEqual(findings, []);
 });
 
+test("a same-file named table loop reports at the table line", () => {
+    // Arrange
+    const content = plainSource(
+        'const ROWS = [1, 2, 3, 4];\nfor (const value of ROWS) {\n    it("checks", () => {\n        assert.ok(value);\n    });\n}',
+    );
+
+    // Act
+    const [finding] = triggerFindingsFor("a.test.ts", content);
+
+    // Assert
+    assert.equal(finding?.line, 3);
+    assert.match(finding?.message ?? "", /4 data rows/u);
+});
+
+test("a why-note above a named table loop suppresses the trigger", () => {
+    // Arrange
+    const content = plainSource(
+        '// Why not use property here: the named rows are the documented cases\nconst ROWS = [1, 2, 3, 4];\nfor (const value of ROWS) {\n    it("checks", () => {\n        assert.ok(value);\n    });\n}',
+    );
+
+    // Act
+    const findings = triggerFindingsFor("a.test.ts", content);
+
+    // Assert
+    assert.deepEqual(findings, []);
+});
+
 test("reports a frozen C# replay literal at its line", () => {
     // Arrange
     const path = "MathTests.cs";
