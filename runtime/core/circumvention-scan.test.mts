@@ -10,13 +10,14 @@ import {
     analyseDiff,
     beginFile,
     consumeHunkLine,
-    isRemovalOnly,
+    isTighteningConfigRemoval,
     scanCircumventions,
     type DiffParser,
 } from "./circumvention-scan.mts";
 
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
+const MERGE_BASE = "c".repeat(40);
 
 interface FileDiffInput {
     readonly path: string | null;
@@ -160,6 +161,52 @@ test("analyseDiff_pureRenameUnderRenameDetection_returnsNoCandidates", () => {
     assert.deepEqual(candidates, []);
 });
 
+test("analyseDiff_pureRenameTestToNonTest_reportsDeletedTestFile", () => {
+    // Arrange — a test file renamed to a non-test path removes it from the suite.
+    const diff = [
+        "diff --git a/runtime/old.test.mts b/runtime/old.ts",
+        "similarity index 100%",
+        "rename from runtime/old.test.mts",
+        "rename to runtime/old.ts",
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "deleted-test-file",
+            file: "runtime/old.test.mts",
+            line: 0,
+            detail: "renamed test file to runtime/old.ts",
+        },
+    ]);
+});
+
+test("analyseDiff_pureRenameDefinedConfigAway_reportsGateConfigChanged", () => {
+    // Arrange — renaming the config away removes it from the gate's discovery.
+    const diff = [
+        "diff --git a/.defined.json b/.defined.json.bak",
+        "similarity index 100%",
+        "rename from .defined.json",
+        "rename to .defined.json.bak",
+    ].join("\n");
+
+    // Act
+    const candidates = analyseDiff({ text: diff });
+
+    // Assert
+    assert.deepEqual(candidates, [
+        {
+            kind: "gate-config-changed",
+            file: ".defined.json.bak",
+            line: 0,
+            detail: ".defined.json -> .defined.json.bak (renamed)",
+        },
+    ]);
+});
+
 test("analyseDiff_renameWithEditUnderRenameDetection_returnsNoCandidates", () => {
     // Arrange — the edit adds no assertion, so nothing is a circumvention.
     const diff = [
@@ -285,16 +332,21 @@ const DEFINED_JSON_REMOVAL_DIFF = fileDiff({
     hunks: ["@@ -1,1 +0,0 @@", '-  "old": true,'],
 });
 
-test("scanCircumventions_removalOnlyDefinedJsonChange_suppressesCandidate", async () => {
+const DEFINED_JSON_SHOW = {
+    [`merge-base ${BASE} ${HEAD}`]: { stdout: `${MERGE_BASE}\n` },
+    [`show ${MERGE_BASE}:.defined.json`]: {
+        stdout: '{"coverage":{"node":{"exclude":["a.ts","b.ts"]}}}',
+    },
+    [`show ${HEAD}:.defined.json`]: {
+        stdout: '{"coverage":{"node":{"exclude":["a.ts"]}}}',
+    },
+} as const;
+
+test("scanCircumventions_tighteningDefinedJsonRemoval_suppressesCandidate", async () => {
     // Arrange
     const { runner } = fakeGit({
         diff: DEFINED_JSON_REMOVAL_DIFF,
-        show: {
-            [`show ${BASE}:.defined.json`]: {
-                stdout: '{"old":true,"kept":1}',
-            },
-            [`show ${HEAD}:.defined.json`]: { stdout: '{"kept":1}' },
-        },
+        show: DEFINED_JSON_SHOW,
     });
 
     // Act
@@ -309,16 +361,11 @@ test("scanCircumventions_removalOnlyDefinedJsonChange_suppressesCandidate", asyn
     assert.deepEqual(candidates, []);
 });
 
-test("scanCircumventions_definedJsonChange_readsBothConfigBlobs", async () => {
+test("scanCircumventions_definedJsonChange_readsMergeBaseAndHeadBlobs", async () => {
     // Arrange
     const { calls, runner } = fakeGit({
         diff: DEFINED_JSON_REMOVAL_DIFF,
-        show: {
-            [`show ${BASE}:.defined.json`]: {
-                stdout: '{"old":true,"kept":1}',
-            },
-            [`show ${HEAD}:.defined.json`]: { stdout: '{"kept":1}' },
-        },
+        show: DEFINED_JSON_SHOW,
     });
 
     // Act
@@ -332,10 +379,81 @@ test("scanCircumventions_definedJsonChange_readsBothConfigBlobs", async () => {
     // Assert
     assert.deepEqual(calls, [
         `git diff --unified=0 --no-color --no-ext-diff ${BASE}...${HEAD}`,
-        `git show ${BASE}:.defined.json`,
+        `git merge-base ${BASE} ${HEAD}`,
+        `git show ${MERGE_BASE}:.defined.json`,
         `git show ${HEAD}:.defined.json`,
     ]);
 });
+
+// Why not use property here: the rows name distinct config obligations whose
+// removal weakens the gate, not one parameterised law.
+const WEAKENING_REMOVAL_ROWS = [
+    {
+        name: "removedNodeCheck",
+        before: {
+            node: {
+                checks: [
+                    { name: "test", command: "node --test" },
+                    { name: "lint", command: "eslint" },
+                ],
+            },
+        },
+        after: { node: { checks: [{ name: "test", command: "node --test" }] } },
+    },
+    {
+        name: "removedSeedToken",
+        before: { seed: ["editorconfig", "workflow"] },
+        after: { seed: ["editorconfig"] },
+    },
+    {
+        name: "removedDotnetWorkspace",
+        before: { dotnet: { workspaces: ["a.csproj", "b.csproj"] } },
+        after: { dotnet: { workspaces: ["a.csproj"] } },
+    },
+    {
+        name: "removedMinimumMetric",
+        before: { coverage: { node: { minimums: { line: 80, branch: 80 } } } },
+        after: { coverage: { node: { minimums: { line: 80 } } } },
+    },
+] as const;
+
+for (const row of WEAKENING_REMOVAL_ROWS) {
+    test(`scanCircumventions_${row.name}_keepsCandidate`, async () => {
+        // Arrange
+        const { runner } = fakeGit({
+            diff: DEFINED_JSON_REMOVAL_DIFF,
+            show: {
+                [`merge-base ${BASE} ${HEAD}`]: {
+                    stdout: `${MERGE_BASE}\n`,
+                },
+                [`show ${MERGE_BASE}:.defined.json`]: {
+                    stdout: JSON.stringify(row.before),
+                },
+                [`show ${HEAD}:.defined.json`]: {
+                    stdout: JSON.stringify(row.after),
+                },
+            },
+        });
+
+        // Act
+        const candidates = await scanCircumventions({
+            repoRoot: "/repo",
+            base: BASE,
+            head: HEAD,
+            runner,
+        });
+
+        // Assert
+        assert.deepEqual(candidates, [
+            {
+                kind: "gate-config-changed",
+                file: ".defined.json",
+                line: 0,
+                detail: ".defined.json (+0/-1 lines)",
+            },
+        ]);
+    });
+}
 
 test("scanCircumventions_addedDefinedJsonEntry_keepsCandidate", async () => {
     // Arrange
@@ -345,7 +463,10 @@ test("scanCircumventions_addedDefinedJsonEntry_keepsCandidate", async () => {
             hunks: ["@@ -1,0 +1,1 @@", '+  "added": true,'],
         }),
         show: {
-            [`show ${BASE}:.defined.json`]: { stdout: '{"kept":1}' },
+            [`merge-base ${BASE} ${HEAD}`]: { stdout: `${MERGE_BASE}\n` },
+            [`show ${MERGE_BASE}:.defined.json`]: {
+                stdout: '{"kept":1}',
+            },
             [`show ${HEAD}:.defined.json`]: {
                 stdout: '{"kept":1,"added":true}',
             },
@@ -380,6 +501,7 @@ test("scanCircumventions_addedDefinedJsonFile_keepsCandidate", async () => {
             hunks: ["@@ -0,0 +1,1 @@", '+{ "new": true }'],
         }),
         show: {
+            [`merge-base ${BASE} ${HEAD}`]: { stdout: `${MERGE_BASE}\n` },
             [`show ${HEAD}:.defined.json`]: { stdout: '{ "new": true }' },
         },
     });
@@ -412,7 +534,10 @@ test("scanCircumventions_deletedDefinedJsonFile_keepsCandidate", async () => {
             hunks: ["@@ -1,1 +0,0 @@", '-{ "old": true }'],
         }),
         show: {
-            [`show ${BASE}:.defined.json`]: { stdout: '{ "old": true }' },
+            [`merge-base ${BASE} ${HEAD}`]: { stdout: `${MERGE_BASE}\n` },
+            [`show ${MERGE_BASE}:.defined.json`]: {
+                stdout: '{ "old": true }',
+            },
         },
     });
 
@@ -439,14 +564,16 @@ for (const row of [
     {
         name: "baseUnparseable",
         show: {
-            [`show ${BASE}:.defined.json`]: { stdout: "{not json" },
+            [`merge-base ${BASE} ${HEAD}`]: { stdout: `${MERGE_BASE}\n` },
+            [`show ${MERGE_BASE}:.defined.json`]: { stdout: "{not json" },
             [`show ${HEAD}:.defined.json`]: { stdout: '{"kept":1}' },
         },
     },
     {
         name: "headUnparseable",
         show: {
-            [`show ${BASE}:.defined.json`]: {
+            [`merge-base ${BASE} ${HEAD}`]: { stdout: `${MERGE_BASE}\n` },
+            [`show ${MERGE_BASE}:.defined.json`]: {
                 stdout: '{"old":true,"kept":1}',
             },
             [`show ${HEAD}:.defined.json`]: { stdout: "" },
@@ -511,111 +638,111 @@ test("scanCircumventions_removalOnlyTsconfigChange_keepsCandidateWithoutBlobRead
     ]);
 });
 
-// Why not use property here: the rows pin distinct JSON shapes and both
-// directions (removal-only vs widening), not one parameterised law.
-const REMOVAL_ONLY_ROWS = [
+// Why not use property here: the rows pin distinct config shapes and both
+// directions (tightening removal vs weakening or widening change).
+const TIGHTENING_REMOVAL_ROWS = [
     {
-        name: "removedAllowEntry",
-        before: { allow: ["a", "b"], kept: 1 },
-        after: { allow: ["a"], kept: 1 },
+        name: "removedExcludeEntry",
+        before: { coverage: { node: { exclude: ["x.ts", "y.ts"] } } },
+        after: { coverage: { node: { exclude: ["x.ts"] } } },
         expected: true,
     },
     {
-        name: "removedNestedKey",
+        name: "removedExcludeKey",
         before: {
-            coverage: { exclude: ["x"], node: { minimums: { line: 80 } } },
+            coverage: {
+                node: { exclude: ["x.ts"], minimums: { line: 80 } },
+            },
         },
         after: { coverage: { node: { minimums: { line: 80 } } } },
         expected: true,
     },
     {
-        name: "removedDuplicateArrayEntry",
-        before: { allow: ["a", "a"] },
-        after: { allow: ["a"] },
+        name: "removedMigrationEntry",
+        before: {
+            legacyCodebase: {
+                migrations: [
+                    { rule: "complexity", from: 20, to: 10 },
+                    { rule: "max-lines", from: 500, to: 300 },
+                ],
+            },
+        },
+        after: {
+            legacyCodebase: {
+                migrations: [{ rule: "complexity", from: 20, to: 10 }],
+            },
+        },
         expected: true,
     },
     {
-        name: "emptyObject",
-        before: { a: 1 },
-        after: {},
+        name: "removedAdapterFile",
+        before: {
+            purity: { effects: { allow: { "src/a.mts": ["fs"] } } },
+        },
+        after: { purity: { effects: { allow: {} } } },
         expected: true,
     },
     {
-        name: "addedAllowEntry",
-        before: { allow: ["a"] },
-        after: { allow: ["a", "b"] },
-        expected: false,
-    },
-    {
-        name: "duplicatedArrayEntry",
-        before: { allow: ["a"] },
-        after: { allow: ["a", "a"] },
-        expected: false,
-    },
-    {
-        name: "equalNestedObjectArrayEntry",
-        before: { allow: [{ file: "a.ts", rules: [1, 2] }] },
-        after: { allow: [{ file: "a.ts", rules: [1, 2] }] },
+        name: "removedAdapterEffect",
+        before: {
+            purity: {
+                effects: { allow: { "src/a.mts": ["fs", "env"] } },
+            },
+        },
+        after: {
+            purity: { effects: { allow: { "src/a.mts": ["fs"] } } },
+        },
         expected: true,
     },
     {
-        name: "changedNestedArrayEntry",
-        before: { allow: [{ file: "a.ts", rules: [1, 2] }] },
-        after: { allow: [{ file: "a.ts", rules: [1] }] },
+        name: "removedDisableFlag",
+        before: { eslint: { disable: true } },
+        after: { eslint: {} },
+        expected: true,
+    },
+    {
+        name: "removedNodeCheck",
+        before: {
+            node: {
+                checks: [
+                    { name: "test", command: "node --test" },
+                    { name: "lint", command: "eslint" },
+                ],
+            },
+        },
+        after: { node: { checks: [{ name: "test", command: "node --test" }] } },
         expected: false,
     },
     {
-        name: "changedNestedArrayElement",
-        before: { allow: [{ file: "a.ts", rules: [1, 2] }] },
-        after: { allow: [{ file: "a.ts", rules: [1, 3] }] },
+        name: "removedSeedToken",
+        before: { seed: ["editorconfig", "workflow"] },
+        after: { seed: ["editorconfig"] },
         expected: false,
     },
     {
-        name: "gainedNestedObjectKey",
-        before: { allow: [{ file: "a.ts" }] },
-        after: { allow: [{ file: "a.ts", extra: 1 }] },
+        name: "removedDotnetWorkspace",
+        before: { dotnet: { workspaces: ["a.csproj", "b.csproj"] } },
+        after: { dotnet: { workspaces: ["a.csproj"] } },
         expected: false,
     },
     {
-        name: "lostNestedObjectKey",
-        before: { allow: [{ file: "a.ts", extra: 1 }] },
-        after: { allow: [{ file: "a.ts" }] },
+        name: "removedMinimumMetric",
+        before: {
+            coverage: { node: { minimums: { line: 80, branch: 80 } } },
+        },
+        after: { coverage: { node: { minimums: { line: 80 } } } },
         expected: false,
     },
     {
-        name: "arrayToObjectProperty",
-        before: { coverage: [] },
-        after: { coverage: {} },
+        name: "removedPureModule",
+        before: { purity: { pureModules: ["src/**", "lib/**"] } },
+        after: { purity: { pureModules: ["src/**"] } },
         expected: false,
     },
     {
-        name: "objectToArrayProperty",
-        before: { coverage: {} },
-        after: { coverage: [] },
-        expected: false,
-    },
-    {
-        name: "renamedNestedObjectKey",
-        before: { allow: [{ file: "a.ts" }] },
-        after: { allow: [{ path: "a.ts" }] },
-        expected: false,
-    },
-    {
-        name: "objectVersusArrayEntry",
-        before: { allow: [{}] },
-        after: { allow: [[1]] },
-        expected: false,
-    },
-    {
-        name: "arrayVersusObjectEntry",
-        before: { allow: [[1]] },
-        after: { allow: [{}] },
-        expected: false,
-    },
-    {
-        name: "replacedArrayEntry",
-        before: { allow: ["a"] },
-        after: { allow: ["b"] },
+        name: "addedExcludeEntry",
+        before: { coverage: { node: { exclude: ["x.ts"] } } },
+        after: { coverage: { node: { exclude: ["x.ts", "y.ts"] } } },
         expected: false,
     },
     {
@@ -626,17 +753,26 @@ const REMOVAL_ONLY_ROWS = [
     },
     {
         name: "changedScalarType",
-        before: { line: 80 },
-        after: { line: "80" },
+        before: { coverage: { node: { minimums: { line: 80 } } } },
+        after: { coverage: { node: { minimums: { line: "80" } } } },
         expected: false,
+    },
+    {
+        name: "equalConfig",
+        before: { coverage: { node: { exclude: ["x.ts"] } } },
+        after: { coverage: { node: { exclude: ["x.ts"] } } },
+        expected: true,
     },
 ] as const;
 
-for (const row of REMOVAL_ONLY_ROWS) {
-    test(`isRemovalOnly_${row.name}_returns${row.expected ? "True" : "False"}`, () => {
+for (const row of TIGHTENING_REMOVAL_ROWS) {
+    test(`isTighteningConfigRemoval_${row.name}_returns${row.expected ? "True" : "False"}`, () => {
         // Act & Assert
         assert.equal(
-            isRemovalOnly({ before: row.before, after: row.after }),
+            isTighteningConfigRemoval({
+                before: row.before,
+                after: row.after,
+            }),
             row.expected,
         );
     });
