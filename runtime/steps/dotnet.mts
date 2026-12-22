@@ -26,7 +26,8 @@ import {
     skipped,
     type StepResult,
 } from "../core/step-result.mts";
-import { ensureScratch, type Scratch } from "../lib/scratch.mts";
+import { changedPaths } from "../core/tree-snapshot.mts";
+import { ensureScratch, snapshotFiles, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
@@ -333,6 +334,7 @@ async function runRestoreAndFormat({
     workspaceRoot,
     mode,
     label = "",
+    csFiles,
 }: {
     runner: Runner;
     workspace: string;
@@ -340,7 +342,9 @@ async function runRestoreAndFormat({
     mode: DotNetRunContext["mode"];
     /** Suffix naming the workspace when several are gated at once. */
     label?: string;
-}): Promise<StepResult | null> {
+    /** Tracked .cs files whose stat changes are reported after formatting. */
+    csFiles: readonly string[];
+}): Promise<{ failure: StepResult | null; changed: readonly string[] }> {
     // Restore inside the container into the shadowed NuGet cache; later
     // --no-restore phases assume this succeeded.
     const restore = await runDotNetCommand(
@@ -349,27 +353,41 @@ async function runRestoreAndFormat({
         workspaceRoot,
     );
     if (restore.status !== 0) {
-        return failed({
-            notice: `dotnet: restore failed${label}: ${failureDetail({ result: restore })}`,
-        });
+        return {
+            failure: failed({
+                notice: `dotnet: restore failed${label}: ${failureDetail({ result: restore })}`,
+            }),
+            changed: [],
+        };
     }
     // Fix mode: format writes. No-fix runs no mutation; verification below does
     // the whole check.
     if (mode === "fix") {
+        const before = snapshotFiles(workspaceRoot, csFiles);
         const formatWrite = await runDotNetCommand(
             runner,
             ["format", workspace, ...FORMAT_SEVERITY, "--no-restore"],
             workspaceRoot,
         );
         if (formatWrite.status !== 0) {
-            return failed({
-                notice: `dotnet: format failed${label}: ${failureDetail({
-                    result: formatWrite,
-                })}`,
-            });
+            return {
+                failure: failed({
+                    notice: `dotnet: format failed${label}: ${failureDetail({
+                        result: formatWrite,
+                    })}`,
+                }),
+                changed: [],
+            };
         }
+        return {
+            failure: null,
+            changed: changedPaths({
+                before,
+                after: snapshotFiles(workspaceRoot, csFiles),
+            }),
+        };
     }
-    return null;
+    return { failure: null, changed: [] };
 }
 
 /**
@@ -475,26 +493,33 @@ async function runSetupPhases({
     workspaces,
     workspaceRoot,
     mode,
+    csFiles,
 }: {
     runner: Runner;
     workspaces: string[];
     workspaceRoot: string;
     mode: DotNetRunContext["mode"];
-}): Promise<StepResult | null> {
+    csFiles: readonly string[];
+}): Promise<{ failure: StepResult | null; changed: string[] }> {
     const named = workspaces.length > 1;
+    const changed = new Set<string>();
     for (const workspace of workspaces) {
-        const failure = await runRestoreAndFormat({
+        const outcome = await runRestoreAndFormat({
             runner,
             workspace,
             workspaceRoot,
             mode,
             label: workspaceLabel({ workspace, workspaceRoot, named }),
+            csFiles,
         });
-        if (failure !== null) {
-            return failure;
+        if (outcome.failure !== null) {
+            return { failure: outcome.failure, changed: [...changed] };
+        }
+        for (const file of outcome.changed) {
+            changed.add(file);
         }
     }
-    return null;
+    return { failure: null, changed: [...changed] };
 }
 
 /** Run the authoritative verification over every workspace. */
@@ -685,6 +710,27 @@ function resolveGateWorkspaces({
         : { failure: unsupported };
 }
 
+/** Changed files listed in the repair notice before the count suffix. */
+const MAX_FORMATTED_REPORTED = 5;
+
+/** The repair notice, naming the formatted files capped for one line. */
+function repairNotice({
+    summary,
+    changedFiles,
+}: {
+    summary: string;
+    changedFiles: readonly string[];
+}): string {
+    const base = `dotnet: restored and formatted (${summary})`;
+    if (changedFiles.length === 0) {
+        return base;
+    }
+    const shown = changedFiles.slice(0, MAX_FORMATTED_REPORTED);
+    const more = changedFiles.length - shown.length;
+    const suffix = more > 0 ? ` (+${more} more)` : "";
+    return `${base}; formatted: ${shown.join(", ")}${suffix}`;
+}
+
 /** Finish the step after setup: report repair, or run verify and report. */
 async function finishDotNetStep({
     runner,
@@ -693,6 +739,7 @@ async function finishDotNetStep({
     platform,
     mode,
     summary,
+    changedFiles,
 }: {
     runner: Runner;
     workspaces: string[];
@@ -700,10 +747,11 @@ async function finishDotNetStep({
     platform: TestPlatform;
     mode: DotNetRunContext["mode"];
     summary: string;
+    changedFiles: readonly string[];
 }): Promise<StepResult> {
     if (mode === "fix") {
         return passed({
-            notice: `dotnet: restored and formatted (${summary})`,
+            notice: repairNotice({ summary, changedFiles }),
         });
     }
     const verifyFailure = await runVerifyPhases({
@@ -780,14 +828,15 @@ export async function runDotNetStep({
         workspaceCount: workspaces.length,
     });
 
-    const setupFailure = await runSetupPhases({
+    const setup = await runSetupPhases({
         runner,
         workspaces,
         workspaceRoot,
         mode: ctx.mode,
+        csFiles: trackedFiles.filter((file) => file.endsWith(".cs")),
     });
-    if (setupFailure !== null) {
-        return setupFailure;
+    if (setup.failure !== null) {
+        return setup.failure;
     }
     return finishDotNetStep({
         runner,
@@ -796,5 +845,6 @@ export async function runDotNetStep({
         platform,
         mode: ctx.mode,
         summary,
+        changedFiles: setup.changed,
     });
 }

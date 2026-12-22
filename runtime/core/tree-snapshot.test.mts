@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { treeChanged } from "./tree-snapshot.mts";
+import { changedPaths, treeChanged } from "./tree-snapshot.mts";
 
 test("treeChanged notices a size-only difference", () => {
     // Arrange — the after tree has one extra file and no changed entries.
@@ -41,4 +41,34 @@ test("treeChanged reports an unchanged tree", () => {
 
     // Assert
     assert.equal(unchanged, false);
+});
+
+test("changedPaths lists changed and appearing entries in after order", () => {
+    // Arrange
+    const before = new Map([
+        ["same.ts", "1"],
+        ["changed.ts", "1"],
+    ]);
+    const after = new Map([
+        ["same.ts", "1"],
+        ["changed.ts", "2"],
+        ["appeared.ts", "3"],
+    ]);
+
+    // Act
+    const changed = changedPaths({ before, after });
+
+    // Assert
+    assert.deepEqual(changed, ["changed.ts", "appeared.ts"]);
+});
+
+test("changedPaths ignores entries missing after the window", () => {
+    // Act
+    const changed = changedPaths({
+        before: new Map([["gone.ts", "1"]]),
+        after: new Map([["gone.ts", "missing"]]),
+    });
+
+    // Assert
+    assert.deepEqual(changed, []);
 });

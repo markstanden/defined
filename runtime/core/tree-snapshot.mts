@@ -27,3 +27,28 @@ export function treeChanged(
     }
     return false;
 }
+
+/**
+ * Paths whose stat identity changed between two snapshots of the same list,
+ * in `after` order, ignoring entries missing after the window.
+ *
+ * @param input The before and after snapshots.
+ * @param input.before The snapshot before the watched work.
+ * @param input.after The snapshot after the watched work.
+ * @returns Relative paths that appeared or changed and still exist.
+ */
+export function changedPaths({
+    before,
+    after,
+}: {
+    before: TreeSnapshot;
+    after: TreeSnapshot;
+}): string[] {
+    const changed: string[] = [];
+    for (const [path, identity] of after) {
+        if (identity !== "missing" && before.get(path) !== identity) {
+            changed.push(path);
+        }
+    }
+    return changed;
+}
