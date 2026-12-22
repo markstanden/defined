@@ -53,6 +53,18 @@ function migration(overrides: Partial<LegacyMigration> = {}): LegacyMigration {
     };
 }
 
+test("ratchetConfig follows the working tree when it changes the formatter", () => {
+    // Arrange
+    const base = config({ formatter: "prettier" });
+    const working = config({ formatter: "oxfmt" });
+
+    // Act
+    const effective = ratchetConfig({ base, working });
+
+    // Assert
+    assert.equal(effective.formatter, "oxfmt");
+});
+
 // Why not use property here: the structural-equality law lives in
 // ratchet.property.test.mts; these rows keep the fixed boundaries readable.
 const CONFIG_VALUES_EQUAL_CASES: readonly {

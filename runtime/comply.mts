@@ -89,7 +89,7 @@ import {
     scratchGitRunner,
     type Scratch,
 } from "./lib/scratch.mts";
-import { loadConfig } from "./lib/config.mts";
+import { loadConfig, type NodeFormatter } from "./lib/config.mts";
 import { openRatchet, type RatchetSession } from "./lib/ratchet-run.mts";
 import { resolveScope } from "./core/scope.mts";
 import { configDrift, type DriftNotice } from "./core/ownership-drift.mts";
@@ -210,6 +210,8 @@ interface StepInput {
     eslintSeedDriftFiles?: readonly string[];
     /** True for `scan`: run the static tier and skip every dynamic step. */
     staticTier?: boolean;
+    /** Resolved node formatter from `.defined.json`; omitted means prettier. */
+    formatter?: NodeFormatter;
 }
 
 /** Static steps run under `scan`; dynamic steps are skipped there. */
@@ -313,6 +315,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
             cacheDir,
             notify,
             repoWritable,
+            formatter,
         }) =>
             runNodeStep({
                 ctx: {
@@ -322,6 +325,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
                     cacheDir,
                     notify,
                     repoWritable,
+                    ...(formatter === undefined ? {} : { formatter }),
                 },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
@@ -1239,10 +1243,18 @@ async function configContext({
     repoRoot,
 }: {
     repoRoot: string;
-}): Promise<{ scope?: string[]; notices: DriftNotice[] }> {
+}): Promise<{
+    scope?: string[];
+    formatter?: NodeFormatter;
+    notices: DriftNotice[];
+}> {
     try {
         const config = await loadConfig({ repoRoot });
-        return { scope: config.scope?.include, notices: configDrift(config) };
+        return {
+            scope: config.scope?.include,
+            formatter: config.formatter ?? "prettier",
+            notices: configDrift(config),
+        };
     } catch {
         return { notices: [] };
     }
@@ -1292,6 +1304,7 @@ export async function runPass({
     repoRoot,
     files,
     scope,
+    formatter,
     reviewFiles,
     steps = STEPS,
     timings,
@@ -1312,6 +1325,8 @@ export async function runPass({
      * scope, which is the default and the doctrine: the repository is gated.
      */
     scope?: string[];
+    /** Resolved node formatter from `.defined.json`; omitted means prettier. */
+    formatter?: NodeFormatter;
     /**
      * `scan --files` only: the exact files the pass is narrowed to. The named
      * files replace `scope.include` for the run; the CLI rejects a path outside
@@ -1382,6 +1397,7 @@ export async function runPass({
         cacheDir,
         notify,
         eslintSeedDriftFiles,
+        ...(formatter === undefined ? {} : { formatter }),
         ...(staticTier === true ? { staticTier: true } : {}),
     };
     try {
@@ -1482,7 +1498,9 @@ async function runComply({
     // cannot contain. Re-fetch so both passes judge the repo as it exists
     // after setup; otherwise the node step's prettier file list never sees
     // the gate's own installed files.
-    const scope = (await configContext({ repoRoot })).scope;
+    const context = await configContext({ repoRoot });
+    const scope = context.scope;
+    const formatter = context.formatter;
     const filesAfterSetup = await trackedFilesFn({ repoRoot });
     const repair = await measure(timings, "fix pass", () =>
         runPassFn({
@@ -1490,6 +1508,7 @@ async function runComply({
             repoRoot,
             files: filesAfterSetup,
             scope,
+            ...(formatter === undefined ? {} : { formatter }),
             timings,
             repoWritable: true,
             signal,
@@ -1507,6 +1526,7 @@ async function runComply({
             repoRoot,
             files: filesAfterRepair,
             scope,
+            ...(formatter === undefined ? {} : { formatter }),
             timings,
             repoWritable: true,
             signal,
@@ -1607,6 +1627,9 @@ async function runVerify({
             repoRoot,
             files,
             scope: context.scope,
+            ...(context.formatter === undefined
+                ? {}
+                : { formatter: context.formatter }),
             ...reviewFilesInput(reviewFiles),
             timings,
             signal,
@@ -2534,6 +2557,18 @@ async function runAuditCommand({
 }
 
 /** The timing sink and its optional diagnostics sink for one gate run. */
+async function resolvedNodeFormatter({
+    repoRoot,
+}: {
+    repoRoot: string;
+}): Promise<string> {
+    try {
+        return (await loadConfig({ repoRoot })).formatter ?? "prettier";
+    } catch {
+        return RESOLVED_FORMATTERS.node;
+    }
+}
+
 async function gateTiming({
     capture,
     repoRoot,
@@ -2549,16 +2584,20 @@ async function gateTiming({
     sink: Timings | undefined;
 }> {
     const diagnostics = capture.diagnostics;
-    const identity =
-        diagnostics === undefined
-            ? undefined
-            : await timingIdentityFn({ repoRoot, env });
+    if (diagnostics === undefined) {
+        return { diagnostics, sink: undefined };
+    }
+    const identity = await timingIdentityFn({ repoRoot, env });
+    const formatters: ResolvedFormatters = {
+        ...RESOLVED_FORMATTERS,
+        node: await resolvedNodeFormatter({ repoRoot }),
+    };
     return {
         diagnostics,
         sink: timingsSinkFor({
             diagnostics,
             identity,
-            formatters: RESOLVED_FORMATTERS,
+            formatters,
         }),
     };
 }

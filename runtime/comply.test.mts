@@ -1830,6 +1830,39 @@ test("runParsed_withTimings_writesTimingsThenVerdictToTheRunRecord", async () =>
     ]);
 });
 
+test("runParsed_withTimings_writesTheConfiguredOxfmtFormatterLine", async () => {
+    // Arrange
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
+    await writeFile(
+        join(repoRoot, ".defined.json"),
+        JSON.stringify({ formatter: "oxfmt" }),
+    );
+    const errors: string[] = [];
+    try {
+        // Act
+        await runParsed(
+            parseCommand({ argv: ["scan", "--timings"] }),
+            { print: () => undefined, error: (line) => errors.push(line) },
+            timedRunDeps({
+                createContextFn: async () => ({
+                    verb: "scan",
+                    repoRoot,
+                    presentation: "min",
+                    timings: true,
+                }),
+            }),
+        );
+
+        // Assert
+        assert.deepEqual(errors, [
+            `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
+            "defined: formatters node=oxfmt dotnet=dotnet-format",
+        ]);
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+});
+
 test("runParsed_withTimings_usesTheDefinedCacheDirOverride", async () => {
     // Arrange
     const saved: Array<{ dir: string }> = [];
@@ -3429,6 +3462,71 @@ test("runGate_scan passes the declared scope to the pass", async () => {
 
     // Assert
     assert.deepEqual(scopes, [["src/**"]]);
+});
+
+test("runGate_scan passes the configured formatter to the pass", async () => {
+    // Arrange
+    const formatters: (string | undefined)[] = [];
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
+    await writeFile(
+        join(repoRoot, ".defined.json"),
+        JSON.stringify({ formatter: "oxfmt" }),
+    );
+    try {
+        // Act
+        await runGate({
+            verb: "scan",
+            repoRoot,
+            files: [],
+            deps: {
+                runPassFn: async (input) => {
+                    formatters.push(input.formatter);
+                    return allGreen();
+                },
+                printFn: () => undefined,
+                exitFn: () => undefined,
+            },
+        });
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+
+    // Assert
+    assert.deepEqual(formatters, ["oxfmt"]);
+});
+
+test("runGate_comply passes the configured formatter to both passes", async () => {
+    // Arrange
+    const formatters: (string | undefined)[] = [];
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
+    await writeFile(
+        join(repoRoot, ".defined.json"),
+        JSON.stringify({ formatter: "oxfmt" }),
+    );
+    try {
+        // Act
+        await runGate({
+            verb: "comply",
+            repoRoot,
+            files: [],
+            deps: {
+                runSetupFn: async () => undefined,
+                checkSetupFn: async () => cleanSetup(),
+                trackedFilesFn: async () => [],
+                runPassFn: async (input) => {
+                    formatters.push(input.formatter);
+                    return allGreen();
+                },
+                printFn: () => undefined,
+                exitFn: () => undefined,
+            },
+        });
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+
+    // Assert
+    assert.deepEqual(formatters, ["oxfmt", "oxfmt"]);
 });
 
 test("runGate_comply passes the declared scope to both passes", async () => {

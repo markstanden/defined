@@ -62,6 +62,41 @@ for (const selector of [".", ".."]) {
     });
 }
 
+for (const formatter of ["prettier", "oxfmt"] as const) {
+    test(`parseConfigText preserves the ${formatter} formatter`, () => {
+        // Arrange
+        const content = configText({ formatter });
+
+        // Act
+        const config = parseConfigText({ content });
+
+        // Assert
+        assert.equal(config.formatter, formatter);
+    });
+}
+
+test("parseConfigText rejects an unknown formatter", () => {
+    // Arrange
+    const content = configText({ formatter: "biome" });
+
+    // Act & Assert
+    assertParseRejects(
+        content,
+        /"formatter" must be "prettier" or "oxfmt"/u,
+    );
+});
+
+test("parseConfigText rejects a non-string formatter", () => {
+    // Arrange
+    const content = configText({ formatter: true });
+
+    // Act & Assert
+    assertParseRejects(
+        content,
+        /"formatter" must be "prettier" or "oxfmt"/u,
+    );
+});
+
 test("parseConfigText preserves a true eslint requireJsdoc", () => {
     // Arrange
     const content = configText({ eslint: { requireJsdoc: true } });

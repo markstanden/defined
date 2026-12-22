@@ -240,6 +240,12 @@ const FORMATTER_ID_CASES = [
         expected: "prettier",
     },
     {
+        scenario: "oxfmt checks files",
+        cmd: "oxfmt",
+        args: ["--check", "a.ts"],
+        expected: "oxfmt",
+    },
+    {
         scenario: "args are omitted",
         cmd: "prettier",
         args: undefined,
@@ -344,6 +350,29 @@ test("createFormatterTally emits seen formatters in table order", async () => {
     assert.deepEqual(lines, [
         "defined: timing formatter/no-fix/prettier 15ms",
         "defined: timing formatter/no-fix/dotnet-format 4ms",
+    ]);
+});
+
+// Why use multi-statement-act here: the three invocations and the flush are one table-order contract.
+test("createFormatterTally orders oxfmt between prettier and dotnet-format", async () => {
+    // Arrange
+    const { lines, timings } = collector();
+    const readings = [0, 1, 10, 15, 20, 30];
+    const tally = createFormatterTally({
+        clock: { monotonicNow: () => readings.shift()! },
+    });
+
+    // Act
+    await tally.time({ id: "dotnet-format", fn: () => 1 });
+    await tally.time({ id: "oxfmt", fn: () => 2 });
+    await tally.time({ id: "prettier", fn: () => 3 });
+    tally.flush({ timings, mode: "no-fix" });
+
+    // Assert
+    assert.deepEqual(lines, [
+        "defined: timing formatter/no-fix/prettier 10ms",
+        "defined: timing formatter/no-fix/oxfmt 5ms",
+        "defined: timing formatter/no-fix/dotnet-format 1ms",
     ]);
 });
 

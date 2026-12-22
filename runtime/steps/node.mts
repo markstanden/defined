@@ -60,6 +60,7 @@ import { failureDetail } from "../../lib/proc-result.mts";
 import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
 import { filterPackageJsons } from "../core/node-package-plan.mts";
 import { CONSUMER_PRETTIER_CONFIGS } from "../core/prettier-config.mts";
+import type { NodeFormatter } from "../lib/config.mts";
 import {
     createFileCache,
     hashFileOr,
@@ -87,6 +88,8 @@ export interface NodeRunContext {
     notify?: (line: string) => void;
     /** Write-capable invocation: no-fix formats in the repo (comply). */
     repoWritable?: boolean;
+    /** Resolved node formatter; omitted means the house prettier default. */
+    formatter?: NodeFormatter;
 }
 
 type Runner = typeof run;
