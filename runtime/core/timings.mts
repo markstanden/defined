@@ -28,10 +28,14 @@ export interface ResolvedFormatters {
     readonly dotnet: string;
 }
 
-/** Formatters resolved when no trial flag overrides the house defaults. */
+/** Gate-owned formatter ids shared by the command table and resolved pair. */
+const PRETTIER_ID = "prettier";
+const DOTNET_FORMAT_ID = "dotnet-format";
+
+/** Formatters resolved by default: the house node and dotnet formatters. */
 export const RESOLVED_FORMATTERS: ResolvedFormatters = {
-    node: "prettier",
-    dotnet: "dotnet-format",
+    node: PRETTIER_ID,
+    dotnet: DOTNET_FORMAT_ID,
 };
 
 /** One formatter process shape recognised by its command and optional first arg. */
@@ -49,8 +53,8 @@ export const FORMATTER_TIMING_PREFIX = "formatter/";
 
 /** Formatter command and first-argument table, in report order. */
 export const FORMATTERS: readonly FormatterRow[] = [
-    { id: "prettier", cmd: "prettier" },
-    { id: "dotnet-format", cmd: "dotnet", arg0: "format" },
+    { id: PRETTIER_ID, cmd: "prettier" },
+    { id: DOTNET_FORMAT_ID, cmd: "dotnet", arg0: "format" },
 ];
 
 /**
