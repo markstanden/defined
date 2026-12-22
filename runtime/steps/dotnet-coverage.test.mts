@@ -2473,6 +2473,198 @@ test("an all-stale default report fails with the no-report notice and stale path
     );
 });
 
+test("a fresh default report with no coverage data names its stale sibling", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-default-empty-stale-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: { command: "dotnet test", minimums: { line: 80 } },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    writeFileSync(
+        join(dir, "coverage.cobertura.xml"),
+        classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+    );
+    const calls: string[][] = [];
+    const runner = reportWriterRunner({
+        calls,
+        xml: "<coverage></coverage>",
+        location: "TestResults/coverage.cobertura.xml",
+    });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(
+        result.notice ?? "",
+        /Cobertura XML contains no coverage data/u,
+    );
+    assert.match(
+        result.notice ?? "",
+        /ignored 1 stale report\(s\) not written by this run: coverage\.cobertura\.xml/u,
+    );
+});
+
+test("a per-file floor failure names ignored stale reports", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-floor-stale-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    minimums: { line: 50 },
+                    fileMinimums: { line: 90 },
+                },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    writeFileSync(
+        join(dir, "coverage.cobertura.xml"),
+        classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+    );
+    const calls: string[][] = [];
+    const runner = reportWriterRunner({
+        calls,
+        xml: classReport({
+            lineRate: "0.6",
+            classes: [{ file: "src/a.cs", hits: [1, 1, 0] }],
+        }),
+        location: "TestResults/coverage.cobertura.xml",
+    });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["App.csproj", "src/a.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /per-file: 1 file below the floor/u);
+    assert.match(
+        result.notice ?? "",
+        /ignored 1 stale report\(s\) not written by this run: coverage\.cobertura\.xml/u,
+    );
+});
+
+test("a source population failure names ignored stale reports", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-population-stale-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: {
+                    command: "dotnet test",
+                    minimums: { line: 50 },
+                    source: ["src/**"],
+                },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    writeFileSync(
+        join(dir, "coverage.cobertura.xml"),
+        classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+    );
+    const calls: string[][] = [];
+    const runner = reportWriterRunner({
+        calls,
+        xml: classReport({
+            lineRate: "1",
+            classes: [{ file: "src/a.cs", hits: [1] }],
+        }),
+        location: "TestResults/coverage.cobertura.xml",
+    });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir, scratch: { dir } },
+        trackedFiles: ["App.csproj", "src/a.cs", "src/missing.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /1 source file is absent/u);
+    assert.match(
+        result.notice ?? "",
+        /ignored 1 stale report\(s\) not written by this run: coverage\.cobertura\.xml/u,
+    );
+});
+
+test("a stale migration failure names ignored stale reports", async () => {
+    // Arrange
+    applyBaseFiles(["src/legacy.cs"]);
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        extra: {
+            legacyCodebase: {
+                migrations: [
+                    {
+                        rule: "coverage.fileMinimums.line",
+                        from: 80,
+                        to: 97,
+                        owner: "mark",
+                        ticket: "#123",
+                        due: "2099-12-31",
+                    },
+                ],
+            },
+        },
+    });
+    writeFileSync(
+        join(dir, "coverage.cobertura.xml"),
+        classReport({
+            lineRate: "1",
+            classes: [{ file: "src/legacy.cs", hits: [1] }],
+        }),
+    );
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({
+            lineRate: "1",
+            classes: [{ file: "src/legacy.cs", hits: Array(10).fill(1) }],
+        }),
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.match(result.notice ?? "", /stale migration/u);
+    assert.match(
+        result.notice ?? "",
+        /ignored 1 stale report\(s\) not written by this run: coverage\.cobertura\.xml/u,
+    );
+});
+
 test("coverage.dotnet.reports fails when no report matches the selectors", async () => {
     // Arrange — the configured glob matches nothing in the working root.
     const dir = await reportsRepo({
