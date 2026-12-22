@@ -198,6 +198,19 @@ test("maskTestSource leaves a slash after a name as division", () => {
     assert.equal(masked, "a / b");
 });
 
+test("maskTestSource leaves a slash after a close bracket as division", () => {
+    // Act & Assert
+    assert.equal(
+        maskTestSource("if (ok) /x/.test(s)"),
+        "if (ok) /x/.test(s)",
+    );
+});
+
+test("maskTestSource leaves a slash after a keyword-named property as division", () => {
+    // Act & Assert
+    assert.equal(maskTestSource("obj.return / value"), "obj.return / value");
+});
+
 test("maskTestSource does not let a closing brace in an interpolation string end the template", () => {
     // Arrange — the brace is string data, so the interpolation continues.
     const content = 'const t = `${f("}")} tail`;\nconst kept = 1;';
