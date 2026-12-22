@@ -397,27 +397,36 @@ test("oxfmt fix mode ignores a prettier clean cache verdict", async () => {
     assert.equal(calls[0]!.args[0], "--write");
 });
 
-test("oxfmt no-fix bypasses the cache and leaves the node manifest untouched", async () => {
+test("oxfmt no-fix bypasses a prettier cache and leaves the node manifest untouched", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-oxfmt-no-cache-");
     await writeTree(root, { "a.md": "# a\n" });
     const cacheDir = await makeTempDir("quality-node-oxfmt-no-cache-dir-");
-    const ctx = {
+    const prettierCtx = {
         ...baseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
-        formatter: "oxfmt" as const,
     };
-    const { runner, calls } = recordingRunner();
+    await runNodeStep({
+        ctx: prettierCtx,
+        trackedFiles: ["a.md"],
+        runner: checkedRunner(new Set()).runner,
+    });
     const before = await readdir(cacheDir);
+    const { runner, calls } = recordingRunner();
 
     // Act
-    await runNodeStep({ ctx, trackedFiles: ["a.md"], runner });
-    await runNodeStep({ ctx, trackedFiles: ["a.md"], runner });
+    const result = await runNodeStep({
+        ctx: { ...prettierCtx, formatter: "oxfmt" },
+        trackedFiles: ["a.md"],
+        runner,
+    });
 
     // Assert
-    assert.equal(calls.length, 2, "both runs spawn oxfmt");
+    assert.equal(result.status, "pass");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.cmd, "oxfmt");
     assert.deepEqual(await readdir(cacheDir), before);
 });
 

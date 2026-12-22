@@ -493,7 +493,7 @@ test("the oxfmt pin carries an exact version", async () => {
     assert.match(pins.get("OXFMT_VERSION") ?? "", /^\d+\.\d+\.\d+$/u);
 });
 
-test("the Containerfile installs oxfmt at its exact pin and asserts the version", async () => {
+test("the Containerfile installs oxfmt at its exact pin", async () => {
     // Arrange
     const text = await readContainerfile();
 
@@ -502,8 +502,17 @@ test("the Containerfile installs oxfmt at its exact pin and asserts the version"
         text.includes('npm install --global "oxfmt@${OXFMT_VERSION}"'),
         "oxfmt is not installed from the OXFMT_VERSION pin",
     );
+});
+
+test("the Containerfile asserts the installed oxfmt version", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
     assert.ok(
-        text.includes('test "$(oxfmt --version)" = "Version: ${OXFMT_VERSION}"'),
+        text.includes(
+            'test "$(oxfmt --version)" = "Version: ${OXFMT_VERSION}"',
+        ),
         "oxfmt --version is not asserted against the OXFMT_VERSION pin",
     );
 });

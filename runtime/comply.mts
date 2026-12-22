@@ -1239,11 +1239,7 @@ async function runScheduled({
  * a parse error (an unreadable file, say) — because the steps that load the
  * config report the failure themselves, once, rather than here as well.
  */
-async function configContext({
-    repoRoot,
-}: {
-    repoRoot: string;
-}): Promise<{
+async function configContext({ repoRoot }: { repoRoot: string }): Promise<{
     scope?: string[];
     formatter?: NodeFormatter;
     notices: DriftNotice[];

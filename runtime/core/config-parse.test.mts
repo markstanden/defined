@@ -80,10 +80,7 @@ test("parseConfigText rejects an unknown formatter", () => {
     const content = configText({ formatter: "biome" });
 
     // Act & Assert
-    assertParseRejects(
-        content,
-        /"formatter" must be "prettier" or "oxfmt"/u,
-    );
+    assertParseRejects(content, /"formatter" must be "prettier" or "oxfmt"/u);
 });
 
 test("parseConfigText rejects a non-string formatter", () => {
@@ -91,10 +88,7 @@ test("parseConfigText rejects a non-string formatter", () => {
     const content = configText({ formatter: true });
 
     // Act & Assert
-    assertParseRejects(
-        content,
-        /"formatter" must be "prettier" or "oxfmt"/u,
-    );
+    assertParseRejects(content, /"formatter" must be "prettier" or "oxfmt"/u);
 });
 
 test("parseConfigText preserves a true eslint requireJsdoc", () => {

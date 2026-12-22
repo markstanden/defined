@@ -308,15 +308,8 @@ export async function runNodeStep({
     const ignoreArgs = await prettierIgnoreArgs({ repoRoot: workingRoot, fs });
     const summary = `${manifests.length} package(s), ${markdownFiles.length} md, ${prettierFiles.length} parseable`;
     if (ctx.formatter === "oxfmt") {
-        if (ctx.mode === "fix") {
-            return repairOxfmt({
-                files: prettierFiles,
-                ignoreArgs,
-                workingRoot,
-                runner,
-            });
-        }
-        return verifyOxfmt({
+        return runOxfmtStep({
+            ctx,
             files: prettierFiles,
             ignoreArgs,
             workingRoot,
@@ -354,6 +347,34 @@ export async function runNodeStep({
         trackedFiles: scratchFiles,
         runner,
         fs,
+        summary,
+    });
+}
+
+/** Dispatch one oxfmt pass, keeping the main node step's branching shallow. */
+function runOxfmtStep({
+    ctx,
+    files,
+    ignoreArgs,
+    workingRoot,
+    runner,
+    summary,
+}: {
+    ctx: NodeRunContext;
+    files: string[];
+    ignoreArgs: string[];
+    workingRoot: string;
+    runner: Runner;
+    summary: string;
+}): Promise<StepResult> {
+    if (ctx.mode === "fix") {
+        return repairOxfmt({ files, ignoreArgs, workingRoot, runner });
+    }
+    return verifyOxfmt({
+        files,
+        ignoreArgs,
+        workingRoot,
+        runner,
         summary,
     });
 }
@@ -424,11 +445,7 @@ async function verifyOxfmt({
 }
 
 /** Every non-empty stdout line from oxfmt --list-different is an unformatted file. */
-function parseOxfmtFindings({
-    stdout,
-}: {
-    stdout: string;
-}): StepDiagnostic[] {
+function parseOxfmtFindings({ stdout }: { stdout: string }): StepDiagnostic[] {
     return stdout
         .split("\n")
         .map((line) => line.trim())
