@@ -1713,12 +1713,12 @@ test("runParsed_withTimings_writesIdentityLineBeforeOtherTimingLines", async () 
             }),
             createContextFn: async () => ({
                 verb: "scan",
-                repoRoot: "/repo",
+                repoRoot: "/defined-test-repo-missing",
                 presentation: "min",
                 timings: true,
             }),
             timingIdentityFn: async ({ repoRoot, env }) => {
-                assert.equal(repoRoot, "/repo");
+                assert.equal(repoRoot, "/defined-test-repo-missing");
                 assert.equal(
                     env.read({ name: "DEFINED_HOST" }),
                     "stormtrooper",
@@ -1782,7 +1782,7 @@ function timedRunDeps(overrides: Partial<RunParsedDeps> = {}): RunParsedDeps {
         env: fakeEnvironment({ homedir: () => "/home" }),
         createContextFn: async () => ({
             verb: "scan",
-            repoRoot: "/repo",
+            repoRoot: "/defined-test-repo-missing",
             presentation: "min",
             timings: true,
         }),
