@@ -394,3 +394,41 @@ test("markerFindings_stringAndCodeOnOneLine_reportsOnlyTheRealMarker", () => {
         },
     ]);
 });
+
+const NON_JS_COMMENT_CASES = [
+    {
+        name: "shell",
+        file: "scripts/build.sh",
+        text: "# don't touch\n# NOSONAR\n",
+        marker: "NOSONAR",
+    },
+    {
+        name: "Python",
+        file: "tools/scan.py",
+        text: "# don't panic\n# noqa\n",
+        marker: "noqa",
+    },
+];
+
+for (const row of NON_JS_COMMENT_CASES) {
+    test(`markerFindings_${row.name}CommentWithApostrophe_reportsFollowingMarker`, () => {
+        // Arrange
+        const lines = row.text.split("\n");
+
+        // Act
+        const findings = markerFindings({ file: row.file, text: row.text });
+
+        // Assert
+        assert.deepEqual(findings, [
+            {
+                check: "audit",
+                kind: "finding",
+                rule: "audit/suppression-marker",
+                message: `suppression marker: ${row.marker}`,
+                file: row.file,
+                line: 2,
+                source: lines[1]!,
+            },
+        ]);
+    });
+}

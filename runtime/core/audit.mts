@@ -6,6 +6,7 @@
 
 import type { AuditDeclarations } from "./audit-declarations.mts";
 import { AUDIT_RULE_IDS } from "./audit-rules.mts";
+import { hasJsTsExtension } from "./js-files.mts";
 import type { Diagnostic, Presentation } from "./report.mts";
 import {
     scanSuppressionLine,
@@ -58,18 +59,20 @@ export function markerFindings({
 }): Diagnostic[] {
     const findings: Diagnostic[] = [];
     const lines = text.split(/\r?\n/u);
-    // Strings, templates and regex literals are data, not marker sites; mask
-    // them across the whole file so a marker-looking line inside a multi-line
-    // template is not read as a comment. Comments stay readable, so real
-    // `// @ts-ignore` / `// eslint-disable` lines still report.
-    const maskedLines = maskTestSource(text, { comments: "keep" }).split(
-        /\r?\n/u,
-    );
+    // JS/TS strings, templates and regex literals are data, not marker sites;
+    // mask those files across the whole source so a marker-looking line inside
+    // a multi-line template is not read as a comment. Comments stay readable,
+    // so real `// @ts-ignore` / `// eslint-disable` lines still report. Other
+    // languages keep raw lines: their comment syntax (`# don't`) would be
+    // misread as a JavaScript string and hide a later marker.
+    const scanLines = hasJsTsExtension({ file })
+        ? maskTestSource(text, { comments: "keep" }).split(/\r?\n/u)
+        : lines;
     for (let index = 0; index < lines.length; index += 1) {
         const sourceLine = lines[index]!;
-        const maskedLine = maskedLines[index] ?? "";
+        const scanLine = scanLines[index]!;
         for (const match of scanSuppressionLine({
-            text: maskedLine,
+            text: scanLine,
             line: index + 1,
         })) {
             const info = MARKER_RULES[match.kind];
