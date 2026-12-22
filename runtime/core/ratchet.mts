@@ -1241,6 +1241,7 @@ export function ratchetConfig({
     }
     return {
         version: working.version,
+        formatter: working.formatter,
         coverage: mergeCoverage(base.coverage, working.coverage),
         node: mergeNode(base.node, working.node),
         naming: base.naming ?? working.naming,

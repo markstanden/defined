@@ -323,8 +323,9 @@ The channel grammar (`parseTimingLines`, exported from `runtime/lib/timings.mts`
   had uncommitted changes at run time and is omitted when git status could not
   resolve or on older records.
 - `defined: formatters node=<id> dotnet=<id>` — the resolved gate-owned
-  formatter ids for the run (`prettier`, `dotnet-format` today), emitted once
-  per timed run beside the identity line and omitted on older records.
+  formatter ids for the run (`prettier` or `oxfmt` for node, `dotnet-format`
+  for dotnet), emitted once per timed run beside the identity line and omitted
+  on older records.
 - `defined: timing <label> <ms>ms` — `<label>` is a gate-owned phase/step name
   and may contain spaces and slashes; `<ms>` is a non-negative integer. A
   formatter process is recorded as `formatter/<fix|no-fix>/<id>`, one line per
@@ -355,7 +356,9 @@ changes the run's verdict or exit code.
 
 Repeated iterations over a large checkout mostly reconsider files that did not
 change. The `node` (prettier) and `eslint` steps key each file's verdict by its
-content hash plus a gate identity — the pinned tool and plugin versions, the
+content hash plus a gate identity; selecting `formatter: "oxfmt"` bypasses the
+node cache for the trial and checks the whole scope each run. Otherwise the
+identity is the pinned tool and plugin versions, the
 effective config, ignore/`.editorconfig` policy, and the `.defined.json`
 overrides the config reads — and reuse it, re-running only changed or new files.
 A run where nothing changed spawns neither tool. A consumer Prettier config is
@@ -623,6 +626,7 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     ```jsonc
     {
         "version": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "formatter": "prettier",
         "coverage": {
             "node": {
                 "command": "npm run test:coverage",
@@ -640,6 +644,9 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     `command` generates the report in `comply` mode; omitted minimums default
     to 80% line coverage. Minimums are integers 0–100 — a fractional value is
     a config error, because the gate compares exactly in integer arithmetic.
+    The optional top-level `formatter` key selects the node formatter
+    (`"prettier"` default, or `"oxfmt"` for the faster trial formatter); an
+    unknown or non-string value fails the config read.
 
     `fileMinimums` applies the same shape per file: every instrumented file must
     meet it, except a file named in `exclude` (both ecosystems).
@@ -1245,6 +1252,11 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     any `.prettierrc*` / `prettier.config.*` file) at the repo root is honoured
     instead, so project preferences need no fork. Indentation stays owned by
     `.editorconfig`, which prettier gives higher priority than any config.
+    Select the node formatter with top-level `"formatter": "prettier"` (the
+    default) or `"formatter": "oxfmt"` in `.defined.json`; an unknown or
+    non-string value is a config error. Oxfmt uses its own defaults (including
+    `printWidth: 100`) and does not load consumer Prettier configs, so a repo
+    that needs one keeps `"formatter": "prettier"`.
 
     ESLint is the correctness half of the loop. With no `eslint.config.*` at the
     repo root the gate lints the git-scoped JS/TS with its **baked house config**

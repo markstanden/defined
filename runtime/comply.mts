@@ -89,7 +89,7 @@ import {
     scratchGitRunner,
     type Scratch,
 } from "./lib/scratch.mts";
-import { loadConfig } from "./lib/config.mts";
+import { loadConfig, type NodeFormatter } from "./lib/config.mts";
 import { openRatchet, type RatchetSession } from "./lib/ratchet-run.mts";
 import { resolveScope } from "./core/scope.mts";
 import { configDrift, type DriftNotice } from "./core/ownership-drift.mts";
@@ -133,6 +133,9 @@ const HOST_ENV = "DEFINED_HOST";
 
 /** Honest fallback when identity metadata cannot be resolved. */
 const UNKNOWN_IDENTITY = "unknown";
+
+/** Node formatter used when `.defined.json` omits or cannot supply one. */
+const DEFAULT_NODE_FORMATTER: NodeFormatter = "prettier";
 
 /**
  * Shared mutable resources for arbitrary consumer commands (#70), split by
@@ -210,6 +213,8 @@ interface StepInput {
     eslintSeedDriftFiles?: readonly string[];
     /** True for `scan`: run the static tier and skip every dynamic step. */
     staticTier?: boolean;
+    /** Resolved node formatter from `.defined.json`; omitted means prettier. */
+    formatter?: NodeFormatter;
 }
 
 /** Static steps run under `scan`; dynamic steps are skipped there. */
@@ -313,6 +318,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
             cacheDir,
             notify,
             repoWritable,
+            formatter,
         }) =>
             runNodeStep({
                 ctx: {
@@ -322,6 +328,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
                     cacheDir,
                     notify,
                     repoWritable,
+                    ...(formatter === undefined ? {} : { formatter }),
                 },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
@@ -1235,14 +1242,18 @@ async function runScheduled({
  * a parse error (an unreadable file, say) — because the steps that load the
  * config report the failure themselves, once, rather than here as well.
  */
-async function configContext({
-    repoRoot,
-}: {
-    repoRoot: string;
-}): Promise<{ scope?: string[]; notices: DriftNotice[] }> {
+async function configContext({ repoRoot }: { repoRoot: string }): Promise<{
+    scope?: string[];
+    formatter?: NodeFormatter;
+    notices: DriftNotice[];
+}> {
     try {
         const config = await loadConfig({ repoRoot });
-        return { scope: config.scope?.include, notices: configDrift(config) };
+        return {
+            scope: config.scope?.include,
+            formatter: config.formatter ?? DEFAULT_NODE_FORMATTER,
+            notices: configDrift(config),
+        };
     } catch {
         return { notices: [] };
     }
@@ -1292,6 +1303,7 @@ export async function runPass({
     repoRoot,
     files,
     scope,
+    formatter,
     reviewFiles,
     steps = STEPS,
     timings,
@@ -1312,6 +1324,8 @@ export async function runPass({
      * scope, which is the default and the doctrine: the repository is gated.
      */
     scope?: string[];
+    /** Resolved node formatter from `.defined.json`; omitted means prettier. */
+    formatter?: NodeFormatter;
     /**
      * `scan --files` only: the exact files the pass is narrowed to. The named
      * files replace `scope.include` for the run; the CLI rejects a path outside
@@ -1382,6 +1396,7 @@ export async function runPass({
         cacheDir,
         notify,
         eslintSeedDriftFiles,
+        ...(formatter === undefined ? {} : { formatter }),
         ...(staticTier === true ? { staticTier: true } : {}),
     };
     try {
@@ -1482,7 +1497,9 @@ async function runComply({
     // cannot contain. Re-fetch so both passes judge the repo as it exists
     // after setup; otherwise the node step's prettier file list never sees
     // the gate's own installed files.
-    const scope = (await configContext({ repoRoot })).scope;
+    const context = await configContext({ repoRoot });
+    const scope = context.scope;
+    const formatter = context.formatter;
     const filesAfterSetup = await trackedFilesFn({ repoRoot });
     const repair = await measure(timings, "fix pass", () =>
         runPassFn({
@@ -1490,6 +1507,7 @@ async function runComply({
             repoRoot,
             files: filesAfterSetup,
             scope,
+            ...(formatter === undefined ? {} : { formatter }),
             timings,
             repoWritable: true,
             signal,
@@ -1507,6 +1525,7 @@ async function runComply({
             repoRoot,
             files: filesAfterRepair,
             scope,
+            ...(formatter === undefined ? {} : { formatter }),
             timings,
             repoWritable: true,
             signal,
@@ -1607,6 +1626,9 @@ async function runVerify({
             repoRoot,
             files,
             scope: context.scope,
+            ...(context.formatter === undefined
+                ? {}
+                : { formatter: context.formatter }),
             ...reviewFilesInput(reviewFiles),
             timings,
             signal,
@@ -2424,6 +2446,8 @@ export interface RunParsedDeps {
     prepareRunFn?: typeof prepareRun;
     /** Timings identity resolution; defaults to timingIdentityFor. */
     timingIdentityFn?: typeof timingIdentityFor;
+    /** Node formatter resolution for timing lines; defaults to resolvedNodeFormatter. */
+    nodeFormatterFn?: typeof resolvedNodeFormatter;
     /** Gate execution; defaults to runGate. */
     runGateFn?: typeof runGate;
     /** Checkout lock; defaults to acquireComplyLock. */
@@ -2446,6 +2470,7 @@ interface ResolvedRunParsedDeps {
     createContextFn: typeof createContextOrExit;
     prepareRunFn: typeof prepareRun;
     timingIdentityFn: typeof timingIdentityFor;
+    nodeFormatterFn: typeof resolvedNodeFormatter;
     runGateFn: typeof runGate;
     acquireLockFn: typeof acquireComplyLock;
     runExplainFn: typeof runExplain;
@@ -2468,6 +2493,7 @@ function resolveGateDeps(deps: RunParsedDeps) {
         createContextFn: deps.createContextFn ?? createContextOrExit,
         prepareRunFn: deps.prepareRunFn ?? prepareRun,
         timingIdentityFn: deps.timingIdentityFn ?? timingIdentityFor,
+        nodeFormatterFn: deps.nodeFormatterFn ?? resolvedNodeFormatter,
         runGateFn: deps.runGateFn ?? runGate,
         acquireLockFn: deps.acquireLockFn ?? acquireComplyLock,
     };
@@ -2533,32 +2559,53 @@ async function runAuditCommand({
     });
 }
 
+/** Resolve the node formatter for the timing line, defaulting when config is unreadable. */
+async function resolvedNodeFormatter({
+    repoRoot,
+}: {
+    repoRoot: string;
+}): Promise<NodeFormatter> {
+    try {
+        return (
+            (await loadConfig({ repoRoot })).formatter ?? DEFAULT_NODE_FORMATTER
+        );
+    } catch {
+        return DEFAULT_NODE_FORMATTER;
+    }
+}
+
 /** The timing sink and its optional diagnostics sink for one gate run. */
 async function gateTiming({
     capture,
     repoRoot,
     env,
     timingIdentityFn,
+    nodeFormatterFn,
 }: {
     capture: TimedRunCapture;
     repoRoot: string;
     env: Environment;
     timingIdentityFn: typeof timingIdentityFor;
+    nodeFormatterFn: typeof resolvedNodeFormatter;
 }): Promise<{
     diagnostics: ((line: string) => void) | undefined;
     sink: Timings | undefined;
 }> {
     const diagnostics = capture.diagnostics;
-    const identity =
-        diagnostics === undefined
-            ? undefined
-            : await timingIdentityFn({ repoRoot, env });
+    if (diagnostics === undefined) {
+        return { diagnostics, sink: undefined };
+    }
+    const identity = await timingIdentityFn({ repoRoot, env });
+    const formatters: ResolvedFormatters = {
+        ...RESOLVED_FORMATTERS,
+        node: await nodeFormatterFn({ repoRoot }),
+    };
     return {
         diagnostics,
         sink: timingsSinkFor({
             diagnostics,
             identity,
-            formatters: RESOLVED_FORMATTERS,
+            formatters,
         }),
     };
 }
@@ -2675,6 +2722,7 @@ async function runParsedWithPorts(
         createContextFn,
         prepareRunFn,
         timingIdentityFn,
+        nodeFormatterFn,
         runGateFn,
         acquireLockFn,
         runExplainFn,
@@ -2709,6 +2757,7 @@ async function runParsedWithPorts(
         repoRoot: ctx.repoRoot,
         env,
         timingIdentityFn,
+        nodeFormatterFn,
     });
     // The ratchet compares the base revision's config with the working tree,
     // so every result verb opens it before any step runs. A missing base is a

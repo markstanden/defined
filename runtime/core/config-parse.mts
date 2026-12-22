@@ -15,6 +15,7 @@ import type {
     LegacyCodebaseConfig,
     LegacyMigration,
     NamingConfig,
+    NodeFormatter,
     NodeCheck,
     NodeChecksConfig,
     NodePackageConfig,
@@ -72,6 +73,23 @@ function validateVersion(version: unknown): string {
         );
     }
     return version;
+}
+
+const NODE_FORMATTERS = ["prettier", "oxfmt"] as const;
+
+function validateFormatter(raw: unknown): NodeFormatter | undefined {
+    if (raw === undefined) {
+        return undefined;
+    }
+    if (
+        typeof raw !== "string" ||
+        !(NODE_FORMATTERS as readonly string[]).includes(raw)
+    ) {
+        throw new Error(
+            `.defined.json: "formatter" must be "prettier" or "oxfmt"`,
+        );
+    }
+    return raw as NodeFormatter;
 }
 
 const MINIMUM_METRICS = ["line", "branch", "function"] as const;
@@ -1295,6 +1313,7 @@ function validateParsed(raw: unknown): DefinedConfig {
     // version must be an immutable pin; empty/null/non-string are errors.
     const version =
         obj.version === undefined ? "" : validateVersion(obj.version);
+    const formatter = validateFormatter(obj.formatter);
     const coverage = validateCoverage(obj.coverage);
     const node = validateNode(obj.node);
     const naming = validateNaming(obj.naming);
@@ -1313,6 +1332,7 @@ function validateParsed(raw: unknown): DefinedConfig {
     }
     return {
         version,
+        formatter,
         coverage,
         node,
         naming,

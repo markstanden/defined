@@ -370,12 +370,20 @@ export interface LegacyCodebaseConfig {
     migrations: LegacyMigration[];
 }
 
+/** The formatting engine the node step may run. */
+export type NodeFormatter = "prettier" | "oxfmt";
+
 export interface DefinedConfig {
     /**
      * Immutable image tag (7–40 hex chars). Empty when omitted — the launcher
      * then uses the current published default image (`latest`).
      */
     version: string;
+    /**
+     * Node formatter selection. Omitted means prettier, the house default;
+     * each repo chooses its formatter here rather than through the environment.
+     */
+    formatter?: NodeFormatter;
     /** Per-ecosystem coverage configuration. Absent key = step skips. */
     coverage?: {
         /** Node coverage command + minimums; absent key = step skips. */

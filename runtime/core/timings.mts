@@ -54,6 +54,7 @@ export const FORMATTER_TIMING_PREFIX = "formatter/";
 /** Formatter command and first-argument table, in report order. */
 export const FORMATTERS: readonly FormatterRow[] = [
     { id: PRETTIER_ID, cmd: "prettier" },
+    { id: "oxfmt", cmd: "oxfmt" },
     { id: DOTNET_FORMAT_ID, cmd: "dotnet", arg0: "format" },
 ];
 
