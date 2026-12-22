@@ -83,7 +83,15 @@ test("parseConfigText rejects an unknown formatter", () => {
     assertParseRejects(content, /"formatter" must be "prettier" or "oxfmt"/u);
 });
 
-test("parseConfigText rejects a non-string formatter", () => {
+test("parseConfigText rejects a null formatter", () => {
+    // Arrange
+    const content = configText({ formatter: null });
+
+    // Act & Assert
+    assertParseRejects(content, /"formatter" must be "prettier" or "oxfmt"/u);
+});
+
+test("parseConfigText rejects a boolean formatter", () => {
     // Arrange
     const content = configText({ formatter: true });
 

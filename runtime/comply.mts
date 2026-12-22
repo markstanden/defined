@@ -134,6 +134,9 @@ const HOST_ENV = "DEFINED_HOST";
 /** Honest fallback when identity metadata cannot be resolved. */
 const UNKNOWN_IDENTITY = "unknown";
 
+/** Node formatter used when `.defined.json` omits or cannot supply one. */
+const DEFAULT_NODE_FORMATTER: NodeFormatter = "prettier";
+
 /**
  * Shared mutable resources for arbitrary consumer commands (#70), split by
  * ecosystem so an independent ecosystem's steps can overlap: the node family
@@ -1248,7 +1251,7 @@ async function configContext({ repoRoot }: { repoRoot: string }): Promise<{
         const config = await loadConfig({ repoRoot });
         return {
             scope: config.scope?.include,
-            formatter: config.formatter ?? "prettier",
+            formatter: config.formatter ?? DEFAULT_NODE_FORMATTER,
             notices: configDrift(config),
         };
     } catch {
@@ -2443,6 +2446,8 @@ export interface RunParsedDeps {
     prepareRunFn?: typeof prepareRun;
     /** Timings identity resolution; defaults to timingIdentityFor. */
     timingIdentityFn?: typeof timingIdentityFor;
+    /** Node formatter resolution for timing lines; defaults to resolvedNodeFormatter. */
+    nodeFormatterFn?: typeof resolvedNodeFormatter;
     /** Gate execution; defaults to runGate. */
     runGateFn?: typeof runGate;
     /** Checkout lock; defaults to acquireComplyLock. */
@@ -2465,6 +2470,7 @@ interface ResolvedRunParsedDeps {
     createContextFn: typeof createContextOrExit;
     prepareRunFn: typeof prepareRun;
     timingIdentityFn: typeof timingIdentityFor;
+    nodeFormatterFn: typeof resolvedNodeFormatter;
     runGateFn: typeof runGate;
     acquireLockFn: typeof acquireComplyLock;
     runExplainFn: typeof runExplain;
@@ -2487,6 +2493,7 @@ function resolveGateDeps(deps: RunParsedDeps) {
         createContextFn: deps.createContextFn ?? createContextOrExit,
         prepareRunFn: deps.prepareRunFn ?? prepareRun,
         timingIdentityFn: deps.timingIdentityFn ?? timingIdentityFor,
+        nodeFormatterFn: deps.nodeFormatterFn ?? resolvedNodeFormatter,
         runGateFn: deps.runGateFn ?? runGate,
         acquireLockFn: deps.acquireLockFn ?? acquireComplyLock,
     };
@@ -2552,29 +2559,34 @@ async function runAuditCommand({
     });
 }
 
-/** The timing sink and its optional diagnostics sink for one gate run. */
+/** Resolve the node formatter for the timing line, defaulting when config is unreadable. */
 async function resolvedNodeFormatter({
     repoRoot,
 }: {
     repoRoot: string;
-}): Promise<string> {
+}): Promise<NodeFormatter> {
     try {
-        return (await loadConfig({ repoRoot })).formatter ?? "prettier";
+        return (
+            (await loadConfig({ repoRoot })).formatter ?? DEFAULT_NODE_FORMATTER
+        );
     } catch {
-        return RESOLVED_FORMATTERS.node;
+        return DEFAULT_NODE_FORMATTER;
     }
 }
 
+/** The timing sink and its optional diagnostics sink for one gate run. */
 async function gateTiming({
     capture,
     repoRoot,
     env,
     timingIdentityFn,
+    nodeFormatterFn,
 }: {
     capture: TimedRunCapture;
     repoRoot: string;
     env: Environment;
     timingIdentityFn: typeof timingIdentityFor;
+    nodeFormatterFn: typeof resolvedNodeFormatter;
 }): Promise<{
     diagnostics: ((line: string) => void) | undefined;
     sink: Timings | undefined;
@@ -2586,7 +2598,7 @@ async function gateTiming({
     const identity = await timingIdentityFn({ repoRoot, env });
     const formatters: ResolvedFormatters = {
         ...RESOLVED_FORMATTERS,
-        node: await resolvedNodeFormatter({ repoRoot }),
+        node: await nodeFormatterFn({ repoRoot }),
     };
     return {
         diagnostics,
@@ -2710,6 +2722,7 @@ async function runParsedWithPorts(
         createContextFn,
         prepareRunFn,
         timingIdentityFn,
+        nodeFormatterFn,
         runGateFn,
         acquireLockFn,
         runExplainFn,
@@ -2744,6 +2757,7 @@ async function runParsedWithPorts(
         repoRoot: ctx.repoRoot,
         env,
         timingIdentityFn,
+        nodeFormatterFn,
     });
     // The ratchet compares the base revision's config with the working tree,
     // so every result verb opens it before any step runs. A missing base is a

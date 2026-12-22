@@ -1,6 +1,9 @@
 // steps/node.mts — Node/JS projects: repo-wide formatting via prettier.
 //
-// Tools:    prettier
+// Tools:    prettier (default) or oxfmt when `.defined.json` `formatter` is
+//           "oxfmt"; the oxfmt trial uses its own defaults, ignores consumer
+//           Prettier configs, bypasses the content cache and checks the whole
+//           scope on every pass.
 // Config:   runtime/config/prettier.config.mjs (pure defaults) + prettierignore,
 //           passed explicitly (--config/--ignore-path) so they travel with the
 //           gate. A consumer-owned prettier config at the repo root wins when

@@ -78,7 +78,7 @@ function validateVersion(version: unknown): string {
 const NODE_FORMATTERS = ["prettier", "oxfmt"] as const;
 
 function validateFormatter(raw: unknown): NodeFormatter | undefined {
-    if (isAbsent(raw)) {
+    if (raw === undefined) {
         return undefined;
     }
     if (

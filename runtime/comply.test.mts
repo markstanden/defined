@@ -1713,18 +1713,19 @@ test("runParsed_withTimings_writesIdentityLineBeforeOtherTimingLines", async () 
             }),
             createContextFn: async () => ({
                 verb: "scan",
-                repoRoot: "/defined-test-repo-missing",
+                repoRoot: "/repo",
                 presentation: "min",
                 timings: true,
             }),
             timingIdentityFn: async ({ repoRoot, env }) => {
-                assert.equal(repoRoot, "/defined-test-repo-missing");
+                assert.equal(repoRoot, "/repo");
                 assert.equal(
                     env.read({ name: "DEFINED_HOST" }),
                     "stormtrooper",
                 );
                 return { sha, host: "stormtrooper" };
             },
+            nodeFormatterFn: async () => "prettier",
             prepareRunFn: async () => ({
                 kind: "ready",
                 session: { notices: [], dispose: async () => {} },
@@ -1782,11 +1783,12 @@ function timedRunDeps(overrides: Partial<RunParsedDeps> = {}): RunParsedDeps {
         env: fakeEnvironment({ homedir: () => "/home" }),
         createContextFn: async () => ({
             verb: "scan",
-            repoRoot: "/defined-test-repo-missing",
+            repoRoot: "/repo",
             presentation: "min",
             timings: true,
         }),
         timingIdentityFn: async () => ({ sha, host: "stormtrooper" }),
+        nodeFormatterFn: async () => "prettier",
         prepareRunFn: async () => ({
             kind: "ready",
             session: { notices: [], dispose: async () => {} },
@@ -1844,6 +1846,7 @@ test("runParsed_withTimings_writesTheConfiguredOxfmtFormatterLine", async () => 
             parseCommand({ argv: ["scan", "--timings"] }),
             { print: () => undefined, error: (line) => errors.push(line) },
             timedRunDeps({
+                nodeFormatterFn: undefined,
                 createContextFn: async () => ({
                     verb: "scan",
                     repoRoot,
@@ -1874,6 +1877,7 @@ test("runParsed_withTimings_fallsBackToPrettierWhenConfigIsInvalid", async () =>
             parseCommand({ argv: ["scan", "--timings"] }),
             { print: () => undefined, error: (line) => errors.push(line) },
             timedRunDeps({
+                nodeFormatterFn: undefined,
                 createContextFn: async () => ({
                     verb: "scan",
                     repoRoot,
@@ -3524,6 +3528,52 @@ test("runGate_scan passes the configured formatter to the pass", async () => {
     // Assert
     assert.deepEqual(formatters, ["oxfmt"]);
 });
+
+// Why not use property here: fixed verb wiring cases, not a generated domain
+const MALFORMED_FORMATTER_CONFIG_CASES = [
+    { mode: "scan" as const, expected: [undefined] },
+    { mode: "verify" as const, expected: [undefined] },
+    { mode: "comply" as const, expected: [undefined, undefined] },
+];
+
+for (const row of MALFORMED_FORMATTER_CONFIG_CASES) {
+    test(`runGate_${row.mode}_fallsBackToPrettierWhenConfigIsInvalid`, async () => {
+        // Arrange
+        const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
+        await writeFile(join(repoRoot, ".defined.json"), "{ not json");
+        const formatters: (string | undefined)[] = [];
+        try {
+            // Act
+            await runGate({
+                verb: row.mode,
+                repoRoot,
+                files: [],
+                deps: {
+                    ...(row.mode === "comply"
+                        ? {
+                              runSetupFn: async () => undefined,
+                              trackedFilesFn: async () => [],
+                          }
+                        : {}),
+                    ...(row.mode === "scan"
+                        ? {}
+                        : { checkSetupFn: async () => cleanSetup() }),
+                    runPassFn: async (input) => {
+                        formatters.push(input.formatter);
+                        return allGreen();
+                    },
+                    printFn: () => undefined,
+                    exitFn: () => undefined,
+                },
+            });
+        } finally {
+            await rm(repoRoot, { recursive: true, force: true });
+        }
+
+        // Assert
+        assert.deepEqual(formatters, row.expected);
+    });
+}
 
 test("runGate_comply passes the configured formatter to both passes", async () => {
     // Arrange

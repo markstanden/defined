@@ -1,9 +1,9 @@
-// Tests for steps/node.mts: repo-wide formatting via prettier.
+// Tests for steps/node.mts: repo-wide formatting via prettier (default) or oxfmt.
 // Runner injected, so no host binaries are needed here.
 // Run: node --test runtime/steps/node.test.mts
 
 import assert from "node:assert/strict";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
@@ -259,8 +259,9 @@ test("oxfmt fix mode writes files using the travelling ignore", async () => {
     const call = calls[0]!;
     assert.equal(call.cmd, "oxfmt");
     assert.equal(call.args[0], "--write");
-    assert.ok(call.args.includes("--ignore-path"));
-    assert.deepEqual(call.args.slice(-2), ["package.json", "src/app.ts"]);
+    assert.equal(call.args[1], "--ignore-path");
+    assert.match(call.args[2]!, /runtime\/config\/prettierignore$/u);
+    assert.deepEqual(call.args.slice(3), ["package.json", "src/app.ts"]);
     assert.equal(call.cwd, root);
 });
 
@@ -294,8 +295,10 @@ test("oxfmt no-fix checks in the scratch working root and names oxfmt", async ()
         const call = calls[0]!;
         assert.equal(call.cmd, "oxfmt");
         assert.equal(call.args[0], "--list-different");
+        assert.equal(call.args[1], "--ignore-path");
+        assert.match(call.args[2]!, /runtime\/config\/prettierignore$/u);
         assert.ok(!call.args.includes("--config"));
-        assert.deepEqual(call.args.slice(-2), ["package.json", "README.md"]);
+        assert.deepEqual(call.args.slice(3), ["package.json", "README.md"]);
         assert.ok(scratch.dir !== null);
         assert.equal(call.cwd, scratch.dir);
     } finally {
@@ -338,6 +341,33 @@ test("oxfmt no-fix reports each listed file as unformatted", async () => {
             message: "unformatted (run oxfmt --write)",
         },
     ]);
+});
+
+test("oxfmt no-fix parses padded CRLF output into file findings", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-padding-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const { runner } = recordingRunner({
+        oxfmt: { status: 1, stdout: " a.md \n\r\n \t\n b.md\r\n" },
+    });
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            formatter: "oxfmt",
+        },
+        trackedFiles: ["a.md", "b.md"],
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(
+        result.errors?.map((error) => error.file),
+        ["a.md", "b.md"],
+    );
 });
 
 test("oxfmt no-fix errors when it fails without listed files", async () => {
@@ -438,7 +468,9 @@ test("oxfmt no-fix bypasses the prettier cache without writing the node manifest
         trackedFiles: ["a.md"],
         runner: checkedRunner(new Set()).runner,
     });
-    const before = await readdir(cacheDir);
+    const manifest = join(cacheDir, "node.json");
+    const beforeText = await readFile(manifest, "utf8");
+    const beforeMtime = (await stat(manifest, { bigint: true })).mtimeNs;
     const { runner, calls } = recordingRunner();
 
     // Act
@@ -452,7 +484,8 @@ test("oxfmt no-fix bypasses the prettier cache without writing the node manifest
     assert.equal(result.status, "pass");
     assert.equal(calls.length, 1);
     assert.equal(calls[0]!.cmd, "oxfmt");
-    assert.deepEqual(await readdir(cacheDir), before);
+    assert.equal(await readFile(manifest, "utf8"), beforeText);
+    assert.equal((await stat(manifest, { bigint: true })).mtimeNs, beforeMtime);
 });
 
 test("no-fix with repoWritable runs prettier in the repo, not a scratch copy", async () => {

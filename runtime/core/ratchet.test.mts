@@ -14,6 +14,7 @@ import type {
     EslintConfig,
     LegacyMigration,
     NodeCheck,
+    NodeFormatter,
     PurityEffect,
 } from "../lib/config.mts";
 import {
@@ -53,17 +54,55 @@ function migration(overrides: Partial<LegacyMigration> = {}): LegacyMigration {
     };
 }
 
-test("ratchetConfig follows the working tree when it changes the formatter", () => {
-    // Arrange
-    const base = config({ formatter: "prettier" });
-    const working = config({ formatter: "oxfmt" });
+// Why not use property here: formatter selection is a fixed two-value merge table, not a law.
+const FORMATTER_RATCHET_CASES: readonly {
+    readonly name: string;
+    readonly base?: NodeFormatter;
+    readonly working?: NodeFormatter;
+    readonly expected?: NodeFormatter;
+}[] = [
+    {
+        name: "applies prettier to oxfmt",
+        base: "prettier",
+        working: "oxfmt",
+        expected: "oxfmt",
+    },
+    {
+        name: "clears the base oxfmt when the working tree omits it",
+        base: "oxfmt",
+        working: undefined,
+        expected: undefined,
+    },
+    {
+        name: "applies oxfmt to prettier",
+        base: "oxfmt",
+        working: "prettier",
+        expected: "prettier",
+    },
+    {
+        name: "applies oxfmt when the base omits it",
+        working: "oxfmt",
+        expected: "oxfmt",
+    },
+];
 
-    // Act
-    const effective = ratchetConfig({ base, working });
+for (const row of FORMATTER_RATCHET_CASES) {
+    test(`ratchetConfig ${row.name}`, () => {
+        // Arrange
+        const base = config(
+            row.base === undefined ? {} : { formatter: row.base },
+        );
+        const working = config(
+            row.working === undefined ? {} : { formatter: row.working },
+        );
 
-    // Assert
-    assert.equal(effective.formatter, "oxfmt");
-});
+        // Act
+        const effective = ratchetConfig({ base, working });
+
+        // Assert
+        assert.equal(effective.formatter, row.expected);
+    });
+}
 
 // Why not use property here: the structural-equality law lives in
 // ratchet.property.test.mts; these rows keep the fixed boundaries readable.
