@@ -1340,13 +1340,28 @@ Three pitfalls the shim has to handle — each cost someone an afternoon:
 
 This repo's own CI (`defined--test.yml`) also runs a SonarQube Cloud scan,
 forcing an **issue-free SonarQube gate** on the default branch — the badge at
-the top is that signal for contributors. The `defined` gate feeds it: run
-`defined comply` locally so lint/format/coverage issues are caught before they
-reach the more sophisticated server gate. The two coexist — `defined` is the
-cheap early gate, SonarQube holds the deeper line, and no `defined` workflow
-runs a Sonar scan in CI. The identity files (`sonar-project.properties`,
+the top is that signal for contributors. The scan authenticates with GitHub
+OIDC (`SonarSource/sonarqube-auth-action`, `id-token: write`,
+`export-env: false`): no `SONAR_TOKEN` secret is stored, the token is passed only
+to the scan step, and `sonar.qualitygate.wait=true` makes "Defined Tests" fail
+when the Sonar gate is red. The `defined` gate feeds it: run `defined comply`
+locally so lint/format/coverage issues are caught before they reach the more
+sophisticated server gate. The two coexist — `defined` is the cheap early gate,
+SonarQube holds the deeper line, and no `defined` workflow runs a Sonar scan in
+consumer repos. The identity files (`sonar-project.properties`,
 `.sonarlint/connectedMode.json`) keep IDE analysis and the scanner in step;
 neither contains secrets.
+
+## Releases
+
+Releases use semver tags `vMAJOR.MINOR.PATCH` (`v3.0.0` is the first). Pushing a
+tag publishes exactly one image tag, `ghcr.io/markstanden/defined:vX.Y.Z`, and a
+second publish job creates a GitHub Release with generated notes; tag pushes
+validate the semver shape and fail loudly on anything else. Pushes to `main`
+continue to move the moving tags (`latest`, the tool-pin `pinhash` and the
+12-char `shortsha`), while consumer pins keep using immutable 12-char image tags.
+Only the operator pushes release tags; the tag push publishes the image and the
+Release.
 
 ## Workflow templates
 

@@ -29,9 +29,11 @@ Where to look:
   `LAUNCHER_SHA256`, so editing the launcher means updating the checksum (a test
   enforces the pair). Both are tested with fake engines/git/curl injected on
   `PATH`, so no real engine or network is needed.
-  **Tag workflow:** a main push republishes `:latest` and the 12-char SHA tag;
-  existing pinned consumers are unaffected until they run `defined update`, so
-  tagging a release is simply `gh release create <sha12>` after the image lands.
+  **Tag workflow:** a main push republishes `:latest`, the tool-pin tag and the
+  12-char SHA tag; a semver tag push (`vMAJOR.MINOR.PATCH`, first `v3.0.0`)
+  publishes only `:vX.Y.Z` and creates the GitHub Release, so the operator tags
+  a release after the image lands. Existing pinned consumers are unaffected
+  until they run `defined update`.
 - Commit messages are subject-only (`adds X`, `fixes Y`) and the default
   verbosity is concise: `comply`/`verify` print one compact JSON line —
   `status` plus any `errors` — and `--full` adds the per-check `results` map
