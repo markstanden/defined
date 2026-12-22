@@ -225,6 +225,7 @@ test("measure runs the work without reading the clock when timings are absent", 
     assert.equal(value, 7);
 });
 
+// Why not use property here: fixed command-shape lookup cases, not a generated domain.
 const FORMATTER_ID_CASES = [
     {
         scenario: "prettier checks files",
@@ -270,7 +271,6 @@ const FORMATTER_ID_CASES = [
     },
 ] as const;
 
-// Why not use property here: fixed command-shape lookup cases, not a generated domain.
 for (const row of FORMATTER_ID_CASES) {
     test(`formatterId returns ${row.expected ?? "no id"} when ${row.scenario}`, () => {
         // Act & Assert
