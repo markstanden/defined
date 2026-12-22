@@ -12,6 +12,7 @@ import {
     ambientEffect,
     boundaryTargets,
     builtinEffect,
+    effectAdapterRule,
     importBoundaryRule,
     isBuiltinSpecifier,
     isTypeOnlyExportAll,
@@ -407,3 +408,147 @@ test("importBoundaryRule lets a directory index in the allowed set through", () 
     // Assert
     assert.deepEqual(reports, []);
 });
+
+const DYNAMIC_IMPORT_NOTE =
+    " Why use dynamic-import here: loads a consumer-supplied module";
+
+/**
+ * The smallest ESLint context `effectAdapterRule` accepts for a loader visit:
+ * the frontier policy, the file, the comment lookup and a report sink. The
+ * loader branch reads no scope information, so the scope manager is empty.
+ */
+function adapterLoaderContext({
+    file,
+    notes,
+}: {
+    file: string;
+    notes: ReadonlyMap<unknown, readonly { value: string }[]>;
+}): { context: Record<string, unknown>; reports: unknown[] } {
+    const reports: unknown[] = [];
+    return {
+        reports,
+        context: {
+            cwd: "/repo",
+            filename: `/repo/${file}`,
+            options: [
+                {
+                    policy: {
+                        effects: {
+                            scope: [file],
+                            allow: { [file]: ["fs"] },
+                        },
+                    },
+                },
+            ],
+            sourceCode: {
+                scopeManager: { scopes: [] },
+                getCommentsBefore: (node: unknown) => notes.get(node) ?? [],
+            },
+            report: (descriptor: unknown) => reports.push(descriptor),
+        },
+    };
+}
+
+/** Run the adapter rule's loader visitor for one import expression. */
+function loadIn(context: Record<string, unknown>, node: unknown): void {
+    const visitor = (
+        effectAdapterRule as {
+            create: (
+                value: Record<string, unknown>,
+            ) => Record<string, (value: unknown) => void>;
+        }
+    ).create(context);
+    visitor["ImportExpression"]?.(node);
+}
+
+test("effectAdapterRule retains a dynamic import noted above its top-level statement", () => {
+    // Arrange
+    const statement = {
+        type: "VariableDeclaration",
+        parent: { type: "Program", body: [] },
+    };
+    const node = {
+        type: "ImportExpression",
+        source: { type: "Literal", value: "node:fs" },
+        parent: statement,
+    };
+    const notes = new Map<unknown, readonly { value: string }[]>([
+        [statement, [{ value: DYNAMIC_IMPORT_NOTE }]],
+    ]);
+    const { context, reports } = adapterLoaderContext({
+        file: "lib/loader.mts",
+        notes,
+    });
+
+    // Act
+    loadIn(context, node);
+
+    // Assert
+    assert.deepEqual(reports, []);
+});
+
+test("effectAdapterRule retains a dynamic import noted above its block statement", () => {
+    // Arrange
+    const statement = {
+        type: "ReturnStatement",
+        parent: { type: "BlockStatement", body: [] },
+    };
+    const node = {
+        type: "ImportExpression",
+        source: { type: "Literal", value: "node:fs" },
+        parent: statement,
+    };
+    const notes = new Map<unknown, readonly { value: string }[]>([
+        [statement, [{ value: DYNAMIC_IMPORT_NOTE }]],
+    ]);
+    const { context, reports } = adapterLoaderContext({
+        file: "lib/loader.mts",
+        notes,
+    });
+
+    // Act
+    loadIn(context, node);
+
+    // Assert
+    assert.deepEqual(reports, []);
+});
+
+const UNNOTED_LOADER_CASES = [
+    { name: "no comment", comments: [] },
+    {
+        name: "an unrelated note",
+        comments: [{ value: " Why use adapter-surface here: different seam" }],
+    },
+];
+
+for (const row of UNNOTED_LOADER_CASES) {
+    test(`effectAdapterRule reports a dynamic import carrying ${row.name}`, () => {
+        // Arrange
+        const statement = {
+            type: "VariableDeclaration",
+            parent: { type: "Program", body: [] },
+        };
+        const node = {
+            type: "ImportExpression",
+            source: { type: "Literal", value: "node:fs" },
+            parent: statement,
+        };
+        const notes = new Map<unknown, readonly { value: string }[]>([
+            [statement, row.comments],
+        ]);
+        const { context, reports } = adapterLoaderContext({
+            file: "lib/loader.mts",
+            notes,
+        });
+
+        // Act
+        loadIn(context, node);
+
+        // Assert
+        assert.equal(reports.length, 1);
+        assert.match(
+            (reports[0] as { message: string }).message,
+            /dynamic import\(\)\. An effect adapter loads nothing dynamically without a seam note/u,
+        );
+    });
+}

@@ -11,7 +11,9 @@
 //                             import, require, import-equals), read the
 //                             enumerated ambient effects, or mutate a parameter.
 //   defined/effect-adapter  — a frontier file uses no effect its allow entry
-//                             does not name, and loads nothing dynamically.
+//                             does not name, and loads nothing dynamically
+//                             unless its enclosing statement carries a
+//                             `Why use dynamic-import here:` note.
 //   defined/adapter-surface — every function of a frontier file, exported and
 //                             private top-level alike, reaches one of that
 //                             file's declared effects, or carries a
@@ -1268,8 +1270,8 @@ function isMemberLink(node) {
 /**
  * The adapter rule: a file inside the effect frontier uses no effect that its
  * `purity.effects.allow` entry does not name. Any other effect, and any dynamic
- * loader, is a finding; a declared effect the file never exercises is dead
- * policy and is reported too.
+ * loader absent the deliberate seam note, is a finding; a declared effect the
+ * file never exercises is dead policy and is reported too.
  *
  * Deterministic built-ins (`node:path`, `node:url`, `node:crypto`) and static
  * relative helpers are never effects, so an adapter keeps them without a
@@ -1314,7 +1316,7 @@ export const effectAdapterRule = {
         function reportLoader(node, detail) {
             context.report({
                 node,
-                message: `${detail}. An effect adapter loads nothing dynamically: import it statically and pass the value in.`,
+                message: `${detail}. An effect adapter loads nothing dynamically without a seam note: import it statically and pass the value in, or record "Why use dynamic-import here:" above the enclosing statement.`,
             });
         }
 
