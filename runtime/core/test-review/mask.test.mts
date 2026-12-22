@@ -198,6 +198,16 @@ test("maskTestSource leaves a slash after a name as division", () => {
     assert.equal(masked, "a / b");
 });
 
+test("maskTestSource leaves a slash after a close bracket as division", () => {
+    // Act & Assert
+    assert.equal(maskTestSource("if (ok) /x/.test(s)"), "if (ok) /x/.test(s)");
+});
+
+test("maskTestSource leaves a slash after a keyword-named property as division", () => {
+    // Act & Assert
+    assert.equal(maskTestSource("obj.return / value"), "obj.return / value");
+});
+
 test("maskTestSource does not let a closing brace in an interpolation string end the template", () => {
     // Arrange — the brace is string data, so the interpolation continues.
     const content = 'const t = `${f("}")} tail`;\nconst kept = 1;';
@@ -237,4 +247,49 @@ test("maskTestSource masks template interpolation content as literal data (docum
     // Assert
     assert.ok(!masked.includes("it.only"));
     assert.ok(masked.endsWith("const kept = 1;"));
+});
+
+// Why not use property here: the rows are the fixed keyword grammar list, not a law
+const KEYWORD_REGEX_CASES = [
+    { keyword: "return", source: 'return /"/;' },
+    { keyword: "case", source: 'case /"/:' },
+    { keyword: "typeof", source: 'typeof /"/;' },
+    { keyword: "yield", source: 'yield /"/;' },
+    { keyword: "await", source: 'await /"/;' },
+    { keyword: "throw", source: 'throw /"/;' },
+    { keyword: "delete", source: 'delete /"/;' },
+    { keyword: "void", source: 'void /"/;' },
+    { keyword: "new", source: 'new /"/;' },
+    { keyword: "in", source: 'x in /"/;' },
+    { keyword: "of", source: 'for (x of /"/);' },
+    { keyword: "else", source: 'else /"/;' },
+    { keyword: "do", source: 'do /"/;' },
+];
+
+for (const row of KEYWORD_REGEX_CASES) {
+    test(`maskTestSource blanks a regex literal after ${row.keyword}`, () => {
+        // Arrange
+        const pattern = '/"/';
+        const expected = row.source.replace(
+            pattern,
+            " ".repeat(pattern.length),
+        );
+
+        // Act
+        const masked = maskTestSource(row.source);
+
+        // Assert
+        assert.equal(masked, expected);
+    });
+}
+
+test("maskTestSource blanks a regex literal after return so a marker word stays data", () => {
+    // Arrange
+    const content = "return /noqa/u.test(x);";
+
+    // Act
+    const masked = maskTestSource(content);
+
+    // Assert
+    assert.equal(masked.includes("noqa"), false);
 });

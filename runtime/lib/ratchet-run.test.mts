@@ -368,7 +368,7 @@ test("openRatchet names a base-tracked allow entry's ignored capabilities", asyn
                 kind: "config",
                 file: ".defined.json",
                 message:
-                    'working .defined.json purity.effects.allow for base-tracked path "lib/io.mts" is ignored by the base-commit ratchet: the path keeps base capabilities (fs), not the working (fs, env); a base-tracked path keeps base capabilities, while a new adapter file path (absent from the base inventory) takes the new capability on the branch',
+                    'working .defined.json purity.effects.allow for base-tracked path "lib/io.mts" is ignored by the base-commit ratchet: the path keeps base capabilities (fs), not the working (fs, env); a base-tracked path inside the base scope keeps base capabilities, while a new adapter file path or a path outside the base scope takes the new capability on the branch',
             },
         ]);
     } finally {

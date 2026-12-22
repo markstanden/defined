@@ -994,6 +994,41 @@ test("mergeAllow_missingBaseInventory_ignoresWorkingOnlyEntries", () => {
     assert.deepEqual(merged, { "src/env.ts": ["env"] });
 });
 
+test("mergeAllow_nullBaseScope_ignoresAWorkingOnlyEntryForATrackedPath", () => {
+    // Arrange
+    const working: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env"],
+    };
+
+    // Act
+    const merged = mergeAllow({
+        base: {},
+        working,
+        baseFiles: ["src/env.ts"],
+        baseScope: null,
+    });
+
+    // Assert
+    assert.deepEqual(merged, {});
+});
+
+test("mergeAllow_omittedBaseScope_ignoresAWorkingOnlyEntryForATrackedPath", () => {
+    // Arrange
+    const working: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env"],
+    };
+
+    // Act
+    const merged = mergeAllow({
+        base: {},
+        working,
+        baseFiles: ["src/env.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(merged, {});
+});
+
 test("mergeAllow_existingEntries_leavesInputsUntouched", () => {
     // Arrange
     const base: Record<string, PurityEffect[]> = {
@@ -1080,6 +1115,43 @@ test("ratchetConfig applies a new effect exemption for a path absent from the ba
     assert.deepEqual(effective.purity?.effects?.allow, {
         "src/env.ts": ["env"],
         "src/new.ts": ["fs"],
+    });
+});
+
+test("ratchetConfig allows a new exemption for a base-tracked path outside the base scope", () => {
+    // Arrange — widening the frontier to judge an existing file is stricter,
+    // so its first allow entry is a new policy rather than a base exemption.
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**", "scripts/**"],
+                allow: {
+                    "src/env.ts": ["env"],
+                    "scripts/build.mjs": ["fs"],
+                },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({
+        base,
+        working,
+        baseFiles: ["src/env.ts", "scripts/build.mjs"],
+    });
+
+    // Assert
+    assert.deepEqual(effective.purity?.effects?.allow, {
+        "src/env.ts": ["env"],
+        "scripts/build.mjs": ["fs"],
     });
 });
 
@@ -1438,6 +1510,44 @@ test("ignoredRatchetConfig names a purity section whose existing-file allow entr
                 effective: ["fs"],
             },
         ],
+    });
+});
+
+test("ignoredRatchetConfig reports nothing when a new exemption widens the frontier", () => {
+    // Arrange — a base-tracked path outside the base scope gains its first
+    // allow entry as the branch widens the scope to judge it.
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**", "scripts/**"],
+                allow: {
+                    "src/env.ts": ["env"],
+                    "scripts/build.mjs": ["fs"],
+                },
+            },
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["src/env.ts", "scripts/build.mjs"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
     });
 });
 

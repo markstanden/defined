@@ -90,7 +90,7 @@ function ignoredConfigNotices({
         notices.push({
             kind: "config",
             file: ".defined.json",
-            message: `working .defined.json purity.effects.allow for base-tracked path "${entry.path}" is ignored by the base-commit ratchet: the path keeps base capabilities (${capabilityList(entry.effective)}), not the working (${capabilityList(entry.working)}); a base-tracked path keeps base capabilities, while a new adapter file path (absent from the base inventory) takes the new capability on the branch`,
+            message: `working .defined.json purity.effects.allow for base-tracked path "${entry.path}" is ignored by the base-commit ratchet: the path keeps base capabilities (${capabilityList(entry.effective)}), not the working (${capabilityList(entry.working)}); a base-tracked path inside the base scope keeps base capabilities, while a new adapter file path or a path outside the base scope takes the new capability on the branch`,
         });
     }
     for (const check of ignored.removedNodeChecks) {

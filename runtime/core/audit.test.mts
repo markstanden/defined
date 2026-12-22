@@ -338,3 +338,167 @@ test("markerFindings_cleanSource_returnsNoFindings", () => {
         [],
     );
 });
+
+test("markerFindings_stringLiteral_returnsNoFindings", () => {
+    // Act & Assert
+    assert.deepEqual(
+        markerFindings({
+            file: "lib/a.mts",
+            text: 'const sample = "test.skip(1); // @ts-ignore";\n',
+        }),
+        [],
+    );
+});
+
+test("markerFindings_templateLiteralAcrossLines_returnsNoFindings", () => {
+    // Arrange — the marker-like line sits inside a multi-line template literal.
+    const text = [
+        "const template = `",
+        "script:post-response {",
+        "  // @ts-ignore",
+        "  expect(res.status).to.equal(200);",
+        "}",
+        "`;",
+        "",
+    ].join("\n");
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "fixtures/build.mjs", text }), []);
+});
+
+test("markerFindings_regexLiteral_returnsNoFindings", () => {
+    // Act & Assert
+    assert.deepEqual(
+        markerFindings({
+            file: "lib/scan.mts",
+            text: "const skip = /pytest\\.mark\\.skip(?:if)?\\b/.exec(text);\n",
+        }),
+        [],
+    );
+});
+
+test("markerFindings_regexAfterReturnWithQuote_reportsFollowingMarker", () => {
+    // Arrange
+    const text = 'return /"/.test(x); // @ts-ignore';
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "lib/scan.mts", text }), [
+        {
+            check: "audit",
+            kind: "finding",
+            rule: "audit/suppression-marker",
+            message: "suppression marker: @ts-ignore",
+            file: "lib/scan.mts",
+            line: 1,
+            source: text,
+        },
+    ]);
+});
+
+test("markerFindings_regexAfterReturnContainingMarkerWord_returnsNoFindings", () => {
+    // Arrange
+    const text = "return /noqa/u.test(x);\n";
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "lib/scan.mts", text }), []);
+});
+
+test("markerFindings_stringAndCodeOnOneLine_reportsOnlyTheRealMarker", () => {
+    // Arrange
+    const text = 'const sample = "test.skip("; test.only("x", () => {});\n';
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "lib/a.test.mts", text }), [
+        {
+            check: "audit",
+            kind: "finding",
+            rule: "audit/skip-or-focus",
+            message: "skip or focus marker: .only(",
+            file: "lib/a.test.mts",
+            line: 1,
+            source: text.trim(),
+        },
+    ]);
+});
+
+const NON_JS_COMMENT_CASES = [
+    {
+        name: "shell",
+        file: "scripts/build.sh",
+        text: "# don't touch\n# NOSONAR\n",
+        marker: "NOSONAR",
+    },
+    {
+        name: "Python",
+        file: "tools/scan.py",
+        text: "# don't panic\n# noqa\n",
+        marker: "noqa",
+    },
+];
+
+for (const row of NON_JS_COMMENT_CASES) {
+    test(`markerFindings_${row.name}CommentWithApostrophe_reportsFollowingMarker`, () => {
+        // Arrange
+        const lines = row.text.split("\n");
+
+        // Act
+        const findings = markerFindings({ file: row.file, text: row.text });
+
+        // Assert
+        assert.deepEqual(findings, [
+            {
+                check: "audit",
+                kind: "finding",
+                rule: "audit/suppression-marker",
+                message: `suppression marker: ${row.marker}`,
+                file: row.file,
+                line: 2,
+                source: lines[1]!,
+            },
+        ]);
+    });
+}
+
+test("markerFindings_typescriptCommentWithApostrophe_reportsFollowingMarker", () => {
+    // Arrange
+    const text = "// don't panic\n// @ts-ignore\n";
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "lib/audit.mts", text }), [
+        {
+            check: "audit",
+            kind: "finding",
+            rule: "audit/suppression-marker",
+            message: "suppression marker: @ts-ignore",
+            file: "lib/audit.mts",
+            line: 2,
+            source: "// @ts-ignore",
+        },
+    ]);
+});
+
+const JSX_APOSTROPHE_CASES = [
+    { name: "jsx", file: "components/view.jsx" },
+    { name: "tsx", file: "components/view.tsx" },
+];
+
+for (const row of JSX_APOSTROPHE_CASES) {
+    test(`markerFindings_${row.name}TextWithApostrophe_reportsFollowingMarker`, () => {
+        // Arrange
+        const text =
+            "export const View = () => <p>don't panic</p>;\n// @ts-ignore\n";
+
+        // Act & Assert
+        assert.deepEqual(markerFindings({ file: row.file, text }), [
+            {
+                check: "audit",
+                kind: "finding",
+                rule: "audit/suppression-marker",
+                message: "suppression marker: @ts-ignore",
+                file: row.file,
+                line: 2,
+                source: "// @ts-ignore",
+            },
+        ]);
+    });
+}

@@ -865,10 +865,12 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     declared frontier widens a whole-repository run to every file it covers,
     because "no file outside a declaration uses this" is the contract. The
     ratchet lets a branch remove or narrow an entry, and declare an adapter for
-    a path absent from the base revision; a new exemption or capability for a
-    path already in the base is ignored, and the notice names the path and its
-    base versus working capabilities (a base-tracked path keeps base
-    capabilities; a new adapter file path takes the new capability). Adopting
+    a path absent from the base revision or outside the base frontier's scope;
+    a new exemption or capability for a path already inside the base frontier
+    is ignored, and the notice names the path and its base versus working
+    capabilities (a base-tracked path inside the base scope keeps base
+    capabilities; a new adapter file path or a path outside the base scope
+    takes the new capability). Adopting
     it on an existing repo is an effect inventory, so start with the
     directories where the discipline matters and grow outward. The facade
     shape and a worked example live in

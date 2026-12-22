@@ -11,7 +11,9 @@
 //                             import, require, import-equals), read the
 //                             enumerated ambient effects, or mutate a parameter.
 //   defined/effect-adapter  — a frontier file uses no effect its allow entry
-//                             does not name, and loads nothing dynamically.
+//                             does not name, and loads nothing dynamically
+//                             unless its enclosing statement carries a
+//                             `Why use dynamic-import here:` note.
 //   defined/adapter-surface — every function of a frontier file, exported and
 //                             private top-level alike, reaches one of that
 //                             file's declared effects, or carries a
@@ -1047,7 +1049,24 @@ function effectClassifier({ sourceCode, references }) {
     const ambient = (identifier) =>
         isAmbientReference(references.get(identifier));
     const effect = (capability, detail) => ({ capability, detail });
-    const loader = (detail) => effect("loader", detail);
+    const literalSpecifier = (node) =>
+        node?.type === "Literal" && typeof node.value === "string"
+            ? node.value
+            : undefined;
+    const specifierEffect = (specifier) => {
+        if (typeof specifier !== "string") {
+            return null;
+        }
+        const capability = builtinEffect(specifier);
+        return capability === null
+            ? null
+            : effect(capability, `imports "${specifier}"`);
+    };
+    const loader = (detail, specifier) => ({
+        capability: "loader",
+        detail,
+        effect: specifierEffect(specifier),
+    });
 
     /**
      * The static key prefix above `node`, and whether the chain then
@@ -1092,11 +1111,26 @@ function effectClassifier({ sourceCode, references }) {
         if (isTypeOnlyImport(node)) {
             return null;
         }
-        const specifier = node.source.value;
-        const capability = builtinEffect(specifier);
-        return capability === null
-            ? null
-            : effect(capability, `imports "${specifier}"`);
+        return specifierEffect(node.source.value);
+    }
+
+    function importExpressionEffect(node) {
+        return loader("uses dynamic import()", literalSpecifier(node.source));
+    }
+
+    function importEqualsEffect(node) {
+        if (node.importKind === "type") {
+            return null;
+        }
+        const reference = node.moduleReference;
+        const expression =
+            reference?.type === "TSExternalModuleReference"
+                ? reference.expression
+                : undefined;
+        return loader(
+            "uses a runtime import-equals loader",
+            literalSpecifier(expression),
+        );
     }
 
     function exportNamedEffect(node) {
@@ -1134,7 +1168,10 @@ function effectClassifier({ sourceCode, references }) {
         const callee = unwrap(node.callee);
         if (callee?.type === "Identifier") {
             if (callee.name === "require" && ambient(callee)) {
-                return loader("uses the ambient require() loader");
+                return loader(
+                    "uses the ambient require() loader",
+                    literalSpecifier(node.arguments[0]),
+                );
             }
             return ambientDateCallEffect(callee);
         }
@@ -1227,14 +1264,8 @@ function effectClassifier({ sourceCode, references }) {
         ["ImportDeclaration", importEffect],
         ["ExportNamedDeclaration", exportNamedEffect],
         ["ExportAllDeclaration", exportAllEffect],
-        ["ImportExpression", () => loader("uses dynamic import()")],
-        [
-            "TSImportEqualsDeclaration",
-            (node) =>
-                node.importKind === "type"
-                    ? null
-                    : loader("uses a runtime import-equals loader"),
-        ],
+        ["ImportExpression", importExpressionEffect],
+        ["TSImportEqualsDeclaration", importEqualsEffect],
         ["CallExpression", callEffect],
         ["NewExpression", newEffect],
         ["Identifier", identifierEffect],
@@ -1247,6 +1278,18 @@ function effectClassifier({ sourceCode, references }) {
     };
 }
 
+/**
+ * True when a comment carries the deliberate dynamic-import seam note.
+ *
+ * @param comments Comments preceding a statement or import expression.
+ * @returns Whether one records `Why use dynamic-import here:`.
+ */
+export function hasDynamicImportNote(comments) {
+    return comments.some((comment) =>
+        /Why use dynamic-import here:/u.test(comment.value ?? ""),
+    );
+}
+
 /** True when this member is the object of a longer chain. */
 function isMemberLink(node) {
     const parent = node.parent;
@@ -1256,8 +1299,8 @@ function isMemberLink(node) {
 /**
  * The adapter rule: a file inside the effect frontier uses no effect that its
  * `purity.effects.allow` entry does not name. Any other effect, and any dynamic
- * loader, is a finding; a declared effect the file never exercises is dead
- * policy and is reported too.
+ * loader absent the deliberate seam note, is a finding; a declared effect the
+ * file never exercises is dead policy and is reported too.
  *
  * Deterministic built-ins (`node:path`, `node:url`, `node:crypto`) and static
  * relative helpers are never effects, so an adapter keeps them without a
@@ -1302,8 +1345,47 @@ export const effectAdapterRule = {
         function reportLoader(node, detail) {
             context.report({
                 node,
-                message: `${detail}. An effect adapter loads nothing dynamically: import it statically and pass the value in.`,
+                message: `${detail}. An effect adapter loads nothing dynamically without a seam note: import it statically and pass the value in, or record "Why use dynamic-import here:" above the enclosing statement.`,
             });
+        }
+
+        /** True when the loader sits under a statement carrying the seam note. */
+        function loadNoted(node) {
+            let statement = node;
+            while (
+                statement.parent &&
+                statement.parent.type !== "Program" &&
+                statement.parent.type !== "BlockStatement"
+            ) {
+                statement = statement.parent;
+            }
+            return [node, statement].some((candidate) =>
+                hasDynamicImportNote(sourceCode.getCommentsBefore(candidate)),
+            );
+        }
+
+        /** Record or report the literal effect a loader's specifier carries. */
+        function visitLoaderEffect(node, loaderEffect, noted) {
+            if (noted) {
+                reportEffect(
+                    node,
+                    loaderEffect.capability,
+                    loaderEffect.detail,
+                );
+                return;
+            }
+            used.add(loaderEffect.capability);
+        }
+
+        /** Report a dynamic loader and any literal effect its specifier names. */
+        function visitLoader(node, site) {
+            const noted = loadNoted(node);
+            if (site.effect !== null) {
+                visitLoaderEffect(node, site.effect, noted);
+            }
+            if (!noted) {
+                reportLoader(node, site.detail);
+            }
         }
 
         /** Report the effect a node carries, if any; the loader has its own text. */
@@ -1313,7 +1395,7 @@ export const effectAdapterRule = {
                 return;
             }
             if (site.capability === "loader") {
-                reportLoader(node, site.detail);
+                visitLoader(node, site);
                 return;
             }
             reportEffect(node, site.capability, site.detail);

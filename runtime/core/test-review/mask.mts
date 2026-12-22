@@ -16,16 +16,17 @@
 // masks to the end of the source, matching the scanner's reading.
 //
 // Regex literals are masked too, since a bracket inside a pattern would
-// otherwise close a bracket-matched span. A `/` starts a regex only after an
-// operator, a bracket or an arrow; after a name or a close bracket it is
-// division. The engine is a frame stack, so template literals nest: a `${`
+// otherwise close a bracket-matched span. A `/` starts a regex after an
+// operator, a bracket or a keyword that expects an expression (`return /x/`);
+// after a name or a close bracket it is division. The engine is a frame stack,
+// so template literals nest: a `${`
 // pushes an interpolation frame, a nested template inside it pushes a literal
 // frame of its own, and each closing delimiter pops back to the frame that
 // opened it. Interpolation content is still masked as data, but its structure
 // is tracked, so an inner backtick can no longer close the outer literal. A
-// regex after a keyword (`return /x/`) is read as division; mask.test.mts pins
-// both ceilings, so upgrade to token-aware parsing only if a blind spot ever
-// earns the dependency.
+// regex after a close bracket (`if (ok) /x/.test(s)`) is read as division;
+// mask.test.mts pins that ceiling, so upgrade to token-aware parsing only if a
+// blind spot ever earns the dependency.
 //
 // Pure: every helper closes over the function's local output and frame arrays,
 // so no input is mutated and no caller-visible state is shared.
@@ -73,10 +74,28 @@ type Frame =
 
 /**
  * Characters after which a `/` opens a regex literal rather than division.
- * A close bracket after an arrow (`) => /x/`) or a keyword slips through and
- * reads as division; that is a documented ceiling.
+ * Keywords that expect an expression are recognised separately; a `/` after a
+ * close bracket (`if (ok) /x/.test(s)`) still reads as division, a documented
+ * ceiling.
  */
 const REGEX_PREFIX = new Set([..."(,=:[!&|?{};+-*%~^<>"]);
+
+/** Keywords after which a `/` opens a regex literal rather than division. */
+const REGEX_KEYWORDS = new Set([
+    "return",
+    "case",
+    "typeof",
+    "yield",
+    "await",
+    "throw",
+    "delete",
+    "void",
+    "new",
+    "in",
+    "of",
+    "else",
+    "do",
+]);
 
 /** Whether the `/` at `index` opens a regex literal. */
 function startsRegex(content: string, index: number): boolean {
@@ -84,7 +103,21 @@ function startsRegex(content: string, index: number): boolean {
     while (before >= 0 && /\s/u.test(content.charAt(before))) {
         before--;
     }
-    return before < 0 || REGEX_PREFIX.has(content.charAt(before));
+    if (before < 0 || REGEX_PREFIX.has(content.charAt(before))) {
+        return true;
+    }
+    if (!/[A-Za-z0-9_$]/u.test(content.charAt(before))) {
+        return false;
+    }
+    let start = before;
+    while (start > 0 && /[A-Za-z0-9_$]/u.test(content.charAt(start - 1))) {
+        start--;
+    }
+    const word = content.slice(start, before + 1);
+    if (!REGEX_KEYWORDS.has(word)) {
+        return false;
+    }
+    return start === 0 || content.charAt(start - 1) !== ".";
 }
 
 /** Whether a character opens a quoted literal. */

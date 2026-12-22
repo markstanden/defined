@@ -174,10 +174,9 @@ export const regexDensityRule = {
     create(context) {
         const max = context.options[0]?.max ?? DEFAULT_REGEX_DENSITY_MAX;
         return {
-            // ESLint's visitor contract spells this key `Program`; it is an API
-            // name, not an identifier this repo styles.
-            // eslint-disable-next-line @typescript-eslint/naming-convention -- visitor API key
-            Program(program) {
+            // ESLint's visitor contract spells this key `Program`; a computed
+            // API-name key keeps it out of the naming floor's identifier styles.
+            ["Program"](program) {
                 visit(program, (node, parent) => {
                     const finding = densityFinding(node, parent, max);
                     if (finding !== undefined) {

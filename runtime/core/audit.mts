@@ -6,11 +6,13 @@
 
 import type { AuditDeclarations } from "./audit-declarations.mts";
 import { AUDIT_RULE_IDS } from "./audit-rules.mts";
+import { hasJsTsExtension } from "./js-files.mts";
 import type { Diagnostic, Presentation } from "./report.mts";
 import {
     scanSuppressionLine,
     type SuppressionKind,
 } from "./suppression-grammar.mts";
+import { maskTestSource } from "./test-review/mask.mts";
 
 /** The audit scope modes rendered in the `--full` scope block. */
 export type AuditMode = "repo" | "diff" | "files";
@@ -57,10 +59,25 @@ export function markerFindings({
 }): Diagnostic[] {
     const findings: Diagnostic[] = [];
     const lines = text.split(/\r?\n/u);
+    // Plain JS/TS strings, templates and regex literals are data, not marker
+    // sites; mask those files across the whole source so a marker-looking line
+    // inside a multi-line template is not read as a comment. Comments stay
+    // readable, so real `// @ts-ignore` / `// eslint-disable` lines still
+    // report. Other languages and JSX keep raw lines: their comment or JSX
+    // text syntax (`# don't`, `<p>don't`) would be misread as a JavaScript
+    // string and hide a later marker.
+    const maskLiterals =
+        hasJsTsExtension({ file }) &&
+        !file.endsWith(".jsx") &&
+        !file.endsWith(".tsx");
+    const scanLines = maskLiterals
+        ? maskTestSource(text, { comments: "keep" }).split(/\r?\n/u)
+        : lines;
     for (let index = 0; index < lines.length; index += 1) {
         const sourceLine = lines[index]!;
+        const scanLine = scanLines[index]!;
         for (const match of scanSuppressionLine({
-            text: sourceLine,
+            text: scanLine,
             line: index + 1,
         })) {
             const info = MARKER_RULES[match.kind];

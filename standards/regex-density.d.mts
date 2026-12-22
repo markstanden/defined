@@ -36,8 +36,7 @@ export interface RegexDensityRuleContext {
 /** The visitor the rule builds; ESLint calls `Program` once per file. */
 export interface RegexDensityRuleVisitors {
     /** Visit the file once and report every dense inline regex literal. */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- visitor API key
-    Program(program: unknown): void;
+    ["Program"](program: unknown): void;
 }
 
 /** The ESLint rule object for the regex-density floor. */

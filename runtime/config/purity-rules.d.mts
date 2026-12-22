@@ -46,6 +46,11 @@ export function isVoidExpression(node: unknown): boolean;
 /** True when the expression is the `undefined` identifier. */
 export function isUndefinedIdentifier(node: unknown): boolean;
 
+/** True when comments carry the deliberate dynamic-import seam note. */
+export function hasDynamicImportNote(
+    comments: readonly { value?: string | null }[],
+): boolean;
+
 /** The ESLint rule object for the pure-module floor. */
 export const pureModuleRule: unknown;
 
