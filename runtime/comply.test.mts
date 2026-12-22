@@ -1863,6 +1863,36 @@ test("runParsed_withTimings_writesTheConfiguredOxfmtFormatterLine", async () => 
     }
 });
 
+test("runParsed_withTimings_fallsBackToPrettierWhenConfigIsInvalid", async () => {
+    // Arrange
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
+    await writeFile(join(repoRoot, ".defined.json"), "{ not json");
+    const errors: string[] = [];
+    try {
+        // Act
+        await runParsed(
+            parseCommand({ argv: ["scan", "--timings"] }),
+            { print: () => undefined, error: (line) => errors.push(line) },
+            timedRunDeps({
+                createContextFn: async () => ({
+                    verb: "scan",
+                    repoRoot,
+                    presentation: "min",
+                    timings: true,
+                }),
+            }),
+        );
+
+        // Assert
+        assert.deepEqual(errors, [
+            `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
+            "defined: formatters node=prettier dotnet=dotnet-format",
+        ]);
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+});
+
 test("runParsed_withTimings_usesTheDefinedCacheDirOverride", async () => {
     // Arrange
     const saved: Array<{ dir: string }> = [];

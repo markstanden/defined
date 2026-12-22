@@ -230,7 +230,7 @@ test("check mode runs prettier --check in the scratch working root with the git-
     }
 });
 
-test("oxfmt fix mode writes with oxfmt and the travelling ignore", async () => {
+test("oxfmt fix mode writes files using the travelling ignore", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-oxfmt-fix-");
     await writeTree(root, {
@@ -365,6 +365,31 @@ test("oxfmt no-fix errors when it fails without listed files", async () => {
     assert.match(result.notice ?? "", /oxfmt --list-different failed/u);
 });
 
+test("oxfmt fix mode errors when oxfmt fails", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-write-error-");
+    await writeTree(root, { "a.md": "# a\n" });
+    const { runner } = recordingRunner({
+        oxfmt: { status: 1, stderr: "write barfed" },
+    });
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            mode: "fix",
+            repoRoot: root,
+            formatter: "oxfmt",
+        },
+        trackedFiles: ["a.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /oxfmt --write failed/u);
+});
+
 test("oxfmt fix mode ignores a prettier clean cache verdict", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-oxfmt-cache-bypass-");
@@ -397,7 +422,7 @@ test("oxfmt fix mode ignores a prettier clean cache verdict", async () => {
     assert.equal(calls[0]!.args[0], "--write");
 });
 
-test("oxfmt no-fix bypasses a prettier cache and leaves the node manifest untouched", async () => {
+test("oxfmt no-fix bypasses the prettier cache without writing the node manifest", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-oxfmt-no-cache-");
     await writeTree(root, { "a.md": "# a\n" });
