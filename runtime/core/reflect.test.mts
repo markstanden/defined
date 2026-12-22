@@ -69,7 +69,9 @@ function recordText({
 } = {}): string {
     return [
         `defined: identity sha=${sha} host=${host}`,
+        "defined: formatters node=prettier dotnet=dotnet-format",
         "defined: timing ratchet 60ms",
+        "defined: timing formatter/fix/prettier 312ms",
         `defined: timing ${verb} total 3200ms`,
         "defined: cache node hit=1 miss=0",
         verdict,
@@ -175,6 +177,16 @@ test("reflectReport_success_rendersScriptedMeasurements", async () => {
     );
     assert.ok(
         outcome.document.includes('- **Verdict:** `{"status":"compliant"}`'),
+    );
+    assert.ok(
+        outcome.document.includes(
+            "- **Formatters:** node=prettier; dotnet=dotnet-format",
+        ),
+    );
+    assert.ok(
+        outcome.document.includes(
+            "- **Formatter timings:** `fix/prettier 312ms`",
+        ),
     );
     assert.ok(
         outcome.document.includes(`- **Gate:** \`${VERDICT}\` on \`${HEAD}\``),

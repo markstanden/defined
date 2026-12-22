@@ -18,6 +18,7 @@ import type {
 } from "./reflect-facts.mts";
 import type {
     CacheEntry,
+    FormattersEntry,
     IdentityEntry,
     RunRecord,
     TimingEntry,
@@ -287,7 +288,7 @@ function timingsLine({
     return `- **Timings:** total \`${total}\`; fix pass \`${fixPass}\`; no-fix pass \`${noFixPass}\``;
 }
 
-/** Whether a timing entry is a no-fix step (not a pass, fix step or total). */
+/** Whether a timing entry is a no-fix step (not a pass, fix step, total or formatter). */
 function isNoFixStep({
     entry,
     verb,
@@ -298,7 +299,8 @@ function isNoFixStep({
     const excluded =
         entry.label === `${verb} total` ||
         PASS_LABELS.has(entry.label) ||
-        entry.label.startsWith("fix/");
+        entry.label.startsWith("fix/") ||
+        entry.label.startsWith("formatter/");
     return !excluded;
 }
 
@@ -322,6 +324,57 @@ function noFixStepsLine({
         .filter((entry) => isNoFixStep({ entry, verb }))
         .map((entry) => noFixStepText({ label: entry.label, ms: entry.ms }));
     return `- **No-fix steps:** ${steps.length === 0 ? "not measured" : steps.join(", ")}`;
+}
+
+/** The recorded formatters entry of a run record, when it has one. */
+function recordedFormatters({
+    record,
+}: {
+    record: RunRecord;
+}): FormattersEntry | undefined {
+    return record.entries.find(
+        (entry): entry is FormattersEntry => entry.kind === "formatters",
+    );
+}
+
+/** The Formatters line: resolved ids, or `not recorded` for an older record. */
+function formattersLine({ record }: { record: RunRecord }): string {
+    const entry = recordedFormatters({ record });
+    if (entry === undefined) {
+        return "- **Formatters:** not recorded";
+    }
+    return `- **Formatters:** node=${entry.node}; dotnet=${entry.dotnet}`;
+}
+
+/** Formatter timing entries in record order. */
+function formatterTimingEntries({
+    record,
+}: {
+    record: RunRecord;
+}): TimingEntry[] {
+    return timingEntries({ record }).filter((entry) =>
+        entry.label.startsWith("formatter/"),
+    );
+}
+
+/** One formatter timing with the internal `formatter/` prefix stripped. */
+function formatterTimingText({
+    label,
+    ms,
+}: {
+    label: string;
+    ms: number;
+}): string {
+    return `\`${label.slice("formatter/".length)} ${ms}ms\``;
+}
+
+/** The Formatter timings line from the record's formatter timing entries. */
+function formatterTimingsLine({ record }: { record: RunRecord }): string {
+    const entries = formatterTimingEntries({ record });
+    if (entries.length === 0) {
+        return "- **Formatter timings:** not measured";
+    }
+    return `- **Formatter timings:** ${entries.map(formatterTimingText).join(", ")}`;
 }
 
 /** One cache counter as `step hit=<n> miss=<m>`, or `step not measured`. */
@@ -371,6 +424,8 @@ function measurementLines({
             "- **Verdict:** not measured",
             "- **Timings:** not measured",
             "- **No-fix steps:** not measured",
+            "- **Formatters:** not measured",
+            "- **Formatter timings:** not measured",
             "- **Cache counters:** not measured",
         ];
     }
@@ -388,6 +443,8 @@ function measurementLines({
         `- **Verdict:** ${verdictCell({ record })}`,
         timingsLine({ record, verb }),
         noFixStepsLine({ record, verb }),
+        formattersLine({ record }),
+        formatterTimingsLine({ record }),
         cacheCountersLine({ record }),
     ];
 }
@@ -611,6 +668,31 @@ function noFixStepsMetadata({
     return steps;
 }
 
+/** Resolved formatter metadata for a record, null fields when unrecorded. */
+function formattersMetadata({ record }: { record: RunRecord }): {
+    node: string | null;
+    dotnet: string | null;
+} {
+    const entry = recordedFormatters({ record });
+    if (entry === undefined) {
+        return { node: null, dotnet: null };
+    }
+    return { node: entry.node, dotnet: entry.dotnet };
+}
+
+/** Formatter timings as a stripped-label millisecond map. */
+function formatterTimingsMetadata({
+    record,
+}: {
+    record: RunRecord;
+}): Record<string, number> {
+    const timings: Record<string, number> = {};
+    for (const entry of formatterTimingEntries({ record })) {
+        timings[entry.label.slice("formatter/".length)] = entry.ms;
+    }
+    return timings;
+}
+
 /** Cache counters in the fixed node, purity, eslint order, null when absent. */
 function cacheMetadata({
     record,
@@ -667,6 +749,8 @@ function runMetadata({
             no_fix_pass: timingNumber({ record, label: "no-fix pass" }),
         },
         no_fix_steps_ms: noFixStepsMetadata({ record, verb }),
+        formatters: formattersMetadata({ record }),
+        formatter_timings_ms: formatterTimingsMetadata({ record }),
         cache: cacheMetadata({ record }),
     };
 }

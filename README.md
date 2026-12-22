@@ -299,12 +299,15 @@ defined comply --timings 2>timings.log
 
 ```
 defined: identity sha=33e5a288f5647bd6d96b4ddf5695593bc0c7bad1 host=stormtrooper dirty=no
+defined: formatters node=prettier dotnet=dotnet-format
 defined: timing ratchet 60ms
 defined: timing inventory 40ms
 defined: timing setup 412ms
 defined: timing fix pass 9120ms
 defined: timing fix/node 8110ms
+defined: timing formatter/fix/prettier 312ms
 defined: timing no-fix pass 4900ms
+defined: timing formatter/no-fix/dotnet-format 3800ms
 defined: cache node hit=41 miss=3
 defined: cache eslint hit=41 miss=3
 defined: timing comply total 14630ms
@@ -318,8 +321,14 @@ The channel grammar (`parseTimingLines`, exported from `runtime/lib/timings.mts`
   and `unknown` when it is absent); `dirty` records whether the working tree
   had uncommitted changes at run time and is omitted when git status could not
   resolve or on older records.
+- `defined: formatters node=<id> dotnet=<id>` — the resolved gate-owned
+  formatter ids for the run (`prettier`, `dotnet-format` today), emitted once
+  per timed run beside the identity line and omitted on older records.
 - `defined: timing <label> <ms>ms` — `<label>` is a gate-owned phase/step name
-  and may contain spaces and slashes; `<ms>` is a non-negative integer.
+  and may contain spaces and slashes; `<ms>` is a non-negative integer. A
+  formatter process is recorded as `formatter/<fix|no-fix>/<id>`, one line per
+  formatter per pass (repeated invocations summed), and is not counted as a
+  no-fix step.
 - `defined: cache <step> hit=<n> miss=<m>` — `<step>` is a gate-owned step id;
   `<n>` and `<m>` are non-negative integers.
 

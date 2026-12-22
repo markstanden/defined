@@ -44,14 +44,29 @@ function sampleMeasurements(): Measurements {
         record: {
             entries: [
                 { kind: "identity", sha: HEAD, host: "stormtrooper" },
+                {
+                    kind: "formatters",
+                    node: "prettier",
+                    dotnet: "dotnet-format",
+                },
                 { kind: "timing", label: "ratchet", ms: 60 },
                 { kind: "timing", label: "inventory", ms: 5 },
                 { kind: "timing", label: "setup", ms: 10 },
                 { kind: "timing", label: "fix pass", ms: 1000 },
                 { kind: "timing", label: "fix/node", ms: 900 },
+                {
+                    kind: "timing",
+                    label: "formatter/fix/prettier",
+                    ms: 312,
+                },
                 { kind: "timing", label: "no-fix pass", ms: 2000 },
                 { kind: "timing", label: "no-fix/node", ms: 1200 },
                 { kind: "timing", label: "no-fix/eslint", ms: 300 },
+                {
+                    kind: "timing",
+                    label: "formatter/no-fix/dotnet-format",
+                    ms: 3800,
+                },
                 { kind: "timing", label: "comply total", ms: 3200 },
                 { kind: "cache", step: "node", hits: 10, misses: 1 },
                 { kind: "cache", step: "purity", hits: 2, misses: 0 },
@@ -145,6 +160,11 @@ const SAMPLE_METADATA = {
             node: 1200,
             eslint: 300,
         },
+        formatters: { node: "prettier", dotnet: "dotnet-format" },
+        formatter_timings_ms: {
+            "fix/prettier": 312,
+            "no-fix/dotnet-format": 3800,
+        },
         cache: {
             node: { hits: 10, misses: 1 },
             purity: { hits: 2, misses: 0 },
@@ -207,6 +227,8 @@ test("renderReflection_scriptedFields_renderTheWholeDocument", () => {
         '- **Verdict:** `{"status":"compliant"}`',
         "- **Timings:** total `3200ms`; fix pass `1000ms`; no-fix pass `2000ms`",
         "- **No-fix steps:** `ratchet 60ms`, `inventory 5ms`, `setup 10ms`, `node 1200ms`, `eslint 300ms`",
+        "- **Formatters:** node=prettier; dotnet=dotnet-format",
+        "- **Formatter timings:** `fix/prettier 312ms`, `no-fix/dotnet-format 3800ms`",
         "- **Cache counters:** `node hit=10 miss=1`; `purity hit=2 miss=0`; `eslint hit=5 miss=2`",
         "",
         "## Review and fixes",
@@ -607,6 +629,14 @@ test("renderReflection_noRecord_reportsNotMeasuredForMeasurements", () => {
         "- **No-fix steps:** not measured",
     );
     assert.equal(
+        lineStarting(document, "- **Formatters:**"),
+        "- **Formatters:** not measured",
+    );
+    assert.equal(
+        lineStarting(document, "- **Formatter timings:**"),
+        "- **Formatter timings:** not measured",
+    );
+    assert.equal(
         lineStarting(document, "- **Cache counters:**"),
         "- **Cache counters:** not measured",
     );
@@ -791,9 +821,63 @@ test("renderReflection_verifyRecord_marksMissingPassesNotMeasured", () => {
         "- **No-fix steps:** `setup check 7ms`, `node 30ms`",
     );
     assert.equal(
+        lineStarting(document, "- **Formatters:**"),
+        "- **Formatters:** not recorded",
+    );
+    assert.equal(
+        lineStarting(document, "- **Formatter timings:**"),
+        "- **Formatter timings:** not measured",
+    );
+    assert.equal(
         lineStarting(document, "- **Cache counters:**"),
         "- **Cache counters:** `node hit=1 miss=0`; `purity not measured`; `eslint not measured`",
     );
+});
+
+test("renderReflection_recordWithoutFormatters_usesNullAndEmptyFormatterMetadata", () => {
+    // Arrange
+    const input = sampleInput({
+        measurements: {
+            kind: "record",
+            verb: "verify",
+            stale: false,
+            record: {
+                entries: [
+                    { kind: "identity", sha: HEAD, host: "stormtrooper" },
+                    { kind: "timing", label: "verify total", ms: 50 },
+                ],
+                verdict: '{"status":"compliant"}',
+            },
+        },
+    });
+
+    // Act
+    const run = metadataFrom(renderReflection(input)).run as {
+        formatters: unknown;
+        formatter_timings_ms: unknown;
+    };
+
+    // Assert
+    assert.deepEqual(run.formatters, { node: null, dotnet: null });
+    assert.deepEqual(run.formatter_timings_ms, {});
+});
+
+test("renderReflection_formatterTimingEntries_useTheResolvedPairMetadata", () => {
+    // Act
+    const run = metadataFrom(renderReflection(sampleInput())).run as {
+        formatters: unknown;
+        formatter_timings_ms: unknown;
+    };
+
+    // Assert
+    assert.deepEqual(run.formatters, {
+        node: "prettier",
+        dotnet: "dotnet-format",
+    });
+    assert.deepEqual(run.formatter_timings_ms, {
+        "fix/prettier": 312,
+        "no-fix/dotnet-format": 3800,
+    });
 });
 
 test("renderReflection_recordWithOnlyPassTimings_reportsNoFixStepsNotMeasured", () => {

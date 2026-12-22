@@ -91,9 +91,14 @@ import { resolveScope } from "./core/scope.mts";
 import { configDrift, type DriftNotice } from "./core/ownership-drift.mts";
 import { acquireLock, type LockHandle } from "./lib/lock.mts";
 import {
+    createFormatterTally,
     createTimings,
+    formatterId,
     measure,
     now,
+    RESOLVED_FORMATTERS,
+    type FormatterTally,
+    type ResolvedFormatters,
     type Timings,
     type TimingIdentity,
 } from "./lib/timings.mts";
@@ -803,6 +808,64 @@ export function cancellableRunner({
     return (options, spawnFn) => runner({ ...options, signal }, spawnFn);
 }
 
+/**
+ * Wrap a pass runner so recognised formatter processes are timed into the
+ * pass tally; every other command reaches the inner runner untouched.
+ *
+ * @param input The runner to wrap and the pass's formatter tally.
+ * @param input.runner The underlying runner.
+ * @param input.tally The pass's formatter timing tally.
+ * @returns A runner that times matched formatter commands.
+ */
+function formatterTimingRunner({
+    runner,
+    tally,
+}: {
+    runner: Runner;
+    tally: FormatterTally;
+}): Runner {
+    return async (options, spawnFn) => {
+        const id = formatterId({ cmd: options.cmd, args: options.args ?? [] });
+        if (id === undefined) {
+            return runner(options, spawnFn);
+        }
+        return tally.time({ id, fn: () => runner(options, spawnFn) });
+    };
+}
+
+/**
+ * Build the runner a pass injects and its formatter-timing flush. With no
+ * timings sink the base runner is returned unwrapped and the flush is a no-op.
+ *
+ * @param input The base runner, cancellation signal, timings sink and pass mode.
+ * @param input.runner Optional injected runner for tests.
+ * @param input.signal Cancellation signal for the default runner.
+ * @param input.timings Opt-in timings sink; omitted disables formatter timing.
+ * @param input.mode Pass mode the formatter labels report under.
+ * @returns The instrumented runner and a flush that emits formatter timings.
+ */
+function passRunnerFor({
+    runner,
+    signal,
+    timings,
+    mode,
+}: {
+    runner?: Runner;
+    signal?: AbortSignal;
+    timings?: Timings;
+    mode: StepMode;
+}): { runner: Runner; flush: () => void } {
+    const base = runner ?? cancellableRunner({ signal });
+    if (timings === undefined) {
+        return { runner: base, flush: () => undefined };
+    }
+    const tally = createFormatterTally({ clock: nodeClock });
+    return {
+        runner: formatterTimingRunner({ runner: base, tally }),
+        flush: () => tally.flush({ timings, mode }),
+    };
+}
+
 /** True for a status that lets dependents proceed (a pass or a clean skip). */
 function isSuccessful(status: StepStatus): boolean {
     return status === "pass" || status === "skip";
@@ -1298,6 +1361,7 @@ export async function runPass({
               );
     const results = initialiseResults(activeSteps);
     const scratch: Scratch = { dir: null };
+    const passRunner = passRunnerFor({ runner, signal, timings, mode });
     const input: StepInput = {
         mode,
         repoRoot,
@@ -1306,7 +1370,7 @@ export async function runPass({
         ...reviewFilesInput(reviewFiles),
         scratch,
         repoWritable,
-        runner: runner ?? cancellableRunner({ signal }),
+        runner: passRunner.runner,
         cacheDir,
         notify,
         eslintSeedDriftFiles,
@@ -1333,6 +1397,7 @@ export async function runPass({
                 bound: resolveConcurrency({ override: concurrency }),
             });
         }
+        passRunner.flush();
     } finally {
         cleanupScratch(scratch);
     }
@@ -2190,15 +2255,18 @@ async function workingTreeDirty({
 function timingsSinkFor({
     diagnostics,
     identity,
+    formatters,
 }: {
     diagnostics?: (line: string) => void;
     identity?: TimingIdentity;
+    formatters?: ResolvedFormatters;
 }): Timings | undefined {
     return diagnostics === undefined
         ? undefined
         : createTimings({
               sink: diagnostics,
               ...(identity === undefined ? {} : { identity }),
+              ...(formatters === undefined ? {} : { formatters }),
           });
 }
 
@@ -2477,7 +2545,14 @@ async function gateTiming({
         diagnostics === undefined
             ? undefined
             : await timingIdentityFn({ repoRoot, env });
-    return { diagnostics, sink: timingsSinkFor({ diagnostics, identity }) };
+    return {
+        diagnostics,
+        sink: timingsSinkFor({
+            diagnostics,
+            identity,
+            formatters: RESOLVED_FORMATTERS,
+        }),
+    };
 }
 
 /** One timed run's captured channel lines and verdict, saved as its record. */
