@@ -994,6 +994,41 @@ test("mergeAllow_missingBaseInventory_ignoresWorkingOnlyEntries", () => {
     assert.deepEqual(merged, { "src/env.ts": ["env"] });
 });
 
+test("mergeAllow_nullBaseScope_ignoresAWorkingOnlyEntryForATrackedPath", () => {
+    // Arrange
+    const working: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env"],
+    };
+
+    // Act
+    const merged = mergeAllow({
+        base: {},
+        working,
+        baseFiles: ["src/env.ts"],
+        baseScope: null,
+    });
+
+    // Assert
+    assert.deepEqual(merged, {});
+});
+
+test("mergeAllow_omittedBaseScope_ignoresAWorkingOnlyEntryForATrackedPath", () => {
+    // Arrange
+    const working: Record<string, PurityEffect[]> = {
+        "src/env.ts": ["env"],
+    };
+
+    // Act
+    const merged = mergeAllow({
+        base: {},
+        working,
+        baseFiles: ["src/env.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(merged, {});
+});
+
 test("mergeAllow_existingEntries_leavesInputsUntouched", () => {
     // Arrange
     const base: Record<string, PurityEffect[]> = {
