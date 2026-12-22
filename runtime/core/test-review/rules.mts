@@ -2171,7 +2171,7 @@ function triggerFindingsFor({
         : [...loop.faults, triggerFinding({ source, rule, line, rows })];
 }
 
-/** The data-row table finding, at the loop line or the declaration line. */
+/** The data-row table finding, at the table, loop or declaration line. */
 function triggerFinding({
     source,
     rule,
@@ -2187,7 +2187,7 @@ function triggerFinding({
         rule,
         file: source.path,
         line,
-        message: `${rows} data rows: convert the sweep to a property, or put a why-note above the table (or the loop declaration) saying why these rows are distinct cases`,
+        message: `${rows} data rows: convert the sweep to a property, or put a why-note above the table (or loop) line saying why these rows are distinct cases`,
     };
 }
 
@@ -3441,7 +3441,7 @@ function missingStructureFinding(
             rule: "missing-structure",
             file: declaration.path,
             line: declaration.line,
-            message: `test "${declaration.name}" has incomplete phase structure (found: act, assert; a statement precedes the first label): labels must sit in the test body, not inside a helper callback — inline the body, or label the helper call "// Act" and its assertions "// Assert"`,
+            message: `test "${declaration.name}" has incomplete phase structure (found: act, assert; a statement precedes the first label): add "// Arrange" for the setup, or if these labels sit inside a helper callback, inline the body or label the helper call "// Act" and its assertions "// Assert"`,
         };
     }
 

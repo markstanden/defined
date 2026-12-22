@@ -739,6 +739,43 @@ const MTP_GLOBAL_JSON = JSON.stringify({
     test: { runner: "Microsoft.Testing.Platform" },
 });
 
+test("declared workspaces aggregate formatted files into one notice", async () => {
+    // Arrange
+    const repoRoot = await makeTwoProjectRepo();
+    await writeFile(join(repoRoot, "a/A.cs"), "class A {}\n");
+    await writeFile(join(repoRoot, "b/B.cs"), "class B {}\n");
+    await writeConfig(repoRoot, {
+        dotnet: { workspaces: ["a/A.csproj", "b/B.csproj"] },
+    });
+    const { runner: record } = fakeRunner({}, true);
+    const runner = (async (options: {
+        cmd: string;
+        args?: string[];
+        cwd?: string;
+    }) => {
+        const result = await record(options);
+        if (options.cmd === "dotnet" && options.args?.[0] === "format") {
+            await writeFile(join(repoRoot, "a/A.cs"), "class A { int X; }\n");
+            await writeFile(join(repoRoot, "b/B.cs"), "class B { int Y; }\n");
+        }
+        return result;
+    }) as typeof record;
+
+    // Act
+    const result = await runDotNetStep({
+        ctx: { mode: "fix", repoRoot },
+        trackedFiles: ["a/A.csproj", "b/B.csproj", "a/A.cs", "b/B.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(
+        result.notice,
+        "dotnet: restored and formatted (2 workspace(s)); formatted: a/A.cs, b/B.cs",
+    );
+});
+
 test("MTP global.json runs a solution workspace with --solution", async () => {
     // Arrange
     const repoRoot = await makeTempDir("quality-dotnet-mtp-");

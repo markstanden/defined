@@ -765,6 +765,35 @@ test("scanTestDeclarations does not lend a named loop table to a later declarati
     assert.equal("dataRowCount" in (declarations[1] ?? {}), false);
 });
 
+test("scanTestDeclarations counts a named as-const loop table", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const ROWS = [1, 2, 3, 4] as const;\nfor (const raw of ROWS) {\n    it("checks", () => {});\n}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, 4);
+    assert.equal(declaration?.dataRowLine, 2);
+});
+
+test("scanTestDeclarations leaves duplicate named tables unread", () => {
+    // Arrange
+    const content = `${NODE_IMPORT}const ROWS = [1, 2];\nconst ROWS = [1, 2, 3, 4];\nfor (const raw of ROWS) {\n    it("checks", () => {});\n}`;
+
+    // Act
+    const [declaration] = scanTestDeclarations({
+        path: "a.test.ts",
+        content,
+    });
+
+    // Assert
+    assert.equal(declaration?.dataRowCount, undefined);
+});
+
 test("scanTestDeclarations counts C# InlineData rows", () => {
     // Arrange
     const content = [

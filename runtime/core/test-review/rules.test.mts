@@ -1645,7 +1645,7 @@ test("accepts Act and Assert combined under every joiner", () => {
     );
 });
 
-test("reports labels inside a helper callback when a statement precedes the first label", () => {
+test("reports a statement before the first label with arrange and callback remedies", () => {
     // Arrange
     const source = {
         path: "a.test.ts",
@@ -1670,15 +1670,67 @@ test("reports labels inside a helper callback when a statement precedes the firs
         finding?.message ?? "",
         /found: act, assert; a statement precedes the first label/u,
     );
+    assert.match(finding?.message ?? "", /add "\/\/ Arrange" for the setup/u);
     assert.match(
         finding?.message ?? "",
-        /labels must sit in the test body, not inside a helper callback/u,
-    );
-    assert.match(
-        finding?.message ?? "",
-        /label the helper call "\/\/ Act" and its assertions "\/\/ Assert"/u,
+        /labels sit inside a helper callback, inline the body or label the helper call/u,
     );
     assert.doesNotMatch(finding?.message ?? "", /Act & Assert/u);
+});
+
+test("reports labels nested inside a helper callback", () => {
+    // Arrange
+    const source = {
+        path: "a.test.ts",
+        content: declaredBody(
+            [
+                "    const run = () => {",
+                "        // Act",
+                "        const total = add(1, 2);",
+                "        // Assert",
+                "        assert.equal(total, 3);",
+                "    };",
+                "    run();",
+            ].join("\n"),
+        ),
+    };
+
+    // Act
+    const [finding] = reviewAll([source]).filter(
+        (candidate) => candidate.rule === "missing-structure",
+    );
+
+    // Assert
+    assert.match(
+        finding?.message ?? "",
+        /labels sit inside a helper callback/u,
+    );
+});
+
+test("accepts an Arrange label when a statement precedes it", () => {
+    // Arrange
+    const source = {
+        path: "a.test.ts",
+        content: declaredBody(
+            [
+                "    const total = add(1, 2);",
+                "    // Arrange",
+                "    const expected = 3;",
+                "    // Act",
+                "    total;",
+                "    // Assert",
+                "    assert.equal(total, expected);",
+            ].join("\n"),
+        ),
+    };
+
+    // Act
+    const found = reviewAll([source]).filter(
+        (candidate) => candidate.rule === "missing-structure",
+    );
+
+    // Assert
+    assert.deepEqual(found, []);
 });
 
 test("a line with no statement before the first label needs no Arrange", () => {
@@ -4689,7 +4741,7 @@ test("reports a four-row it.each table with no marker or note", () => {
     );
     assert.equal(
         findings[0]?.message,
-        "4 data rows: convert the sweep to a property, or put a why-note above the table (or the loop declaration) saying why these rows are distinct cases",
+        "4 data rows: convert the sweep to a property, or put a why-note above the table (or loop) line saying why these rows are distinct cases",
     );
 });
 
@@ -4839,7 +4891,7 @@ test("a loop table reports at the loop line", () => {
     assert.equal(finding?.line, 3);
     assert.equal(
         finding?.message,
-        "4 data rows: convert the sweep to a property, or put a why-note above the table (or the loop declaration) saying why these rows are distinct cases",
+        "4 data rows: convert the sweep to a property, or put a why-note above the table (or loop) line saying why these rows are distinct cases",
     );
 });
 

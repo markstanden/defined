@@ -28,7 +28,11 @@ import type { run } from "../../lib/proc.mts";
 
 import { dirname, join } from "node:path";
 
-import { treeChanged, type TreeSnapshot } from "../core/tree-snapshot.mts";
+import {
+    MISSING_SNAPSHOT,
+    treeChanged,
+    type TreeSnapshot,
+} from "../core/tree-snapshot.mts";
 import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 
@@ -83,21 +87,25 @@ function walkTree(
  * the inventory) stays stable across a bracket while an appearing file is
  * drift.
  *
- * @param root Repository root the paths are relative to.
- * @param files Relative file paths.
+ * @param input The snapshot request.
+ * @param input.root Repository root the paths are relative to.
+ * @param input.files Relative file paths.
  * @returns Entry path → `mtimeMs:size` or `missing`.
  */
-export function snapshotFiles(
-    root: string,
-    files: readonly string[],
-): TreeSnapshot {
+export function snapshotFiles({
+    root,
+    files,
+}: {
+    root: string;
+    files: readonly string[];
+}): TreeSnapshot {
     const entries = new Map<string, string>();
     for (const relative of files) {
         try {
             const stats = nodeFs.lstatSync({ path: join(root, relative) });
             entries.set(relative, `${stats.mtimeMs}:${stats.size}`);
         } catch {
-            entries.set(relative, "missing");
+            entries.set(relative, MISSING_SNAPSHOT);
         }
     }
     return entries;
@@ -165,7 +173,7 @@ function copyStable({
     files: string[];
     copyFn: (from: string, to: string) => void;
 }): boolean {
-    const before = snapshotFiles(repoRoot, files);
+    const before = snapshotFiles({ root: repoRoot, files });
     try {
         for (const relative of files) {
             const src = join(repoRoot, relative);
@@ -185,7 +193,7 @@ function copyStable({
         // attempt and let the retry copy the settled source.
         return false;
     }
-    return !treeChanged(before, snapshotFiles(repoRoot, files));
+    return !treeChanged(before, snapshotFiles({ root: repoRoot, files }));
 }
 
 /**

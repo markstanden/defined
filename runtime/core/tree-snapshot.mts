@@ -6,6 +6,9 @@
 /** One source subtree's stat identity, keyed by its relative path. */
 export type TreeSnapshot = ReadonlyMap<string, string>;
 
+/** The snapshot identity recorded for a path missing at the stat moment. */
+export const MISSING_SNAPSHOT = "missing";
+
 /**
  * Whether two snapshots differ: the copy they bracket is unprovable.
  *
@@ -46,7 +49,7 @@ export function changedPaths({
 }): string[] {
     const changed: string[] = [];
     for (const [path, identity] of after) {
-        if (identity !== "missing" && before.get(path) !== identity) {
+        if (identity !== MISSING_SNAPSHOT && before.get(path) !== identity) {
             changed.push(path);
         }
     }

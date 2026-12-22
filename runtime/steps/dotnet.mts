@@ -325,8 +325,8 @@ const FORMAT_SEVERITY = ["--severity", "info"] as const;
  * The repair phase: restore (a prerequisite for formatting) then `dotnet
  * format` (the mutation). Verification — `format --verify-no-changes`, build,
  * test — never runs here: the orchestrator's single authoritative no-fix pass
- * owns it (#65). Returns the failed result, or null when the mutation
- * succeeded.
+ * owns it (#65). Returns the failed result (with no changed files) or the
+ * files the format mutation changed in fix mode.
  */
 async function runRestoreAndFormat({
     runner,
@@ -363,7 +363,7 @@ async function runRestoreAndFormat({
     // Fix mode: format writes. No-fix runs no mutation; verification below does
     // the whole check.
     if (mode === "fix") {
-        const before = snapshotFiles(workspaceRoot, csFiles);
+        const before = snapshotFiles({ root: workspaceRoot, files: csFiles });
         const formatWrite = await runDotNetCommand(
             runner,
             ["format", workspace, ...FORMAT_SEVERITY, "--no-restore"],
@@ -383,7 +383,7 @@ async function runRestoreAndFormat({
             failure: null,
             changed: changedPaths({
                 before,
-                after: snapshotFiles(workspaceRoot, csFiles),
+                after: snapshotFiles({ root: workspaceRoot, files: csFiles }),
             }),
         };
     }
