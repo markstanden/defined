@@ -13,7 +13,11 @@ Summary: Run `defined explain defined/effect-adapter` for the rule and its owner
 ## Facts
 
 - `defined/effect-adapter` rejects an effect the file's `allow` entry does not
-  name, a dynamic load, and a declared effect the file never uses.
+  name, an unnoted dynamic load (`import()`, `require()`, `import x = require()`),
+  and a declared effect the file never uses. A deliberate dynamic seam carries a
+  `// Why use dynamic-import here: <reason>` note above the enclosing statement;
+  the note permits the load itself, while a literal specifier that names an
+  effect built-in still needs that capability declared and counts as its use.
 - `defined/adapter-surface` rejects an exported function or private top-level
   helper that reaches none of its file's declared capabilities. A nested
   closure is part of the function holding it, not a separate declaration.
@@ -58,6 +62,14 @@ Clean up those callers in the same change rather than restoring the helper.
 frontier neither traces nor flags it. Call the ambient
 `globalThis.crypto.randomUUID()` from a `random` adapter, or inject a random
 function through a port.
+
+**A deliberate dynamic-import seam carries a note.** A
+`// Why use dynamic-import here: <reason>` comment directly above the enclosing
+statement records why a runtime path load is inherent; without it a dynamic
+`import()`, `require()` or `import x = require()` is a finding. The note exempts
+the loader only: a literal specifier naming an effect built-in such as
+`await import("node:fs")` still requires that capability in the file's `allow`
+entry and counts as a use of it. Static imports remain the default.
 
 ## The canonical facade
 
@@ -343,6 +355,9 @@ violation there fails from the first commit, so new code meets the rule.
 - **A `Why use adapter-surface here:` note for ordinary behaviour:** the note
   records a genuine seam (a default argument that references an effectful
   local), not a pure formatter.
+- **A `Why use dynamic-import here:` note as an effect exemption:** the note
+  permits the runtime load itself; a literal effect built-in still needs its
+  declared capability. Declare it or import it statically.
 - **A pure utility shared out of an adapter:** importing `isRecord` from an fs
   adapter counts as reaching fs and masks pure helpers; move the utility to a
   pure module such as `validate-pure.ts`.
