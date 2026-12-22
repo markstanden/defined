@@ -1645,7 +1645,7 @@ test("accepts Act and Assert combined under every joiner", () => {
     );
 });
 
-test("requires Arrange when a statement precedes the first label", () => {
+test("reports labels inside a helper callback when a statement precedes the first label", () => {
     // Arrange
     const source = {
         path: "a.test.ts",
@@ -1666,8 +1666,18 @@ test("requires Arrange when a statement precedes the first label", () => {
     );
 
     // Assert
-    assert.match(finding?.message ?? "", /found: act, assert\b/u);
-    assert.match(finding?.message ?? "", /Arrange only when statements/u);
+    assert.match(
+        finding?.message ?? "",
+        /found: act, assert; a statement precedes the first label/u,
+    );
+    assert.match(
+        finding?.message ?? "",
+        /labels must sit in the test body, not inside a helper callback/u,
+    );
+    assert.match(
+        finding?.message ?? "",
+        /label the helper call "\/\/ Act" and its assertions "\/\/ Assert"/u,
+    );
     assert.doesNotMatch(finding?.message ?? "", /Act & Assert/u);
 });
 
@@ -1915,7 +1925,7 @@ test("reports a combined region with two statements", () => {
     // Assert
     assert.equal(
         finding?.message,
-        'test "case" act region (region: Act & Assert; statements: 2) holds more than one depth-0 statement: one statement is the expected shape — for a mutable call under "// Act & Assert", label the call "// Act" and its assertions "// Assert"',
+        'test "case" act region (region: Act & Assert; statements: 2) holds more than one depth-0 statement: one statement is the expected shape — for a mutable call under "// Act & Assert", label the call "// Act" and its assertions "// Assert"; read-only assertions under "// Act & Assert" split into one test per behaviour',
     );
 });
 

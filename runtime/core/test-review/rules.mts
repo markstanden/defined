@@ -3433,12 +3433,16 @@ function missingStructureFinding(
         .slice(0, firstLabelLine)
         .some(isStatementLine);
 
-    if (
-        found.has("act") &&
-        found.has("assert") &&
-        (found.has("arrange") || !statementsBefore)
-    ) {
-        return null;
+    if (found.has("act") && found.has("assert")) {
+        if (found.has("arrange") || !statementsBefore) {
+            return null;
+        }
+        return {
+            rule: "missing-structure",
+            file: declaration.path,
+            line: declaration.line,
+            message: `test "${declaration.name}" has incomplete phase structure (found: act, assert; a statement precedes the first label): labels must sit in the test body, not inside a helper callback — inline the body, or label the helper call "// Act" and its assertions "// Assert"`,
+        };
     }
 
     const present = PHASE_LABELS.filter((label) => found.has(label));
@@ -3484,7 +3488,7 @@ function multiStatementActFinding(
         rule: "multi-statement-act",
         file: declaration.path,
         line: declaration.bodyLine + actEntry.lineIndex,
-        message: `test "${declaration.name}" act region (region: ${regionName(actEntry.labels)}; statements: ${statements}) holds more than one depth-0 statement: one statement is the expected shape — for a mutable call under "// Act & Assert", label the call "// Act" and its assertions "// Assert"`,
+        message: `test "${declaration.name}" act region (region: ${regionName(actEntry.labels)}; statements: ${statements}) holds more than one depth-0 statement: one statement is the expected shape — for a mutable call under "// Act & Assert", label the call "// Act" and its assertions "// Assert"; read-only assertions under "// Act & Assert" split into one test per behaviour`,
     };
 }
 
