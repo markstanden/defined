@@ -40,7 +40,6 @@ export interface BooleanFlagRuleContext {
 /** The visitor the rule builds; ESLint calls `Program` once per file. */
 export interface BooleanFlagRuleVisitors {
     /** Report every boolean parameter read in a condition. */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- visitor API key
     Program(program: unknown): void;
 }
 

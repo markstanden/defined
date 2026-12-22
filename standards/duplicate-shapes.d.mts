@@ -51,7 +51,6 @@ export interface DuplicateRuleContext {
 /** The visitor either rule builds. */
 export interface DuplicateRuleVisitors {
     /** Visit the file once and report every duplicate shape. */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- visitor API key
     Program(program: unknown): void;
 }
 

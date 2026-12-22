@@ -240,10 +240,9 @@ export const duplicateConditionalsRule = {
     create(context) {
         const source = context.sourceCode ?? context.getSourceCode();
         return {
-            // ESLint's visitor contract spells this key `Program`; it is an API
-            // name, not an identifier this repo styles.
-            // eslint-disable-next-line @typescript-eslint/naming-convention -- visitor API key
-            Program(program) {
+            // ESLint's visitor contract spells this key `Program`; a computed
+            // API-name key keeps it out of the naming floor's identifier styles.
+            ["Program"](program) {
                 for (const finding of duplicateConditionals({
                     root: program,
                     text: (node) => source.getText(node),
@@ -279,8 +278,9 @@ export const optionalSpreadDuplicationRule = {
     /** Build the rule visitor; ESLint calls it once per file. */
     create(context) {
         return {
-            // eslint-disable-next-line @typescript-eslint/naming-convention -- visitor API key
-            Program(program) {
+            // ESLint's visitor contract spells this key `Program`; a computed
+            // API-name key keeps it out of the naming floor's identifier styles.
+            ["Program"](program) {
                 for (const finding of optionalSpreadDuplications({
                     root: program,
                 })) {

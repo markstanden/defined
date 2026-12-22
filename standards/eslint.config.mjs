@@ -289,7 +289,11 @@ const NAMING_CONVENTION = {
 // Declaration files describe shapes dictated by a framework or library (e.g.
 // Astro's ambient `const Component`), so their identifiers are not the repo's
 // to rename (2026-10-12 oracle).
-const NAMING_EXEMPT_FILES = ["*.config.{mjs,ts,mts}", "**/*.d.ts"];
+const NAMING_EXEMPT_FILES = [
+    "*.config.{mjs,ts,mts}",
+    "**/*.d.ts",
+    "**/*.d.mts",
+];
 
 export default [
     // 2026-10-12: the recommended sets, behind the one
