@@ -5,8 +5,9 @@
 // TestResults/, and tofu init writes .terraform/ + a lock file. That is fine
 // under `comply` (rw mount), but a read-only `verify` — local `defined verify`
 // and every CI run mount the repo read-only — cannot write in place (findings
-// #10, #20; issue #43). In no-fix mode those steps instead work in a scratch
-// copy of the repo's git scope under /tmp: identical content, writable
+// #10, #20; issue #43), and the tofu module checks must never dirty a
+// consumer's tracked lock file in any mode. Those steps instead work in a
+// scratch copy of the repo's git scope under /tmp: identical content, writable
 // filesystem, repo mount untouched. Shared caches (the named volumes) are
 // unchanged.
 //

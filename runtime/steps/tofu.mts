@@ -42,7 +42,7 @@ export interface TofuRunContext {
     mode: "fix" | "no-fix";
     /** Repo root the checkout was mounted at; scratch copies hang off it. */
     repoRoot: string;
-    /** Shared scratch box (no-fix): init must write, so a ro verify needs a copy. */
+    /** Shared scratch box: module checks always run in a copy, in both modes. */
     scratch?: Scratch;
     /** True for `scan`: run the fmt check only, never tflint/init/validate. */
     staticTier?: boolean;
@@ -295,7 +295,7 @@ async function runTofuRepair({
     }
 
     return passed({
-        notice: `tofu: formatted ${tfFiles.length} file(s); tflint fixes applied in ${dirs.length} module dir(s)`,
+        notice: `tofu: formatted ${tfFiles.length} file(s); tflint --fix ran in the scratch copy (not applied to the repo) for ${dirs.length} module dir(s)`,
     });
 }
 
