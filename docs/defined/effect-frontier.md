@@ -309,13 +309,15 @@ standards module; see
 ## Existing adopters and the ratchet
 
 A branch may remove an adapter entry or narrow its capability set, and may add
-an entry for a path absent from the base revision's file inventory — so a new
-adapter lands in the same PR as its `allow` entry. A new exemption or
-capability for a path already in the base is ignored until it lands on the base;
-the notice names the base-tracked path and its base versus working
-capabilities, so the branch keeps base capabilities on that path while a new
-adapter file path takes the new capability. An unavailable base inventory fails
-closed and ignores working-only entries.
+an entry for a path absent from the base revision's file inventory or outside
+the base frontier's scope — so a new adapter lands in the same PR as its `allow`
+entry, and widening the frontier to judge an existing but previously unjudged
+file carries its first declaration. A new exemption or capability for a path
+already inside the base scope is ignored until it lands on the base; the notice
+names the base-tracked path and its base versus working capabilities, so the
+branch keeps base capabilities on that path while a new adapter file path or a
+path outside the base scope takes the new capability. An unavailable base
+inventory fails closed and ignores working-only entries.
 
 A `legacyCodebase` migration grandfathers existing findings by key, not the
 whole file. New lines in a legacy-migrated file are never grandfathered: a new

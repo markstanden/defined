@@ -126,11 +126,12 @@ something, move the read to an adapter and pass the value in — the same remedy
   effect use is a finding, and the message names the config key to add.
 - **Allow entries ratchet by path.** A branch may remove an entry or narrow its
   capabilities, and may declare an adapter for a path absent from the base
-  revision; a new exemption or capability for a path already in the base is
-  ignored. The notice names the base-tracked path and its base versus working
-  capabilities: the path keeps base capabilities, while a new adapter file path
-  (absent from the base inventory) takes the new capability on the branch. An
-  unavailable base inventory ignores every working-only entry.
+  revision or outside the base frontier's scope; a new exemption or capability
+  for a path already inside the base frontier is ignored. The notice names the
+  base-tracked path and its base versus working capabilities: a base-tracked
+  path inside the base scope keeps base capabilities, while a new adapter file
+  path or a path outside the base scope takes the new capability on the branch.
+  An unavailable base inventory ignores every working-only entry.
 - **A scope of only declared adapters is a policy error.** The repo would have
   opted into the frontier and exempted every file it judges, so the run fails
   naming the widening: cover the code you own (for example the

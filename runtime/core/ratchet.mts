@@ -670,26 +670,31 @@ function unionBoundaries(
  * Merge one adapter's capabilities: the intersection, in the base's order. A
  * narrowed set tightens; a widened one is ignored. An empty intersection drops
  * the adapter, so the file becomes an unexempted frontier file. A working entry
- * for a path absent from the base file inventory applies as declared: a branch
- * may declare a new adapter file, while a base-tracked path stays base-only.
- * An unavailable inventory (null or omitted) keeps every working-only entry
- * ignored.
+ * for a path absent from the base file inventory applies as declared, and so
+ * does the first entry for a base-tracked path the base frontier did not judge
+ * (a branch widening the scope must declare the files it newly judges); a path
+ * already inside the base frontier stays base-only. An unavailable inventory
+ * (null or omitted) keeps every working-only entry ignored.
  *
- * @param input The two allow maps and the base revision's tracked paths.
+ * @param input The two allow maps, the base revision's tracked paths and base scope.
  * @param input.base The base allow map.
  * @param input.working The working tree's allow map.
  * @param input.baseFiles Base revision's tracked paths, or null/undefined when
  *   the inventory is unavailable.
+ * @param input.baseScope Base frontier scope selectors; omitted keeps the
+ *   conservative base-tracked rule.
  * @returns A new allow map; the inputs are not written.
  */
 export function mergeAllow({
     base,
     working,
     baseFiles,
+    baseScope,
 }: {
     base: Readonly<Record<string, readonly PurityEffect[]>>;
     working: Readonly<Record<string, readonly PurityEffect[]>>;
     baseFiles: readonly string[] | null | undefined;
+    baseScope?: readonly string[] | null;
 }): Record<string, PurityEffect[]> {
     const merged: Record<string, PurityEffect[]> = {};
     for (const [file, effects] of Object.entries(base)) {
@@ -706,29 +711,34 @@ export function mergeAllow({
     }
     return {
         ...merged,
-        ...newAllowEntries({ base, working, baseFiles }),
+        ...newAllowEntries({ base, working, baseFiles, baseScope }),
     };
 }
 
 /**
- * The working allow entries for paths the base never tracked; a base-tracked
- * path is never extended from the branch.
+ * The working allow entries the branch may introduce: a new file, or the
+ * first declaration for a tracked file the base frontier did not judge. A
+ * path inside the base frontier is never extended from the branch.
  *
- * @param input The two allow maps and the base revision's tracked paths.
+ * @param input The two allow maps, the base tracked paths and base scope.
  * @param input.base The base allow map.
  * @param input.working The working tree's allow map.
  * @param input.baseFiles Base revision's tracked paths, or null/undefined when
  *   the inventory is unavailable.
+ * @param input.baseScope Base frontier scope selectors; omitted means every
+ *   tracked path is treated as already judged.
  * @returns A new map of working-only entries.
  */
 function newAllowEntries({
     base,
     working,
     baseFiles,
+    baseScope,
 }: {
     base: Readonly<Record<string, readonly PurityEffect[]>>;
     working: Readonly<Record<string, readonly PurityEffect[]>>;
     baseFiles: readonly string[] | null | undefined;
+    baseScope?: readonly string[] | null;
 }): Record<string, PurityEffect[]> {
     const added: Record<string, PurityEffect[]> = {};
     if (baseFiles === null || baseFiles === undefined) {
@@ -736,7 +746,14 @@ function newAllowEntries({
     }
     const inventory = new Set(baseFiles);
     for (const [file, effects] of Object.entries(working)) {
-        if (!Object.hasOwn(base, file) && !inventory.has(file)) {
+        if (Object.hasOwn(base, file)) {
+            continue;
+        }
+        const judgedByBase =
+            baseScope === undefined ||
+            baseScope === null ||
+            baseScope.some((selector) => matchesGlob({ selector, file }));
+        if (!inventory.has(file) || !judgedByBase) {
             added[file] = [...effects];
         }
     }
@@ -758,6 +775,7 @@ function mergeEffects(
             base: base.allow,
             working: working.allow,
             baseFiles,
+            baseScope: base.scope,
         }),
     };
 }

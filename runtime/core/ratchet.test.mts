@@ -1083,6 +1083,43 @@ test("ratchetConfig applies a new effect exemption for a path absent from the ba
     });
 });
 
+test("ratchetConfig allows a new exemption for a base-tracked path outside the base scope", () => {
+    // Arrange — widening the frontier to judge an existing file is stricter,
+    // so its first allow entry is a new policy rather than a base exemption.
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**", "scripts/**"],
+                allow: {
+                    "src/env.ts": ["env"],
+                    "scripts/build.mjs": ["fs"],
+                },
+            },
+        },
+    });
+
+    // Act
+    const effective = ratchetConfig({
+        base,
+        working,
+        baseFiles: ["src/env.ts", "scripts/build.mjs"],
+    });
+
+    // Assert
+    assert.deepEqual(effective.purity?.effects?.allow, {
+        "src/env.ts": ["env"],
+        "scripts/build.mjs": ["fs"],
+    });
+});
+
 test("ratchetConfig ignores a new capability for a base-tracked path", () => {
     // Arrange
     const base = config({
@@ -1438,6 +1475,44 @@ test("ignoredRatchetConfig names a purity section whose existing-file allow entr
                 effective: ["fs"],
             },
         ],
+    });
+});
+
+test("ignoredRatchetConfig reports nothing when a new exemption widens the frontier", () => {
+    // Arrange — a base-tracked path outside the base scope gains its first
+    // allow entry as the branch widens the scope to judge it.
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["src/**"],
+                allow: { "src/env.ts": ["env"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["src/**", "scripts/**"],
+                allow: {
+                    "src/env.ts": ["env"],
+                    "scripts/build.mjs": ["fs"],
+                },
+            },
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["src/env.ts", "scripts/build.mjs"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
     });
 });
 
