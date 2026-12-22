@@ -45,10 +45,12 @@
 //   purity.layers               union by rank, selectors deduped
 //   purity.commands/queries     union, deduped
 //   purity.effects.allow        base entries only, plus a working entry whose
-//                               path is absent from the base file inventory; a
-//                               narrowed capability and a removed adapter apply,
-//                               a base-tracked path keeps base capabilities, and
-//                               a new adapter file path takes the new capability
+//                               path is absent from the base file inventory or
+//                               outside the base frontier's scope; a narrowed
+//                               capability and a removed adapter apply, a path
+//                               inside the base frontier keeps base capabilities,
+//                               and a new adapter file path or a path outside the
+//                               base scope takes the new capability
 //   seed                        union
 //   legacyCodebase.migrations   base entries kept; a working entry applies
 //                               only when its target is stricter

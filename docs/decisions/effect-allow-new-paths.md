@@ -13,12 +13,12 @@ the declaration has to be allowed there without weakening existing files.
 
 ## Facts
 
-- `runtime/lib/ratchet.mts` `mergeAllow()` keeps the base entry for each
+- `runtime/core/ratchet.mts` `mergeAllow()` keeps the base entry for each
   base-tracked path inside the base frontier's scope (narrowing or removal
   applies, a new capability is ignored) and now appends a working entry whose
   path is absent from the base file inventory or outside the base frontier's
   scope. A null or omitted inventory keeps every working-only entry ignored
-  (`runtime/lib/ratchet.mts:671`, `:945`).
+  (`mergeAllow()` and `newAllowEntries()`).
 - `runtime/lib/config.mts:477` passes `baseFileInventory()` into `ratchetConfig`;
   `openRatchet()` populates the inventory before `loadConfig()` runs
   (`runtime/lib/ratchet-run.mts:95`).
@@ -30,10 +30,10 @@ the declaration has to be allowed there without weakening existing files.
   path, working and effective capabilities, and the ratchet notice names the
   path and both capability lists: a base-tracked path inside the base scope
   keeps base capabilities, while a new adapter file path or a path outside the
-  base scope takes the new capability on the branch (`runtime/lib/ratchet.mts`,
+  base scope takes the new capability on the branch (`runtime/core/ratchet.mts`,
   `runtime/lib/ratchet-run.mts`).
 - The policy table in the header now states the rule
-  (`runtime/lib/ratchet.mts:44`).
+  (`runtime/core/ratchet.mts`).
 
 ## Decision
 
@@ -54,8 +54,8 @@ runtime/lib/ratchet-run.test.mts`: a new path entry applies with an
   working scope takes its first allow entry; a new capability or exemption for
   a base-scope path is ignored; a null or omitted inventory ignores new
   entries; `loadConfig` threads the registered inventory in both directions.
-  Audit masks strings, templates and regex literals across each file, so a
-  marker inside fixture data is not reported as code.
+  Audit masks JS/TS strings, templates and regex literals, so a marker inside
+  fixture data is not reported as code, while other languages keep raw lines.
 - `./runtime/comply.sh --timings` at `2726a4c`: `{"status":"compliant"}`
   with the 28 grandfathered findings unchanged (24 in `runtime/comply.mts`, 4
   in `standards/eslint.config.mjs`).
