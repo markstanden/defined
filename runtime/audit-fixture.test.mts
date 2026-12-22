@@ -12,6 +12,13 @@ import type { Environment } from "./lib/adapters/env.mts";
 import type { Diagnostic } from "./core/report.mts";
 import { makeGitRepo, removeFixtureRepo } from "./test-helpers.mts";
 
+// The gate's read-only verify lends GIT_DIR/GIT_WORK_TREE/GIT_OPTIONAL_LOCKS
+// to scratch children; this fixture suite removes them from the test process so
+// its git commands target their own temporary repositories.
+for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_OPTIONAL_LOCKS"]) {
+    delete process.env[key];
+}
+
 const NO_BASE_ENV: Environment = {
     read: () => undefined,
     all: () => ({}),

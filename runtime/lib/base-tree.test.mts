@@ -24,6 +24,13 @@ import {
     resolveBaseRef,
 } from "./base-tree.mts";
 
+// The gate's read-only verify lends GIT_DIR/GIT_WORK_TREE/GIT_OPTIONAL_LOCKS
+// to scratch children; this fixture suite removes them from the test process so
+// its git commands target their own temporary repositories.
+for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_OPTIONAL_LOCKS"]) {
+    delete process.env[key];
+}
+
 afterEach(cleanupTempDirs);
 
 test("resolveBaseRef resolves an explicit base ref to a commit", async () => {

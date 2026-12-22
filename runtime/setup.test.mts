@@ -9,19 +9,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { fixtureGitEnv } from "../lib/proc.mts";
+import { nodeEnv } from "./lib/adapters/env.mts";
 import { BLOCK_START } from "./lib/agents-block.mts";
 import { SEED_TOKENS } from "./core/config-parse.mts";
 import { checkSetup, runSetup } from "./setup.mts";
 
+// The gate's read-only verify lends GIT_DIR/GIT_WORK_TREE/GIT_OPTIONAL_LOCKS
+// to scratch children; this fixture suite removes them from the test process so
+// its git commands target their own temporary repositories.
+for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_OPTIONAL_LOCKS"]) {
+    delete process.env[key];
+}
+
 async function makeTempRepo(): Promise<string> {
     const root = await mkdtemp(join(tmpdir(), "quality-setup-"));
-    spawnSync("git", ["init", "-q", root]);
+    spawnSync("git", ["init", "-q", root], {
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
+    });
     return root;
 }
 
 /** Track a written file, so `git ls-files` reports it. */
 function trackFile(repo: string, path: string): void {
-    spawnSync("git", ["-C", repo, "add", path]);
+    spawnSync("git", ["-C", repo, "add", path], {
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
+    });
 }
 
 /** Declare the seed allowlist this run opts into. */

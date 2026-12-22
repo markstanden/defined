@@ -175,6 +175,7 @@ for (const row of [
                     cmd: gateShim(),
                     args: ["--full"],
                     cwd: root,
+                    env: fixtureGitEnv({ env: nodeEnv.all() }),
                 });
 
                 // Assert
@@ -218,6 +219,7 @@ test(
                 cmd: gateShim(),
                 args: ["--check-only", "--full", "--timings"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -277,6 +279,7 @@ test(
                 cmd: gateShim(),
                 args: ["--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -350,6 +353,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan", "--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -433,6 +437,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan", "--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -480,6 +485,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan", "--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -543,6 +549,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan", "--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert — the declared ESLint disable took effect, proving the
@@ -586,6 +593,7 @@ test(
                 cmd: gateShim(),
                 args: ["--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
             // Assert
             assert.equal(comply.status, 1, "workflow is still check-only-red");
@@ -696,6 +704,7 @@ test(
                     cmd: gateShim(),
                     args,
                     cwd: root,
+                    env: fixtureGitEnv({ env: nodeEnv.all() }),
                 });
                 assert.equal(
                     result.status,
@@ -745,6 +754,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert — the consumer's view: the report must be complete JSON,
