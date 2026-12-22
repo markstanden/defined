@@ -13,11 +13,15 @@
 // The copy is stability-bracketed on its source (the scan-vs-comply race and
 // the guard are recorded in docs/runtime/warm-copy-stability.md).
 
+import type { run } from "../../lib/proc.mts";
+
 import { dirname, join } from "node:path";
 
 import { treeChanged, type TreeSnapshot } from "../core/tree-snapshot.mts";
 import { nodeEnv } from "./adapters/env.mts";
-import { nodeFs } from "./adapters/fs.mts";
+import { nodeFs, type FileSystem } from "./adapters/fs.mts";
+
+type Runner = typeof run;
 
 /** Mutable box shared by the write-capable steps so one scratch serves a pass. */
 export interface Scratch {
@@ -199,6 +203,118 @@ export function resolveWorkingRoot({
     return chosen === "repo"
         ? repoRoot
         : ensureScratch({ scratch, repoRoot, files });
+}
+
+/** The git variables lent to children whose cwd is inside the scratch. */
+function scratchGitVariables({
+    repoRoot,
+    scratchDir,
+}: {
+    repoRoot: string;
+    scratchDir: string;
+}): NodeJS.ProcessEnv {
+    return {
+        GIT_DIR: join(repoRoot, ".git"),
+        GIT_WORK_TREE: scratchDir,
+        GIT_OPTIONAL_LOCKS: "0",
+    };
+}
+
+/** True when a child working directory is the scratch root or below it. */
+function isWithinScratch({
+    cwd,
+    scratchDir,
+}: {
+    cwd: string | undefined;
+    scratchDir: string;
+}): boolean {
+    if (cwd === undefined) {
+        return false;
+    }
+    return cwd === scratchDir || cwd.startsWith(`${scratchDir}/`);
+}
+
+/**
+ * Probe whether the checkout's `.git` is a real directory and git accepts the
+ * lent context in the scratch copy. A refusal keeps today's no-git behaviour.
+ */
+async function probeScratchGit({
+    runner,
+    repoRoot,
+    scratchDir,
+    fs,
+}: {
+    runner: Runner;
+    repoRoot: string;
+    scratchDir: string;
+    fs: Pick<FileSystem, "statSync">;
+}): Promise<boolean> {
+    try {
+        if (!fs.statSync({ path: join(repoRoot, ".git") }).isDirectory()) {
+            return false;
+        }
+    } catch {
+        return false;
+    }
+    const result = await runner({
+        cmd: "git",
+        args: ["-C", scratchDir, "ls-files"],
+        env: {
+            ...nodeEnv.all(),
+            ...scratchGitVariables({ repoRoot, scratchDir }),
+        },
+    });
+    return result.status === 0;
+}
+
+/**
+ * Wrap a pass runner so children whose cwd is inside the scratch copy see the
+ * checkout's git history: `GIT_DIR=<checkout>/.git`, `GIT_WORK_TREE=<scratch>`
+ * and `GIT_OPTIONAL_LOCKS=0`, after a one-time probe. Any other cwd, a pointer
+ * `.git` or a refused probe leaves the child environment untouched.
+ *
+ * @param input The underlying runner, checkout root, scratch box and fs port.
+ * @param input.runner The pass runner to wrap.
+ * @param input.repoRoot The checkout root that owns `.git`.
+ * @param input.scratch The pass's shared scratch box.
+ * @param input.fs Filesystem port for the `.git` shape check.
+ * @returns A runner that lends git context only to scratch-cwd children.
+ */
+export function scratchGitRunner({
+    runner,
+    repoRoot,
+    scratch,
+    fs = nodeFs,
+}: {
+    runner: Runner;
+    repoRoot: string;
+    scratch: Scratch;
+    fs?: Pick<FileSystem, "statSync">;
+}): Runner {
+    let probe: Promise<boolean> | undefined;
+    return async (options, spawnFn) => {
+        const scratchDir = scratch.dir;
+        if (
+            scratchDir === null ||
+            !isWithinScratch({ cwd: options.cwd, scratchDir })
+        ) {
+            return runner(options, spawnFn);
+        }
+        probe ??= probeScratchGit({ runner, repoRoot, scratchDir, fs });
+        if (!(await probe)) {
+            return runner(options, spawnFn);
+        }
+        return runner(
+            {
+                ...options,
+                env: {
+                    ...(options.env ?? nodeEnv.all()),
+                    ...scratchGitVariables({ repoRoot, scratchDir }),
+                },
+            },
+            spawnFn,
+        );
+    };
 }
 
 /** Remove a scratch dir created by ensureScratch. No-op when none exists. */

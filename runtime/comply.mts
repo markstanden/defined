@@ -84,7 +84,11 @@ import {
     type StepResult,
     type StepStatus,
 } from "./core/step-result.mts";
-import { cleanupScratch, type Scratch } from "./lib/scratch.mts";
+import {
+    cleanupScratch,
+    scratchGitRunner,
+    type Scratch,
+} from "./lib/scratch.mts";
 import { loadConfig } from "./lib/config.mts";
 import { openRatchet, type RatchetSession } from "./lib/ratchet-run.mts";
 import { resolveScope } from "./core/scope.mts";
@@ -1370,7 +1374,11 @@ export async function runPass({
         ...reviewFilesInput(reviewFiles),
         scratch,
         repoWritable,
-        runner: passRunner.runner,
+        runner: scratchGitRunner({
+            runner: passRunner.runner,
+            repoRoot,
+            scratch,
+        }),
         cacheDir,
         notify,
         eslintSeedDriftFiles,
