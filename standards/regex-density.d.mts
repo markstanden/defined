@@ -36,7 +36,7 @@ export interface RegexDensityRuleContext {
 /** The visitor the rule builds; ESLint calls `Program` once per file. */
 export interface RegexDensityRuleVisitors {
     /** Visit the file once and report every dense inline regex literal. */
-    Program(program: unknown): void;
+    ["Program"](program: unknown): void;
 }
 
 /** The ESLint rule object for the regex-density floor. */

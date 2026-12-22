@@ -40,7 +40,7 @@ export interface CognitiveRuleContext {
 /** The visitor the rule builds; ESLint calls `Program` once per file. */
 export interface CognitiveRuleVisitors {
     /** Measure every unit in the file and report those above `max`. */
-    Program(program: unknown): void;
+    ["Program"](program: unknown): void;
 }
 
 /** The ESLint rule object for the cognitive-complexity floor. */

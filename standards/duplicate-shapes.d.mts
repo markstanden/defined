@@ -51,7 +51,7 @@ export interface DuplicateRuleContext {
 /** The visitor either rule builds. */
 export interface DuplicateRuleVisitors {
     /** Visit the file once and report every duplicate shape. */
-    Program(program: unknown): void;
+    ["Program"](program: unknown): void;
 }
 
 /** The duplicate-conditional rule object. */
