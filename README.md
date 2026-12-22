@@ -303,13 +303,14 @@ defined: formatters node=prettier dotnet=dotnet-format
 defined: timing ratchet 60ms
 defined: timing inventory 40ms
 defined: timing setup 412ms
-defined: timing fix pass 9120ms
 defined: timing fix/node 8110ms
 defined: timing formatter/fix/prettier 312ms
-defined: timing no-fix pass 4900ms
-defined: timing formatter/no-fix/dotnet-format 3800ms
+defined: timing fix pass 9120ms
 defined: cache node hit=41 miss=3
 defined: cache eslint hit=41 miss=3
+defined: timing no-fix/node 4600ms
+defined: timing formatter/no-fix/dotnet-format 3800ms
+defined: timing no-fix pass 4900ms
 defined: timing comply total 14630ms
 ```
 
