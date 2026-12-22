@@ -484,3 +484,26 @@ test("the publish workflow passes RECENT_CHANGES_B64 to the image build", async 
         /RECENT_CHANGES_B64=\$\{\{ steps\.changes\.outputs\.recent_changes_b64 \}\}/u,
     );
 });
+
+test("the oxfmt pin carries an exact version", async () => {
+    // Arrange
+    const pins = await readPins();
+
+    // Act & Assert
+    assert.match(pins.get("OXFMT_VERSION") ?? "", /^\d+\.\d+\.\d+$/u);
+});
+
+test("the Containerfile installs oxfmt at its exact pin and asserts the version", async () => {
+    // Arrange
+    const text = await readContainerfile();
+
+    // Act & Assert
+    assert.ok(
+        text.includes('npm install --global "oxfmt@${OXFMT_VERSION}"'),
+        "oxfmt is not installed from the OXFMT_VERSION pin",
+    );
+    assert.ok(
+        text.includes('test "$(oxfmt --version)" = "Version: ${OXFMT_VERSION}"'),
+        "oxfmt --version is not asserted against the OXFMT_VERSION pin",
+    );
+});
