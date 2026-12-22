@@ -305,9 +305,28 @@ export async function runNodeStep({
         files: scratchFiles,
         target: ctx.repoWritable === true ? "repo" : undefined,
     });
+    const ignoreArgs = await prettierIgnoreArgs({ repoRoot: workingRoot, fs });
+    const summary = `${manifests.length} package(s), ${markdownFiles.length} md, ${prettierFiles.length} parseable`;
+    if (ctx.formatter === "oxfmt") {
+        if (ctx.mode === "fix") {
+            return repairOxfmt({
+                files: prettierFiles,
+                ignoreArgs,
+                workingRoot,
+                runner,
+            });
+        }
+        return verifyOxfmt({
+            files: prettierFiles,
+            ignoreArgs,
+            workingRoot,
+            runner,
+            summary,
+        });
+    }
     const sharedArgs = [
         ...(await prettierConfigArgs({ repoRoot: workingRoot, fs })),
-        ...(await prettierIgnoreArgs({ repoRoot: workingRoot, fs })),
+        ...ignoreArgs,
     ];
 
     // Repair (#65): mutate only. prettier --write rewrites the tree; the check
@@ -335,8 +354,90 @@ export async function runNodeStep({
         trackedFiles: scratchFiles,
         runner,
         fs,
-        summary: `${manifests.length} package(s), ${markdownFiles.length} md, ${prettierFiles.length} parseable`,
+        summary,
     });
+}
+
+/** Repair the whole scope with oxfmt; the trial formatter bypasses the cache. */
+async function repairOxfmt({
+    files,
+    ignoreArgs,
+    workingRoot,
+    runner,
+}: {
+    files: string[];
+    ignoreArgs: string[];
+    workingRoot: string;
+    runner: Runner;
+}): Promise<StepResult> {
+    const write = await runner({
+        cmd: "oxfmt",
+        args: ["--write", ...ignoreArgs, ...files],
+        cwd: workingRoot,
+    });
+    if (write.status !== 0) {
+        return errored({
+            message: `node: oxfmt --write failed: ${failureDetail({
+                result: write,
+            })}`,
+        });
+    }
+    return passed({
+        notice: `node: oxfmt formatted ${files.length} file(s)`,
+    });
+}
+
+/** The authoritative no-fix oxfmt check, uncached for the trial. */
+async function verifyOxfmt({
+    files,
+    ignoreArgs,
+    workingRoot,
+    runner,
+    summary,
+}: {
+    files: string[];
+    ignoreArgs: string[];
+    workingRoot: string;
+    runner: Runner;
+    summary: string;
+}): Promise<StepResult> {
+    const check = await runner({
+        cmd: "oxfmt",
+        args: ["--list-different", ...ignoreArgs, ...files],
+        cwd: workingRoot,
+    });
+    if (check.status === 0) {
+        return passed({ notice: `node: tree formatted (${summary}; oxfmt)` });
+    }
+    const findings = parseOxfmtFindings({ stdout: check.stdout });
+    if (findings.length === 0) {
+        return errored({
+            message: `node: oxfmt --list-different failed: ${failureDetail({
+                result: check,
+            })}`,
+        });
+    }
+    return failed({
+        notice: `node: oxfmt found ${findings.length} unformatted file(s)`,
+        errors: findings,
+    });
+}
+
+/** Every non-empty stdout line from oxfmt --list-different is an unformatted file. */
+function parseOxfmtFindings({
+    stdout,
+}: {
+    stdout: string;
+}): StepDiagnostic[] {
+    return stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "")
+        .map((file) => ({
+            kind: "finding" as const,
+            file,
+            message: "unformatted (run oxfmt --write)",
+        }));
 }
 
 /** Repair only files without a cached clean verdict; the cache is read, never written. */

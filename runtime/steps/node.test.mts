@@ -3,7 +3,7 @@
 // Run: node --test runtime/steps/node.test.mts
 
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
@@ -228,6 +228,197 @@ test("check mode runs prettier --check in the scratch working root with the git-
     } finally {
         cleanupScratch(scratch);
     }
+});
+
+test("oxfmt fix mode writes with oxfmt and the travelling ignore", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-fix-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "src/app.ts": "const a = 1;\n",
+        "scripts/setup.sh": "#!/usr/bin/env bash\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            mode: "fix",
+            repoRoot: root,
+            formatter: "oxfmt",
+        },
+        trackedFiles: ["package.json", "src/app.ts", "scripts/setup.sh"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(result.notice, "node: oxfmt formatted 2 file(s)");
+    assert.equal(calls.length, 1);
+    const call = calls[0]!;
+    assert.equal(call.cmd, "oxfmt");
+    assert.equal(call.args[0], "--write");
+    assert.ok(call.args.includes("--ignore-path"));
+    assert.deepEqual(call.args.slice(-2), ["package.json", "src/app.ts"]);
+    assert.equal(call.cwd, root);
+});
+
+test("oxfmt no-fix checks in the scratch working root and names oxfmt", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-check-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "README.md": "# title\n",
+    });
+    const scratch = { dir: null };
+    const { runner, calls } = recordingRunner();
+
+    try {
+        // Act
+        const result = await runNodeStep({
+            ctx: {
+                ...baseCtx,
+                repoRoot: root,
+                scratch,
+                formatter: "oxfmt",
+            },
+            trackedFiles: ["package.json", "README.md"],
+            runner,
+        });
+
+        // Assert
+        assert.equal(result.status, "pass");
+        assert.match(result.notice ?? "", /oxfmt/u);
+        assert.equal(calls.length, 1);
+        const call = calls[0]!;
+        assert.equal(call.cmd, "oxfmt");
+        assert.equal(call.args[0], "--list-different");
+        assert.ok(!call.args.includes("--config"));
+        assert.deepEqual(call.args.slice(-2), ["package.json", "README.md"]);
+        assert.ok(scratch.dir !== null);
+        assert.equal(call.cwd, scratch.dir);
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("oxfmt no-fix reports each listed file as unformatted", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-findings-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const { runner } = recordingRunner({
+        oxfmt: { status: 1, stdout: "a.md\nb.md\n" },
+    });
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            formatter: "oxfmt",
+        },
+        trackedFiles: ["a.md", "b.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "fail");
+    assert.equal(result.notice, "node: oxfmt found 2 unformatted file(s)");
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "a.md",
+            message: "unformatted (run oxfmt --write)",
+        },
+        {
+            kind: "finding",
+            file: "b.md",
+            message: "unformatted (run oxfmt --write)",
+        },
+    ]);
+});
+
+test("oxfmt no-fix errors when it fails without listed files", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-error-");
+    await writeTree(root, { "a.md": "# a\n" });
+    const { runner } = recordingRunner({
+        oxfmt: { status: 1, stderr: "config barfed" },
+    });
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            formatter: "oxfmt",
+        },
+        trackedFiles: ["a.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /oxfmt --list-different failed/u);
+});
+
+test("oxfmt fix mode ignores a prettier clean cache verdict", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-cache-bypass-");
+    await writeTree(root, { "a.md": "# a\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+    };
+    await runNodeStep({
+        ctx,
+        trackedFiles: ["a.md"],
+        runner: checkedRunner(new Set()).runner,
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: { ...ctx, mode: "fix", formatter: "oxfmt" },
+        trackedFiles: ["a.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.cmd, "oxfmt");
+    assert.equal(calls[0]!.args[0], "--write");
+});
+
+test("oxfmt no-fix bypasses the cache and leaves the node manifest untouched", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-no-cache-");
+    await writeTree(root, { "a.md": "# a\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-no-cache-dir-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+        formatter: "oxfmt" as const,
+    };
+    const { runner, calls } = recordingRunner();
+    const before = await readdir(cacheDir);
+
+    // Act
+    await runNodeStep({ ctx, trackedFiles: ["a.md"], runner });
+    await runNodeStep({ ctx, trackedFiles: ["a.md"], runner });
+
+    // Assert
+    assert.equal(calls.length, 2, "both runs spawn oxfmt");
+    assert.deepEqual(await readdir(cacheDir), before);
 });
 
 test("no-fix with repoWritable runs prettier in the repo, not a scratch copy", async () => {
