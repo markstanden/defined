@@ -7,6 +7,7 @@
 import {
     createTimings as createCoreTimings,
     measure as measureWithClock,
+    type ResolvedFormatters,
     type Timings,
     type TimingIdentity,
 } from "../core/timings.mts";
@@ -18,12 +19,25 @@ export {
     parseTimingLines,
     runRecordFileName,
     type CacheEntry,
+    type FormattersEntry,
     type IdentityEntry,
     type ParsedTimingLine,
     type RunRecord,
     type TimingEntry,
 } from "../core/timing-grammar.mts";
-export type { Timings, TimingIdentity } from "../core/timings.mts";
+export {
+    createFormatterTally,
+    formatterId,
+    RESOLVED_FORMATTERS,
+} from "../core/timings.mts";
+export type {
+    FormatterMode,
+    FormatterRow,
+    FormatterTally,
+    ResolvedFormatters,
+    Timings,
+    TimingIdentity,
+} from "../core/timings.mts";
 
 /** Monotonic milliseconds since process start; never a wall clock. */
 export function now(): number {
@@ -37,19 +51,22 @@ function writeToStderr(line: string): void {
 /**
  * Build a timings sink writing stderr by default.
  *
- * @param input Optional sink and run identity.
+ * @param input Optional sink and run metadata.
  * @param input.sink Defaults to writing each line to stderr.
  * @param input.identity Optional run identity metadata.
+ * @param input.formatters Optional resolved formatter pair.
  * @returns A timings sink.
  */
 export function createTimings({
     sink = writeToStderr,
     identity,
+    formatters,
 }: {
     sink?: (line: string) => void;
     identity?: TimingIdentity;
+    formatters?: ResolvedFormatters;
 } = {}): Timings {
-    return createCoreTimings({ sink, identity });
+    return createCoreTimings({ sink, identity, formatters });
 }
 
 /**

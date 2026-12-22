@@ -4,7 +4,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createTimings, measure, type Timings } from "./timings.mts";
+import {
+    createFormatterTally,
+    createTimings,
+    formatterId,
+    measure,
+    type Timings,
+} from "./timings.mts";
 
 function collector(): { lines: string[]; timings: Timings } {
     const lines: string[] = [];
@@ -61,6 +67,41 @@ for (const row of [
         ]);
     });
 }
+
+test("createTimings writes the formatters line when a resolved pair is supplied", () => {
+    // Arrange
+    const lines: string[] = [];
+
+    // Act
+    createTimings({
+        sink: (line) => lines.push(line),
+        formatters: { node: "oxfmt", dotnet: "csharpier" },
+    });
+
+    // Assert
+    assert.deepEqual(lines, [
+        "defined: formatters node=oxfmt dotnet=csharpier",
+    ]);
+});
+
+test("createTimings writes identity before formatters when both are supplied", () => {
+    // Arrange
+    const lines: string[] = [];
+    const sha = "a".repeat(40);
+
+    // Act
+    createTimings({
+        sink: (line) => lines.push(line),
+        identity: { sha, host: "stormtrooper" },
+        formatters: { node: "prettier", dotnet: "dotnet-format" },
+    });
+
+    // Assert
+    assert.deepEqual(lines, [
+        `defined: identity sha=${sha} host=stormtrooper`,
+        "defined: formatters node=prettier dotnet=dotnet-format",
+    ]);
+});
 
 test("record after identity appends the timing line", () => {
     // Arrange
@@ -182,4 +223,144 @@ test("measure runs the work without reading the clock when timings are absent", 
 
     // Assert
     assert.equal(value, 7);
+});
+
+const FORMATTER_ID_CASES = [
+    {
+        scenario: "prettier checks files",
+        cmd: "prettier",
+        args: ["--check", "a.ts"],
+        expected: "prettier",
+    },
+    {
+        scenario: "prettier writes files",
+        cmd: "prettier",
+        args: ["--write", "a.ts"],
+        expected: "prettier",
+    },
+    {
+        scenario: "args are omitted",
+        cmd: "prettier",
+        args: undefined,
+        expected: "prettier",
+    },
+    {
+        scenario: "dotnet formats a workspace",
+        cmd: "dotnet",
+        args: ["format", "App.sln"],
+        expected: "dotnet-format",
+    },
+    {
+        scenario: "dotnet builds a workspace",
+        cmd: "dotnet",
+        args: ["build", "App.sln"],
+        expected: undefined,
+    },
+    {
+        scenario: "dotnet has no args",
+        cmd: "dotnet",
+        args: [],
+        expected: undefined,
+    },
+    {
+        scenario: "the command is git",
+        cmd: "git",
+        args: ["status"],
+        expected: undefined,
+    },
+] as const;
+
+// Why not use property here: fixed command-shape lookup cases, not a generated domain.
+for (const row of FORMATTER_ID_CASES) {
+    test(`formatterId returns ${row.expected ?? "no id"} when ${row.scenario}`, () => {
+        // Act & Assert
+        assert.equal(
+            formatterId({ cmd: row.cmd, args: row.args }),
+            row.expected,
+        );
+    });
+}
+
+// Why use multi-statement-act here: two invocations and the flush are one summed-timing contract.
+test("createFormatterTally sums repeated invocations under one formatter label", async () => {
+    // Arrange
+    const { lines, timings } = collector();
+    const readings = [0, 10, 100, 150];
+    const tally = createFormatterTally({
+        clock: { monotonicNow: () => readings.shift()! },
+    });
+
+    // Act
+    await tally.time({ id: "dotnet-format", fn: () => 1 });
+    await tally.time({ id: "dotnet-format", fn: async () => 2 });
+    tally.flush({ timings, mode: "no-fix" });
+
+    // Assert
+    assert.deepEqual(lines, [
+        "defined: timing formatter/no-fix/dotnet-format 60ms",
+    ]);
+});
+
+// Why use multi-statement-act here: the throwing invocation and the flush are one timed-invocation contract.
+test("createFormatterTally rethrows the work error after recording its duration", async () => {
+    // Arrange
+    const { lines, timings } = collector();
+    const readings = [20, 35];
+    const tally = createFormatterTally({
+        clock: { monotonicNow: () => readings.shift()! },
+    });
+
+    // Act & Assert
+    await assert.rejects(
+        tally.time({
+            id: "prettier",
+            fn: () => {
+                throw new Error("boom");
+            },
+        }),
+        /boom/u,
+    );
+    tally.flush({ timings, mode: "fix" });
+
+    // Assert
+    assert.deepEqual(lines, ["defined: timing formatter/fix/prettier 15ms"]);
+});
+
+// Why use multi-statement-act here: the two invocations and the flush are one table-order contract.
+test("createFormatterTally emits seen formatters in table order", async () => {
+    // Arrange
+    const { lines, timings } = collector();
+    const readings = [0, 4, 10, 25];
+    const tally = createFormatterTally({
+        clock: { monotonicNow: () => readings.shift()! },
+    });
+
+    // Act
+    await tally.time({ id: "dotnet-format", fn: () => 1 });
+    await tally.time({ id: "prettier", fn: () => 2 });
+    tally.flush({ timings, mode: "no-fix" });
+
+    // Assert
+    assert.deepEqual(lines, [
+        "defined: timing formatter/no-fix/prettier 15ms",
+        "defined: timing formatter/no-fix/dotnet-format 4ms",
+    ]);
+});
+
+test("createFormatterTally flush writes nothing when no formatter was timed", () => {
+    // Arrange
+    const { lines, timings } = collector();
+    const tally = createFormatterTally({
+        clock: {
+            monotonicNow: () => {
+                throw new Error("clock must not be read");
+            },
+        },
+    });
+
+    // Act
+    tally.flush({ timings, mode: "fix" });
+
+    // Assert
+    assert.deepEqual(lines, []);
 });

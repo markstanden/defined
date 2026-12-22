@@ -17,8 +17,9 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   are the template contract; the old lake template was deleted on 2026-12-19.
 - The gate had no persisted run record: `--timings` wrote its `defined:`
   channel lines to stderr only (`runtime/lib/timings.mts`, one emitter each for
-  identity, timing and cache lines). `reflect` therefore reads a record a timed
-  result verb writes: `<cacheDir>/run-<verb>.log` (`runtime/lib/run-record.mts`),
+  identity, formatters, timing and cache lines). `reflect` therefore reads a
+  record a timed result verb writes: `<cacheDir>/run-<verb>.log`
+  (`runtime/lib/run-record.mts`),
   channel lines in order then the stdout verdict line, parsed by
   `parseRunRecord` in `runtime/core/timing-grammar.mts`. Without `--timings` no
   record is written; a busy or failed-preparation run writes none; a write is
@@ -29,7 +30,12 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   the working tree's dirty state at run time (`git --no-optional-locks status
 --porcelain=v1 -z`), omitted on older records or when status fails, so a
   report can distinguish a clean tested SHA from an unrecorded one instead of
-  printing the historical `dirty: not recorded` for every run.
+  printing the historical `dirty: not recorded` for every run. The formatters
+  line `defined: formatters node=<id> dotnet=<id>` records the resolved
+  gate-owned formatter ids beside identity and is omitted on older records;
+  formatter process durations are timing lines labelled
+  `formatter/<fix|no-fix>/<id>`, one per formatter per pass (repeated
+  invocations summed) and never counted as no-fix steps.
 - `defined reflect --effort <name> [--base <ref>]` (`runtime/core/argv.mts`,
   `runtime/comply.mts:runReflect`, `runtime/lib/reflect.mts`) is read-only and
   offline like `explain`: repo and content cache mounted `:ro`, no dependency
@@ -55,14 +61,18 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   identity), stale marker naming both SHAs when the recorded SHA differs from
   HEAD (an `unknown` identity SHA is not stale), exact verdict line, total/fix
   pass/no-fix pass timings, no-fix steps (phases verbatim, steps with the
-  internal `no-fix/` prefix stripped, mirroring filled reports), and cache
+  internal `no-fix/` prefix stripped, mirroring filled reports, formatter
+  timings excluded), resolved formatters (`node=…; dotnet=…`, or
+  `not recorded` for an older record), formatter timings (the internal
+  `formatter/` prefix stripped, in record order), and cache
   counters in fixed `node; purity; eslint` order. A missing record reports each
   measurement as `not measured`; the verb still exits 0.
 - Every rendered report starts with a `## Reflection metadata` fenced JSON block
   (schema `1`) before `## Facts`: scripted keys mirror the report facts
   (`effort`, `repo`, `branch`, `base`, `head`, `publish`, `tree`, `commits`,
   `files_in_scope`, `gate`, `host`, `run` with `tested_dirty`/`stale`/verdict/
-  `timings_ms`/`no_fix_steps_ms`/`cache`, `circumvention_candidates` total and
+  `timings_ms`/`no_fix_steps_ms`/`formatters`/`formatter_timings_ms`/`cache`,
+  `circumvention_candidates` total and
   `by_kind`). Its `judgement` object starts with `null` fields the agent fills:
   `outcome`, `reviews` (`code`, `test`, `round_two`), `gate_usefulness`,
   `incidents` (array of `{key, rule, category, incidents, benefit, effort}`),
@@ -119,7 +129,9 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   rename, malformed rev-list); timing grammar dirty marker parsing and writer
   round-trip property; whole-document renderer equality, metadata JSON
   round-trip (record/no-record/dirty/candidates/fence widening) plus one test
-  per decision and guide contract; `reflect.mts` collector defaults and
+  per decision and guide contract; formatters line grammar and formatter
+  timing aggregation; formatter report lines and metadata for record,
+  old-record and no-record states; `reflect.mts` collector defaults and
   `BaseRefError` classification; `runReflect` exit codes and dispatch without
   ratchet/lock/gate; launcher and shim `:ro`/cache-only/env forwarding and
   checksum pair; `env` adapter CPU facts.

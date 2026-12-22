@@ -25,6 +25,8 @@ interface RoundTripCase {
     readonly sha: string;
     readonly host: string;
     readonly dirty: boolean;
+    readonly node: string;
+    readonly dotnet: string;
 }
 
 /** The documented label domain: 1 to 4 gate-like words joined by space or slash. */
@@ -68,6 +70,12 @@ const hostArbitrary = fc.constantFrom(
     "build-agent-01",
 );
 
+/** The documented resolved node formatter domain: gate-owned ids. */
+const nodeFormatterArbitrary = fc.constantFrom("prettier", "oxfmt");
+
+/** The documented resolved dotnet formatter domain: gate-owned ids. */
+const dotnetFormatterArbitrary = fc.constantFrom("dotnet-format", "csharpier");
+
 /** Whether the parser recovers every value the writers emitted. */
 function isRoundTrip({
     parse,
@@ -79,11 +87,14 @@ function isRoundTrip({
     sha,
     host,
     dirty,
+    node,
+    dotnet,
 }: RoundTripCase & { readonly parse: Parser }): boolean {
     const lines: string[] = [];
     createTimings({
         sink: (line) => lines.push(line),
         identity: { sha, host, dirty },
+        formatters: { node, dotnet },
     }).record(label, ms);
     reportCacheMetric({
         notify: (line) => lines.push(line),
@@ -92,14 +103,18 @@ function isRoundTrip({
     });
     const parsed = parse({ text: lines.join("\n") });
     const identity = parsed[0];
-    const timing = parsed[1];
-    const cache = parsed[2];
+    const formatters = parsed[1];
+    const timing = parsed[2];
+    const cache = parsed[3];
     return (
-        parsed.length === 3 &&
+        parsed.length === 4 &&
         identity?.kind === "identity" &&
         identity.sha === sha &&
         identity.host === host &&
         identity.dirty === dirty &&
+        formatters?.kind === "formatters" &&
+        formatters.node === node &&
+        formatters.dotnet === dotnet &&
         timing?.kind === "timing" &&
         timing.label === label &&
         timing.ms === ms &&
@@ -138,6 +153,22 @@ const dirtyDroppedParser: Parser = (input) =>
             : entry,
     );
 
+/** A plausible mutant that drops the formatters metadata line. */
+const formattersDroppedParser: Parser = (input) =>
+    parseTimingLines(input).filter((entry) => entry.kind !== "formatters");
+
+/** A plausible mutant that swaps the resolved formatter ids. */
+const formattersSwappedParser: Parser = (input) =>
+    parseTimingLines(input).map((entry) =>
+        entry.kind === "formatters"
+            ? {
+                  kind: "formatters" as const,
+                  node: entry.dotnet,
+                  dotnet: entry.node,
+              }
+            : entry,
+    );
+
 /** One row of the canary matrix. */
 interface MutationCase {
     readonly because: string;
@@ -154,6 +185,8 @@ const SPACED_CASE: RoundTripCase = {
     sha: "0123456789abcdef0123456789abcdef01234567",
     host: "stormtrooper",
     dirty: true,
+    node: "oxfmt",
+    dotnet: "csharpier",
 };
 
 const ROUND_TRIP_MUTATIONS: MutationCase[] = [
@@ -179,11 +212,24 @@ const ROUND_TRIP_MUTATIONS: MutationCase[] = [
         expected: false,
         judge: () => isRoundTrip({ parse: dirtyDroppedParser, ...SPACED_CASE }),
     },
+    {
+        because: "a parser that drops the formatters metadata must be caught",
+        expected: false,
+        judge: () =>
+            isRoundTrip({ parse: formattersDroppedParser, ...SPACED_CASE }),
+    },
+    {
+        because: "a parser that swaps the formatter ids must be caught",
+        expected: false,
+        judge: () =>
+            isRoundTrip({ parse: formattersSwappedParser, ...SPACED_CASE }),
+    },
 ];
 
 /**
- * For any valid timing label/count pair and run identity, parsing the lines
- * the writers emit recovers the identity, timing and cache entries exactly.
+ * For any valid timing label/count pair, run identity and resolved formatters,
+ * parsing the lines the writers emit recovers the identity, formatters, timing
+ * and cache entries exactly.
  */
 test("parseTimingLines_ForAnyWriterInput_RoundTrips", () => {
     // Act & Assert
@@ -197,7 +243,9 @@ test("parseTimingLines_ForAnyWriterInput_RoundTrips", () => {
             shaArbitrary,
             hostArbitrary,
             fc.boolean(),
-            (label, ms, step, hits, misses, sha, host, dirty) =>
+            nodeFormatterArbitrary,
+            dotnetFormatterArbitrary,
+            (label, ms, step, hits, misses, sha, host, dirty, node, dotnet) =>
                 isRoundTrip({
                     parse: parseTimingLines,
                     label,
@@ -208,6 +256,8 @@ test("parseTimingLines_ForAnyWriterInput_RoundTrips", () => {
                     sha,
                     host,
                     dirty,
+                    node,
+                    dotnet,
                 }),
         ),
         { seed: PROPERTY_SEED },

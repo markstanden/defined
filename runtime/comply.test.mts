@@ -95,6 +95,36 @@ function fakeStep(
     return { id, run: async () => result };
 }
 
+function zeroCommandResult(): CommandResult {
+    return {
+        status: 0,
+        stdout: "",
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    };
+}
+
+function commandStep(
+    id: string,
+    command: { cmd: string; args: string[] },
+): {
+    id: string;
+    run: (ctx: {
+        runner?: typeof import("../lib/proc.mts").run;
+    }) => Promise<StepResult>;
+} {
+    return {
+        id,
+        run: async (ctx) => {
+            await ctx.runner!({ ...command, cwd: "/repo" });
+            return passed({});
+        },
+    };
+}
+
 function cleanSetup(): SetupCheck {
     return {
         files: [
@@ -211,6 +241,112 @@ test("runPass_withTimings_recordsEachStepUnderItsMode", async () => {
 
     // Assert
     assert.deepEqual(labels, ["fix/node", "fix/shell"]);
+});
+
+for (const row of [
+    { mode: "fix" as const, label: "formatter/fix/prettier" },
+    { mode: "no-fix" as const, label: "formatter/no-fix/prettier" },
+]) {
+    test(`runPass times prettier under the ${row.mode} formatter label`, async () => {
+        // Arrange
+        const labels: string[] = [];
+        const timings: Timings = { record: (label) => labels.push(label) };
+        const runner = (async () =>
+            zeroCommandResult()) as typeof import("../lib/proc.mts").run;
+
+        // Act
+        await runPass({
+            mode: row.mode,
+            repoRoot: "/repo",
+            files: [],
+            timings,
+            steps: [
+                commandStep("node", {
+                    cmd: "prettier",
+                    args: ["--check"],
+                }),
+            ],
+            runner,
+        });
+
+        // Assert
+        assert.deepEqual(labels, [`${row.mode}/node`, row.label]);
+    });
+}
+
+test("runPass ignores non-formatter commands for formatter timings", async () => {
+    // Arrange
+    const labels: string[] = [];
+    const timings: Timings = { record: (label) => labels.push(label) };
+    const runner = (async () =>
+        zeroCommandResult()) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        timings,
+        steps: [commandStep("node", { cmd: "git", args: ["status"] })],
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(labels, ["no-fix/node"]);
+});
+
+test("runPass emits formatter timings in table order regardless of command order", async () => {
+    // Arrange
+    const labels: string[] = [];
+    const timings: Timings = { record: (label) => labels.push(label) };
+    const runner = (async () =>
+        zeroCommandResult()) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    await runPass({
+        mode: "fix",
+        repoRoot: "/repo",
+        files: [],
+        timings,
+        steps: [
+            commandStep("dotnet", {
+                cmd: "dotnet",
+                args: ["format", "App.sln"],
+            }),
+            commandStep("node", { cmd: "prettier", args: ["--write"] }),
+        ],
+        runner,
+    });
+
+    // Assert
+    assert.deepEqual(labels, [
+        "fix/dotnet",
+        "fix/node",
+        "formatter/fix/prettier",
+        "formatter/fix/dotnet-format",
+    ]);
+});
+
+test("runPass runs formatter commands untimed when no timings sink is supplied", async () => {
+    // Arrange
+    const calls: string[] = [];
+    const runner = (async ({ cmd }: { cmd: string }) => {
+        calls.push(cmd);
+        return zeroCommandResult();
+    }) as typeof import("../lib/proc.mts").run;
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: "/repo",
+        files: [],
+        steps: [commandStep("node", { cmd: "prettier", args: ["--check"] })],
+        runner,
+    });
+
+    // Assert
+    assert.equal(results.get("node")?.status, "pass");
+    assert.deepEqual(calls, ["prettier"]);
 });
 
 test("runPass_runsEveryStepInTheRealPlan", async () => {
@@ -1602,6 +1738,7 @@ test("runParsed_withTimings_writesIdentityLineBeforeOtherTimingLines", async () 
     // Assert
     assert.deepEqual(errors, [
         `defined: identity sha=${sha} host=stormtrooper`,
+        "defined: formatters node=prettier dotnet=dotnet-format",
     ]);
 });
 
@@ -1684,11 +1821,12 @@ test("runParsed_withTimings_writesTimingsThenVerdictToTheRunRecord", async () =>
         {
             dir: "/home/.cache/defined",
             verb: "scan",
-            text: `defined: identity sha=${"e".repeat(40)} host=stormtrooper\n{"status":"compliant"}\n`,
+            text: `defined: identity sha=${"e".repeat(40)} host=stormtrooper\ndefined: formatters node=prettier dotnet=dotnet-format\n{"status":"compliant"}\n`,
         },
     ]);
     assert.deepEqual(errors, [
         `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
+        "defined: formatters node=prettier dotnet=dotnet-format",
     ]);
 });
 
@@ -1797,6 +1935,7 @@ test("runParsed_whenTheRecordWriteFails_reportsANoticeAndKeepsTheRun", async () 
     assert.equal(printed, true);
     assert.deepEqual(errors, [
         `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
+        "defined: formatters node=prettier dotnet=dotnet-format",
         "defined: could not write run record: disk full",
     ]);
     assert.deepEqual(exits, [0]);
@@ -1821,6 +1960,7 @@ test("runParsed_whenTheRecordWriteThrowsANonError_reportsItsString", async () =>
     // Assert
     assert.deepEqual(errors, [
         `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
+        "defined: formatters node=prettier dotnet=dotnet-format",
         "defined: could not write run record: disk full",
     ]);
 });

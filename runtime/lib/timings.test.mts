@@ -36,6 +36,22 @@ test("measure writes the duration through the node clock", async () => {
     assert.match(lines[0]!, /^defined: timing fix\/node \d+ms$/u);
 });
 
+test("createTimings forwards resolved formatters through the shell wrapper", () => {
+    // Arrange
+    const lines: string[] = [];
+
+    // Act
+    createTimings({
+        sink: (line) => lines.push(line),
+        formatters: { node: "oxfmt", dotnet: "csharpier" },
+    });
+
+    // Assert
+    assert.deepEqual(lines, [
+        "defined: formatters node=oxfmt dotnet=csharpier",
+    ]);
+});
+
 test("record_withDefaultSink_writesToStderr", () => {
     // Arrange
     const lines: string[] = [];
@@ -128,6 +144,45 @@ const PARSED_LINE_CASES: readonly {
         name: "CacheLine",
         text: "defined: cache node hit=3 miss=1",
         expected: [{ kind: "cache", step: "node", hits: 3, misses: 1 }],
+    },
+    {
+        name: "FormattersLine",
+        text: "defined: formatters node=prettier dotnet=dotnet-format",
+        expected: [
+            {
+                kind: "formatters",
+                node: "prettier",
+                dotnet: "dotnet-format",
+            },
+        ],
+    },
+    {
+        name: "FormattersTrialIds",
+        text: "defined: formatters node=oxfmt dotnet=csharpier",
+        expected: [{ kind: "formatters", node: "oxfmt", dotnet: "csharpier" }],
+    },
+    {
+        name: "FormattersAfterIdentity",
+        text: "defined: identity sha=unknown host=unknown\ndefined: formatters node=prettier dotnet=dotnet-format",
+        expected: [
+            { kind: "identity", sha: "unknown", host: "unknown" },
+            {
+                kind: "formatters",
+                node: "prettier",
+                dotnet: "dotnet-format",
+            },
+        ],
+    },
+    {
+        name: "FormattersMalformedIgnored",
+        text: [
+            "defined: formatters node=prettier",
+            "defined: formatters node=prettier dotnet=dotnet-format extra",
+            "defined: formatters node=prettier dotnet=dotnet format",
+            "defined: formatters dotnet=dotnet-format node=prettier",
+            "defined: timing ratchet 5ms",
+        ].join("\n"),
+        expected: [{ kind: "timing", label: "ratchet", ms: 5 }],
     },
     {
         name: "ZeroValues",
