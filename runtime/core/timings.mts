@@ -44,6 +44,9 @@ export interface FormatterRow {
     readonly arg0?: string;
 }
 
+/** Prefix of the timing label a formatter process is recorded under. */
+export const FORMATTER_TIMING_PREFIX = "formatter/";
+
 /** Formatter command and first-argument table, in report order. */
 export const FORMATTERS: readonly FormatterRow[] = [
     { id: "prettier", cmd: "prettier" },
@@ -192,7 +195,10 @@ export function createFormatterTally({
             for (const row of FORMATTERS) {
                 const ms = totals.get(row.id);
                 if (ms !== undefined) {
-                    timings.record(`formatter/${mode}/${row.id}`, ms);
+                    timings.record(
+                        `${FORMATTER_TIMING_PREFIX}${mode}/${row.id}`,
+                        ms,
+                    );
                 }
             }
         },

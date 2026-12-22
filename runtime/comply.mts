@@ -825,7 +825,7 @@ function formatterTimingRunner({
     tally: FormatterTally;
 }): Runner {
     return async (options, spawnFn) => {
-        const id = formatterId({ cmd: options.cmd, args: options.args ?? [] });
+        const id = formatterId({ cmd: options.cmd, args: options.args });
         if (id === undefined) {
             return runner(options, spawnFn);
         }

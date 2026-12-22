@@ -23,6 +23,7 @@ import type {
     RunRecord,
     TimingEntry,
 } from "./timing-grammar.mts";
+import { FORMATTER_TIMING_PREFIX } from "./timings.mts";
 
 /** The machine facts the Gate measurements host line reports. */
 export interface HostFacts {
@@ -300,7 +301,7 @@ function isNoFixStep({
         entry.label === `${verb} total` ||
         PASS_LABELS.has(entry.label) ||
         entry.label.startsWith("fix/") ||
-        entry.label.startsWith("formatter/");
+        entry.label.startsWith(FORMATTER_TIMING_PREFIX);
     return !excluded;
 }
 
@@ -353,7 +354,7 @@ function formatterTimingEntries({
     record: RunRecord;
 }): TimingEntry[] {
     return timingEntries({ record }).filter((entry) =>
-        entry.label.startsWith("formatter/"),
+        entry.label.startsWith(FORMATTER_TIMING_PREFIX),
     );
 }
 
@@ -365,7 +366,7 @@ function formatterTimingText({
     label: string;
     ms: number;
 }): string {
-    return `\`${label.slice("formatter/".length)} ${ms}ms\``;
+    return `\`${label.slice(FORMATTER_TIMING_PREFIX.length)} ${ms}ms\``;
 }
 
 /** The Formatter timings line from the record's formatter timing entries. */
@@ -688,7 +689,7 @@ function formatterTimingsMetadata({
 }): Record<string, number> {
     const timings: Record<string, number> = {};
     for (const entry of formatterTimingEntries({ record })) {
-        timings[entry.label.slice("formatter/".length)] = entry.ms;
+        timings[entry.label.slice(FORMATTER_TIMING_PREFIX.length)] = entry.ms;
     }
     return timings;
 }

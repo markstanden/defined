@@ -239,6 +239,12 @@ const FORMATTER_ID_CASES = [
         expected: "prettier",
     },
     {
+        scenario: "args are omitted",
+        cmd: "prettier",
+        args: undefined,
+        expected: "prettier",
+    },
+    {
         scenario: "dotnet formats a workspace",
         cmd: "dotnet",
         args: ["format", "App.sln"],
