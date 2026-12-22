@@ -63,8 +63,10 @@ const ASSERTION_MARKERS = [
     "should",
 ] as const;
 
+const DEFINED_CONFIG = ".defined.json";
+
 const GATE_CONFIG_FILES = new Set([
-    ".defined.json",
+    DEFINED_CONFIG,
     "Directory.Build.props",
     "Directory.Build.targets",
     "sonar-project.properties",
@@ -72,8 +74,6 @@ const GATE_CONFIG_FILES = new Set([
     ".editorconfig",
     ".gitattributes",
 ]);
-
-const DEFINED_CONFIG = ".defined.json";
 
 const GATE_VERIFY_WORKFLOW = ".github/workflows/defined--verify.yml";
 const ESLINT_CONFIG_FILE = /^eslint\.config\.[^/]+$/u;
