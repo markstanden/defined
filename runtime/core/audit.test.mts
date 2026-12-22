@@ -377,6 +377,32 @@ test("markerFindings_regexLiteral_returnsNoFindings", () => {
     );
 });
 
+test("markerFindings_regexAfterReturnWithQuote_reportsFollowingMarker", () => {
+    // Arrange
+    const text = 'return /"/.test(x); // @ts-ignore';
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "lib/scan.mts", text }), [
+        {
+            check: "audit",
+            kind: "finding",
+            rule: "audit/suppression-marker",
+            message: "suppression marker: @ts-ignore",
+            file: "lib/scan.mts",
+            line: 1,
+            source: text,
+        },
+    ]);
+});
+
+test("markerFindings_regexAfterReturnContainingMarkerWord_returnsNoFindings", () => {
+    // Arrange
+    const text = "return /noqa/u.test(x);\n";
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "lib/scan.mts", text }), []);
+});
+
 test("markerFindings_stringAndCodeOnOneLine_reportsOnlyTheRealMarker", () => {
     // Arrange
     const text = 'const sample = "test.skip("; test.only("x", () => {});\n';
@@ -432,6 +458,24 @@ for (const row of NON_JS_COMMENT_CASES) {
         ]);
     });
 }
+
+test("markerFindings_typescriptCommentWithApostrophe_reportsFollowingMarker", () => {
+    // Arrange
+    const text = "// don't panic\n// @ts-ignore\n";
+
+    // Act & Assert
+    assert.deepEqual(markerFindings({ file: "lib/audit.mts", text }), [
+        {
+            check: "audit",
+            kind: "finding",
+            rule: "audit/suppression-marker",
+            message: "suppression marker: @ts-ignore",
+            file: "lib/audit.mts",
+            line: 2,
+            source: "// @ts-ignore",
+        },
+    ]);
+});
 
 const JSX_APOSTROPHE_CASES = [
     { name: "jsx", file: "components/view.jsx" },

@@ -238,3 +238,45 @@ test("maskTestSource masks template interpolation content as literal data (docum
     assert.ok(!masked.includes("it.only"));
     assert.ok(masked.endsWith("const kept = 1;"));
 });
+
+const KEYWORD_REGEX_CASES = [
+    { keyword: "return", source: 'return /"/;' },
+    { keyword: "case", source: 'case /"/:' },
+    { keyword: "typeof", source: 'typeof /"/;' },
+    { keyword: "yield", source: 'yield /"/;' },
+    { keyword: "await", source: 'await /"/;' },
+    { keyword: "throw", source: 'throw /"/;' },
+    { keyword: "delete", source: 'delete /"/;' },
+    { keyword: "void", source: 'void /"/;' },
+    { keyword: "new", source: 'new /"/;' },
+    { keyword: "in", source: 'x in /"/;' },
+    { keyword: "of", source: 'for (x of /"/);' },
+    { keyword: "else", source: 'else /"/;' },
+    { keyword: "do", source: 'do /"/;' },
+];
+
+// Why not use property here: the rows are the fixed keyword grammar list, not a law
+for (const row of KEYWORD_REGEX_CASES) {
+    test(`maskTestSource blanks a regex literal after ${row.keyword}`, () => {
+        // Arrange
+        const pattern = '/"/';
+        const expected = row.source.replace(pattern, " ".repeat(pattern.length));
+
+        // Act
+        const masked = maskTestSource(row.source);
+
+        // Assert
+        assert.equal(masked, expected);
+    });
+}
+
+test("maskTestSource blanks a regex literal after return so a marker word stays data", () => {
+    // Arrange
+    const content = "return /noqa/u.test(x);";
+
+    // Act
+    const masked = maskTestSource(content);
+
+    // Assert
+    assert.equal(masked.includes("noqa"), false);
+});
