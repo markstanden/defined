@@ -17,16 +17,18 @@
 // context by `scratchGitRunner` (`GIT_DIR=<checkout>/.git`,
 // `GIT_WORK_TREE=<scratch>`, `GIT_OPTIONAL_LOCKS=0`) after a probe: `.git` must
 // be a directory and `git ls-files` in the scratch must succeed. A refused
-// probe injects nothing. `GIT_DIR` wins over repository discovery, so a nested
-// repository created under the scratch is not seen — fixture repos belong under
-// the system temp directory.
+// probe injects nothing. `GIT_DIR` wins over repository discovery and is
+// inherited by descendants, so a test creating its own fixture repository must
+// run its git commands with those three variables removed from the child env
+// (`fixtureGitEnv` in lib/proc.mts); placing the fixture under the system temp
+// dir alone is not enough.
 
 import type { run } from "../../lib/proc.mts";
 
 import { dirname, join } from "node:path";
 
 import { treeChanged, type TreeSnapshot } from "../core/tree-snapshot.mts";
-import { nodeEnv } from "./adapters/env.mts";
+import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 
 type Runner = typeof run;
@@ -251,11 +253,13 @@ async function probeScratchGit({
     repoRoot,
     scratchDir,
     fs,
+    environment,
 }: {
     runner: Runner;
     repoRoot: string;
     scratchDir: string;
     fs: Pick<FileSystem, "statSync">;
+    environment: Pick<Environment, "all">;
 }): Promise<boolean> {
     try {
         if (!fs.statSync({ path: join(repoRoot, ".git") }).isDirectory()) {
@@ -264,15 +268,19 @@ async function probeScratchGit({
     } catch {
         return false;
     }
-    const result = await runner({
-        cmd: "git",
-        args: ["-C", scratchDir, "ls-files"],
-        env: {
-            ...nodeEnv.all(),
-            ...scratchGitVariables({ repoRoot, scratchDir }),
-        },
-    });
-    return result.status === 0;
+    try {
+        const result = await runner({
+            cmd: "git",
+            args: ["-C", scratchDir, "ls-files"],
+            env: {
+                ...environment.all(),
+                ...scratchGitVariables({ repoRoot, scratchDir }),
+            },
+        });
+        return result.status === 0;
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -286,6 +294,7 @@ async function probeScratchGit({
  * @param input.repoRoot The checkout root that owns `.git`.
  * @param input.scratch The pass's shared scratch box.
  * @param input.fs Filesystem port for the `.git` shape check.
+ * @param input.environment Environment source for inherited variables.
  * @returns A runner that lends git context only to scratch-cwd children.
  */
 export function scratchGitRunner({
@@ -293,11 +302,13 @@ export function scratchGitRunner({
     repoRoot,
     scratch,
     fs = nodeFs,
+    environment = nodeEnv,
 }: {
     runner: Runner;
     repoRoot: string;
     scratch: Scratch;
     fs?: Pick<FileSystem, "statSync">;
+    environment?: Pick<Environment, "all">;
 }): Runner {
     let probe: Promise<boolean> | undefined;
     return async (options, spawnFn) => {
@@ -308,7 +319,13 @@ export function scratchGitRunner({
         ) {
             return runner(options, spawnFn);
         }
-        probe ??= probeScratchGit({ runner, repoRoot, scratchDir, fs });
+        probe ??= probeScratchGit({
+            runner,
+            repoRoot,
+            scratchDir,
+            fs,
+            environment,
+        });
         if (!(await probe)) {
             return runner(options, spawnFn);
         }
@@ -316,7 +333,7 @@ export function scratchGitRunner({
             {
                 ...options,
                 env: {
-                    ...(options.env ?? nodeEnv.all()),
+                    ...(options.env ?? environment.all()),
                     ...scratchGitVariables({ repoRoot, scratchDir }),
                 },
             },

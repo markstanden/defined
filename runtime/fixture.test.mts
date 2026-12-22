@@ -37,7 +37,8 @@ import {
     FIXTURE_TSCONFIG,
 } from "./core/fixture-files.mts";
 import { createBrokenFixture, createFixture } from "./lib/fixture.mts";
-import { run } from "../lib/proc.mts";
+import { nodeEnv } from "./lib/adapters/env.mts";
+import { fixtureGitEnv, run } from "../lib/proc.mts";
 import {
     gateShim,
     hasContainerEngine,
@@ -528,6 +529,7 @@ test(
                 cmd: "git",
                 args: ["ls-files", "-co", "--exclude-standard"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
             assert.equal(
                 listed.stdout.split("\n").includes(".defined.json"),

@@ -466,9 +466,13 @@ lends children running in the scratch the checkout's git context
 (`GIT_DIR=<checkout>/.git`, `GIT_WORK_TREE=<scratch>`, `GIT_OPTIONAL_LOCKS=0`)
 after a probe confirms `git ls-files` works there, so `git ls-files`,
 `git status` and `git rev-parse HEAD` read the checkout's history; writes to
-`.git` fail on the read-only mount, and a nested repository created under the
-scratch is not discovered because `GIT_DIR` wins over discovery — fixture
-repositories belong under the system temp directory. A cold read-only run
+`.git` fail on the read-only mount. The lent variables are inherited by every
+descendant and `GIT_DIR` wins over repository discovery, so a test that creates
+its own fixture repository must run its git commands with `GIT_DIR`,
+`GIT_WORK_TREE` and `GIT_OPTIONAL_LOCKS` removed from the child environment
+(`fixtureGitEnv` in `lib/proc.mts`; the gate's own fixture helpers do this) —
+placing the fixture under the system temp directory alone is not enough. A
+cold read-only run
 may still warm the gate's own dependency volume from that scratch install (see
 above), never the checkout. `comply` is write-capable, so its no-fix
 verification pass runs in the repo too: coverage reports, dependency reuse and

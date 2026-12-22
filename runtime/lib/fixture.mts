@@ -14,8 +14,9 @@
 
 import { dirname, join } from "node:path";
 
-import { run } from "../../lib/proc.mts";
+import { fixtureGitEnv, run } from "../../lib/proc.mts";
 import { brokenFixtureFiles } from "../core/fixture-files.mts";
+import { nodeEnv } from "./adapters/env.mts";
 import { nodeFs } from "./adapters/fs.mts";
 
 /**
@@ -36,16 +37,23 @@ export async function createFixture({
         await nodeFs.mkdir({ path: dirname(destination) });
         await nodeFs.writeText({ path: destination, text: content });
     }
-    await run({ cmd: "git", args: ["init", "-q", "-b", "main"], cwd: root });
+    await run({
+        cmd: "git",
+        args: ["init", "-q", "-b", "main"],
+        cwd: root,
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
+    });
     await run({
         cmd: "git",
         args: ["config", "user.email", "fixture@test"],
         cwd: root,
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
     });
     await run({
         cmd: "git",
         args: ["config", "user.name", "fixture"],
         cwd: root,
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
     });
     // Disable git's background auto-maintenance: `git commit` would otherwise
     // spawn `maintenance run --auto`, which transiently creates and removes
@@ -55,20 +63,33 @@ export async function createFixture({
         cmd: "git",
         args: ["config", "maintenance.auto", "false"],
         cwd: root,
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
     });
-    await run({ cmd: "git", args: ["config", "gc.auto", "0"], cwd: root });
+    await run({
+        cmd: "git",
+        args: ["config", "gc.auto", "0"],
+        cwd: root,
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
+    });
     // The host may sign commits (commit.gpgsign = true); a temporary fixture has
     // no key, so the commit would hang on a pinentry prompt. Pin it repo-local.
     await run({
         cmd: "git",
         args: ["config", "commit.gpgsign", "false"],
         cwd: root,
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
     });
-    await run({ cmd: "git", args: ["add", "-A"], cwd: root });
+    await run({
+        cmd: "git",
+        args: ["add", "-A"],
+        cwd: root,
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
+    });
     await run({
         cmd: "git",
         args: ["commit", "-qm", "fixture"],
         cwd: root,
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
     });
     // A fixture stands in for a real checkout, which has a remote: publish
     // origin/HEAD at the fixture commit so the gate's base-resolution finds a
@@ -77,6 +98,7 @@ export async function createFixture({
         cmd: "git",
         args: ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/main"],
         cwd: root,
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
     });
     return root;
 }

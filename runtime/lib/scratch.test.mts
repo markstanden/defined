@@ -8,7 +8,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
-import { run } from "../../lib/proc.mts";
+import { fixtureGitEnv, run } from "../../lib/proc.mts";
 import {
     cleanupTempDirs,
     makeGitFixture,
@@ -492,6 +492,226 @@ test("scratchGitRunner_failedProbe_injectsNothingAndIsNotRepeated", async () => 
         assert.ok(
             calls.slice(1).every((call) => call.env?.GIT_DIR === undefined),
         );
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("scratchGitRunner_inheritedEnvironment_isPreservedAlongsideLentVariables", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-scratch-git-inherited-");
+    await mkdir(join(repoRoot, ".git"));
+    const scratch = { dir: null as string | null };
+    const scratchDir = ensureScratch({ scratch, repoRoot, files: [] });
+    const { runner, calls } = recordingRunner();
+    const wrapped = scratchGitRunner({
+        runner,
+        repoRoot,
+        scratch,
+        environment: { all: () => ({ PATH: "/inherited" }) },
+    });
+    try {
+        // Act
+        await wrapped({
+            cmd: "sh",
+            args: ["-c", "git status"],
+            cwd: scratchDir,
+        });
+
+        // Assert
+        assert.deepEqual(calls.at(-1)?.env, {
+            PATH: "/inherited",
+            GIT_DIR: join(repoRoot, ".git"),
+            GIT_WORK_TREE: scratchDir,
+            GIT_OPTIONAL_LOCKS: "0",
+        });
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+test("scratchGitRunner_probe_invokesGitLsFilesInScratchWithLentEnvironment", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-scratch-git-probe-shape-");
+    await mkdir(join(repoRoot, ".git"));
+    const scratch = { dir: null as string | null };
+    const scratchDir = ensureScratch({ scratch, repoRoot, files: [] });
+    const { runner, calls } = recordingRunner();
+    const wrapped = scratchGitRunner({
+        runner,
+        repoRoot,
+        scratch,
+        environment: { all: () => ({ PATH: "/inherited" }) },
+    });
+    try {
+        // Act
+        await wrapped({
+            cmd: "sh",
+            args: ["-c", "git status"],
+            cwd: scratchDir,
+            env: { PATH: "/bin" },
+        });
+
+        // Assert
+        assert.deepEqual(
+            {
+                cmd: calls[0]?.cmd,
+                args: calls[0]?.args,
+                env: calls[0]?.env,
+            },
+            {
+                cmd: "git",
+                args: ["-C", scratchDir, "ls-files"],
+                env: {
+                    PATH: "/inherited",
+                    GIT_DIR: join(repoRoot, ".git"),
+                    GIT_WORK_TREE: scratchDir,
+                    GIT_OPTIONAL_LOCKS: "0",
+                },
+            },
+        );
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+// Why use multi-statement-act here: two scratch children prove a rejected probe is cached and not repeated
+test("scratchGitRunner_rejectedProbe_injectsNothingAndIsNotRepeated", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-scratch-git-probe-reject-");
+    await mkdir(join(repoRoot, ".git"));
+    const scratch = { dir: null as string | null };
+    const scratchDir = ensureScratch({ scratch, repoRoot, files: [] });
+    const calls: Array<{
+        cmd: string;
+        args?: string[];
+        cwd?: string;
+        env?: NodeJS.ProcessEnv;
+    }> = [];
+    const runner = (async (input: {
+        cmd: string;
+        args?: string[];
+        cwd?: string;
+        env?: NodeJS.ProcessEnv;
+    }) => {
+        calls.push(input);
+        if (input.cmd === "git") {
+            throw new Error("probe spawn failed");
+        }
+        return {
+            status: 0,
+            stdout: "",
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof run;
+    const wrapped = scratchGitRunner({ runner, repoRoot, scratch });
+    try {
+        // Act — two scratch children after the rejected probe.
+        await wrapped({
+            cmd: "sh",
+            args: ["-c", "git status"],
+            cwd: scratchDir,
+            env: { PATH: "/bin" },
+        });
+        await wrapped({
+            cmd: "sh",
+            args: ["-c", "git log"],
+            cwd: scratchDir,
+            env: { PATH: "/bin" },
+        });
+
+        // Assert
+        assert.deepEqual(
+            calls.map((call) => call.cmd),
+            ["git", "sh", "sh"],
+        );
+        assert.ok(calls.slice(1).every((call) => call.env?.PATH === "/bin"));
+        assert.ok(
+            calls.slice(1).every((call) => call.env?.GIT_DIR === undefined),
+        );
+    } finally {
+        cleanupScratch(scratch);
+    }
+});
+
+/** Create a committed fixture repo with git given an explicitly cleaned env. */
+async function createScrubbedFixture({
+    root,
+    env,
+}: {
+    root: string;
+    env: NodeJS.ProcessEnv;
+}): Promise<string> {
+    const git = async (args: string[]): Promise<string> => {
+        const result = await run({
+            cmd: "git",
+            args: [
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@test",
+                "-c",
+                "commit.gpgsign=false",
+                ...args,
+            ],
+            cwd: root,
+            env,
+        });
+        assert.equal(
+            result.status,
+            0,
+            `git ${args.join(" ")}: ${result.stderr}`,
+        );
+        return result.stdout.trim();
+    };
+    await git(["init", "-q", "-b", "main"]);
+    await writeFile(join(root, "b.txt"), "b\n");
+    await git(["add", "b.txt"]);
+    await git(["commit", "-qm", "fixture"]);
+    return git(["rev-parse", "HEAD"]);
+}
+
+test("fixtureGitEnv_gitInsideLentScratchContext_createsAndResolvesItsOwnFixture", async () => {
+    // Arrange — capture the lent environment a scratch child receives.
+    const checkout = await makeGitFixture({
+        files: { "a.txt": "a\n" },
+        prefix: "quality-scratch-lent-checkout-",
+    });
+    const scratch = { dir: null as string | null };
+    const scratchDir = ensureScratch({
+        scratch,
+        repoRoot: checkout.dir,
+        files: ["a.txt"],
+    });
+    const { runner: recorder, calls } = recordingRunner();
+    const wrapped = scratchGitRunner({
+        runner: recorder,
+        repoRoot: checkout.dir,
+        scratch,
+    });
+    const fixtureRoot = await makeTempDir("quality-scratch-lent-fixture-");
+    try {
+        await wrapped({
+            cmd: "sh",
+            args: ["-c", "true"],
+            cwd: scratchDir,
+            env: { PATH: "/usr/bin:/bin" },
+        });
+        const lentEnv = calls.at(-1)?.env ?? {};
+
+        // Act
+        const head = await createScrubbedFixture({
+            root: fixtureRoot,
+            env: fixtureGitEnv({ env: lentEnv }),
+        });
+
+        // Assert
+        assert.equal(existsSync(join(fixtureRoot, ".git")), true);
+        assert.notEqual(head, checkout.commit);
     } finally {
         cleanupScratch(scratch);
     }

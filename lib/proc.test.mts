@@ -12,7 +12,12 @@ import { test } from "node:test";
 
 import { TRUNCATION_MARKER } from "./capture.mts";
 import { startError } from "./proc-errors.mts";
-import { run, type CommandResult, type SpawnFn } from "./proc.mts";
+import {
+    fixtureGitEnv,
+    run,
+    type CommandResult,
+    type SpawnFn,
+} from "./proc.mts";
 import { failureDetail } from "./proc-result.mts";
 
 /** A shared baseline so each failureDetail case names only what it varies. */
@@ -292,4 +297,20 @@ test("failureDetail names the outcome and keeps the output", () => {
         details,
         cases.map(({ expected }) => expected),
     );
+});
+
+test("fixtureGitEnv_removesLentGitVariables_keepsOtherEntries", () => {
+    // Act
+    const env = fixtureGitEnv({
+        env: {
+            PATH: "/bin",
+            HOME: "/home/u",
+            GIT_DIR: "/checkout/.git",
+            GIT_WORK_TREE: "/scratch",
+            GIT_OPTIONAL_LOCKS: "0",
+        },
+    });
+
+    // Assert
+    assert.deepEqual(env, { PATH: "/bin", HOME: "/home/u" });
 });

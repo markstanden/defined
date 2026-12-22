@@ -398,6 +398,7 @@ test("runPass_noFixNodeChecks_scratchChildCarriesLentGitEnvironment", async () =
 test("runPass_repoWritableNodeChecks_repoChildCarriesNoLentGitEnvironment", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-checks-repo-git-");
+    await mkdir(`${root}/.git`);
     await writeConfig(root, {
         node: {
             install: false,

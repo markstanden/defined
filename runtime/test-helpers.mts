@@ -13,7 +13,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { run, type CommandResult } from "../lib/proc.mts";
+import { fixtureGitEnv, run, type CommandResult } from "../lib/proc.mts";
+import { nodeEnv } from "./lib/adapters/env.mts";
 import { nodeFs, type FileSystem } from "./lib/adapters/fs.mts";
 import type { ProcessHost } from "./lib/adapters/process.mts";
 import { cleanupScratch } from "./lib/scratch.mts";
@@ -344,6 +345,7 @@ export async function makeGitFixture({
                 ...args,
             ],
             cwd: root,
+            env: fixtureGitEnv({ env: nodeEnv.all() }),
         });
         assert.equal(
             result.status,

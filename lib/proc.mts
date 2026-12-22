@@ -41,6 +41,28 @@ export interface CommandResult {
     truncated: boolean;
 }
 
+// Why use adapter-surface here: pure helper building the git child environment for fixture spawns beside the process adapter
+/**
+ * A child environment for git fixtures: the supplied environment without the
+ * lent scratch git context, so a fixture repository is not hijacked by a
+ * read-only verify's `GIT_DIR`/`GIT_WORK_TREE`/`GIT_OPTIONAL_LOCKS`.
+ *
+ * @param input The environment to clean.
+ * @param input.env The environment to clean (e.g. an env adapter snapshot).
+ * @returns A copy with the three lent variables removed.
+ */
+export function fixtureGitEnv({
+    env,
+}: {
+    env: NodeJS.ProcessEnv;
+}): NodeJS.ProcessEnv {
+    const cleaned = { ...env };
+    delete cleaned.GIT_DIR;
+    delete cleaned.GIT_WORK_TREE;
+    delete cleaned.GIT_OPTIONAL_LOCKS;
+    return cleaned;
+}
+
 /** The injectable spawn seam; production uses node:child_process's `spawn`. */
 export type SpawnFn = typeof spawn;
 
