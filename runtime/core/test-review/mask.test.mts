@@ -239,6 +239,7 @@ test("maskTestSource masks template interpolation content as literal data (docum
     assert.ok(masked.endsWith("const kept = 1;"));
 });
 
+// Why not use property here: the rows are the fixed keyword grammar list, not a law
 const KEYWORD_REGEX_CASES = [
     { keyword: "return", source: 'return /"/;' },
     { keyword: "case", source: 'case /"/:' },
@@ -255,12 +256,14 @@ const KEYWORD_REGEX_CASES = [
     { keyword: "do", source: 'do /"/;' },
 ];
 
-// Why not use property here: the rows are the fixed keyword grammar list, not a law
 for (const row of KEYWORD_REGEX_CASES) {
     test(`maskTestSource blanks a regex literal after ${row.keyword}`, () => {
         // Arrange
         const pattern = '/"/';
-        const expected = row.source.replace(pattern, " ".repeat(pattern.length));
+        const expected = row.source.replace(
+            pattern,
+            " ".repeat(pattern.length),
+        );
 
         // Act
         const masked = maskTestSource(row.source);
