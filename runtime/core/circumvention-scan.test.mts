@@ -455,6 +455,28 @@ for (const row of WEAKENING_REMOVAL_ROWS) {
     });
 }
 
+test("scanCircumventions_emptyMergeBase_throwsNamingTheRange", async () => {
+    // Arrange
+    const { runner } = fakeGit({
+        diff: DEFINED_JSON_REMOVAL_DIFF,
+        show: {
+            [`merge-base ${BASE} ${HEAD}`]: { stdout: "" },
+        },
+    });
+
+    // Act & Assert
+    await assert.rejects(
+        () =>
+            scanCircumventions({
+                repoRoot: "/repo",
+                base: BASE,
+                head: HEAD,
+                runner,
+            }),
+        { message: `git merge-base ${BASE} ${HEAD} returned no commit` },
+    );
+});
+
 test("scanCircumventions_addedDefinedJsonEntry_keepsCandidate", async () => {
     // Arrange
     const { runner } = fakeGit({
