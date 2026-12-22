@@ -440,8 +440,9 @@ test("the publish workflow fetches enough history for the 20-commit changelog", 
         "utf8",
     );
 
-    // Act & Assert — 0 is full history; 20+ keeps the last-20 window complete.
-    assert.match(workflow, /fetch-depth:\s*(?:0|[2-9]\d|\d{3,})\b/u);
+    // Act & Assert — the publish job, not the release job, fetches enough history.
+    const publishJob = workflow.split(/\n {4}release:/u)[0]!;
+    assert.match(publishJob, /fetch-depth:\s*(?:0|[2-9]\d|\d{3,})\b/u);
 });
 
 test("the Containerfile disables the Node compile cache", async () => {

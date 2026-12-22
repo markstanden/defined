@@ -1342,7 +1342,9 @@ This repo's own CI (`defined--test.yml`) also runs a SonarQube Cloud scan,
 forcing an **issue-free SonarQube gate** on the default branch — the badge at
 the top is that signal for contributors. The scan authenticates with GitHub
 OIDC (`SonarSource/sonarqube-auth-action`, `id-token: write`,
-`export-env: false`): no `SONAR_TOKEN` secret is stored, the token is passed only
+`export-env: false`): the workflow reads no `SONAR_TOKEN` secret (the old secret
+is kept only for rollback until the first green OIDC run on `main`, then
+deleted), the token is passed only
 to the scan step, and `sonar.qualitygate.wait=true` makes "Defined Tests" fail
 when the Sonar gate is red. The `defined` gate feeds it: run `defined comply`
 locally so lint/format/coverage issues are caught before they reach the more
@@ -1356,8 +1358,9 @@ neither contains secrets.
 
 Releases use semver tags `vMAJOR.MINOR.PATCH` (`v3.0.0` is the first). Pushing a
 tag publishes exactly one image tag, `ghcr.io/markstanden/defined:vX.Y.Z`, and a
-second publish job creates a GitHub Release with generated notes; tag pushes
-validate the semver shape and fail loudly on anything else. Pushes to `main`
+second publish job creates a GitHub Release with generated notes. Tags matching
+`v*.*.*` validate as exact `vMAJOR.MINOR.PATCH` and fail loudly on anything else
+(tags not matching the glob start no workflow). Pushes to `main`
 continue to move the moving tags (`latest`, the tool-pin `pinhash` and the
 12-char `shortsha`), while consumer pins keep using immutable 12-char image tags.
 Only the operator pushes release tags; the tag push publishes the image and the
