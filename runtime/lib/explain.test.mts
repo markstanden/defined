@@ -539,6 +539,50 @@ test("explainTopic_propertyTestingConventionsGuide_routesToTheSharedDoc", async 
     });
 });
 
+const TESTING_GUIDE_ALIASES = [
+    {
+        topic: "node-testing",
+        doc: "standards/testing/node-testing.md",
+    },
+    {
+        topic: "unit-testing",
+        doc: "standards/testing/unit-testing.md",
+    },
+    {
+        topic: "property",
+        doc: "standards/testing/property-testing-conventions.md",
+    },
+    {
+        topic: "testing",
+        doc: "standards/testing/test-review.md",
+    },
+] as const;
+
+for (const row of TESTING_GUIDE_ALIASES) {
+    test(`explainTopic_${row.topic}_routesToItsTestingGuide`, async () => {
+        // Act
+        const e = await explainTopic({
+            topic: row.topic,
+            repoRoot: "/repo",
+            deps: fakeDeps({ doc: "# Testing guide\n" }),
+        });
+
+        // Assert
+        assert.deepEqual(
+            {
+                kind: e.kind,
+                doc: e.doc,
+                owner: e.owner,
+            },
+            {
+                kind: "guide",
+                doc: row.doc,
+                owner: { side: "house", detail: row.doc },
+            },
+        );
+    });
+}
+
 test("explainTopic_runModeGuides_routeToTheRunModesDoc", async () => {
     // Arrange
     const topics = ["comply", "verify", "scan", "audit"];
@@ -725,6 +769,17 @@ test("unknownTopic_listsAuditRuleFamily", () => {
 
     // Assert
     assert.match(message, /audit\/<rule>/u);
+});
+
+test("unknownTopic_listsTheTestingGuideAliases", () => {
+    // Act
+    const message = unknownTopic("no-such-topic").message;
+
+    // Assert
+    assert.match(
+        message,
+        /house guides: [^;]*node-testing, unit-testing, property, testing/u,
+    );
 });
 
 /** Rule ids listed in the test-review standards tables, in document order. */

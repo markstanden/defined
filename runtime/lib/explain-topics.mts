@@ -377,6 +377,30 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
         notice: "the canonical PT1–PT17 property conventions shared by the C# and TypeScript shapes",
         owner: house("standards/testing/property-testing-conventions.md"),
     },
+    "node-testing": {
+        kind: "guide",
+        docRel: "testing/node-testing.md",
+        notice: "Node testing conventions: node:test, Arrange/Act/Assert, table rows as tests, fixture git config",
+        owner: house("standards/testing/node-testing.md"),
+    },
+    "unit-testing": {
+        kind: "guide",
+        docRel: "testing/unit-testing.md",
+        notice: ".NET unit-testing conventions: xUnit naming, structure and boundary rows",
+        owner: house("standards/testing/unit-testing.md"),
+    },
+    property: {
+        kind: "guide",
+        docRel: "testing/property-testing-conventions.md",
+        notice: "property-testing conventions PT1–PT17 shared by C# and TypeScript",
+        owner: house("standards/testing/property-testing-conventions.md"),
+    },
+    testing: {
+        kind: "guide",
+        docRel: "testing/test-review.md",
+        notice: "test-review rule catalogue and why-note grammar",
+        owner: house("standards/testing/test-review.md"),
+    },
     audit: {
         kind: "guide",
         docRel: "run-modes.md",
@@ -648,7 +672,8 @@ export function unknownTopic(raw: string): Error {
         `unknown topic '${raw}' — known steps: ${STEP_IDS.join(", ")}; ` +
             "house guides: comply, verify, scan, audit, mutation-friendly, " +
             "legacyCodebase, property-testing, " +
-            "property-testing-typescript, property-testing-conventions; " +
+            "property-testing-typescript, property-testing-conventions, " +
+            "node-testing, unit-testing, property, testing; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
             "(line-length, document-start, truthy, comments, …), eslint " +
             "complexity, house/cognitive-complexity, house/no-boolean-flag, " +

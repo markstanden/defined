@@ -226,7 +226,8 @@ Judgement the gate never owns: the behaviour inventory, contract authority,
 oracle independence, boundary and null/whitespace coverage, parameterisation and
 shared-setup decisions, test naming, AND/WITH reading, property-test
 judgement, coverage interpretation and the report shape. Those belong to the
-review skills and `UNIT_TESTS.md`. The creation shape for a property — law,
+review skills and your project's own testing guide. The creation shape for a
+property — law,
 generator, shrinker, seed, canary and promoted example — is
 [`property-testing.md`](property-testing.md) for C#/FsCheck and
 [`property-testing-typescript.md`](property-testing-typescript.md) for
@@ -268,9 +269,9 @@ grammar. A defect has no escape even though the note parses.
 - **Exact id.** The token is the rule id, case-sensitive. A misspelt id
   suppresses nothing and is reported as an unknown suppression. `property` is the
   one accepted alias for `property-trigger-unmet`; there are no other aliases.
-  A note naming an intent lead the gate does not own (`computed-title`,
-  `property-trigger-unmet`, …) is accepted and inert: it records the reviewer's
-  reason without silencing a gate rule, so `computed-title` still has no escape.
+  A note naming an intent lead the gate does not own (`computed-title`, …) is
+  accepted and inert: it records the reviewer's reason without silencing a gate
+  rule, so `computed-title` still has no escape.
 - **Reason mandatory.** The reason must say how the construct is controlled, or
   why the rule does not apply. Empty, `legitimate`, `intentional`, `required`
   and similar restatements are vacuous, and a vacuous note is a finding.

@@ -507,6 +507,7 @@ defined explain house/cognitive-complexity
 defined explain property-testing   # a house guide
 defined explain property-testing-typescript   # the TypeScript shape
 defined explain property-testing-conventions   # the shared PT1–PT17 rule set
+defined explain node-testing   # a testing guide
 defined explain mutation-friendly   # mutation-friendly code and test rules
 defined explain legacyCodebase   # the staged-migration contract
 defined explain audit   # the audit verb guide
@@ -521,7 +522,8 @@ rule such as `complexity` / `house/cognitive-complexity` / `regexp/*` /
 `jsdoc/*`, or a purity rule such as
 `defined/pure-module` / `defined/cqs-query`), or a **house guide**
 (`property-testing`, `property-testing-typescript`,
-`property-testing-conventions`, `mutation-friendly`, `legacyCodebase`), and
+`property-testing-conventions`, `node-testing`, `unit-testing`, `property`,
+`testing`, `mutation-friendly`, `legacyCodebase`), and
 prints one compact JSON object:
 
 ```json

@@ -106,8 +106,10 @@ has no safe budget yet, and no data-vs-behaviour classifier is shipped.
   branch, including the fallback.
 - **One whole-shape contract per result type**, including the empty and error
   branches, then one behaviour test per decision asserting the exact field it
-  owns. Do not turn a DTO into a per-field `.equal` suite, and do not use
-  `deepEqual` in every test: it pins fields the test does not mean to own.
+  owns. A parameterised theory over the field is the expected shape; the ban is
+  on one hand-written test per field, not on a parameterised single-field
+  theory. Do not use `deepEqual` in every test: it pins fields the test does
+  not mean to own.
 - **Message contracts.** Assert the exact message for each alternative; a
   `toContain("error")` kills no string mutant.
 - **Positive and negative per regex alternative.** A regex with `a|b` needs a
