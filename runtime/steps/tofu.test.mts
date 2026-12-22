@@ -4,11 +4,12 @@
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { filterTofuFiles, runTofuStep, tfDirectories } from "./tofu.mts";
+import { cleanupScratch } from "../lib/scratch.mts";
 import {
     cleanupTempDirs,
     fakeRunner,
@@ -142,20 +143,21 @@ test("fix mode writes each tracked file and runs tflint --fix only (repair-only,
 
     // Act
     const result = await runTofuStep({
-        ctx: { mode: "fix", repoRoot: REPO },
+        ctx: { mode: "fix", repoRoot: REPO, scratch: { dir: "/scratch" } },
         trackedFiles: ["main.tf"],
         runner,
     });
 
     // Assert
     assert.equal(result.status, "pass");
-    // Repair mutations only: fmt -write and tflint --fix (the fmt check and
-    // tflint/init/validate run once in the no-fix pass).
+    assert.match(result.notice ?? "", /tflint --fix applied/u);
+    // fmt and tflint --fix repair the repo; tflint --init runs in the scratch
+    // copy so plugin setup cannot dirty the checkout.
     assert.deepEqual(
         calls.map((c) => c.join(" ")),
         [
             "tofu fmt -write main.tf /repo",
-            "tflint --init /repo",
+            "tflint --init /scratch",
             "tflint --fix /repo",
         ],
     );
@@ -170,7 +172,7 @@ test("fix mode fails when tofu fmt -write fails", async () => {
 
     // Act
     const result = await runTofuStep({
-        ctx: { mode: "fix", repoRoot: REPO },
+        ctx: { mode: "fix", repoRoot: REPO, scratch: { dir: "/scratch" } },
         trackedFiles: ["main.tf"],
         runner,
     });
@@ -189,7 +191,7 @@ test("fix mode fails when tflint --init fails", async () => {
 
     // Act
     const result = await runTofuStep({
-        ctx: { mode: "fix", repoRoot: REPO },
+        ctx: { mode: "fix", repoRoot: REPO, scratch: { dir: "/scratch" } },
         trackedFiles: ["main.tf"],
         runner,
     });
@@ -208,7 +210,7 @@ test("fix mode fails when tflint --fix exits abnormally", async () => {
 
     // Act
     const result = await runTofuStep({
-        ctx: { mode: "fix", repoRoot: REPO },
+        ctx: { mode: "fix", repoRoot: REPO, scratch: { dir: "/scratch" } },
         trackedFiles: ["main.tf"],
         runner,
     });
@@ -346,9 +348,153 @@ test("staticTier checks fmt only and never runs tflint, init or validate", async
     );
 });
 
-test("no-fix with repoWritable runs tofu in the repo, not the scratch copy", async () => {
-    // Arrange — comply is write-capable, so tofu init writes in the repo.
+test("no-fix with repoWritable runs fmt in the repo and module checks in scratch, leaving the lock unchanged", async (t) => {
+    // Arrange — comply is write-capable: fmt checks the repo, while init still
+    // writes its .terraform/lock state into the scratch copy. A real runner
+    // would rewrite the lock in whatever cwd init runs in, so the fake does too.
     const repoRoot = await makeTempDir("quality-tofu-repo-writable-");
+    await mkdir(join(repoRoot, "terraform"));
+    await writeFile(
+        join(repoRoot, "terraform/main.tf"),
+        'resource "x" "y" {}\n',
+    );
+    const lockPath = join(repoRoot, "terraform/.terraform.lock.hcl");
+    await writeFile(lockPath, "original lock\n");
+    const scratch = { dir: null as string | null };
+    t.after(() => cleanupScratch(scratch));
+    const { runner: record, calls } = fakeRunner({}, true);
+    const runner = (async (options: {
+        cmd: string;
+        args?: string[];
+        cwd?: string;
+    }) => {
+        const result = await record(options);
+        if (options.cmd === "tofu" && options.args?.[0] === "init") {
+            await writeFile(
+                join(options.cwd ?? "", ".terraform.lock.hcl"),
+                "rewritten\n",
+            );
+        }
+        return result;
+    }) as typeof record;
+
+    // Act
+    const result = await runTofuStep({
+        ctx: {
+            mode: "no-fix",
+            repoRoot,
+            scratch,
+            repoWritable: true,
+        },
+        trackedFiles: ["terraform/main.tf", "terraform/.terraform.lock.hcl"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    const fmt = calls.find((call) => call[0] === "tofu" && call[1] === "fmt");
+    assert.equal(fmt?.at(-1), repoRoot);
+    const moduleCalls = calls.filter(
+        (call) =>
+            call[0] === "tflint" || (call[0] === "tofu" && call[1] !== "fmt"),
+    );
+    assert.ok(moduleCalls.length > 0);
+    assert.ok(
+        moduleCalls.every(
+            (call) => call.at(-1) === join(scratch.dir!, "terraform"),
+        ),
+    );
+    assert.equal(await readFile(lockPath, "utf8"), "original lock\n");
+});
+
+test("fix mode runs tflint --init in scratch and tflint --fix in the repo", async (t) => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-tofu-fix-scratch-");
+    await writeFile(join(repoRoot, "main.tf"), 'resource "x" "y" {}\n');
+    const scratch = { dir: null as string | null };
+    t.after(() => cleanupScratch(scratch));
+    const { runner, calls } = fakeRunner({}, true);
+
+    // Act
+    const result = await runTofuStep({
+        ctx: { mode: "fix", repoRoot, scratch },
+        trackedFiles: ["main.tf"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.ok(scratch.dir !== null);
+    assert.notEqual(scratch.dir, repoRoot);
+    assert.equal(existsSync(join(scratch.dir, "main.tf")), true);
+    const fmt = calls.find((call) => call[0] === "tofu" && call[1] === "fmt");
+    assert.equal(fmt?.at(-1), repoRoot);
+    const init = calls.find(
+        (call) => call[0] === "tflint" && call[1] === "--init",
+    );
+    assert.equal(init?.at(-1), scratch.dir);
+    const fix = calls.find(
+        (call) => call[0] === "tflint" && call[1] === "--fix",
+    );
+    assert.equal(fix?.at(-1), repoRoot);
+});
+
+test("fix mode without a scratch box creates and cleans its own scratch copy", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-tofu-fix-own-scratch-");
+    await writeFile(join(repoRoot, "main.tf"), 'resource "x" "y" {}\n');
+    const { runner, calls } = fakeRunner({}, true);
+
+    // Act
+    const result = await runTofuStep({
+        ctx: { mode: "fix", repoRoot },
+        trackedFiles: ["main.tf"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    const init = calls.find(
+        (call) => call[0] === "tflint" && call[1] === "--init",
+    );
+    const scratchDir = init?.at(-1) ?? "";
+    assert.notEqual(scratchDir, repoRoot);
+    assert.equal(existsSync(scratchDir), false);
+});
+
+test("no-fix without a scratch box runs fmt and module checks in one cleaned copy", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-tofu-nofix-own-scratch-");
+    await writeFile(join(repoRoot, "main.tf"), 'resource "x" "y" {}\n');
+    const { runner, calls } = fakeRunner({}, true);
+
+    // Act
+    const result = await runTofuStep({
+        ctx: { mode: "no-fix", repoRoot },
+        trackedFiles: ["main.tf"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    const fmt = calls.find((call) => call[0] === "tofu" && call[1] === "fmt");
+    const init = calls.find(
+        (call) => call[0] === "tflint" && call[1] === "--init",
+    );
+    const workingRoot = fmt?.at(-1) ?? "";
+    assert.notEqual(workingRoot, repoRoot);
+    assert.equal(init?.at(-1), workingRoot);
+    assert.equal(existsSync(workingRoot), false);
+});
+
+test("repoWritable no-fix runs module checks for every module directory in scratch", async (t) => {
+    // Arrange
+    const repoRoot = await makeTempDir("quality-tofu-repo-multi-");
+    await mkdir(join(repoRoot, "infrastructure"));
+    await writeFile(join(repoRoot, "main.tf"), "# root\n");
+    await writeFile(join(repoRoot, "infrastructure/main.tf"), "# nested\n");
+    const scratch = { dir: null as string | null };
+    t.after(() => cleanupScratch(scratch));
     const { runner, calls } = fakeRunner({}, true);
 
     // Act
@@ -356,18 +502,27 @@ test("no-fix with repoWritable runs tofu in the repo, not the scratch copy", asy
         ctx: {
             mode: "no-fix",
             repoRoot,
-            scratch: { dir: "/scratch" },
+            scratch,
             repoWritable: true,
         },
-        trackedFiles: ["main.tf"],
+        trackedFiles: ["main.tf", "infrastructure/main.tf"],
         runner,
     });
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.equal(
-        calls.every((call) => call.at(-1) === repoRoot),
-        true,
+    const fmt = calls.find((call) => call[0] === "tofu" && call[1] === "fmt");
+    assert.equal(fmt?.at(-1), repoRoot);
+    const moduleCwds = calls
+        .filter(
+            (call) =>
+                call[0] === "tflint" ||
+                (call[0] === "tofu" && call[1] !== "fmt"),
+        )
+        .map((call) => call.at(-1));
+    assert.deepEqual(
+        [...new Set(moduleCwds)],
+        [scratch.dir, join(scratch.dir!, "infrastructure")],
     );
 });
 

@@ -36,6 +36,7 @@ for (const [value, escaped] of METACHARACTERS) {
     });
 }
 
+// Why not use property here: fixed regex metacharacter samples, not a law
 const LITERALS = [
     "a.b",
     "a+b",

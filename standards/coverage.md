@@ -5,6 +5,14 @@ The gate enforces coverage through two steps: `node-coverage` (lcov) and
 the report at its configured or default location and checks it against
 configured minimums.
 
+`dotnet-coverage` snapshots the matched report files' `mtimeMs:size` before the
+consumer command and reads only reports that are new or changed afterwards. A
+report already present and unchanged is **stale**: it is ignored and named in
+the result notice (`ignored N stale report(s) not written by this run: …`). If
+every matched report is stale, the step fails with the no-report notice plus
+the stale paths, so `coverage.dotnet.command` must write its report during the
+run rather than relying on a pre-existing file.
+
 ## Default report paths
 
 Unless `.NET` declares `coverage.dotnet.reports`, the gate reads only these

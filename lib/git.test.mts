@@ -17,6 +17,13 @@ import { afterEach, test } from "node:test";
 import { run } from "./proc.mts";
 import { absoluteGitDir, trackedFiles } from "./git.mts";
 
+// The gate's read-only verify lends GIT_DIR/GIT_WORK_TREE/GIT_OPTIONAL_LOCKS
+// to scratch children; this fixture suite removes them from the test process so
+// its git commands target their own temporary repositories.
+for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_OPTIONAL_LOCKS"]) {
+    delete process.env[key];
+}
+
 const tempDirs: string[] = [];
 
 afterEach(async () => {
@@ -40,7 +47,12 @@ async function makeRepo({
     const root = await mkdtemp(join(tmpdir(), "quality-git-"));
     tempDirs.push(root);
 
-    await run({ cmd: "git", args: ["init", "-q"], cwd: root });
+    await run({
+        cmd: "git",
+        args: ["init", "-q"],
+        cwd: root,
+        env: {},
+    });
     await writeFile(join(root, ".gitignore"), "*.ignored\n");
     for (const rel of [
         ".gitignore",
@@ -54,7 +66,12 @@ async function makeRepo({
         await writeFile(abs, "#!/usr/bin/env bash\n");
     }
     if (committed?.length) {
-        await run({ cmd: "git", args: ["add", ...committed], cwd: root });
+        await run({
+            cmd: "git",
+            args: ["add", ...committed],
+            cwd: root,
+            env: {},
+        });
         await run({
             cmd: "git",
             args: [
@@ -69,6 +86,7 @@ async function makeRepo({
                 "init",
             ],
             cwd: root,
+            env: {},
         });
     }
     return root;
@@ -106,7 +124,12 @@ test("trackedFiles drops deleted files and lists symlinks as themselves", async 
     await rm(join(root, "gone.sh"));
     await writeFile(join(root, "real.sh"), "x\n");
     await symlink(join(root, "real.sh"), join(root, "link.sh"));
-    await run({ cmd: "git", args: ["add", "link.sh"], cwd: root });
+    await run({
+        cmd: "git",
+        args: ["add", "link.sh"],
+        cwd: root,
+        env: {},
+    });
 
     // Act
     const files = await trackedFiles({ repoRoot: root });

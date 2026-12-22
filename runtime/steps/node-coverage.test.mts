@@ -933,6 +933,7 @@ test("parseLcovReport rejects a malformed detail record", () => {
     assert.throws(() => parseLcovReport({ content }), /DA line/);
 });
 
+// Why not use property here: fixed malformed-recording cases, not a generated domain
 const MALFORMED_DETAIL = [
     ["BRDA", "BRDA:1,0,0"],
     ["FN", "FN:3"],

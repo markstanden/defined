@@ -21,7 +21,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
+import { fixtureGitEnv } from "../lib/proc.mts";
 import { escapeRegex } from "./core/regex-escape.mts";
+import { nodeEnv } from "./lib/adapters/env.mts";
 
 const SHIM = resolve(import.meta.dirname, "comply.sh");
 
@@ -174,7 +176,7 @@ async function runShim(
         cwd: fixture.repo,
         encoding: "utf8",
         env: {
-            ...process.env,
+            ...fixtureGitEnv({ env: nodeEnv.all() }),
             PATH: [fixture.bin, process.env.PATH ?? ""].join(":"),
             ...env,
         },
@@ -596,7 +598,7 @@ function runShimAsync(
             cwd: fixture.repo,
             stdio: "ignore",
             env: {
-                ...process.env,
+                ...fixtureGitEnv({ env: nodeEnv.all() }),
                 PATH: [fixture.bin, process.env.PATH ?? ""].join(":"),
                 ...env,
             },

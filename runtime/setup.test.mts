@@ -9,19 +9,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { fixtureGitEnv } from "../lib/proc.mts";
+import { nodeEnv } from "./lib/adapters/env.mts";
 import { BLOCK_START } from "./lib/agents-block.mts";
 import { SEED_TOKENS } from "./core/config-parse.mts";
 import { checkSetup, runSetup } from "./setup.mts";
 
+// The gate's read-only verify lends GIT_DIR/GIT_WORK_TREE/GIT_OPTIONAL_LOCKS
+// to scratch children; this fixture suite removes them from the test process so
+// its git commands target their own temporary repositories.
+for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_OPTIONAL_LOCKS"]) {
+    delete process.env[key];
+}
+
 async function makeTempRepo(): Promise<string> {
     const root = await mkdtemp(join(tmpdir(), "quality-setup-"));
-    spawnSync("git", ["init", "-q", root]);
+    spawnSync("git", ["init", "-q", root], {
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
+    });
     return root;
 }
 
 /** Track a written file, so `git ls-files` reports it. */
 function trackFile(repo: string, path: string): void {
-    spawnSync("git", ["-C", repo, "add", path]);
+    spawnSync("git", ["-C", repo, "add", path], {
+        env: fixtureGitEnv({ env: nodeEnv.all() }),
+    });
 }
 
 /** Declare the seed allowlist this run opts into. */
@@ -232,7 +245,12 @@ test("runSetup names each restored file on the advisory sink", async () => {
     const repo = await makeTempRepo();
     try {
         await writeFile(join(repo, ".editorconfig"), "indent_size = 2\n");
-        await writeSeed(repo, ["editorconfig"]);
+        await mkdir(join(repo, ".github", "workflows"), { recursive: true });
+        await writeFile(
+            join(repo, ".github", "workflows", "defined--verify.yml"),
+            "name: old\n",
+        );
+        await writeSeed(repo, ["editorconfig", "workflow"]);
         const lines: string[] = [];
 
         // Act
@@ -243,7 +261,7 @@ test("runSetup names each restored file on the advisory sink", async () => {
 
         // Assert
         assert.deepEqual(lines, [
-            "defined: restored gate-owned .editorconfig to the gate copy (review with git diff)",
+            "defined: restored gate-owned .editorconfig from standards/.editorconfig, .github/workflows/defined--verify.yml from standards/workflows/defined--verify.yml to the gate copy (review with git diff)",
         ]);
     } finally {
         await rm(repo, { recursive: true, force: true });

@@ -5,6 +5,11 @@
 // These are candidates the reviewer/agent must triage, never verdicts; a diff
 // cannot show retry-until-green or a check that never ran, so the report says
 // so beside the list.
+//
+// Rename detection is git's default: a pure rename, or a rename with small
+// edits, yields rename headers and no candidates. Ceiling: a test rewritten
+// past git's 50% similarity threshold is still shown as delete + add and
+// still reports.
 
 import { runGit, type BaseTreeRunner } from "../core/base-tree-git.mts";
 import {
@@ -34,6 +39,12 @@ export interface CircumventionCandidate {
     detail: string;
 }
 
+/** One per-line marker stamped with the hunk it came from. */
+export interface HunkMarker extends CircumventionCandidate {
+    /** 1-based hunk number within the parsed diff. */
+    hunk: number;
+}
+
 const WHY_NOTE_PATTERN = /Why (?:not )?use [a-z0-9-]+ here:/u;
 
 const ENVIRONMENT_MARKERS = [
@@ -52,8 +63,10 @@ const ASSERTION_MARKERS = [
     "should",
 ] as const;
 
+const DEFINED_CONFIG = ".defined.json";
+
 const GATE_CONFIG_FILES = new Set([
-    ".defined.json",
+    DEFINED_CONFIG,
     "Directory.Build.props",
     "Directory.Build.targets",
     "sonar-project.properties",
@@ -80,7 +93,7 @@ export interface FileScan {
     /** Removed line contents with the leading `-` stripped. */
     removed: string[];
     /** Per-line candidates recorded from added source lines. */
-    markers: CircumventionCandidate[];
+    markers: HunkMarker[];
 }
 
 function emptyFile(): FileScan {
@@ -98,9 +111,14 @@ function isTestFile({ path }: { path: string }): boolean {
     return TEST_FILE_PATH.test(path) || path.endsWith("Tests.cs");
 }
 
+/** The final path segment of a repo-relative path. */
+function fileName({ path }: { path: string }): string {
+    return path.slice(path.lastIndexOf("/") + 1);
+}
+
 /** True when the path is a gate-owned configuration file. */
 function isGateConfig({ path }: { path: string }): boolean {
-    const base = path.slice(path.lastIndexOf("/") + 1);
+    const base = fileName({ path });
     return (
         GATE_CONFIG_FILES.has(base) ||
         ESLINT_CONFIG_FILE.test(base) ||
@@ -184,11 +202,13 @@ function addedLineCandidates({
     path,
     line,
     text,
+    hunk,
 }: {
     path: string;
     line: number;
     text: string;
-}): CircumventionCandidate[] {
+    hunk: number;
+}): HunkMarker[] {
     if (!isMarkerSourceFile({ file: path })) {
         return [];
     }
@@ -196,7 +216,146 @@ function addedLineCandidates({
     return markersFor({
         text: masked,
         isTest: isTestFile({ path }),
-    }).map((kind) => ({ kind, file: path, line, detail: text.trim() }));
+    }).map((kind) => ({
+        kind,
+        file: path,
+        line,
+        detail: text.trim(),
+        hunk,
+    }));
+}
+
+/** Hunks whose why-note covers a set/restore pair of env markers. */
+function suppressedEnvHunks({
+    markers,
+}: {
+    markers: readonly HunkMarker[];
+}): Set<number> {
+    const byHunk = new Map<number, HunkMarker[]>();
+    for (const marker of markers) {
+        const group = byHunk.get(marker.hunk) ?? [];
+        group.push(marker);
+        byHunk.set(marker.hunk, group);
+    }
+    const suppressed = new Set<number>();
+    for (const [hunk, group] of byHunk) {
+        const hasWhyNote = group.some(({ kind }) => kind === "why-note");
+        const envCount = group.filter(
+            ({ kind }) => kind === "environment-detection",
+        ).length;
+        if (hasWhyNote && envCount >= 2) {
+            suppressed.add(hunk);
+        }
+    }
+    return suppressed;
+}
+
+/** Per-line candidates for one file, dropping covered env markers. */
+function fileMarkers({ file }: { file: FileScan }): CircumventionCandidate[] {
+    const suppressed = suppressedEnvHunks({ markers: file.markers });
+    const kept: CircumventionCandidate[] = [];
+    for (const marker of file.markers) {
+        if (
+            marker.kind === "environment-detection" &&
+            suppressed.has(marker.hunk)
+        ) {
+            continue;
+        }
+        kept.push({
+            kind: marker.kind,
+            file: marker.file,
+            line: marker.line,
+            detail: marker.detail,
+        });
+    }
+    return kept;
+}
+
+/** The candidate for a test file deleted or renamed out of the test suite. */
+function deletedTestCandidate({
+    file,
+    oldIsTest,
+    newIsTest,
+    renamed,
+}: {
+    file: FileScan;
+    oldIsTest: boolean;
+    newIsTest: boolean;
+    renamed: boolean;
+}): CircumventionCandidate | null {
+    if (!oldIsTest || newIsTest) {
+        return null;
+    }
+    return {
+        kind: "deleted-test-file",
+        file: file.oldPath!,
+        line: 0,
+        detail: renamed
+            ? `renamed test file to ${file.newPath}`
+            : "deleted test file",
+    };
+}
+
+/** The candidate when a test file loses more assertions than it gains. */
+function netRemovedCandidate({
+    file,
+    path,
+    judgedAsTest,
+}: {
+    file: FileScan;
+    path: string;
+    judgedAsTest: boolean;
+}): CircumventionCandidate | null {
+    if (!judgedAsTest) {
+        return null;
+    }
+    const removed = countAssertions({ lines: file.removed });
+    const added = countAssertions({ lines: file.added });
+    if (removed <= added) {
+        return null;
+    }
+    return {
+        kind: "net-removed-assertions",
+        file: path,
+        line: 0,
+        detail: `net -${removed - added} assertions (removed ${removed}, added ${added})`,
+    };
+}
+
+/** The candidate when a gate config changes or is renamed. */
+function gateConfigCandidate({
+    file,
+    path,
+    renamed,
+}: {
+    file: FileScan;
+    path: string;
+    renamed: boolean;
+}): CircumventionCandidate | null {
+    const moved =
+        renamed &&
+        (isGateConfig({ path: file.oldPath! }) ||
+            isGateConfig({ path: file.newPath! }));
+    if (moved) {
+        return {
+            kind: "gate-config-changed",
+            file: path,
+            line: 0,
+            detail: `${file.oldPath} -> ${file.newPath} (renamed)`,
+        };
+    }
+    const changed =
+        isGateConfig({ path }) &&
+        (file.added.length > 0 || file.removed.length > 0);
+    if (!changed) {
+        return null;
+    }
+    return {
+        kind: "gate-config-changed",
+        file: path,
+        line: 0,
+        detail: `${path} (+${file.added.length}/-${file.removed.length} lines)`,
+    };
 }
 
 /** The whole-file candidates and per-line markers for one file. */
@@ -205,40 +364,23 @@ function finalizeFile({ file }: { file: FileScan }): CircumventionCandidate[] {
     if (path === null) {
         return [];
     }
-    const whole: CircumventionCandidate[] = [];
-    const isTest = isTestFile({ path });
-    if (file.newPath === null && isTest) {
-        whole.push({
-            kind: "deleted-test-file",
-            file: path,
-            line: 0,
-            detail: "deleted test file",
-        });
-    }
-    if (isTest) {
-        const removed = countAssertions({ lines: file.removed });
-        const added = countAssertions({ lines: file.added });
-        if (removed > added) {
-            whole.push({
-                kind: "net-removed-assertions",
-                file: path,
-                line: 0,
-                detail: `net -${removed - added} assertions (removed ${removed}, added ${added})`,
-            });
-        }
-    }
-    if (
-        isGateConfig({ path }) &&
-        (file.added.length > 0 || file.removed.length > 0)
-    ) {
-        whole.push({
-            kind: "gate-config-changed",
-            file: path,
-            line: 0,
-            detail: `${path} (+${file.added.length}/-${file.removed.length} lines)`,
-        });
-    }
-    return [...whole, ...file.markers];
+    const oldIsTest =
+        file.oldPath !== null && isTestFile({ path: file.oldPath });
+    const newIsTest =
+        file.newPath !== null && isTestFile({ path: file.newPath });
+    const renamed =
+        file.oldPath !== null &&
+        file.newPath !== null &&
+        file.oldPath !== file.newPath;
+    const judgedAsTest = newIsTest || (file.newPath === null && oldIsTest);
+    const whole = [
+        deletedTestCandidate({ file, oldIsTest, newIsTest, renamed }),
+        netRemovedCandidate({ file, path, judgedAsTest }),
+        gateConfigCandidate({ file, path, renamed }),
+    ].filter(
+        (candidate): candidate is CircumventionCandidate => candidate !== null,
+    );
+    return [...whole, ...fileMarkers({ file })];
 }
 
 /** The new-file path a file scan's diff belongs to, when any header named it. */
@@ -254,6 +396,8 @@ export interface DiffParser {
     inHunk: boolean;
     /** 1-based new-file line number of the next hunk line. */
     newLine: number;
+    /** 1-based hunk number; markers are stamped with it. */
+    hunk: number;
     /** Current hunk's file path, or null before a valid hunk header. */
     path: string | null;
     /** Candidates finalised from earlier files. */
@@ -295,6 +439,7 @@ function beginHunk({
         ...parser,
         path,
         newLine: Number(match[1]),
+        hunk: parser.hunk + 1,
         inHunk: true,
     };
 }
@@ -321,6 +466,7 @@ export function consumeHunkLine({
             path: parser.path!,
             line: parser.newLine,
             text,
+            hunk: parser.hunk,
         });
         return {
             ...parser,
@@ -372,6 +518,24 @@ function readDiffLine({
         }
         current = { ...current, inHunk: false };
     }
+    if (line.startsWith("rename from ")) {
+        return {
+            ...current,
+            file: {
+                ...current.file,
+                oldPath: line.slice("rename from ".length),
+            },
+        };
+    }
+    if (line.startsWith("rename to ")) {
+        return {
+            ...current,
+            file: {
+                ...current.file,
+                newPath: line.slice("rename to ".length),
+            },
+        };
+    }
     if (line.startsWith("--- ")) {
         return {
             ...current,
@@ -387,10 +551,222 @@ function readDiffLine({
     return current;
 }
 
+/** True when the value is a JSON object rather than an array or scalar. */
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Structural equality of two JSON arrays. */
+function jsonArraysEqual(
+    left: readonly unknown[],
+    right: readonly unknown[],
+): boolean {
+    return (
+        left.length === right.length &&
+        left.every((element, index) =>
+            jsonEqual({ left: element, right: right[index] }),
+        )
+    );
+}
+
+/** Structural equality of two JSON objects. */
+function jsonObjectsEqual(
+    left: Record<string, unknown>,
+    right: Record<string, unknown>,
+): boolean {
+    const leftKeys = Object.keys(left);
+    return (
+        leftKeys.length === Object.keys(right).length &&
+        leftKeys.every(
+            (key) =>
+                Object.hasOwn(right, key) &&
+                jsonEqual({ left: left[key], right: right[key] }),
+        )
+    );
+}
+
+/** Structural equality over parsed JSON values. */
+function jsonEqual({
+    left,
+    right,
+}: {
+    left: unknown;
+    right: unknown;
+}): boolean {
+    if (Array.isArray(left) && Array.isArray(right)) {
+        return jsonArraysEqual(left, right);
+    }
+    if (isJsonObject(left) && isJsonObject(right)) {
+        return jsonObjectsEqual(left, right);
+    }
+    return left === right;
+}
+
+/** True when `after` removes elements from `before` as a multiset subset. */
+function arrayRemovesOnly({
+    before,
+    after,
+}: {
+    before: readonly unknown[];
+    after: readonly unknown[];
+}): boolean {
+    const remaining = [...before];
+    for (const element of after) {
+        const index = remaining.findIndex((candidate) =>
+            jsonEqual({ left: candidate, right: element }),
+        );
+        if (index === -1) {
+            return false;
+        }
+        remaining.splice(index, 1);
+    }
+    return true;
+}
+
+/** Config keys whose whole removal can only tighten the gate. */
+const TIGHTENING_REMOVAL_KEYS = new Set([
+    "coverage.node.exclude",
+    "coverage.dotnet.exclude",
+    "eslint.disable",
+    "dotnet.disable",
+    "typecheck.disable",
+    "legacyCodebase",
+    "legacyCodebase.purpose",
+]);
+
+/** Config array paths whose element removal can only tighten the gate. */
+const TIGHTENING_REMOVAL_ARRAYS = new Set([
+    "coverage.node.exclude",
+    "coverage.dotnet.exclude",
+    "legacyCodebase.migrations",
+]);
+
+/** True for the `purity.effects.allow` adapter map itself. */
+function isAdapterAllowMap({ path }: { path: readonly string[] }): boolean {
+    return (
+        path.length === 3 &&
+        path[0] === "purity" &&
+        path[1] === "effects" &&
+        path[2] === "allow"
+    );
+}
+
+/** True for one adapter's allowed-effect list under `purity.effects.allow`. */
+function isAdapterAllowEntry({ path }: { path: readonly string[] }): boolean {
+    return (
+        path.length === 4 &&
+        path[0] === "purity" &&
+        path[1] === "effects" &&
+        path[2] === "allow"
+    );
+}
+
+/** Whether two JSON arrays differ only by a tightening removal at `path`. */
+function isTighteningArrayRemoval({
+    before,
+    after,
+    path,
+}: {
+    before: readonly unknown[];
+    after: readonly unknown[];
+    path: readonly string[];
+}): boolean {
+    const key = path.join(".");
+    const tightening =
+        TIGHTENING_REMOVAL_ARRAYS.has(key) || isAdapterAllowEntry({ path });
+    return tightening && arrayRemovesOnly({ before, after });
+}
+
+/** Whether removing `key` at `path` can only tighten the config. */
+function isSafeKeyRemoval({
+    key,
+    path,
+}: {
+    key: string;
+    path: readonly string[];
+}): boolean {
+    return (
+        TIGHTENING_REMOVAL_KEYS.has([...path, key].join(".")) ||
+        isAdapterAllowMap({ path })
+    );
+}
+
+/** Whether two objects differ only by equal values and tightening removals. */
+function isTighteningObjectRemoval({
+    before,
+    after,
+    path,
+}: {
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+    path: readonly string[];
+}): boolean {
+    const retained = Object.keys(after).every(
+        (key) =>
+            Object.hasOwn(before, key) &&
+            isTighteningRemovalAt({
+                before: before[key],
+                after: after[key],
+                path: [...path, key],
+            }),
+    );
+    if (!retained) {
+        return false;
+    }
+    return Object.keys(before).every(
+        (key) => Object.hasOwn(after, key) || isSafeKeyRemoval({ key, path }),
+    );
+}
+
+/** Whether `after` differs from `before` only by tightening removals at `path`. */
+function isTighteningRemovalAt({
+    before,
+    after,
+    path,
+}: {
+    before: unknown;
+    after: unknown;
+    path: readonly string[];
+}): boolean {
+    if (jsonEqual({ left: before, right: after })) {
+        return true;
+    }
+    if (Array.isArray(before) && Array.isArray(after)) {
+        return isTighteningArrayRemoval({ before, after, path });
+    }
+    if (isJsonObject(before) && isJsonObject(after)) {
+        return isTighteningObjectRemoval({ before, after, path });
+    }
+    return false;
+}
+
+/**
+ * Whether a `.defined.json` change only removes tightening entries (coverage
+ * exclusions, legacy migrations, adapter allow-list entries, disable flags) or
+ * equals the base. Removing any other key or array entry — a check, seed token,
+ * workspace, minimum metric or pure-module selector — can weaken the gate and
+ * is not tightening.
+ *
+ * @param input The parsed JSON values before and after the change.
+ * @param input.before The value at the base commit.
+ * @param input.after The value at the head commit.
+ * @returns True when every difference is equal or a tightening removal.
+ */
+export function isTighteningConfigRemoval({
+    before,
+    after,
+}: {
+    before: unknown;
+    after: unknown;
+}): boolean {
+    return isTighteningRemovalAt({ before, after, path: [] });
+}
+
 /**
  * Analyse a unified diff (zero context) for mechanical circumvention
  * candidates, keeping diff order: per file, whole-file candidates then marker
- * lines in hunk order.
+ * lines in hunk order. A hunk whose added lines carry a why-note and at least
+ * two environment-detection markers drops those env markers.
  *
  * @param input The captured diff text.
  * @param input.text The unified diff stdout.
@@ -405,6 +781,7 @@ export function analyseDiff({
         file: emptyFile(),
         inHunk: false,
         newLine: 0,
+        hunk: 0,
         path: null,
         candidates: [],
     };
@@ -414,10 +791,95 @@ export function analyseDiff({
     return [...parser.candidates, ...finalizeFile({ file: parser.file })];
 }
 
+type ParsedJsonBlob =
+    { readonly ok: true; readonly value: unknown } | { readonly ok: false };
+
+/** Read and parse a commit's blob, refusing absent or unparseable content. */
+async function readJsonBlob({
+    repoRoot,
+    commit,
+    path,
+    runner,
+}: {
+    repoRoot: string;
+    commit: string;
+    path: string;
+    runner: BaseTreeRunner;
+}): Promise<ParsedJsonBlob> {
+    const result = await runner({
+        cmd: "git",
+        args: ["show", `${commit}:${path}`],
+        cwd: repoRoot,
+    });
+    if (result.status !== 0) {
+        return { ok: false };
+    }
+    try {
+        return { ok: true, value: JSON.parse(result.stdout) };
+    } catch {
+        return { ok: false };
+    }
+}
+
+/** Resolve the merge base commit the three-dot effort diff compares against. */
+async function resolveMergeBase({
+    repoRoot,
+    base,
+    head,
+    runner,
+}: {
+    repoRoot: string;
+    base: string;
+    head: string;
+    runner: BaseTreeRunner;
+}): Promise<string> {
+    const result = await runGit({
+        repoRoot,
+        args: ["merge-base", base, head],
+        runner,
+        what: `merge-base ${base} ${head}`,
+    });
+    const mergeBase = result.stdout.trim();
+    if (mergeBase === "") {
+        throw new Error(`git merge-base ${base} ${head} returned no commit`);
+    }
+    return mergeBase;
+}
+
+/** True when a `.defined.json` change only makes tightening removals. */
+async function isTighteningDefinedConfig({
+    repoRoot,
+    base,
+    head,
+    path,
+    runner,
+}: {
+    repoRoot: string;
+    base: string;
+    head: string;
+    path: string;
+    runner: BaseTreeRunner;
+}): Promise<boolean> {
+    const before = await readJsonBlob({ repoRoot, commit: base, path, runner });
+    if (!before.ok) {
+        return false;
+    }
+    const after = await readJsonBlob({ repoRoot, commit: head, path, runner });
+    if (!after.ok) {
+        return false;
+    }
+    return isTighteningConfigRemoval({
+        before: before.value,
+        after: after.value,
+    });
+}
+
 /**
  * Scan the effort diff `base...head` for mechanical circumvention
  * candidates. Candidate evidence only; the reviewer confirms or explains
- * each one.
+ * each one. Rename detection stays on (a test file or gate config renamed
+ * out of its category still reports); a `.defined.json` change that only
+ * removes tightening entries is suppressed.
  *
  * @param input The checkout, range and command runner.
  * @param input.repoRoot The checkout to diff in.
@@ -441,16 +903,41 @@ export async function scanCircumventions({
     const range = `${base}...${head}`;
     const result = await runGit({
         repoRoot,
-        args: [
-            "diff",
-            "--unified=0",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-renames",
-            range,
-        ],
+        args: ["diff", "--unified=0", "--no-color", "--no-ext-diff", range],
         runner,
         what: `diff ${range}`,
     });
-    return analyseDiff({ text: result.stdout });
+    const candidates = analyseDiff({ text: result.stdout });
+    const verdicts = new Map<string, boolean>();
+    let comparisonBase: string | undefined;
+    const kept: CircumventionCandidate[] = [];
+    for (const candidate of candidates) {
+        if (
+            candidate.kind === "gate-config-changed" &&
+            fileName({ path: candidate.file }) === DEFINED_CONFIG
+        ) {
+            let tightening = verdicts.get(candidate.file);
+            if (tightening === undefined) {
+                comparisonBase ??= await resolveMergeBase({
+                    repoRoot,
+                    base,
+                    head,
+                    runner,
+                });
+                tightening = await isTighteningDefinedConfig({
+                    repoRoot,
+                    base: comparisonBase,
+                    head,
+                    path: candidate.file,
+                    runner,
+                });
+                verdicts.set(candidate.file, tightening);
+            }
+            if (tightening) {
+                continue;
+            }
+        }
+        kept.push(candidate);
+    }
+    return kept;
 }

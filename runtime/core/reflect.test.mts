@@ -537,6 +537,7 @@ for (const row of HOST_CASES) {
     });
 }
 
+// Why not use property here: fixed host-fallback cases, not a generated domain
 const GATE_CASES = [
     {
         name: "blankLauncherRevUsesImagePin",

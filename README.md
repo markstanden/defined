@@ -461,13 +461,28 @@ never write to the repo, so their write-capable steps — `node-deps`, `node`,
 `eslint`, `node-checks`, `typecheck`, `node-coverage`, the `dotnet` family and
 `tofu` — work in a scratch copy of the git scope under the container's `/tmp`
 (a read-only mount cannot host `node_modules/`, `obj/`/`bin/` or
-`.terraform/`), and the repo checkout is never touched. A cold read-only run
+`.terraform/`), and the repo checkout is never touched. A read-only `verify`
+lends children running in the scratch the checkout's git context
+(`GIT_DIR=<checkout>/.git`, `GIT_WORK_TREE=<scratch>`, `GIT_OPTIONAL_LOCKS=0`)
+after a probe confirms `git ls-files` works there, so `git ls-files`,
+`git status` and `git rev-parse HEAD` read the checkout's history; writes to
+`.git` fail on the read-only mount. The lent variables are inherited by every
+descendant and `GIT_DIR` wins over repository discovery, so a test that creates
+its own fixture repository must run its git commands with `GIT_DIR`,
+`GIT_WORK_TREE` and `GIT_OPTIONAL_LOCKS` removed from the child environment
+(`fixtureGitEnv` in `lib/proc.mts`; the gate's own fixture helpers do this) —
+placing the fixture under the system temp directory alone is not enough. A
+cold read-only run
 may still warm the gate's own dependency volume from that scratch install (see
 above), never the checkout. `comply` is write-capable, so its no-fix
 verification pass runs in the repo too: coverage reports, dependency reuse and
 the build output (`obj/`) stay in the checkout, the scratch copy and dependency
 copy are skipped, and any build output the consumer does not gitignore enters
-the git scope on the next run. The coverage report lands at `coverage/lcov.info`, where a scanner such as
+the git scope on the next run. The `tofu` family is the exception: `tofu init`,
+the `tflint` check and `validate` always run in a scratch copy in both modes,
+while `tofu fmt` and repair's `tflint --fix` write to the repo under `comply` —
+so a tracked `.terraform.lock.hcl` is never rewritten by the gate in any mode
+(run `tofu init` yourself to update it). The coverage report lands at `coverage/lcov.info`, where a scanner such as
 SonarQube reads it. The house
 ESLint run passes `--concurrency auto` and shellcheck runs in bounded parallel
 chunks merged in file-list order; repo-owned and seeded ESLint configs do not
@@ -492,6 +507,7 @@ defined explain house/cognitive-complexity
 defined explain property-testing   # a house guide
 defined explain property-testing-typescript   # the TypeScript shape
 defined explain property-testing-conventions   # the shared PT1–PT17 rule set
+defined explain node-testing   # a testing guide
 defined explain mutation-friendly   # mutation-friendly code and test rules
 defined explain legacyCodebase   # the staged-migration contract
 defined explain audit   # the audit verb guide
@@ -506,7 +522,8 @@ rule such as `complexity` / `house/cognitive-complexity` / `regexp/*` /
 `jsdoc/*`, or a purity rule such as
 `defined/pure-module` / `defined/cqs-query`), or a **house guide**
 (`property-testing`, `property-testing-typescript`,
-`property-testing-conventions`, `mutation-friendly`, `legacyCodebase`), and
+`property-testing-conventions`, `node-testing`, `unit-testing`, `property`,
+`testing`, `mutation-friendly`, `legacyCodebase`), and
 prints one compact JSON object:
 
 ```json
@@ -1323,13 +1340,31 @@ Three pitfalls the shim has to handle — each cost someone an afternoon:
 
 This repo's own CI (`defined--test.yml`) also runs a SonarQube Cloud scan,
 forcing an **issue-free SonarQube gate** on the default branch — the badge at
-the top is that signal for contributors. The `defined` gate feeds it: run
-`defined comply` locally so lint/format/coverage issues are caught before they
-reach the more sophisticated server gate. The two coexist — `defined` is the
-cheap early gate, SonarQube holds the deeper line, and no `defined` workflow
-runs a Sonar scan in CI. The identity files (`sonar-project.properties`,
+the top is that signal for contributors. The scan authenticates with GitHub
+OIDC (`SonarSource/sonarqube-auth-action`, `id-token: write`,
+`export-env: false`): the workflow reads no `SONAR_TOKEN` secret (the old secret
+is kept only for rollback until the first green OIDC run on `main`, then
+deleted), the token is passed only
+to the scan step, and `sonar.qualitygate.wait=true` makes "Defined Tests" fail
+when the Sonar gate is red. The `defined` gate feeds it: run `defined comply`
+locally so lint/format/coverage issues are caught before they reach the more
+sophisticated server gate. The two coexist — `defined` is the cheap early gate,
+SonarQube holds the deeper line, and no `defined` workflow runs a Sonar scan in
+consumer repos. The identity files (`sonar-project.properties`,
 `.sonarlint/connectedMode.json`) keep IDE analysis and the scanner in step;
 neither contains secrets.
+
+## Releases
+
+Releases use semver tags `vMAJOR.MINOR.PATCH` (`v3.0.0` is the first). Pushing a
+tag publishes exactly one image tag, `ghcr.io/markstanden/defined:vX.Y.Z`, and a
+second publish job creates a GitHub Release with generated notes. Tags matching
+`v*.*.*` validate as exact `vMAJOR.MINOR.PATCH` and fail loudly on anything else
+(tags not matching the glob start no workflow). Pushes to `main`
+continue to move the moving tags (`latest`, the tool-pin `pinhash` and the
+12-char `shortsha`), while consumer pins keep using immutable 12-char image tags.
+Only the operator pushes release tags; the tag push publishes the image and the
+Release.
 
 ## Workflow templates
 

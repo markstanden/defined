@@ -2120,7 +2120,7 @@ const FAST_CHECK_IMPORT =
  * why-note. The trigger is file-level: one property in the file answers every
  * table in it. A table whose rows the scanner cannot count is unread, so the
  * rule stays silent rather than guess; a loop table reports and suppresses at
- * its loop line, where the note sits.
+ * its loop line, and a same-file named const table at the table line.
  */
 function propertyTriggerFindings({
     source,
@@ -2171,7 +2171,7 @@ function triggerFindingsFor({
         : [...loop.faults, triggerFinding({ source, rule, line, rows })];
 }
 
-/** The data-row table finding, at the loop line or the declaration line. */
+/** The data-row table finding, at the table, loop or declaration line. */
 function triggerFinding({
     source,
     rule,
@@ -2187,7 +2187,7 @@ function triggerFinding({
         rule,
         file: source.path,
         line,
-        message: `${rows} data rows: convert the sweep to a property, or put a why-note above the table (or the loop declaration) saying why these rows are distinct cases`,
+        message: `${rows} data rows: convert the sweep to a property, or put a why-note above the table (or loop) line saying why these rows are distinct cases`,
     };
 }
 
@@ -3433,12 +3433,16 @@ function missingStructureFinding(
         .slice(0, firstLabelLine)
         .some(isStatementLine);
 
-    if (
-        found.has("act") &&
-        found.has("assert") &&
-        (found.has("arrange") || !statementsBefore)
-    ) {
-        return null;
+    if (found.has("act") && found.has("assert")) {
+        if (found.has("arrange") || !statementsBefore) {
+            return null;
+        }
+        return {
+            rule: "missing-structure",
+            file: declaration.path,
+            line: declaration.line,
+            message: `test "${declaration.name}" has incomplete phase structure (found: act, assert; a statement precedes the first label): add "// Arrange" for the setup, or if these labels sit inside a helper callback, inline the body or label the helper call "// Act" and its assertions "// Assert"`,
+        };
     }
 
     const present = PHASE_LABELS.filter((label) => found.has(label));
@@ -3484,7 +3488,7 @@ function multiStatementActFinding(
         rule: "multi-statement-act",
         file: declaration.path,
         line: declaration.bodyLine + actEntry.lineIndex,
-        message: `test "${declaration.name}" act region (region: ${regionName(actEntry.labels)}; statements: ${statements}) holds more than one depth-0 statement: one statement is the expected shape — for a mutable call under "// Act & Assert", label the call "// Act" and its assertions "// Assert"`,
+        message: `test "${declaration.name}" act region (region: ${regionName(actEntry.labels)}; statements: ${statements}) holds more than one depth-0 statement: one statement is the expected shape — for a mutable call under "// Act & Assert", label the call "// Act" and its assertions "// Assert"; read-only assertions under "// Act & Assert" split into one test per behaviour`,
     };
 }
 

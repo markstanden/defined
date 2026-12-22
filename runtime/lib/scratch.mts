@@ -5,19 +5,38 @@
 // TestResults/, and tofu init writes .terraform/ + a lock file. That is fine
 // under `comply` (rw mount), but a read-only `verify` — local `defined verify`
 // and every CI run mount the repo read-only — cannot write in place (findings
-// #10, #20; issue #43). In no-fix mode those steps instead work in a scratch
-// copy of the repo's git scope under /tmp: identical content, writable
+// #10, #20; issue #43), and the tofu module checks must never dirty a
+// consumer's tracked lock file in any mode. Those steps instead work in a
+// scratch copy of the repo's git scope under /tmp: identical content, writable
 // filesystem, repo mount untouched. Shared caches (the named volumes) are
 // unchanged.
 //
 // The copy is stability-bracketed on its source (the scan-vs-comply race and
 // the guard are recorded in docs/runtime/warm-copy-stability.md).
+//
+// A child whose cwd is the scratch root or under it is lent the checkout's git
+// context by `scratchGitRunner` (`GIT_DIR=<checkout>/.git`,
+// `GIT_WORK_TREE=<scratch>`, `GIT_OPTIONAL_LOCKS=0`) after a probe: `.git` must
+// be a directory and `git ls-files` in the scratch must succeed. A refused
+// probe injects nothing. `GIT_DIR` wins over repository discovery and is
+// inherited by descendants, so a test creating its own fixture repository must
+// run its git commands with those three variables removed from the child env
+// (`fixtureGitEnv` in lib/proc.mts); placing the fixture under the system temp
+// dir alone is not enough.
+
+import type { run } from "../../lib/proc.mts";
 
 import { dirname, join } from "node:path";
 
-import { treeChanged, type TreeSnapshot } from "../core/tree-snapshot.mts";
-import { nodeEnv } from "./adapters/env.mts";
-import { nodeFs } from "./adapters/fs.mts";
+import {
+    MISSING_SNAPSHOT,
+    treeChanged,
+    type TreeSnapshot,
+} from "../core/tree-snapshot.mts";
+import { nodeEnv, type Environment } from "./adapters/env.mts";
+import { nodeFs, type FileSystem } from "./adapters/fs.mts";
+
+type Runner = typeof run;
 
 /** Mutable box shared by the write-capable steps so one scratch serves a pass. */
 export interface Scratch {
@@ -68,18 +87,25 @@ function walkTree(
  * the inventory) stays stable across a bracket while an appearing file is
  * drift.
  *
- * @param root Repository root the paths are relative to.
- * @param files Relative file paths.
+ * @param input The snapshot request.
+ * @param input.root Repository root the paths are relative to.
+ * @param input.files Relative file paths.
  * @returns Entry path → `mtimeMs:size` or `missing`.
  */
-function snapshotFiles(root: string, files: readonly string[]): TreeSnapshot {
+export function snapshotFiles({
+    root,
+    files,
+}: {
+    root: string;
+    files: readonly string[];
+}): TreeSnapshot {
     const entries = new Map<string, string>();
     for (const relative of files) {
         try {
             const stats = nodeFs.lstatSync({ path: join(root, relative) });
             entries.set(relative, `${stats.mtimeMs}:${stats.size}`);
         } catch {
-            entries.set(relative, "missing");
+            entries.set(relative, MISSING_SNAPSHOT);
         }
     }
     return entries;
@@ -147,7 +173,7 @@ function copyStable({
     files: string[];
     copyFn: (from: string, to: string) => void;
 }): boolean {
-    const before = snapshotFiles(repoRoot, files);
+    const before = snapshotFiles({ root: repoRoot, files });
     try {
         for (const relative of files) {
             const src = join(repoRoot, relative);
@@ -167,7 +193,7 @@ function copyStable({
         // attempt and let the retry copy the settled source.
         return false;
     }
-    return !treeChanged(before, snapshotFiles(repoRoot, files));
+    return !treeChanged(before, snapshotFiles({ root: repoRoot, files }));
 }
 
 /**
@@ -199,6 +225,133 @@ export function resolveWorkingRoot({
     return chosen === "repo"
         ? repoRoot
         : ensureScratch({ scratch, repoRoot, files });
+}
+
+/** The git variables lent to children whose cwd is inside the scratch. */
+function scratchGitVariables({
+    repoRoot,
+    scratchDir,
+}: {
+    repoRoot: string;
+    scratchDir: string;
+}): NodeJS.ProcessEnv {
+    return {
+        GIT_DIR: join(repoRoot, ".git"),
+        GIT_WORK_TREE: scratchDir,
+        GIT_OPTIONAL_LOCKS: "0",
+    };
+}
+
+/** True when a child working directory is the scratch root or below it. */
+function isWithinScratch({
+    cwd,
+    scratchDir,
+}: {
+    cwd: string | undefined;
+    scratchDir: string;
+}): boolean {
+    if (cwd === undefined) {
+        return false;
+    }
+    return cwd === scratchDir || cwd.startsWith(`${scratchDir}/`);
+}
+
+/**
+ * Probe whether the checkout's `.git` is a real directory and git accepts the
+ * lent context in the scratch copy. A refusal keeps today's no-git behaviour.
+ */
+async function probeScratchGit({
+    runner,
+    repoRoot,
+    scratchDir,
+    fs,
+    environment,
+}: {
+    runner: Runner;
+    repoRoot: string;
+    scratchDir: string;
+    fs: Pick<FileSystem, "statSync">;
+    environment: Pick<Environment, "all">;
+}): Promise<boolean> {
+    try {
+        if (!fs.statSync({ path: join(repoRoot, ".git") }).isDirectory()) {
+            return false;
+        }
+    } catch {
+        return false;
+    }
+    try {
+        const result = await runner({
+            cmd: "git",
+            args: ["-C", scratchDir, "ls-files"],
+            env: {
+                ...environment.all(),
+                ...scratchGitVariables({ repoRoot, scratchDir }),
+            },
+        });
+        return result.status === 0;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Wrap a pass runner so children whose cwd is inside the scratch copy see the
+ * checkout's git history: `GIT_DIR=<checkout>/.git`, `GIT_WORK_TREE=<scratch>`
+ * and `GIT_OPTIONAL_LOCKS=0`, after a one-time probe. Any other cwd, a pointer
+ * `.git` or a refused probe leaves the child environment untouched.
+ *
+ * @param input The underlying runner, checkout root, scratch box and fs port.
+ * @param input.runner The pass runner to wrap.
+ * @param input.repoRoot The checkout root that owns `.git`.
+ * @param input.scratch The pass's shared scratch box.
+ * @param input.fs Filesystem port for the `.git` shape check.
+ * @param input.environment Environment source for inherited variables.
+ * @returns A runner that lends git context only to scratch-cwd children.
+ */
+export function scratchGitRunner({
+    runner,
+    repoRoot,
+    scratch,
+    fs = nodeFs,
+    environment = nodeEnv,
+}: {
+    runner: Runner;
+    repoRoot: string;
+    scratch: Scratch;
+    fs?: Pick<FileSystem, "statSync">;
+    environment?: Pick<Environment, "all">;
+}): Runner {
+    let probe: Promise<boolean> | undefined;
+    return async (options, spawnFn) => {
+        const scratchDir = scratch.dir;
+        if (
+            scratchDir === null ||
+            !isWithinScratch({ cwd: options.cwd, scratchDir })
+        ) {
+            return runner(options, spawnFn);
+        }
+        probe ??= probeScratchGit({
+            runner,
+            repoRoot,
+            scratchDir,
+            fs,
+            environment,
+        });
+        if (!(await probe)) {
+            return runner(options, spawnFn);
+        }
+        return runner(
+            {
+                ...options,
+                env: {
+                    ...(options.env ?? environment.all()),
+                    ...scratchGitVariables({ repoRoot, scratchDir }),
+                },
+            },
+            spawnFn,
+        );
+    };
 }
 
 /** Remove a scratch dir created by ensureScratch. No-op when none exists. */

@@ -37,7 +37,8 @@ import {
     FIXTURE_TSCONFIG,
 } from "./core/fixture-files.mts";
 import { createBrokenFixture, createFixture } from "./lib/fixture.mts";
-import { run } from "../lib/proc.mts";
+import { nodeEnv } from "./lib/adapters/env.mts";
+import { fixtureGitEnv, run } from "../lib/proc.mts";
 import {
     gateShim,
     hasContainerEngine,
@@ -174,6 +175,7 @@ for (const row of [
                     cmd: gateShim(),
                     args: ["--full"],
                     cwd: root,
+                    env: fixtureGitEnv({ env: nodeEnv.all() }),
                 });
 
                 // Assert
@@ -217,6 +219,7 @@ test(
                 cmd: gateShim(),
                 args: ["--check-only", "--full", "--timings"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -276,6 +279,7 @@ test(
                 cmd: gateShim(),
                 args: ["--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -349,6 +353,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan", "--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -432,6 +437,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan", "--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -479,6 +485,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan", "--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert
@@ -528,6 +535,7 @@ test(
                 cmd: "git",
                 args: ["ls-files", "-co", "--exclude-standard"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
             assert.equal(
                 listed.stdout.split("\n").includes(".defined.json"),
@@ -541,6 +549,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan", "--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert — the declared ESLint disable took effect, proving the
@@ -584,6 +593,7 @@ test(
                 cmd: gateShim(),
                 args: ["--full"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
             // Assert
             assert.equal(comply.status, 1, "workflow is still check-only-red");
@@ -694,6 +704,7 @@ test(
                     cmd: gateShim(),
                     args,
                     cwd: root,
+                    env: fixtureGitEnv({ env: nodeEnv.all() }),
                 });
                 assert.equal(
                     result.status,
@@ -743,6 +754,7 @@ test(
                 cmd: gateShim(),
                 args: ["scan"],
                 cwd: root,
+                env: fixtureGitEnv({ env: nodeEnv.all() }),
             });
 
             // Assert — the consumer's view: the report must be complete JSON,

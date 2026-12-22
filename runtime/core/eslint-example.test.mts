@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { ESLINT_EXAMPLE_NAME } from "./eslint-config.mts";
 import { addExclusion, pruneExclusion } from "./eslint-example.mts";
 
+// Why not use property here: fixed sidecar-edit cases, not a generated domain
 const ADD_CASES = [
     {
         label: "appends after content without a trailing newline",
@@ -51,6 +52,7 @@ for (const row of ADD_CASES) {
     });
 }
 
+// Why not use property here: fixed prune cases, not a generated domain
 const PRUNE_CASES = [
     {
         label: "removes a sole sidecar line",

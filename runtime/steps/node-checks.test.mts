@@ -4,10 +4,18 @@
 // Run: node --test runtime/steps/node-checks.test.mts
 
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { afterEach, test } from "node:test";
 
+import { runPass } from "../comply.mts";
 import { runNodeChecksStep } from "./node-checks.mts";
+
+// The gate's read-only verify lends GIT_DIR/GIT_WORK_TREE/GIT_OPTIONAL_LOCKS
+// to scratch children; this fixture suite removes them from the test process so
+// its git commands target their own temporary repositories.
+for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_OPTIONAL_LOCKS"]) {
+    delete process.env[key];
+}
 import { nodeFs } from "../lib/adapters/fs.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import {
@@ -335,6 +343,118 @@ test("no-fix runs checks in a scratch copy, never the repo mount", async () => {
     } finally {
         cleanupScratch(scratch);
     }
+});
+
+test("runPass_noFixNodeChecks_scratchChildCarriesLentGitEnvironment", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-checks-scratch-git-");
+    await mkdir(`${root}/.git`);
+    await writeConfig(root, {
+        node: {
+            install: false,
+            checks: [{ name: "test", command: "vitest run" }],
+        },
+    });
+    await writeFile(`${root}/package.json`, "{}\n");
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: root,
+        files: [".defined.json", "package.json"],
+        runner,
+        concurrency: 1,
+        steps: [
+            {
+                id: "node-checks",
+                run: (input) =>
+                    runNodeChecksStep({
+                        ctx: {
+                            mode: input.mode,
+                            repoRoot: input.repoRoot,
+                            scratch: input.scratch,
+                            repoWritable: input.repoWritable,
+                        },
+                        trackedFiles: input.files,
+                        runner: input.runner ?? runner,
+                        fs: existingFs,
+                    }),
+            },
+        ],
+    });
+
+    // Assert
+    assert.equal(results.get("node-checks")?.status, "pass");
+    const check = calls.find((call) => call.args[1] === "vitest run");
+    assert.ok(check);
+    assert.deepEqual(
+        {
+            GIT_DIR: check.env?.GIT_DIR,
+            GIT_WORK_TREE: check.env?.GIT_WORK_TREE,
+            GIT_OPTIONAL_LOCKS: check.env?.GIT_OPTIONAL_LOCKS,
+        },
+        {
+            GIT_DIR: `${root}/.git`,
+            GIT_WORK_TREE: check.cwd,
+            GIT_OPTIONAL_LOCKS: "0",
+        },
+    );
+});
+
+test("runPass_repoWritableNodeChecks_repoChildCarriesNoLentGitEnvironment", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-checks-repo-git-");
+    await mkdir(`${root}/.git`);
+    await writeConfig(root, {
+        node: {
+            install: false,
+            checks: [{ name: "test", command: "vitest run" }],
+        },
+    });
+    await writeFile(`${root}/package.json`, "{}\n");
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const results = await runPass({
+        mode: "no-fix",
+        repoRoot: root,
+        files: [".defined.json", "package.json"],
+        repoWritable: true,
+        runner,
+        concurrency: 1,
+        steps: [
+            {
+                id: "node-checks",
+                run: (input) =>
+                    runNodeChecksStep({
+                        ctx: {
+                            mode: input.mode,
+                            repoRoot: input.repoRoot,
+                            scratch: input.scratch,
+                            repoWritable: input.repoWritable,
+                        },
+                        trackedFiles: input.files,
+                        runner: input.runner ?? runner,
+                        fs: existingFs,
+                    }),
+            },
+        ],
+    });
+
+    // Assert
+    assert.equal(results.get("node-checks")?.status, "pass");
+    const check = calls.find((call) => call.args[1] === "vitest run");
+    assert.ok(check);
+    assert.equal(check.cwd, root);
+    assert.deepEqual(
+        [
+            check.env?.GIT_DIR,
+            check.env?.GIT_WORK_TREE,
+            check.env?.GIT_OPTIONAL_LOCKS,
+        ],
+        [undefined, undefined, undefined],
+    );
 });
 
 test("no-fix with repoWritable runs checks in the repo, not a scratch copy", async () => {

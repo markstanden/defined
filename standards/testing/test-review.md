@@ -119,7 +119,7 @@ shared convention ids are in
 | `property-one-law`                | more than one `fc.assert` in one TypeScript test declaration: two laws share a test name, so a failure cannot say which contract broke. Split the declaration, or put a why-note above it recording a test whose asserts are one contract.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `property-docblock`               | a TypeScript property law, or a module-scope named generator passed to a law or sampling test, has no JSDoc block directly above it: state the law and its domain, or the generator's domain and the boundary it reaches, for the reader; or put a why-note above the declaration. A C# property law needs a contiguous `///` block containing `<summary>` above its `[Property]` attribute; a class docblock, a blank line, or a line comment does not count. A wrapped `[Property(...)]` attribute is read as one block.                                                                                                                                                                                                                                                                                          |
 | `property-sampling-missing`       | a `.property.test` file holds a fast-check law but no `fc.sample` call: sample the law's generator and assert its documented boundary values are reachable, not only that sampled values stay in range, or put a why-note above the first law. C# sampling stays review-only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `property-trigger-unmet`          | a parameterised declaration has four or more static data rows, no `fc.assert`/`fast-check`/`[Property]` marker anywhere in the file, and no why-note above the table (or the loop declaration): convert the rows to a property, or record why they are distinct cases. A computed or dynamic table is unread; a loop table reports at its loop line.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `property-trigger-unmet`          | a parameterised declaration has four or more static data rows, no `fc.assert`/`fast-check`/`[Property]` marker anywhere in the file, and no why-note above the table (or loop) line: convert the rows to a property, or record why they are distinct cases. A computed/missing/duplicate/transformed table and an unbraced loop are unread; a literal loop table reports at its loop line, a same-file named const array table at its table line.                                                                                                                                                                                                                                                                                                                                                                   |
 | `test-discovery-parity`           | a tracked Node/TypeScript test file that no declared suite command reaches, or a suite selector that reaches no tracked file. The suite is the coverage command or a `node.checks` entry named `test`/`tests`; when it names a tracked script, the script's selectors are read. An opaque command, a shell expansion or an unread script is unproven, never clean. A deliberately separate suite carries a file-level `// Why use test-discovery-parity here: …` note in the test file's top comment block.                                                                                                                                                                                                                                                                                                         |
 | `dotnet-test-discovery-parity`    | a tracked `.csproj` that declares a test SDK or framework (Microsoft.NET.Test.Sdk, xUnit, NUnit, MSTest, Microsoft.Testing.Platform, or `<IsTestProject>true</IsTestProject>`) and is not reached by `coverage.dotnet.command`. A target is a project, a solution whose project list is read, a directory, or empty when the root holds exactly one solution or project; under MTP it may also be the value of `--project` or `--solution` (separate or `=`-attached), which wins over a positional target and stops at `--`. An opaque command, a shell expansion, an unread solution or an ambiguous root is unproven, never clean; a target naming no tracked project is a finding. A deliberately excluded project carries an `<!-- Why use dotnet-test-discovery-parity here: … -->` note in the project file. |
 | `temp-cleanup-after`              | a temp directory created directly in a test (`mkdtemp`/`mkdtempSync`), or through a direct call to a same-file top-level helper that creates it without cleaning it, and cleaned only in a file-level `after()`/`afterAll()` hook: a failing test leaks it until the suite ends. A try/finally, a `t.after` registered inside the test, or an `afterEach` is prompt and silent; so is a suite-shared root recorded with a why-note, an imported or nested helper, a helper whose return type contains an object-literal brace, an aliased call, and a helper that cleans up itself. The helper trace is one hop.                                                                                                                                                                                                    |
@@ -226,7 +226,8 @@ Judgement the gate never owns: the behaviour inventory, contract authority,
 oracle independence, boundary and null/whitespace coverage, parameterisation and
 shared-setup decisions, test naming, AND/WITH reading, property-test
 judgement, coverage interpretation and the report shape. Those belong to the
-review skills and `UNIT_TESTS.md`. The creation shape for a property — law,
+review skills and your project's own testing guide. The creation shape for a
+property — law,
 generator, shrinker, seed, canary and promoted example — is
 [`property-testing.md`](property-testing.md) for C#/FsCheck and
 [`property-testing-typescript.md`](property-testing-typescript.md) for
@@ -268,9 +269,9 @@ grammar. A defect has no escape even though the note parses.
 - **Exact id.** The token is the rule id, case-sensitive. A misspelt id
   suppresses nothing and is reported as an unknown suppression. `property` is the
   one accepted alias for `property-trigger-unmet`; there are no other aliases.
-  A note naming an intent lead the gate does not own (`computed-title`,
-  `property-trigger-unmet`, …) is accepted and inert: it records the reviewer's
-  reason without silencing a gate rule, so `computed-title` still has no escape.
+  A note naming an intent lead the gate does not own (`computed-title`, …) is
+  accepted and inert: it records the reviewer's reason without silencing a gate
+  rule, so `computed-title` still has no escape.
 - **Reason mandatory.** The reason must say how the construct is controlled, or
   why the rule does not apply. Empty, `legitimate`, `intentional`, `required`
   and similar restatements are vacuous, and a vacuous note is a finding.
@@ -384,10 +385,12 @@ grammar. A defect has no escape even though the note parses.
   property, so a law whose body is not a readable `fc.assert` over
   `fc.property` is not seen.
 - `property-trigger-unmet` reads static rows only: a JavaScript `it.each` array
-  literal or a brace-bodied `for (... of [...])` table, and C#
+  literal, a brace-bodied `for (... of [...])` literal table, a same-file named
+  `const` array table iterated by a `for (... of NAME)` loop, and C#
   `[InlineData]`/`[DataRow]`. `MemberData`/`ClassData`/`DynamicData`, a
-  computed/named/tagged table, a builder, and an unbraced loop are unread. The
-  marker is file-level; a loop table reports and suppresses at its loop line.
+  computed, missing, duplicate or transformed table, a builder, and an unbraced
+  loop are unread. The marker is file-level; a literal loop table reports and
+  suppresses at its loop line, a named const array table at its table line.
 - `theory-without-data` reads a JavaScript array-literal table only: a named,
   computed, type-asserted (`[] as const`) or tagged-template table is not read.
   A C# `[MemberData]` member in another file, or one whose rows are built

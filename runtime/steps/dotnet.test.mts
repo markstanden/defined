@@ -304,6 +304,101 @@ test("fix mode runs restore and format (write) only, mutating", async () => {
     assert.equal(calls[1]!.includes("--no-restore"), true);
 });
 
+test("fix mode names the formatted file in the notice", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    await mkdir(join(repoRoot, "tests"));
+    const testFile = join(repoRoot, "tests/B.Tests.cs");
+    await writeFile(testFile, "class B {}\n");
+    const { runner: record } = fakeRunner({}, true);
+    const runner = (async (options: {
+        cmd: string;
+        args?: string[];
+        cwd?: string;
+    }) => {
+        const result = await record(options);
+        if (options.cmd === "dotnet" && options.args?.[0] === "format") {
+            await writeFile(testFile, "class B { int X; }\n");
+        }
+        return result;
+    }) as typeof record;
+
+    // Act
+    const result = await runDotNetStep({
+        ctx: { mode: "fix", repoRoot },
+        trackedFiles: ["MyProj.csproj", "tests/B.Tests.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(
+        result.notice,
+        "dotnet: restored and formatted (1 project(s)); formatted: tests/B.Tests.cs",
+    );
+});
+
+test("fix mode clean format keeps the plain notice", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    await writeFile(join(repoRoot, "A.cs"), "class A {}\n");
+    const { runner } = fakeRunner({}, true);
+
+    // Act
+    const result = await runDotNetStep({
+        ctx: { mode: "fix", repoRoot },
+        trackedFiles: ["MyProj.csproj", "A.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(
+        result.notice,
+        "dotnet: restored and formatted (1 project(s))",
+    );
+});
+
+test("fix mode caps the formatted file list at five and counts the rest", async () => {
+    // Arrange
+    const repoRoot = await makeDotnetRepo();
+    const files = ["A.cs", "B.cs", "C.cs", "D.cs", "E.cs", "F.cs"];
+    for (const file of files) {
+        await writeFile(join(repoRoot, file), "class X {}\n");
+    }
+    const { runner: record } = fakeRunner({}, true);
+    const runner = (async (options: {
+        cmd: string;
+        args?: string[];
+        cwd?: string;
+    }) => {
+        const result = await record(options);
+        if (options.cmd === "dotnet" && options.args?.[0] === "format") {
+            for (const file of files) {
+                await writeFile(
+                    join(repoRoot, file),
+                    "class Rewritten { int Value; }\n",
+                );
+            }
+        }
+        return result;
+    }) as typeof record;
+
+    // Act
+    const result = await runDotNetStep({
+        ctx: { mode: "fix", repoRoot },
+        trackedFiles: ["MyProj.csproj", ...files],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(
+        result.notice,
+        "dotnet: restored and formatted (1 project(s)); formatted: A.cs, B.cs, C.cs, D.cs, E.cs (+1 more)",
+    );
+});
+
 test("restore failure fails the step before any build", async () => {
     // Arrange
     const repoRoot = await makeDotnetRepo();
@@ -642,6 +737,43 @@ test("declared workspaces restore and format each in fix mode", async () => {
 
 const MTP_GLOBAL_JSON = JSON.stringify({
     test: { runner: "Microsoft.Testing.Platform" },
+});
+
+test("declared workspaces aggregate formatted files into one notice", async () => {
+    // Arrange
+    const repoRoot = await makeTwoProjectRepo();
+    await writeFile(join(repoRoot, "a/A.cs"), "class A {}\n");
+    await writeFile(join(repoRoot, "b/B.cs"), "class B {}\n");
+    await writeConfig(repoRoot, {
+        dotnet: { workspaces: ["a/A.csproj", "b/B.csproj"] },
+    });
+    const { runner: record } = fakeRunner({}, true);
+    const runner = (async (options: {
+        cmd: string;
+        args?: string[];
+        cwd?: string;
+    }) => {
+        const result = await record(options);
+        if (options.cmd === "dotnet" && options.args?.[0] === "format") {
+            await writeFile(join(repoRoot, "a/A.cs"), "class A { int X; }\n");
+            await writeFile(join(repoRoot, "b/B.cs"), "class B { int Y; }\n");
+        }
+        return result;
+    }) as typeof record;
+
+    // Act
+    const result = await runDotNetStep({
+        ctx: { mode: "fix", repoRoot },
+        trackedFiles: ["a/A.csproj", "b/B.csproj", "a/A.cs", "b/B.cs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(
+        result.notice,
+        "dotnet: restored and formatted (2 workspace(s)); formatted: a/A.cs, b/B.cs",
+    );
 });
 
 test("MTP global.json runs a solution workspace with --solution", async () => {

@@ -164,14 +164,21 @@ export async function runSetup({
     const repoRoot = await deriveRepoRoot({ startDir });
     const config = await loadConfig({ repoRoot });
     const tracked = await trackedFiles({ repoRoot });
+    const files = optedInFiles(config);
     const installed = await installManagedFiles({
         sourceDir: standardsDir(),
-        files: optedInFiles(config),
+        files,
         repoRoot,
     });
+    const sourceByTarget = new Map(
+        files.map((file) => [file.target, file.source]),
+    );
     const restored = installed
         .filter((file) => file.status === "updated")
-        .map((file) => file.name);
+        .map(
+            (file) =>
+                `${file.name} from standards/${sourceByTarget.get(file.name)}`,
+        );
     if (restored.length > 0) {
         notifyFn(
             `defined: restored gate-owned ${restored.join(", ")} to the gate copy (review with git diff)`,

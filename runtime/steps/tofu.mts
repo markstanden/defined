@@ -4,13 +4,17 @@
 // Config:   .defined.json "tofu.dirs" (optional) — explicit module directories;
 //           absent means auto-discover the top-most tracked .tf directories.
 //           tflint otherwise picks up the project's .tflint.hcl when present.
-// Fix:      tofu fmt -write only. This is the repair pass (#65): the fmt check
-//           and the tflint/init/validate module checks run once, in the
-//           authoritative no-fix verification pass — a fix that leaves diffs
-//           can never read as success.
-// No-fix:   runs in the shared /tmp scratch copy of the git scope: `tofu init`
-//           writes .terraform/ and a lock file, which a read-only verify/CI
-//           mount cannot host (same mechanism as the node/dotnet steps).
+// Fix:      tofu fmt -write and tflint --fix in the repo. This is the repair
+//           pass (#65): the fmt check and the tflint/init/validate module
+//           checks run once, in the authoritative no-fix verification pass — a
+//           fix that leaves diffs can never read as success. tflint --init runs
+//           in the scratch copy so plugin setup cannot dirty the checkout.
+// No-fix:   fmt checks the mode's working root; tflint/init/validate always
+//           run in the shared /tmp scratch copy of the git scope in both modes
+//           (a tracked `.terraform.lock.hcl` is never rewritten by the gate in
+//           any mode; a repo that wants a lock update runs `tofu init` itself).
+//           `tofu init` writes .terraform/ and a lock file, which a read-only
+//           verify/CI mount or a compliant `comply` run must not dirty.
 //
 // Detection is sync and data-driven: activation = at least one tracked *.tf file.
 // fmt is scoped to the tracked .tf files (git scope), never a recursive walk of
@@ -28,7 +32,11 @@ import {
     skipped,
     type StepResult,
 } from "../core/step-result.mts";
-import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
+import {
+    cleanupScratch,
+    resolveWorkingRoot,
+    type Scratch,
+} from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { loadConfig } from "../lib/config.mts";
@@ -39,11 +47,11 @@ export interface TofuRunContext {
     mode: "fix" | "no-fix";
     /** Repo root the checkout was mounted at; scratch copies hang off it. */
     repoRoot: string;
-    /** Shared scratch box (no-fix): init must write, so a ro verify needs a copy. */
+    /** Shared scratch box: module checks always run in a copy, in both modes. */
     scratch?: Scratch;
     /** True for `scan`: run the fmt check only, never tflint/init/validate. */
     staticTier?: boolean;
-    /** Write-capable invocation: no-fix initialises in the repo (comply). */
+    /** Write-capable invocation: fmt checks/repairs in the repo (comply). */
     repoWritable?: boolean;
     /** Shared cache root: OpenTofu's provider plugin cache lives under it. */
     cacheDir?: string;
@@ -124,26 +132,29 @@ function runTflintCommand(
 }
 
 /**
- * Repair's tflint mutation for one module directory: `--init` (so a project
- * .tflint.hcl's plugins are present — a prerequisite) then `--fix`. Returns a
- * failure notice naming the directory, or null when the fixer ran.
+ * Repair's tflint mutation for one module directory: `--init` in the scratch
+ * copy (so a project .tflint.hcl's plugins are present — a prerequisite), then
+ * `--fix` in the repo so the edits apply. Returns a failure notice naming the
+ * directory, or null when the fixer ran.
  */
 async function runTflintFixes({
     runner,
-    cwd,
+    initCwd,
+    fixCwd,
     dir,
 }: {
     runner: Runner;
-    cwd: string;
+    initCwd: string;
+    fixCwd: string;
     dir: string;
 }): Promise<string | null> {
-    const tflintInit = await runTflintCommand(runner, ["--init"], cwd);
+    const tflintInit = await runTflintCommand(runner, ["--init"], initCwd);
     if (tflintInit.status !== 0) {
         return `tofu: tflint --init failed in ${dir}: ${failureDetail({
             result: tflintInit,
         })}`;
     }
-    const tflintFix = await runTflintCommand(runner, ["--fix"], cwd);
+    const tflintFix = await runTflintCommand(runner, ["--fix"], fixCwd);
     // tflint --fix: 0 clean, 2 issues found (left for verification), anything
     // else — a timeout or signal included, status null — is an execution error.
     if (tflintFix.status !== 0 && tflintFix.status !== 2) {
@@ -258,6 +269,7 @@ async function runTofuRepair({
     fs,
     trackedFiles,
     workingRoot,
+    moduleRoot,
     tfFiles,
 }: {
     ctx: TofuRunContext;
@@ -265,6 +277,7 @@ async function runTofuRepair({
     fs: ConfigFs;
     trackedFiles: string[];
     workingRoot: string;
+    moduleRoot: string;
     tfFiles: string[];
 }): Promise<StepResult> {
     const fmtFailure = await runFmtPhase({
@@ -281,7 +294,8 @@ async function runTofuRepair({
     for (const dir of dirs) {
         const failure = await runTflintFixes({
             runner,
-            cwd: join(workingRoot, dir),
+            initCwd: join(moduleRoot, dir),
+            fixCwd: join(workingRoot, dir),
             dir,
         });
         if (failure) {
@@ -290,7 +304,7 @@ async function runTofuRepair({
     }
 
     return passed({
-        notice: `tofu: formatted ${tfFiles.length} file(s); tflint fixes applied in ${dirs.length} module dir(s)`,
+        notice: `tofu: formatted ${tfFiles.length} file(s); tflint --fix applied in ${dirs.length} module dir(s)`,
     });
 }
 
@@ -304,6 +318,7 @@ async function runTofuVerify({
     fs,
     trackedFiles,
     workingRoot,
+    moduleRoot,
     tfFiles,
 }: {
     ctx: TofuRunContext;
@@ -311,6 +326,7 @@ async function runTofuVerify({
     fs: ConfigFs;
     trackedFiles: string[];
     workingRoot: string;
+    moduleRoot: string;
     tfFiles: string[];
 }): Promise<StepResult> {
     const fmtFailure = await runFmtCheck({ runner, workingRoot, tfFiles });
@@ -328,7 +344,7 @@ async function runTofuVerify({
     for (const dir of dirs) {
         const failure = await runModuleChecks({
             runner,
-            cwd: join(workingRoot, dir),
+            cwd: join(moduleRoot, dir),
             dir,
         });
         if (failure) {
@@ -385,24 +401,42 @@ export async function runTofuStep({
         return skipped({ notice: "tofu: no tracked *.tf files" });
     }
 
-    const workingRoot = resolveWorkingRoot({
-        mode: ctx.mode,
-        repoRoot: ctx.repoRoot,
-        scratch: ctx.scratch,
-        files: scratchFiles,
-        target: ctx.repoWritable === true ? "repo" : undefined,
-    });
+    const ownsScratch = ctx.scratch === undefined;
+    const scratch: Scratch = ctx.scratch ?? { dir: null };
+    try {
+        const workingRoot = resolveWorkingRoot({
+            mode: ctx.mode,
+            repoRoot: ctx.repoRoot,
+            scratch,
+            files: scratchFiles,
+            target: ctx.repoWritable === true ? "repo" : undefined,
+        });
+        const moduleRoot = resolveWorkingRoot({
+            mode: ctx.mode,
+            repoRoot: ctx.repoRoot,
+            scratch,
+            files: scratchFiles,
+            target: "scratch",
+        });
 
-    const args = {
-        ctx,
-        runner: tofuScopedRunner({
-            runner,
-            env: tofuPluginEnv({ cacheDir: ctx.cacheDir }),
-        }),
-        fs,
-        trackedFiles,
-        workingRoot,
-        tfFiles,
-    };
-    return ctx.mode === "fix" ? runTofuRepair(args) : runTofuVerify(args);
+        const args = {
+            ctx,
+            runner: tofuScopedRunner({
+                runner,
+                env: tofuPluginEnv({ cacheDir: ctx.cacheDir }),
+            }),
+            fs,
+            trackedFiles,
+            workingRoot,
+            moduleRoot,
+            tfFiles,
+        };
+        return ctx.mode === "fix"
+            ? await runTofuRepair(args)
+            : await runTofuVerify(args);
+    } finally {
+        if (ownsScratch) {
+            cleanupScratch(scratch);
+        }
+    }
 }

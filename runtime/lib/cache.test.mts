@@ -188,6 +188,7 @@ test("readTextFile returns undefined for a missing file", async () => {
     assert.equal(readTextFile({ path: join(root, "nope.md") }), undefined);
 });
 
+// Why not use property here: fixed import-form cases, not a generated domain
 const RELATIVE_IMPORT_CASES = [
     {
         name: "a side-effect import",
@@ -476,6 +477,7 @@ const CACHE_KEY_FOR_A = sha256Hex({
 const manifestWith = (entries: unknown): string =>
     JSON.stringify({ format: CACHE_FORMAT, identity: "id", entries });
 
+// Why not use property here: fixed malformed-document cases, not a generated domain
 const CORRUPT_MANIFESTS = [
     { name: "invalid JSON", content: "{ not json" },
     { name: "a null document", content: "null" },
