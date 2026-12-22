@@ -45,6 +45,7 @@ import { globMatcher, isGlob } from "../core/glob.mts";
 import { compareStrings } from "../core/purity.mts";
 import { cappedLineFileMinimums } from "../core/ratchet.mts";
 import {
+    cleanupScratch,
     resolveWorkingRoot,
     snapshotFiles,
     type Scratch,
@@ -1186,34 +1187,25 @@ function staleSuffixFor({ ignored }: { ignored: readonly string[] }): string {
     return ignored.length === 0 ? "" : `; ${staleNotice({ stale: ignored })}`;
 }
 
-/** Resolve the working root and snapshot report candidates before the command. */
+/** Snapshot report candidates in the working root before the command. */
 async function snapshotReportTargets({
-    ctx,
-    trackedFiles,
+    workingRoot,
     coverageConfig,
     fs,
 }: {
-    ctx: DotNetCoverageRunContext;
-    trackedFiles: string[];
+    workingRoot: string;
     coverageConfig: CoverageConfig;
     fs: DotNetCoverageFs;
-}): Promise<{ root: string; before: TreeSnapshot }> {
-    const root = resolveWorkingRoot({
-        mode: ctx.mode,
-        repoRoot: ctx.repoRoot,
-        scratch: ctx.scratch,
-        files: trackedFiles,
-        target: ctx.repoWritable === true ? "repo" : undefined,
-    });
+}): Promise<TreeSnapshot> {
     const files =
         coverageConfig.reports === undefined
             ? [...DEFAULT_REPORT_PATHS]
             : await reportPaths({
-                  workingRoot: root,
+                  workingRoot,
                   selectors: coverageConfig.reports,
                   fs,
               });
-    return { root, before: snapshotFiles({ root, files }) };
+    return snapshotFiles({ root: workingRoot, files });
 }
 
 /**
@@ -1265,20 +1257,73 @@ export async function runDotNetCoverageStep({
     // consumer's command against a scratch copy of the git scope (shared with
     // the dotnet step via ctx.scratch) and validates the scratch report. A
     // write-capable comply instead keeps the report in the repo.
-    const { before } = await snapshotReportTargets({
-        ctx,
-        trackedFiles,
+    const ownsScratch = ctx.scratch === undefined;
+    const scratch: Scratch = ctx.scratch ?? { dir: null };
+    try {
+        const workingRoot = resolveWorkingRoot({
+            mode: ctx.mode,
+            repoRoot: ctx.repoRoot,
+            scratch,
+            files: trackedFiles,
+            target: ctx.repoWritable === true ? "repo" : undefined,
+        });
+        return await runCoveragePass({
+            ctx,
+            trackedFiles,
+            coverageConfig,
+            config,
+            workingRoot,
+            scratch,
+            runner,
+            fs,
+            clock,
+            process,
+        });
+    } finally {
+        if (ownsScratch) {
+            cleanupScratch(scratch);
+        }
+    }
+}
+
+/** Run the consumer command in one resolved root and evaluate its report. */
+async function runCoveragePass({
+    ctx,
+    trackedFiles,
+    coverageConfig,
+    config,
+    workingRoot,
+    scratch,
+    runner,
+    fs,
+    clock,
+    process,
+}: {
+    ctx: DotNetCoverageRunContext;
+    trackedFiles: string[];
+    coverageConfig: CoverageConfig;
+    config: DefinedConfig;
+    workingRoot: string;
+    scratch: Scratch;
+    runner: Runner;
+    fs: DotNetCoverageFs;
+    clock: Pick<Clock, "todayIso">;
+    process: Pick<ProcessHost, "writeStderrLine">;
+}): Promise<StepResult> {
+    const before = await snapshotReportTargets({
+        workingRoot,
         coverageConfig,
         fs,
     });
-    const { workingRoot, failure, output } = await runScopedCommand({
+    const target = ctx.repoWritable === true ? "repo" : undefined;
+    const { failure, output } = await runScopedCommand({
         mode: ctx.mode,
         repoRoot: ctx.repoRoot,
-        scratch: ctx.scratch,
+        scratch,
         trackedFiles,
         command: coverageConfig.command,
         runner,
-        target: ctx.repoWritable === true ? "repo" : undefined,
+        target,
         process,
     });
     if (failure !== null) {

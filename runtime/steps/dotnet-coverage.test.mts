@@ -3,7 +3,7 @@
 // Run: node --test runtime/steps/dotnet-coverage.test.mts
 
 import assert from "node:assert/strict";
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -2175,6 +2175,41 @@ test("coverage.dotnet.reports unions per-file coverage across reports for the fl
 
     // Assert
     assert.equal(result.status, "pass");
+});
+
+test("no-fix without a scratch box runs in one working root and cleans it", async () => {
+    // Arrange
+    const dir = await makeTempDir("quality-dc-own-scratch-");
+    await setupCoverageRepo({
+        root: dir,
+        config: {
+            version: TEST_SHA,
+            coverage: {
+                dotnet: { command: "dotnet test", minimums: { line: 80 } },
+            },
+        },
+    });
+    await writeFile(join(dir, "App.csproj"), "<Project/>");
+    const calls: string[][] = [];
+    const runner = reportWriterRunner({
+        calls,
+        xml: SAMPLE_XML,
+        location: "TestResults/coverage.cobertura.xml",
+    });
+
+    // Act
+    const result = await runDotNetCoverageStep({
+        ctx: { mode: "no-fix", repoRoot: dir },
+        trackedFiles: ["App.csproj"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    const workingRoot = calls.find((call) => call[0] === "sh")?.at(-1);
+    assert.ok(workingRoot !== undefined);
+    assert.notEqual(workingRoot, dir);
+    assert.equal(existsSync(workingRoot), false);
 });
 
 test("default report path ignores a stale root report and reads fresh TestResults", async () => {
