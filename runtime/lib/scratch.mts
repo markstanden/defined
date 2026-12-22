@@ -12,6 +12,14 @@
 //
 // The copy is stability-bracketed on its source (the scan-vs-comply race and
 // the guard are recorded in docs/runtime/warm-copy-stability.md).
+//
+// A child whose cwd is the scratch root or under it is lent the checkout's git
+// context by `scratchGitRunner` (`GIT_DIR=<checkout>/.git`,
+// `GIT_WORK_TREE=<scratch>`, `GIT_OPTIONAL_LOCKS=0`) after a probe: `.git` must
+// be a directory and `git ls-files` in the scratch must succeed. A refused
+// probe injects nothing. `GIT_DIR` wins over repository discovery, so a nested
+// repository created under the scratch is not seen — fixture repos belong under
+// the system temp directory.
 
 import type { run } from "../../lib/proc.mts";
 

@@ -461,7 +461,14 @@ never write to the repo, so their write-capable steps — `node-deps`, `node`,
 `eslint`, `node-checks`, `typecheck`, `node-coverage`, the `dotnet` family and
 `tofu` — work in a scratch copy of the git scope under the container's `/tmp`
 (a read-only mount cannot host `node_modules/`, `obj/`/`bin/` or
-`.terraform/`), and the repo checkout is never touched. A cold read-only run
+`.terraform/`), and the repo checkout is never touched. A read-only `verify`
+lends children running in the scratch the checkout's git context
+(`GIT_DIR=<checkout>/.git`, `GIT_WORK_TREE=<scratch>`, `GIT_OPTIONAL_LOCKS=0`)
+after a probe confirms `git ls-files` works there, so `git ls-files`,
+`git status` and `git rev-parse HEAD` read the checkout's history; writes to
+`.git` fail on the read-only mount, and a nested repository created under the
+scratch is not discovered because `GIT_DIR` wins over discovery — fixture
+repositories belong under the system temp directory. A cold read-only run
 may still warm the gate's own dependency volume from that scratch install (see
 above), never the checkout. `comply` is write-capable, so its no-fix
 verification pass runs in the repo too: coverage reports, dependency reuse and
