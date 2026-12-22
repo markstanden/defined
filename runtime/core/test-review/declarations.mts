@@ -669,7 +669,7 @@ function namedArrayTable({
     before: number;
 }): LoopTable | null {
     const pattern = new RegExp(
-        `\\bconst\\s+${escapeRegex(name)}\\s*=\\s*`,
+        String.raw`\bconst\s+${escapeRegex(name)}\s*=\s*`,
         "gu",
     );
     const tables = [...masked.matchAll(pattern)]

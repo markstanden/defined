@@ -579,7 +579,7 @@ function jsonObjectsEqual(
         leftKeys.length === Object.keys(right).length &&
         leftKeys.every(
             (key) =>
-                Object.prototype.hasOwnProperty.call(right, key) &&
+                Object.hasOwn(right, key) &&
                 jsonEqual({ left: left[key], right: right[key] }),
         )
     );
@@ -703,7 +703,7 @@ function isTighteningObjectRemoval({
 }): boolean {
     const retained = Object.keys(after).every(
         (key) =>
-            Object.prototype.hasOwnProperty.call(before, key) &&
+            Object.hasOwn(before, key) &&
             isTighteningRemovalAt({
                 before: before[key],
                 after: after[key],
@@ -714,9 +714,7 @@ function isTighteningObjectRemoval({
         return false;
     }
     return Object.keys(before).every(
-        (key) =>
-            Object.prototype.hasOwnProperty.call(after, key) ||
-            isSafeKeyRemoval({ key, path }),
+        (key) => Object.hasOwn(after, key) || isSafeKeyRemoval({ key, path }),
     );
 }
 
