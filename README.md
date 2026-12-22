@@ -479,10 +479,10 @@ verification pass runs in the repo too: coverage reports, dependency reuse and
 the build output (`obj/`) stay in the checkout, the scratch copy and dependency
 copy are skipped, and any build output the consumer does not gitignore enters
 the git scope on the next run. The `tofu` family is the exception: `tofu init`,
-`tflint` and `validate` always run in a scratch copy in both modes, while
-`tofu fmt` repairs the repo under `comply` — so a tracked
-`.terraform.lock.hcl` is never rewritten by the gate in any mode (run
-`tofu init` yourself to update it). The coverage report lands at `coverage/lcov.info`, where a scanner such as
+the `tflint` check and `validate` always run in a scratch copy in both modes,
+while `tofu fmt` and repair's `tflint --fix` write to the repo under `comply` —
+so a tracked `.terraform.lock.hcl` is never rewritten by the gate in any mode
+(run `tofu init` yourself to update it). The coverage report lands at `coverage/lcov.info`, where a scanner such as
 SonarQube reads it. The house
 ESLint run passes `--concurrency auto` and shellcheck runs in bounded parallel
 chunks merged in file-list order; repo-owned and seeded ESLint configs do not
