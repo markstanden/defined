@@ -4,13 +4,16 @@
 // Config:   .defined.json "tofu.dirs" (optional) — explicit module directories;
 //           absent means auto-discover the top-most tracked .tf directories.
 //           tflint otherwise picks up the project's .tflint.hcl when present.
-// Fix:      tofu fmt -write only. This is the repair pass (#65): the fmt check
-//           and the tflint/init/validate module checks run once, in the
-//           authoritative no-fix verification pass — a fix that leaves diffs
-//           can never read as success.
-// No-fix:   runs in the shared /tmp scratch copy of the git scope: `tofu init`
-//           writes .terraform/ and a lock file, which a read-only verify/CI
-//           mount cannot host (same mechanism as the node/dotnet steps).
+// Fix:      tofu fmt -write only, in the repo. This is the repair pass (#65):
+//           the fmt check and the tflint/init/validate module checks run once,
+//           in the authoritative no-fix verification pass — a fix that leaves
+//           diffs can never read as success.
+// No-fix:   fmt checks the mode's working root; tflint/init/validate always
+//           run in the shared /tmp scratch copy of the git scope in both modes
+//           (a tracked `.terraform.lock.hcl` is never rewritten by the gate in
+//           any mode; a repo that wants a lock update runs `tofu init` itself).
+//           `tofu init` writes .terraform/ and a lock file, which a read-only
+//           verify/CI mount or a compliant `comply` run must not dirty.
 //
 // Detection is sync and data-driven: activation = at least one tracked *.tf file.
 // fmt is scoped to the tracked .tf files (git scope), never a recursive walk of
@@ -43,7 +46,7 @@ export interface TofuRunContext {
     scratch?: Scratch;
     /** True for `scan`: run the fmt check only, never tflint/init/validate. */
     staticTier?: boolean;
-    /** Write-capable invocation: no-fix initialises in the repo (comply). */
+    /** Write-capable invocation: fmt checks/repairs in the repo (comply). */
     repoWritable?: boolean;
     /** Shared cache root: OpenTofu's provider plugin cache lives under it. */
     cacheDir?: string;
@@ -258,6 +261,7 @@ async function runTofuRepair({
     fs,
     trackedFiles,
     workingRoot,
+    moduleRoot,
     tfFiles,
 }: {
     ctx: TofuRunContext;
@@ -265,6 +269,7 @@ async function runTofuRepair({
     fs: ConfigFs;
     trackedFiles: string[];
     workingRoot: string;
+    moduleRoot: string;
     tfFiles: string[];
 }): Promise<StepResult> {
     const fmtFailure = await runFmtPhase({
@@ -281,7 +286,7 @@ async function runTofuRepair({
     for (const dir of dirs) {
         const failure = await runTflintFixes({
             runner,
-            cwd: join(workingRoot, dir),
+            cwd: join(moduleRoot, dir),
             dir,
         });
         if (failure) {
@@ -304,6 +309,7 @@ async function runTofuVerify({
     fs,
     trackedFiles,
     workingRoot,
+    moduleRoot,
     tfFiles,
 }: {
     ctx: TofuRunContext;
@@ -311,6 +317,7 @@ async function runTofuVerify({
     fs: ConfigFs;
     trackedFiles: string[];
     workingRoot: string;
+    moduleRoot: string;
     tfFiles: string[];
 }): Promise<StepResult> {
     const fmtFailure = await runFmtCheck({ runner, workingRoot, tfFiles });
@@ -328,7 +335,7 @@ async function runTofuVerify({
     for (const dir of dirs) {
         const failure = await runModuleChecks({
             runner,
-            cwd: join(workingRoot, dir),
+            cwd: join(moduleRoot, dir),
             dir,
         });
         if (failure) {
@@ -392,6 +399,13 @@ export async function runTofuStep({
         files: scratchFiles,
         target: ctx.repoWritable === true ? "repo" : undefined,
     });
+    const moduleRoot = resolveWorkingRoot({
+        mode: ctx.mode,
+        repoRoot: ctx.repoRoot,
+        scratch: ctx.scratch,
+        files: scratchFiles,
+        target: "scratch",
+    });
 
     const args = {
         ctx,
@@ -402,6 +416,7 @@ export async function runTofuStep({
         fs,
         trackedFiles,
         workingRoot,
+        moduleRoot,
         tfFiles,
     };
     return ctx.mode === "fix" ? runTofuRepair(args) : runTofuVerify(args);

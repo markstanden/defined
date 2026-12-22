@@ -4,11 +4,12 @@
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { filterTofuFiles, runTofuStep, tfDirectories } from "./tofu.mts";
+import { cleanupScratch } from "../lib/scratch.mts";
 import {
     cleanupTempDirs,
     fakeRunner,
@@ -142,21 +143,22 @@ test("fix mode writes each tracked file and runs tflint --fix only (repair-only,
 
     // Act
     const result = await runTofuStep({
-        ctx: { mode: "fix", repoRoot: REPO },
+        ctx: { mode: "fix", repoRoot: REPO, scratch: { dir: "/scratch" } },
         trackedFiles: ["main.tf"],
         runner,
     });
 
     // Assert
     assert.equal(result.status, "pass");
+    // fmt repairs in the repo; tflint mutates module state in the scratch.
     // Repair mutations only: fmt -write and tflint --fix (the fmt check and
     // tflint/init/validate run once in the no-fix pass).
     assert.deepEqual(
         calls.map((c) => c.join(" ")),
         [
             "tofu fmt -write main.tf /repo",
-            "tflint --init /repo",
-            "tflint --fix /repo",
+            "tflint --init /scratch",
+            "tflint --fix /scratch",
         ],
     );
 });
@@ -170,7 +172,7 @@ test("fix mode fails when tofu fmt -write fails", async () => {
 
     // Act
     const result = await runTofuStep({
-        ctx: { mode: "fix", repoRoot: REPO },
+        ctx: { mode: "fix", repoRoot: REPO, scratch: { dir: "/scratch" } },
         trackedFiles: ["main.tf"],
         runner,
     });
@@ -189,7 +191,7 @@ test("fix mode fails when tflint --init fails", async () => {
 
     // Act
     const result = await runTofuStep({
-        ctx: { mode: "fix", repoRoot: REPO },
+        ctx: { mode: "fix", repoRoot: REPO, scratch: { dir: "/scratch" } },
         trackedFiles: ["main.tf"],
         runner,
     });
@@ -208,7 +210,7 @@ test("fix mode fails when tflint --fix exits abnormally", async () => {
 
     // Act
     const result = await runTofuStep({
-        ctx: { mode: "fix", repoRoot: REPO },
+        ctx: { mode: "fix", repoRoot: REPO, scratch: { dir: "/scratch" } },
         trackedFiles: ["main.tf"],
         runner,
     });
@@ -346,9 +348,18 @@ test("staticTier checks fmt only and never runs tflint, init or validate", async
     );
 });
 
-test("no-fix with repoWritable runs tofu in the repo, not the scratch copy", async () => {
-    // Arrange — comply is write-capable, so tofu init writes in the repo.
+test("no-fix with repoWritable runs fmt in the repo and module checks in scratch, leaving the lock unchanged", async () => {
+    // Arrange — comply is write-capable: fmt checks the repo, while init still
+    // writes its .terraform/lock state into the scratch copy.
     const repoRoot = await makeTempDir("quality-tofu-repo-writable-");
+    await mkdir(join(repoRoot, "terraform"));
+    await writeFile(
+        join(repoRoot, "terraform/main.tf"),
+        'resource "x" "y" {}\n',
+    );
+    const lockPath = join(repoRoot, "terraform/.terraform.lock.hcl");
+    await writeFile(lockPath, "original lock\n");
+    const scratch = { dir: null as string | null };
     const { runner, calls } = fakeRunner({}, true);
 
     // Act
@@ -356,19 +367,35 @@ test("no-fix with repoWritable runs tofu in the repo, not the scratch copy", asy
         ctx: {
             mode: "no-fix",
             repoRoot,
-            scratch: { dir: "/scratch" },
+            scratch,
             repoWritable: true,
         },
-        trackedFiles: ["main.tf"],
+        trackedFiles: ["terraform/main.tf", "terraform/.terraform.lock.hcl"],
         runner,
     });
 
-    // Assert
-    assert.equal(result.status, "pass");
-    assert.equal(
-        calls.every((call) => call.at(-1) === repoRoot),
-        true,
-    );
+    try {
+        // Assert
+        assert.equal(result.status, "pass");
+        const fmt = calls.find(
+            (call) => call[0] === "tofu" && call[1] === "fmt",
+        );
+        assert.equal(fmt?.at(-1), repoRoot);
+        const moduleCalls = calls.filter(
+            (call) =>
+                call[0] === "tflint" ||
+                (call[0] === "tofu" && call[1] !== "fmt"),
+        );
+        assert.ok(moduleCalls.length > 0);
+        assert.ok(
+            moduleCalls.every(
+                (call) => call.at(-1) === join(scratch.dir!, "terraform"),
+            ),
+        );
+        assert.equal(await readFile(lockPath, "utf8"), "original lock\n");
+    } finally {
+        cleanupScratch(scratch);
+    }
 });
 
 test("no-fix passes TF_PLUGIN_CACHE_DIR under the cache volume to tofu", async () => {
