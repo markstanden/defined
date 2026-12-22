@@ -1049,7 +1049,24 @@ function effectClassifier({ sourceCode, references }) {
     const ambient = (identifier) =>
         isAmbientReference(references.get(identifier));
     const effect = (capability, detail) => ({ capability, detail });
-    const loader = (detail) => effect("loader", detail);
+    const literalSpecifier = (node) =>
+        node?.type === "Literal" && typeof node.value === "string"
+            ? node.value
+            : undefined;
+    const specifierEffect = (specifier) => {
+        if (typeof specifier !== "string") {
+            return null;
+        }
+        const capability = builtinEffect(specifier);
+        return capability === null
+            ? null
+            : effect(capability, `imports "${specifier}"`);
+    };
+    const loader = (detail, specifier) => ({
+        capability: "loader",
+        detail,
+        effect: specifierEffect(specifier),
+    });
 
     /**
      * The static key prefix above `node`, and whether the chain then
@@ -1094,11 +1111,29 @@ function effectClassifier({ sourceCode, references }) {
         if (isTypeOnlyImport(node)) {
             return null;
         }
-        const specifier = node.source.value;
-        const capability = builtinEffect(specifier);
-        return capability === null
-            ? null
-            : effect(capability, `imports "${specifier}"`);
+        return specifierEffect(node.source.value);
+    }
+
+    function importExpressionEffect(node) {
+        return loader(
+            "uses dynamic import()",
+            literalSpecifier(node.source),
+        );
+    }
+
+    function importEqualsEffect(node) {
+        if (node.importKind === "type") {
+            return null;
+        }
+        const reference = node.moduleReference;
+        const expression =
+            reference?.type === "TSExternalModuleReference"
+                ? reference.expression
+                : undefined;
+        return loader(
+            "uses a runtime import-equals loader",
+            literalSpecifier(expression),
+        );
     }
 
     function exportNamedEffect(node) {
@@ -1136,7 +1171,10 @@ function effectClassifier({ sourceCode, references }) {
         const callee = unwrap(node.callee);
         if (callee?.type === "Identifier") {
             if (callee.name === "require" && ambient(callee)) {
-                return loader("uses the ambient require() loader");
+                return loader(
+                    "uses the ambient require() loader",
+                    literalSpecifier(node.arguments[0]),
+                );
             }
             return ambientDateCallEffect(callee);
         }
@@ -1229,14 +1267,8 @@ function effectClassifier({ sourceCode, references }) {
         ["ImportDeclaration", importEffect],
         ["ExportNamedDeclaration", exportNamedEffect],
         ["ExportAllDeclaration", exportAllEffect],
-        ["ImportExpression", () => loader("uses dynamic import()")],
-        [
-            "TSImportEqualsDeclaration",
-            (node) =>
-                node.importKind === "type"
-                    ? null
-                    : loader("uses a runtime import-equals loader"),
-        ],
+        ["ImportExpression", importExpressionEffect],
+        ["TSImportEqualsDeclaration", importEqualsEffect],
         ["CallExpression", callEffect],
         ["NewExpression", newEffect],
         ["Identifier", identifierEffect],
@@ -1342,10 +1374,21 @@ export const effectAdapterRule = {
                 return;
             }
             if (site.capability === "loader") {
-                if (loadNoted(node)) {
-                    return;
+                const noted = loadNoted(node);
+                if (site.effect !== null) {
+                    if (noted) {
+                        reportEffect(
+                            node,
+                            site.effect.capability,
+                            site.effect.detail,
+                        );
+                    } else {
+                        used.add(site.effect.capability);
+                    }
                 }
-                reportLoader(node, site.detail);
+                if (!noted) {
+                    reportLoader(node, site.detail);
+                }
                 return;
             }
             reportEffect(node, site.capability, site.detail);
