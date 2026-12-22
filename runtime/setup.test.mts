@@ -232,7 +232,12 @@ test("runSetup names each restored file on the advisory sink", async () => {
     const repo = await makeTempRepo();
     try {
         await writeFile(join(repo, ".editorconfig"), "indent_size = 2\n");
-        await writeSeed(repo, ["editorconfig"]);
+        await mkdir(join(repo, ".github", "workflows"), { recursive: true });
+        await writeFile(
+            join(repo, ".github", "workflows", "defined--verify.yml"),
+            "name: old\n",
+        );
+        await writeSeed(repo, ["editorconfig", "workflow"]);
         const lines: string[] = [];
 
         // Act
@@ -243,7 +248,7 @@ test("runSetup names each restored file on the advisory sink", async () => {
 
         // Assert
         assert.deepEqual(lines, [
-            "defined: restored gate-owned .editorconfig to the gate copy (review with git diff)",
+            "defined: restored gate-owned .editorconfig from standards/.editorconfig, .github/workflows/defined--verify.yml from standards/workflows/defined--verify.yml to the gate copy (review with git diff)",
         ]);
     } finally {
         await rm(repo, { recursive: true, force: true });
