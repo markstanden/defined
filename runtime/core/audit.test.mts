@@ -432,3 +432,29 @@ for (const row of NON_JS_COMMENT_CASES) {
         ]);
     });
 }
+
+const JSX_APOSTROPHE_CASES = [
+    { name: "jsx", file: "components/view.jsx" },
+    { name: "tsx", file: "components/view.tsx" },
+];
+
+for (const row of JSX_APOSTROPHE_CASES) {
+    test(`markerFindings_${row.name}TextWithApostrophe_reportsFollowingMarker`, () => {
+        // Arrange
+        const text =
+            "export const View = () => <p>don't panic</p>;\n// @ts-ignore\n";
+
+        // Act & Assert
+        assert.deepEqual(markerFindings({ file: row.file, text }), [
+            {
+                check: "audit",
+                kind: "finding",
+                rule: "audit/suppression-marker",
+                message: "suppression marker: @ts-ignore",
+                file: row.file,
+                line: 2,
+                source: "// @ts-ignore",
+            },
+        ]);
+    });
+}

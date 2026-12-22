@@ -59,13 +59,18 @@ export function markerFindings({
 }): Diagnostic[] {
     const findings: Diagnostic[] = [];
     const lines = text.split(/\r?\n/u);
-    // JS/TS strings, templates and regex literals are data, not marker sites;
-    // mask those files across the whole source so a marker-looking line inside
-    // a multi-line template is not read as a comment. Comments stay readable,
-    // so real `// @ts-ignore` / `// eslint-disable` lines still report. Other
-    // languages keep raw lines: their comment syntax (`# don't`) would be
-    // misread as a JavaScript string and hide a later marker.
-    const scanLines = hasJsTsExtension({ file })
+    // Plain JS/TS strings, templates and regex literals are data, not marker
+    // sites; mask those files across the whole source so a marker-looking line
+    // inside a multi-line template is not read as a comment. Comments stay
+    // readable, so real `// @ts-ignore` / `// eslint-disable` lines still
+    // report. Other languages and JSX keep raw lines: their comment or JSX
+    // text syntax (`# don't`, `<p>don't`) would be misread as a JavaScript
+    // string and hide a later marker.
+    const maskLiterals =
+        hasJsTsExtension({ file }) &&
+        !file.endsWith(".jsx") &&
+        !file.endsWith(".tsx");
+    const scanLines = maskLiterals
         ? maskTestSource(text, { comments: "keep" }).split(/\r?\n/u)
         : lines;
     for (let index = 0; index < lines.length; index += 1) {

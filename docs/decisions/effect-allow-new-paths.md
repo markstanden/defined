@@ -54,8 +54,9 @@ runtime/lib/ratchet-run.test.mts`: a new path entry applies with an
   working scope takes its first allow entry; a new capability or exemption for
   a base-scope path is ignored; a null or omitted inventory ignores new
   entries; `loadConfig` threads the registered inventory in both directions.
-  Audit masks JS/TS strings, templates and regex literals, so a marker inside
-  fixture data is not reported as code, while other languages keep raw lines.
+  Audit masks plain JS/TS strings, templates and regex literals, so a marker
+  inside fixture data is not reported as code, while other languages and JSX
+  keep raw lines.
 - `./runtime/comply.sh --timings` at `2726a4c`: `{"status":"compliant"}`
   with the 28 grandfathered findings unchanged (24 in `runtime/comply.mts`, 4
   in `standards/eslint.config.mjs`).
