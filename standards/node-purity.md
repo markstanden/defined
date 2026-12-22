@@ -122,6 +122,7 @@ something, move the read to an adapter and pass the value in — the same remedy
   the effect visible and judged, call the ambient
   `globalThis.crypto.randomUUID()` (or another ambient `crypto.random*` member)
   from a `random` adapter, or inject a random function through a port.
+- **A deliberate dynamic-import seam carries a note.** A `// Why use dynamic-import here: <reason>` comment directly above the enclosing statement records why a runtime path load is inherent; without it any dynamic import is a finding. Static imports remain the default.
 - **A scope file with no `allow` entry is a pure-by-default participant.** Its
   effect use is a finding, and the message names the config key to add.
 - **Allow entries ratchet by path.** A branch may remove an entry or narrow its

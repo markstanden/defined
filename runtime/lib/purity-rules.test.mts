@@ -19,6 +19,7 @@ import {
     isTypeOnlyImport,
     isUndefinedIdentifier,
     isVoidExpression,
+    hasDynamicImportNote,
     memberPath,
     rootIdentifier,
     staticMemberKey,
@@ -39,6 +40,21 @@ function member(
 ): Record<string, unknown> {
     return { type: "MemberExpression", object, property, computed };
 }
+
+test("hasDynamicImportNote recognises only the deliberate loader note", () => {
+    // Arrange
+    const comments = [
+        { value: " Why use dynamic-import here: loads the consumer build" },
+        { value: " Why use adapter-surface here: different seam" },
+        { value: " plain comment" },
+    ];
+
+    // Act & Assert
+    assert.deepEqual(
+        comments.map((comment) => hasDynamicImportNote([comment])),
+        [true, false, false],
+    );
+});
 
 test("isBuiltinSpecifier covers bare names, subpaths and the node: namespace", () => {
     // Arrange

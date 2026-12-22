@@ -1247,6 +1247,18 @@ function effectClassifier({ sourceCode, references }) {
     };
 }
 
+/**
+ * True when a comment carries the deliberate dynamic-import seam note.
+ *
+ * @param comments Comments preceding a statement or import expression.
+ * @returns Whether one records `Why use dynamic-import here:`.
+ */
+export function hasDynamicImportNote(comments) {
+    return comments.some((comment) =>
+        /Why use dynamic-import here:/u.test(comment.value ?? ""),
+    );
+}
+
 /** True when this member is the object of a longer chain. */
 function isMemberLink(node) {
     const parent = node.parent;
@@ -1306,6 +1318,21 @@ export const effectAdapterRule = {
             });
         }
 
+        /** True when the loader sits under a statement carrying the seam note. */
+        function loadNoted(node) {
+            let statement = node;
+            while (
+                statement.parent &&
+                statement.parent.type !== "Program" &&
+                statement.parent.type !== "BlockStatement"
+            ) {
+                statement = statement.parent;
+            }
+            return [node, statement].some((candidate) =>
+                hasDynamicImportNote(sourceCode.getCommentsBefore(candidate)),
+            );
+        }
+
         /** Report the effect a node carries, if any; the loader has its own text. */
         function visit(node) {
             const site = effectAt(node);
@@ -1313,6 +1340,9 @@ export const effectAdapterRule = {
                 return;
             }
             if (site.capability === "loader") {
+                if (loadNoted(node)) {
+                    return;
+                }
                 reportLoader(node, site.detail);
                 return;
             }
