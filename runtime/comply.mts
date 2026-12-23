@@ -1439,7 +1439,7 @@ async function runComply({
     // Bootstrap writes the artefacts `.defined.json` seed names plus a pinned
     // .defined.json — files the pre-bootstrap snapshot (taken in main())
     // cannot contain. Re-fetch so both passes judge the repo as it exists
-    // after setup; otherwise the node step's prettier file list never sees
+    // after setup; otherwise the node step's formatter file list never sees
     // the gate's own installed files.
     const context = await configContext({ repoRoot });
     const scope = context.scope;

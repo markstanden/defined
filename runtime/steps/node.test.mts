@@ -684,6 +684,47 @@ test("an unchanged oxfmt scope is served from its cache with no process", async 
     assert.deepEqual(notes, ["defined: cache node hit=2 miss=0"]);
 });
 
+test("an oxfmt config with a relative import bypasses the cache", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-cache-bypass-");
+    await writeTree(root, {
+        "oxfmt.config.ts": 'import shared from "./shared.ts";\nexport default shared;\n',
+        "a.md": "# a\n",
+    });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-cache-bypass-dir-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+        formatter: "oxfmt" as const,
+    };
+    const notes: string[] = [];
+    const first = checkedOxfmtRunner(new Set());
+    const second = checkedOxfmtRunner(new Set());
+
+    // Act
+    await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["oxfmt.config.ts", "a.md"],
+        runner: first.runner,
+    });
+
+    // Assert
+    assert.equal(first.calls.length, 1, "each run still spawns");
+
+    // Act — second run
+    await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["oxfmt.config.ts", "a.md"],
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(second.calls.length, 1, "each run still spawns");
+    assert.deepEqual(notes, [], "no cache metric when bypassed");
+});
+
 // Why not use property here: fixed identity-input cases for Oxfmt's config discovery, not a law
 const OXFMT_IDENTITY_INPUT_CASES = [
     { file: ".oxfmtrc.json", before: "{}\n", after: '{"printWidth":20}\n' },
@@ -691,6 +732,16 @@ const OXFMT_IDENTITY_INPUT_CASES = [
         file: "nested/.oxfmtrc.jsonc",
         before: "{}\n",
         after: '{"printWidth":20}\n',
+    },
+    {
+        file: "oxfmt.config.ts",
+        before: "export default {};\n",
+        after: "export default { printWidth: 20 };\n",
+    },
+    {
+        file: "nested/oxfmt.config.mts",
+        before: "export default {};\n",
+        after: "export default { printWidth: 20 };\n",
     },
     { file: ".gitignore", before: "dist/\n", after: "dist/\ncache/\n" },
     {
@@ -941,7 +992,7 @@ test("skips when the content scope holds no prettier-parseable file", async () =
 
     // Assert
     assert.equal(result.status, "skip");
-    assert.match(result.notice ?? "", /no tracked files prettier can parse/u);
+    assert.match(result.notice ?? "", /no tracked files the formatter can parse/u);
     assert.equal(calls.length, 0);
 });
 

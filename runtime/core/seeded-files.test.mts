@@ -8,7 +8,9 @@ import { gateOwnedTargets } from "./seeded-files.mts";
 
 test("gateOwnedTargets returns every opted-in target in token order", () => {
     // Act
-    const targets = gateOwnedTargets({ seed: ["workflow", "eslintConfig", "editorconfig"] });
+    const targets = gateOwnedTargets({
+        seed: ["workflow", "eslintConfig", "editorconfig", "agentsBlock", "tsconfig"],
+    });
 
     // Assert
     assert.deepEqual(targets, [
@@ -20,6 +22,8 @@ test("gateOwnedTargets returns every opted-in target in token order", () => {
         "duplicate-shapes.mjs",
         "regex-density.mjs",
         "ast-walk.mjs",
+        "tsconfig.json",
+        "AGENTS.md",
         ".github/workflows/defined--verify.yml",
     ]);
 });
@@ -32,10 +36,10 @@ test("gateOwnedTargets returns no targets when seed is absent", () => {
     assert.deepEqual(targets, []);
 });
 
-test("gateOwnedTargets ignores agentsBlock because it owns only part of AGENTS.md", () => {
+test("gateOwnedTargets includes AGENTS.md when agentsBlock is seeded", () => {
     // Act
     const targets = gateOwnedTargets({ seed: ["agentsBlock"] });
 
     // Assert
-    assert.deepEqual(targets, []);
+    assert.deepEqual(targets, ["AGENTS.md"]);
 });

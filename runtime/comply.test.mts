@@ -1754,10 +1754,10 @@ test("runParsed_withTimings_writesTimingsThenVerdictToTheRunRecord", async () =>
     ]);
 });
 
-test("runParsed_withTimings_writesTheConfiguredOxfmtFormatterLine", async () => {
+test("runParsed_withTimings_writesTheConfiguredPrettierFormatterLine", async () => {
     // Arrange
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
-    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ formatter: "oxfmt" }));
+    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ formatter: "prettier" }));
     const errors: string[] = [];
     try {
         // Act
@@ -1778,7 +1778,7 @@ test("runParsed_withTimings_writesTheConfiguredOxfmtFormatterLine", async () => 
         // Assert
         assert.deepEqual(errors, [
             `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
-            "defined: formatters node=oxfmt dotnet=dotnet-format",
+            "defined: formatters node=prettier dotnet=dotnet-format",
         ]);
     } finally {
         await rm(repoRoot, { recursive: true, force: true });
@@ -3570,11 +3570,11 @@ for (const row of MALFORMED_FORMATTER_CONFIG_CASES) {
     });
 }
 
-test("runGate_comply passes the configured formatter to both passes", async () => {
+test("runGate_comply passes the configured prettier formatter to both passes", async () => {
     // Arrange
     const formatters: (string | undefined)[] = [];
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
-    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ formatter: "oxfmt" }));
+    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ formatter: "prettier" }));
     try {
         // Act
         await runGate({
@@ -3598,7 +3598,7 @@ test("runGate_comply passes the configured formatter to both passes", async () =
     }
 
     // Assert
-    assert.deepEqual(formatters, ["oxfmt", "oxfmt"]);
+    assert.deepEqual(formatters, ["prettier", "prettier"]);
 });
 
 test("runGate_comply passes the declared scope to both passes", async () => {

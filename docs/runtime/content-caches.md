@@ -1,12 +1,12 @@
 ---
 Area: runtime
-Keywords: content cache, per-file cache, FileCache, partitionByHash, identityHash, hashFile, prettier, eslint, purity, node step, verifyEslint, DEFINED_CACHE_DIR, named volume, read-only verify, timings, cache metrics, issue 68, base-tree, migration, repair pass, seeded config, consumer config
-Summary: How the gate reuses per-file prettier/eslint/purity verdicts and base-tree migration verdicts across iterations (#68) — identity is tool versions + effective config + ignore/editorconfig + `.defined.json` overrides, consumer config inputs or seeded gate-owned files; the cache lives on a pin+repo named volume outside the read-only checkout, and hits report under `--timings`.
+Keywords: content cache, per-file cache, FileCache, partitionByHash, identityHash, hashFile, oxfmt, prettier, eslint, purity, node step, verifyEslint, DEFINED_CACHE_DIR, named volume, read-only verify, timings, cache metrics, issue 68, base-tree, migration, repair pass, seeded config, consumer config
+Summary: How the gate reuses per-file node (Oxfmt/Prettier)/eslint/purity verdicts and base-tree migration verdicts across iterations (#68) — identity is tool versions + formatter config shas + ignore/editorconfig + `.defined.json` overrides, consumer config inputs or seeded gate-owned files; the cache lives on a pin+repo named volume outside the read-only checkout, and hits report under `--timings`.
 ---
 
 # Content-based format/lint caches (`runtime/lib/cache.mts`, #68)
 
-Issue #68 memoises the prettier (node), eslint and purity no-fix verdicts per
+Issue #68 memoises the node (Oxfmt/Prettier), eslint and purity no-fix verdicts per
 file, so a repeated gate iteration over a large checkout re-runs only what
 changed; base-tree migration lints are cached as one verdict per identity. Claim
 sections follow [`standards/documentation.md`](../../standards/documentation.md).
@@ -27,7 +27,8 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   (`oxfmt.json` / `node.json`) and identity. Oxfmt's identity hashes the pinned
   tool, both house formatter config shas (`prettier.config.mjs` and
   `prettierignore`), the repo `.prettierignore`, every tracked `.editorconfig`,
-  every tracked `.gitignore`, and discovered `.oxfmtrc.json(c)` files; Prettier's
+  every tracked `.gitignore`, and discovered `.oxfmtrc.json(c)` /
+  `oxfmt.config.ts(mts)` files; Prettier's
   hashes the same house config shas plus its consumer config inputs. eslint
   through `verifyEslint` (`runtime/steps/eslint.mts`); purity through
   `lintCached` (`runtime/steps/purity.mts`). They call `partitionByHash`

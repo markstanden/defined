@@ -355,14 +355,15 @@ changes the run's verdict or exit code.
 ### Content caches
 
 Repeated iterations over a large checkout mostly reconsider files that did not
-change. The `node` (Prettier or Oxfmt) and `eslint` steps key each file's
+change. The `node` (Oxfmt or Prettier) and `eslint` steps key each file's
 verdict by its content hash plus a gate identity; each formatter has its own
-manifest and identity. For Prettier the identity is the pinned tool and plugin
-versions, the effective config, ignore/`.editorconfig` policy, and the
-`.defined.json` overrides the config reads. For Oxfmt it is the pinned tool, both
-house formatter config shas (`prettier.config.mjs` and `prettierignore`), the
-ignore policy (including tracked `.gitignore` files), tracked `.editorconfig`
-files, and discovered `.oxfmtrc.json(c)` config files. Reuse re-runs only
+manifest and identity, and both hash the two house formatter config shas
+(`prettier.config.mjs` and `prettierignore`). For Prettier the identity adds
+the effective config, ignore/`.editorconfig` policy, and the `.defined.json`
+overrides the config reads. For Oxfmt it adds the pinned tool, the ignore
+policy (including tracked `.gitignore` files), tracked `.editorconfig` files,
+and discovered `.oxfmtrc.json(c)` / `oxfmt.config.ts(mts)` config files (a
+TypeScript config with a relative import bypasses the cache). Reuse re-runs only
 changed or new files; a run where nothing changed spawns neither tool. A
 consumer Prettier config is
 cached from its own bytes plus the root `package.json` and lockfiles; a config
@@ -397,7 +398,7 @@ Dependency restores write to two machine-global named volumes, `defined-npm`
 and `defined-nuget`. npm's cache and NuGet's global package folder are
 concurrency-safe, content-addressed stores, so every checkout and worktree on
 the machine shares one warm store and a pin bump re-downloads nothing. The
-`node` (prettier/eslint) and content-cache volumes remain keyed by pin + repo,
+`node`/`eslint` and content-cache volumes remain keyed by pin + repo,
 because a dependency tree must match the gate image's ABI. The launcher labels
 those at creation (`defined.repo.path`), and `defined prune`
 removes any whose repo path or pin is gone; a versionless checkout (the source
@@ -501,7 +502,7 @@ the image.
 untracked-but-not-ignored files (`git ls-files -co --exclude-standard`).
 Gitignored paths are never analysed, locally or in CI, so local and CI agree by
 construction; committed content is always gated. Tools that would otherwise walk
-the filesystem (`prettier`, `gitleaks`) are pointed at the tracked list instead.
+the filesystem (`oxfmt`, `prettier`, `gitleaks`) are pointed at the tracked list instead.
 
 ## Guidance without the network: `defined explain`
 
@@ -712,12 +713,12 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
 
     | token           | installs                                              | before you opt in                                                                                                                                                                                                                                                                                                                                                   |
     | --------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                                                                                                                               |
+    | `editorconfig`  | `.editorconfig`                                       | formatter and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                                                                                                                              |
     | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                                                                                                                                      |
     | `eslintConfig`  | `eslint.config.mjs` + its sibling modules             | the house ESLint config at your root, gate-owned, with every sibling module it imports; its external imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                                                                                               |
     | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; language version follows the target framework's default (an explicit `<LangVersion>` belongs in your targets); a multi-targeting project must also set `<TargetFramework></TargetFramework>` |
-    | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); pair it with `editorconfig` — the installed file is prettier-formatted, so a different effective indent drifts every run. The repo must declare `@types/node`; a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead           |
-    | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                                                                                                                                |
+    | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); the repo must declare `@types/node`, and a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead                                                                                                                                 |
+    | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved; the whole file stays out of the formatter while seeded                                                                                                                                                                                                                                                                        |
     | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                                                                                                                                   |
 
     ### SonarQube and gate-owned files
@@ -1254,8 +1255,8 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     upstream, never by hand.
 
     Oxfmt runs to its defaults (including `printWidth: 100`), discovers
-    `.oxfmtrc.json(c)` config files (including nested ones), and does not load
-    consumer Prettier configs. Select the node formatter with top-level
+    `.oxfmtrc.json(c)` and `oxfmt.config.ts(mts)` config files (including nested
+    ones), and does not load consumer Prettier configs. Select the node formatter with top-level
     `"formatter": "oxfmt"` (the default) or `"formatter": "prettier"` in
     `.defined.json`; an unknown or non-string value is a config error. A
     consumer-owned `prettier.config.mjs` (or any `.prettierrc*` /
@@ -1412,7 +1413,7 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/naming.md`](standards/naming.md) — naming doctrine index + workflow filename grammar
 - [`standards/naming/shell.md`](standards/naming/shell.md) — shell function tiers, word order, verb vocabulary, file names
 - [`standards/naming/typescript.md`](standards/naming/typescript.md) — TypeScript identifiers, CLI entry, module file names
-- [`standards/yaml.md`](standards/yaml.md) — YAML lint/format behaviour (`yamllint -s` + prettier)
+- [`standards/yaml.md`](standards/yaml.md) — YAML lint/format behaviour (`yamllint -s` + node formatter)
 - [`standards/shell.md`](standards/shell.md) — shell script rules (bash shebang, `[[ ]]`, explicit `return`)
 - [`standards/testing/unit-testing.md`](standards/testing/unit-testing.md) — C#/xUnit testing patterns (reviewer guidance)
 - [`standards/testing/property-testing-conventions.md`](standards/testing/property-testing-conventions.md) — the canonical PT1–PT17 conventions shared by both stacks, with the P1–P12 and TS1–TS14 aliases

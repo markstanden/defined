@@ -5,10 +5,13 @@
 // a consumer formatter must never rewrite it (a changed copy is bootstrap
 // drift, never a finding to repair).
 
-import type { SeedToken } from "./config-parse.mts";
+import { SEED_TOKENS, type SeedToken } from "./config-parse.mts";
 import { SEEDED_ESLINT_FILES } from "./eslint-config.mts";
 import type { ManagedFile } from "./managed-files.mts";
 import { MANAGED_WORKFLOW_FILE } from "./workflow-files.mts";
+
+/** The whole-file target of the managed `agentsBlock` seed token. */
+const AGENTS_BLOCK_TARGET = "AGENTS.md";
 
 /**
  * The `seed` tokens that install files, and where each lands. A token may own
@@ -58,7 +61,16 @@ export function optedInSeedFiles({ seed }: { seed?: readonly SeedToken[] }): Man
     return FILE_TOKENS.flatMap((token) => (wanted.has(token) ? SEED_FILES[token] : []));
 }
 
-/** The repo-root paths of every opted-in gate-owned artefact. */
+/** The repo-root paths of every opted-in gate-owned artefact, in token order. */
 export function gateOwnedTargets({ seed }: { seed?: readonly SeedToken[] }): string[] {
-    return optedInSeedFiles({ seed }).map((file) => file.target);
+    const wanted = new Set(seed ?? []);
+    return SEED_TOKENS.flatMap((token) => {
+        if (!wanted.has(token)) {
+            return [];
+        }
+        if (token === "agentsBlock") {
+            return [AGENTS_BLOCK_TARGET];
+        }
+        return SEED_FILES[token].map((file) => file.target);
+    });
 }
