@@ -865,7 +865,11 @@ test("explainTopic_ownershipBranches_matchTheConfig", async () => {
             { version: "", node: {} },
             { side: "consumer", detail: ".defined.json node" },
         ],
-        ["node", { version: "" }, { side: "house", detail: "runtime/config/prettier.config.mjs" }],
+        [
+            "node",
+            { version: "" },
+            { side: "house", detail: "runtime/steps/node.mts formatter defaults" },
+        ],
         [
             "node-coverage",
             { version: "" },

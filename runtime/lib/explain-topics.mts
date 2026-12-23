@@ -166,7 +166,7 @@ const STEP_ENTRIES: Record<string, TopicEntry> = {
     node: {
         kind: "step",
         docRel: "testing/node-testing.md",
-        owner: house("runtime/config/prettier.config.mjs"),
+        owner: house("runtime/steps/node.mts formatter defaults"),
     },
     eslint: { kind: "step", docRel: "node-eslint.md", owner: eslintOwner },
     purity: {

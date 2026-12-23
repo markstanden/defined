@@ -1,4 +1,4 @@
-// Tests for steps/node.mts: repo-wide formatting via prettier (default) or oxfmt.
+// Tests for steps/node.mts: repo-wide formatting via oxfmt (default) or prettier.
 // Runner injected, so no host binaries are needed here.
 // Run: node --test runtime/steps/node.test.mts
 

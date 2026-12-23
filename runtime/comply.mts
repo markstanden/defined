@@ -195,7 +195,7 @@ interface StepInput {
     eslintSeedDriftFiles?: readonly string[];
     /** True for `scan`: run the static tier and skip every dynamic step. */
     staticTier?: boolean;
-    /** Resolved node formatter from `.defined.json`; omitted means prettier. */
+    /** Resolved node formatter from `.defined.json`; omitted means oxfmt. */
     formatter?: NodeFormatter;
     /** Opted-in gate-owned target paths; omitted means none. */
     gateOwnedFiles?: readonly string[];
@@ -1266,7 +1266,7 @@ export async function runPass({
      * scope, which is the default and the doctrine: the repository is gated.
      */
     scope?: string[];
-    /** Resolved node formatter from `.defined.json`; omitted means prettier. */
+    /** Resolved node formatter from `.defined.json`; omitted means oxfmt. */
     formatter?: NodeFormatter;
     /**
      * `scan --files` only: the exact files the pass is narrowed to. The named
