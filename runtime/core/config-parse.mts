@@ -75,6 +75,9 @@ function validateVersion(version: unknown): string {
 
 const NODE_FORMATTERS = ["prettier", "oxfmt"] as const;
 
+/** Node formatter used when `.defined.json` omits `formatter`. */
+export const DEFAULT_NODE_FORMATTER: NodeFormatter = "oxfmt";
+
 function validateFormatter(raw: unknown): NodeFormatter | undefined {
     if (raw === undefined) {
         return undefined;

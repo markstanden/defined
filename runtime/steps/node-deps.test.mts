@@ -253,7 +253,7 @@ test("no-fix restore and formatting share one scratch working root, so a config 
         });
         // Act — format from that same scratch copy.
         const node = await runNodeStep({
-            ctx: { mode: "no-fix", repoRoot: root, scratch },
+            ctx: { mode: "no-fix", repoRoot: root, scratch, formatter: "prettier" },
             trackedFiles,
             runner,
         });

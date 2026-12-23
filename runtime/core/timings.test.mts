@@ -9,6 +9,7 @@ import {
     createTimings,
     formatterId,
     measure,
+    RESOLVED_FORMATTERS,
     type Timings,
 } from "./timings.mts";
 
@@ -29,6 +30,17 @@ test("record writes one labelled millisecond line", () => {
 
     // Assert
     assert.deepEqual(lines, ["defined: timing comply fix 13ms"]);
+});
+
+test("RESOLVED_FORMATTERS names oxfmt as the default node formatter", () => {
+    // Arrange
+    const expected = { node: "oxfmt", dotnet: "dotnet-format" };
+
+    // Act
+    const resolved = RESOLVED_FORMATTERS;
+
+    // Assert
+    assert.deepEqual(resolved, expected);
 });
 
 test("createTimings writes the identity line when a run identity is supplied", () => {

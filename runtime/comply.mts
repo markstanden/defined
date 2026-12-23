@@ -99,6 +99,7 @@ import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";
 import { reflectReport } from "./lib/reflect-wiring.mts";
 import { gateOwnedTargets } from "./core/seeded-files.mts";
+import { DEFAULT_NODE_FORMATTER } from "./core/config-parse.mts";
 import { auditReport, type AuditOutcome, type AuditRequest } from "./lib/audit-wiring.mts";
 import type { AuditMode } from "./core/audit.mts";
 import { renderExplanation } from "./core/explain-render.mts";
@@ -117,9 +118,6 @@ const HOST_ENV = "DEFINED_HOST";
 
 /** Honest fallback when identity metadata cannot be resolved. */
 const UNKNOWN_IDENTITY = "unknown";
-
-/** Node formatter used when `.defined.json` omits or cannot supply one. */
-const DEFAULT_NODE_FORMATTER: NodeFormatter = "prettier";
 
 /**
  * Shared mutable resources for arbitrary consumer commands (#70), split by
@@ -1198,7 +1196,7 @@ async function configContext({ repoRoot }: { repoRoot: string }): Promise<{
             notices: configDrift(config),
         };
     } catch {
-        return { notices: [] };
+        return { formatter: DEFAULT_NODE_FORMATTER, notices: [] };
     }
 }
 

@@ -1,8 +1,8 @@
-// steps/node.mts — Node/JS projects: repo-wide formatting via prettier.
+// steps/node.mts — Node/JS projects: repo-wide formatting via Oxfmt.
 //
-// Tools:    prettier (default) or oxfmt when `.defined.json` `formatter` is
-//           "oxfmt"; each formatter has its own per-file content cache, keyed
-//           by its tool/version, effective ignore/config discovery and
+// Tools:    oxfmt (default) or prettier when `.defined.json` `formatter` is
+//           "prettier"; each formatter has its own per-file content cache,
+//           keyed by its tool/version, effective ignore/config discovery and
 //           `.editorconfig` inputs. Oxfmt uses its own defaults, ignores
 //           consumer Prettier configs, and discovers `.oxfmtrc.json(c)` files.
 // Config:   runtime/config/prettier.config.mjs (pure defaults) + prettierignore,
@@ -64,6 +64,7 @@ import { failureDetail } from "../../lib/proc-result.mts";
 import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
 import { filterPackageJsons } from "../core/node-package-plan.mts";
 import { CONSUMER_PRETTIER_CONFIGS } from "../core/prettier-config.mts";
+import { DEFAULT_NODE_FORMATTER } from "../core/config-parse.mts";
 import type { NodeFormatter } from "../lib/config.mts";
 import {
     createFileCache,
@@ -92,7 +93,7 @@ export interface NodeRunContext {
     notify?: (line: string) => void;
     /** Write-capable invocation: no-fix formats in the repo (comply). */
     repoWritable?: boolean;
-    /** Resolved node formatter; omitted means the house prettier default. */
+    /** Resolved node formatter; omitted means the house oxfmt default. */
     formatter?: NodeFormatter;
     /**
      * Opted-in gate-owned target paths (`.defined.json` seed). They stay at
@@ -322,7 +323,7 @@ export async function runNodeStep({
     });
     const ignoreArgs = await prettierIgnoreArgs({ repoRoot: workingRoot, fs });
     const summary = `${manifests.length} package(s), ${markdownFiles.length} md, ${prettierFiles.length} parseable`;
-    if (ctx.formatter === "oxfmt") {
+    if (nodeFormatterFor(ctx) === "oxfmt") {
         return runOxfmtStep({
             ctx,
             files: prettierFiles,
@@ -365,6 +366,11 @@ export async function runNodeStep({
         fs,
         summary,
     });
+}
+
+/** The resolved node formatter for a pass, applying the house default. */
+function nodeFormatterFor(ctx: NodeRunContext): NodeFormatter {
+    return ctx.formatter ?? DEFAULT_NODE_FORMATTER;
 }
 
 /** Dispatch one oxfmt pass, keeping the main node step's branching shallow. */
@@ -633,9 +639,28 @@ function oxfmtFileCache({
 }
 
 /**
- * Oxfmt's per-file verdict inputs: the pinned tool, the travelling and repo
- * ignore files, tracked `.editorconfig` files, tracked `.gitignore` files
- * (Oxfmt honours VCS ignore), and discovered `.oxfmtrc.json(c)` configs.
+ * Both house formatter config shas: the Prettier config and the shared ignore
+ * policy. Hashing the pair in every node cache identity means a house formatter
+ * config change invalidates both Prettier's and Oxfmt's cached verdicts.
+ */
+function houseFormatterConfigParts(): Record<string, string> {
+    return {
+        "formatter-config": hashFileOr({
+            path: gateConfigPath({ name: "prettier.config.mjs" }),
+            fallback: "unknown",
+        }),
+        "formatter-ignore": hashFileOr({
+            path: gateConfigPath({ name: "prettierignore" }),
+            fallback: "unknown",
+        }),
+    };
+}
+
+/**
+ * Oxfmt's per-file verdict inputs: the pinned tool, both house formatter config
+ * shas, the repo ignore file, tracked `.editorconfig` files, tracked
+ * `.gitignore` files (Oxfmt honours VCS ignore), and discovered
+ * `.oxfmtrc.json(c)` configs.
  */
 function oxfmtIdentityParts({
     trackedFiles,
@@ -650,10 +675,7 @@ function oxfmtIdentityParts({
             path: toolVersionsPath(),
             fallback: "unknown",
         }),
-        ignore: hashFileOr({
-            path: gateConfigPath({ name: "prettierignore" }),
-            fallback: "unknown",
-        }),
+        ...houseFormatterConfigParts(),
         "ignore-repo": hashFileOr({
             path: join(workingRoot, ".prettierignore"),
             fallback: "missing",
@@ -955,14 +977,7 @@ function prettierIdentityParts({
             path: toolVersionsPath(),
             fallback: "unknown",
         }),
-        config: hashFileOr({
-            path: gateConfigPath({ name: "prettier.config.mjs" }),
-            fallback: "unknown",
-        }),
-        ignore: hashFileOr({
-            path: gateConfigPath({ name: "prettierignore" }),
-            fallback: "unknown",
-        }),
+        ...houseFormatterConfigParts(),
         "ignore-repo": hashFileOr({
             path: join(workingRoot, ".prettierignore"),
             fallback: "missing",

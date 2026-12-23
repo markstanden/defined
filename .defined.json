@@ -1,5 +1,4 @@
 {
-    "formatter": "oxfmt",
     "seed": ["editorconfig", "gitattributes", "dotnetProps", "tsconfig", "agentsBlock", "workflow"],
     "coverage": {
         "node": {

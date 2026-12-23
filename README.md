@@ -359,7 +359,8 @@ change. The `node` (Prettier or Oxfmt) and `eslint` steps key each file's
 verdict by its content hash plus a gate identity; each formatter has its own
 manifest and identity. For Prettier the identity is the pinned tool and plugin
 versions, the effective config, ignore/`.editorconfig` policy, and the
-`.defined.json` overrides the config reads. For Oxfmt it is the pinned tool, the
+`.defined.json` overrides the config reads. For Oxfmt it is the pinned tool, both
+house formatter config shas (`prettier.config.mjs` and `prettierignore`), the
 ignore policy (including tracked `.gitignore` files), tracked `.editorconfig`
 files, and discovered `.oxfmtrc.json(c)` config files. Reuse re-runs only
 changed or new files; a run where nothing changed spawns neither tool. A
@@ -628,7 +629,7 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     ```jsonc
     {
         "version": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-        "formatter": "prettier",
+        "formatter": "oxfmt",
         "coverage": {
             "node": {
                 "command": "npm run test:coverage",
@@ -647,7 +648,7 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     to 80% line coverage. Minimums are integers 0–100 — a fractional value is
     a config error, because the gate compares exactly in integer arithmetic.
     The optional top-level `formatter` key selects the node formatter
-    (`"prettier"` default, or `"oxfmt"` for the faster trial formatter); an
+    (`"oxfmt"` default, or `"prettier"` for the opt-in Prettier formatter); an
     unknown or non-string value fails the config read.
 
     `fileMinimums` applies the same shape per file: every instrumented file must
@@ -1252,19 +1253,19 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     deltas are explicit and diffable. Raise changes to installed files
     upstream, never by hand.
 
-    Prettier runs to house defaults; a consumer-owned `prettier.config.mjs` (or
-    any `.prettierrc*` / `prettier.config.*` file) at the repo root is honoured
-    instead, so project preferences need no fork. Indentation stays owned by
-    `.editorconfig`, which prettier gives higher priority than any config.
-    Select the node formatter with top-level `"formatter": "prettier"` (the
-    default) or `"formatter": "oxfmt"` in `.defined.json`; an unknown or
-    non-string value is a config error. Oxfmt uses its own defaults (including
-    `printWidth: 100`), discovers `.oxfmtrc.json(c)` config files (including
-    nested ones) and does not load consumer Prettier configs, so a repo that
-    needs Prettier plugins keeps `"formatter": "prettier"`. Seeded gate-owned
-    artefacts are never handed to the formatter — `comply` refreshes them from
-    the gate copy before verification — so a formatter change cannot drift
-    them.
+    Oxfmt runs to its defaults (including `printWidth: 100`), discovers
+    `.oxfmtrc.json(c)` config files (including nested ones), and does not load
+    consumer Prettier configs. Select the node formatter with top-level
+    `"formatter": "oxfmt"` (the default) or `"formatter": "prettier"` in
+    `.defined.json`; an unknown or non-string value is a config error. A
+    consumer-owned `prettier.config.mjs` (or any `.prettierrc*` /
+    `prettier.config.*` file) at the repo root is honoured by the Prettier
+    path; indentation stays owned by `.editorconfig`, which prettier gives
+    higher priority than any config. A repo that needs Prettier plugins keeps
+    `"formatter": "prettier"`; its house config is the baked
+    `prettier.config.mjs`. Seeded gate-owned artefacts are never handed to the
+    formatter — `comply` refreshes them from the gate copy before verification
+    — so a formatter change cannot drift them.
 
     ESLint is the correctness half of the loop. With no `eslint.config.*` at the
     repo root the gate lints the git-scoped JS/TS with its **baked house config**
@@ -1286,7 +1287,8 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     | tool            | the gate brings                                       | a repo's own copy                  |
     | --------------- | ----------------------------------------------------- | ---------------------------------- |
     | `.editorconfig` | installed when `seed` names `editorconfig`            | gate-owned; `comply` replaces it   |
-    | prettier        | baked `prettier.config.mjs`, selected with `--config` | wins by selection; nothing written |
+    | oxfmt           | default; house defaults including 100-column width    | `.oxfmtrc.json(c)` discovered      |
+    | prettier        | opt-in `"formatter": "prettier"`, baked config        | root Prettier config honoured      |
     | ESLint          | baked, and installed when `seed` names `eslintConfig` | runs theirs; house example written |
 
     Run the loop through the gate rather than against host tooling: `defined

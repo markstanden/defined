@@ -1785,7 +1785,7 @@ test("runParsed_withTimings_writesTheConfiguredOxfmtFormatterLine", async () => 
     }
 });
 
-test("runParsed_withTimings_fallsBackToPrettierWhenConfigIsInvalid", async () => {
+test("runParsed_withTimings_fallsBackToOxfmtWhenConfigIsInvalid", async () => {
     // Arrange
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
     await writeFile(join(repoRoot, ".defined.json"), "{ not json");
@@ -1809,7 +1809,7 @@ test("runParsed_withTimings_fallsBackToPrettierWhenConfigIsInvalid", async () =>
         // Assert
         assert.deepEqual(errors, [
             `defined: identity sha=${"e".repeat(40)} host=stormtrooper`,
-            "defined: formatters node=prettier dotnet=dotnet-format",
+            "defined: formatters node=oxfmt dotnet=dotnet-format",
         ]);
     } finally {
         await rm(repoRoot, { recursive: true, force: true });
@@ -3396,11 +3396,11 @@ test("runGate_scan passes the declared scope to the pass", async () => {
     assert.deepEqual(scopes, [["src/**"]]);
 });
 
-test("runGate_scan passes the configured formatter to the pass", async () => {
+test("runGate_scan defaults to oxfmt when .defined.json omits formatter", async () => {
     // Arrange
     const formatters: (string | undefined)[] = [];
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
-    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ formatter: "oxfmt" }));
+    await writeFile(join(repoRoot, ".defined.json"), "{}\n");
     try {
         // Act
         await runGate({
@@ -3422,6 +3422,34 @@ test("runGate_scan passes the configured formatter to the pass", async () => {
 
     // Assert
     assert.deepEqual(formatters, ["oxfmt"]);
+});
+
+test("runGate_scan passes an explicitly configured prettier formatter to the pass", async () => {
+    // Arrange
+    const formatters: (string | undefined)[] = [];
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
+    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ formatter: "prettier" }));
+    try {
+        // Act
+        await runGate({
+            verb: "scan",
+            repoRoot,
+            files: [],
+            deps: {
+                runPassFn: async (input) => {
+                    formatters.push(input.formatter);
+                    return allGreen();
+                },
+                printFn: () => undefined,
+                exitFn: () => undefined,
+            },
+        });
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+
+    // Assert
+    assert.deepEqual(formatters, ["prettier"]);
 });
 
 test("runGate comply passes the seeded gate-owned targets to both passes", async () => {
@@ -3500,13 +3528,13 @@ test("runGate comply re-syncs gate-owned files after repair before verification"
 
 // Why not use property here: fixed verb wiring cases, not a generated domain
 const MALFORMED_FORMATTER_CONFIG_CASES = [
-    { mode: "scan" as const, expected: [undefined] },
-    { mode: "verify" as const, expected: [undefined] },
-    { mode: "comply" as const, expected: [undefined, undefined] },
+    { mode: "scan" as const, expected: ["oxfmt"] },
+    { mode: "verify" as const, expected: ["oxfmt"] },
+    { mode: "comply" as const, expected: ["oxfmt", "oxfmt"] },
 ];
 
 for (const row of MALFORMED_FORMATTER_CONFIG_CASES) {
-    test(`runGate_${row.mode}_fallsBackToPrettierWhenConfigIsInvalid`, async () => {
+    test(`runGate_${row.mode}_fallsBackToOxfmtWhenConfigIsInvalid`, async () => {
         // Arrange
         const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
         await writeFile(join(repoRoot, ".defined.json"), "{ not json");

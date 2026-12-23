@@ -21,10 +21,16 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   `runtime/lib/cache.mts:216`), stores its `path` alongside the verdict, and the
   identity is the `sha256` of the sorted labelled parts (`identityHash`,
   `runtime/lib/cache.mts:59`).
-- The node (prettier) no-fix pass routes through `verifyNode`
-  (`runtime/steps/node.mts`); eslint through `verifyEslint`
-  (`runtime/steps/eslint.mts`); purity through `lintCached`
-  (`runtime/steps/purity.mts`). They call `partitionByHash`
+- The node (oxfmt by default, or prettier when `.defined.json` `formatter` is
+  `"prettier"`) no-fix pass routes through `verifyOxfmt` or `verifyNode`
+  (`runtime/steps/node.mts`); each formatter has its own manifest
+  (`oxfmt.json` / `node.json`) and identity. Oxfmt's identity hashes the pinned
+  tool, both house formatter config shas (`prettier.config.mjs` and
+  `prettierignore`), the repo `.prettierignore`, every tracked `.editorconfig`,
+  every tracked `.gitignore`, and discovered `.oxfmtrc.json(c)` files; Prettier's
+  hashes the same house config shas plus its consumer config inputs. eslint
+  through `verifyEslint` (`runtime/steps/eslint.mts`); purity through
+  `lintCached` (`runtime/steps/purity.mts`). They call `partitionByHash`
   (`runtime/lib/cache.mts`) to split the scope into cached verdicts and the
   files that must be re-run, then merge in file order so a cached and an uncached
   run produce the same diagnostics.
@@ -52,7 +58,10 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   effective house config (`prettier.config.mjs` / `eslint.config.mjs`). ESLint
   also hashes the in-house rule modules that config imports, because a rule edit
   changes verdicts while the config file stays byte-identical.
-- Prettier additionally hashes its ignore policy — the house
+- The `node` cache identity hashes both house formatter config files
+  (`prettier.config.mjs` and `prettierignore`) for both Prettier and Oxfmt, so a
+  change to either invalidates both cached verdict sets. Prettier additionally
+  hashes its ignore policy — the house
   `prettierignore`, the root `.prettierignore`, and **every tracked
   `.editorconfig`** read from the working root — and, for a consumer config, the
   config bytes, `package.json`, and every root lockfile
