@@ -23,11 +23,7 @@ import { join } from "node:path";
 
 import { parseConfigText, type SeedToken } from "../core/config-parse.mts";
 import { isErrno } from "../core/errno.mts";
-import {
-    currentBaseConfig,
-    isBaseApplied,
-    baseFileInventory,
-} from "../core/base-session.mts";
+import { currentBaseConfig, isBaseApplied, baseFileInventory } from "../core/base-session.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 import { ratchetConfig } from "../core/ratchet.mts";
 
@@ -380,7 +376,7 @@ export interface DefinedConfig {
      */
     version: string;
     /**
-     * Node formatter selection. Omitted means prettier, the house default;
+     * Node formatter selection. Omitted means oxfmt, the house default;
      * each repo chooses its formatter here rather than through the environment.
      */
     formatter?: NodeFormatter;

@@ -86,15 +86,9 @@ export function packagesToRestore({
     const result = [...declared];
     const rootDeclared = declared.some((pkg) => pkg.dir === "");
     const configTriggersRoot =
-        (rootConfigs.includes("prettier") &&
-            hasConsumerPrettierConfig({ files: trackedFiles })) ||
-        (rootConfigs.includes("eslint") &&
-            hasConsumerEslintConfig({ files: trackedFiles }));
-    if (
-        !rootDeclared &&
-        trackedFiles.includes("package.json") &&
-        configTriggersRoot
-    ) {
+        (rootConfigs.includes("prettier") && hasConsumerPrettierConfig({ files: trackedFiles })) ||
+        (rootConfigs.includes("eslint") && hasConsumerEslintConfig({ files: trackedFiles }));
+    if (!rootDeclared && trackedFiles.includes("package.json") && configTriggersRoot) {
         result.push({ dir: "" });
     }
     return dedupeByResolvedDir({ targets: result, trackedFiles });

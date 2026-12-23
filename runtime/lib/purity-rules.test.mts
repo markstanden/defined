@@ -116,9 +116,7 @@ test("isTypeOnlyExportNamed accepts erased exports and rejects empty or mixed ex
     ];
 
     // Act
-    const actual = declarations.map((node) =>
-        isTypeOnlyExportNamed(node as never),
-    );
+    const actual = declarations.map((node) => isTypeOnlyExportNamed(node as never));
 
     // Assert
     assert.deepEqual(actual, [true, true, false, false]);
@@ -159,10 +157,7 @@ test("memberPath resolves nested static keys and gives up on a dynamic link", ()
     const actual = [memberPath(nested), memberPath(dynamic)];
 
     // Assert
-    assert.deepEqual(actual, [
-        { base: identifier("globalThis"), keys: ["Math", "random"] },
-        null,
-    ]);
+    assert.deepEqual(actual, [{ base: identifier("globalThis"), keys: ["Math", "random"] }, null]);
 });
 
 test("rootIdentifier walks a member chain through TypeScript wrappers", () => {
@@ -173,10 +168,7 @@ test("rootIdentifier walks a member chain through TypeScript wrappers", () => {
     };
 
     // Act
-    const actual = [
-        rootIdentifier(wrapped as never),
-        rootIdentifier(literal(1) as never),
-    ];
+    const actual = [rootIdentifier(wrapped as never), rootIdentifier(literal(1) as never)];
 
     // Assert
     assert.deepEqual(actual, [identifier("state"), null]);
@@ -300,14 +292,9 @@ test("ambientEffect names the capability a global exercises", () => {
 test("boundaryTargets resolves relative edges, compiled spellings and directories", () => {
     // Arrange
     const file = "lib/core/use.mts";
-    const cases: Array<
-        [string, { base: string; source: string | null } | null]
-    > = [
+    const cases: Array<[string, { base: string; source: string | null } | null]> = [
         ["../infra/store.mts", { base: "lib/infra/store.mts", source: null }],
-        [
-            "../infra/store.mjs",
-            { base: "lib/infra/store.mjs", source: "lib/infra/store.mts" },
-        ],
+        ["../infra/store.mjs", { base: "lib/infra/store.mjs", source: "lib/infra/store.mts" }],
         ["./a.js", { base: "lib/core/a.js", source: "lib/core/a.ts" }],
         ["./a.cjs", { base: "lib/core/a.cjs", source: "lib/core/a.cts" }],
         ["./a.jsx", { base: "lib/core/a.jsx", source: "lib/core/a.tsx" }],
@@ -318,9 +305,7 @@ test("boundaryTargets resolves relative edges, compiled spellings and directorie
     ];
 
     // Act
-    const actual = cases.map(([specifier]) =>
-        boundaryTargets({ file, specifier }),
-    );
+    const actual = cases.map(([specifier]) => boundaryTargets({ file, specifier }));
 
     // Assert
     assert.deepEqual(
@@ -345,13 +330,10 @@ test("boundaryTargets rejects a specifier that climbs out of the repository", ()
  * policy, the importing file, and a report sink. The rule's boundary branch
  * reads no scope information, so the scope manager is empty.
  */
-function boundaryContext({
-    file,
-    denied,
-}: {
-    file: string;
-    denied: string[];
-}): { context: Record<string, unknown>; reports: unknown[] } {
+function boundaryContext({ file, denied }: { file: string; denied: string[] }): {
+    context: Record<string, unknown>;
+    reports: unknown[];
+} {
     const reports: unknown[] = [];
     return {
         reports,
@@ -414,8 +396,7 @@ test("importBoundaryRule lets a directory index in the allowed set through", () 
     assert.deepEqual(reports, []);
 });
 
-const DYNAMIC_IMPORT_NOTE =
-    " Why use dynamic-import here: loads a consumer-supplied module";
+const DYNAMIC_IMPORT_NOTE = " Why use dynamic-import here: loads a consumer-supplied module";
 
 /**
  * The smallest ESLint context `effectAdapterRule` accepts for a loader visit:
@@ -463,9 +444,7 @@ function adapterLoaderContext({
 function loadIn(context: Record<string, unknown>, node: unknown): void {
     const visitor = (
         effectAdapterRule as {
-            create: (
-                value: Record<string, unknown>,
-            ) => Record<string, (value: unknown) => void>;
+            create: (value: Record<string, unknown>) => Record<string, (value: unknown) => void>;
         }
     ).create(context);
     visitor["ImportExpression"]?.(node);
@@ -543,9 +522,7 @@ for (const row of UNNOTED_LOADER_CASES) {
             source: { type: "Literal", value: "node:fs" },
             parent: statement,
         };
-        const notes = new Map<unknown, readonly { value: string }[]>([
-            [statement, row.comments],
-        ]);
+        const notes = new Map<unknown, readonly { value: string }[]>([[statement, row.comments]]);
         const { context, reports } = adapterLoaderContext({
             file: "lib/loader.mts",
             notes,
@@ -664,9 +641,7 @@ function evaluateLoader({
     });
     const visitor = (
         effectAdapterRule as {
-            create: (
-                value: Record<string, unknown>,
-            ) => Record<string, (value?: unknown) => void>;
+            create: (value: Record<string, unknown>) => Record<string, (value?: unknown) => void>;
         }
     ).create(context);
     visitor[node.type as string]?.(node);

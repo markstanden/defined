@@ -42,10 +42,7 @@ function nestedIfs({ depth }: { depth: number }): string {
 
 /** `depth` nested for-of loops. */
 function nestedLoops({ depth }: { depth: number }): string {
-    const lines = [
-        "export function loops(rows: number[][]): number {",
-        "    let total = 0;",
-    ];
+    const lines = ["export function loops(rows: number[][]): number {", "    let total = 0;"];
     for (let level = 1; level <= depth; level += 1) {
         lines.push(`${"    ".repeat(level)}for (const item of rows[0]) {`);
     }
@@ -58,17 +55,8 @@ function nestedLoops({ depth }: { depth: number }): string {
 }
 
 /** An if whose test is a run of `operands` like `operator`s. */
-function logicalRun({
-    operands,
-    operator,
-}: {
-    operands: number;
-    operator: "&&" | "||";
-}): string {
-    const chain = Array.from(
-        { length: operands },
-        (_, index) => `a${index}`,
-    ).join(` ${operator} `);
+function logicalRun({ operands, operator }: { operands: number; operator: "&&" | "||" }): string {
+    const chain = Array.from({ length: operands }, (_, index) => `a${index}`).join(` ${operator} `);
     return [
         "export function logic(a0: boolean, a1: boolean, a2: boolean, a3: boolean, a4: boolean, a5: boolean, a6: boolean, a7: boolean, a8: boolean): number {",
         `    if (${chain}) {`,

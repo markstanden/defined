@@ -48,10 +48,7 @@ test("hasConsumerEslintConfig ignores nested configs and the example sidecar", (
 
     // Assert — a nested config and the example sidecar are both ignored.
     assert.equal(nested, false);
-    assert.equal(
-        hasConsumerEslintConfig({ files: [ESLINT_EXAMPLE_NAME] }),
-        false,
-    );
+    assert.equal(hasConsumerEslintConfig({ files: [ESLINT_EXAMPLE_NAME] }), false);
 });
 
 test("hasConsumerEslintConfig is false with no config", () => {

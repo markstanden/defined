@@ -306,8 +306,7 @@ test("scanTestDeclarations detects the file's test framework", () => {
 
     // Act
     const frameworks = contents.map(
-        (content) =>
-            scanTestDeclarations({ path: "a.test.ts", content })[0]?.framework,
+        (content) => scanTestDeclarations({ path: "a.test.ts", content })[0]?.framework,
     );
 
     // Assert
@@ -331,8 +330,7 @@ test("scanTestDeclarations yields nothing when no framework marker is present", 
 test("scanTestDeclarations reads the three declaration aliases", () => {
     // Arrange
     const content =
-        NODE_IMPORT +
-        'it("a", () => {});\ntest("b", () => {});\nspecify("c", () => {});';
+        NODE_IMPORT + 'it("a", () => {});\ntest("b", () => {});\nspecify("c", () => {});';
 
     // Act
     const names = scanTestDeclarations({
@@ -364,13 +362,8 @@ test("scanTestDeclarations reads a computed .each table with nested parentheses"
     });
 
     // Assert — the filter predicate is the table, not the title or the body.
-    assert.equal(
-        declaration?.name,
-        "Interests ($id) renders a link when href is set",
-    );
-    assert.ok(
-        declaration?.body?.includes("expect(getHref(testId)).toBe(href);"),
-    );
+    assert.equal(declaration?.name, "Interests ($id) renders a link when href is set");
+    assert.ok(declaration?.body?.includes("expect(getHref(testId)).toBe(href);"));
 });
 
 test("scanTestDeclarations keeps the body after a nested template literal", () => {
@@ -412,8 +405,7 @@ test("scanTestDeclarations reads array and tag-table .each forms", () => {
 
     // Act
     const names = contents.map(
-        (content) =>
-            scanTestDeclarations({ path: "a.test.ts", content })[0]?.name,
+        (content) => scanTestDeclarations({ path: "a.test.ts", content })[0]?.name,
     );
 
     // Assert
@@ -423,8 +415,7 @@ test("scanTestDeclarations reads array and tag-table .each forms", () => {
 test("scanTestDeclarations flags an empty array table as a missing data source", () => {
     // Arrange
     const content =
-        NODE_IMPORT +
-        'it.each([])("checks %s", (value) => {\n    assert.ok(value);\n});';
+        NODE_IMPORT + 'it.each([])("checks %s", (value) => {\n    assert.ok(value);\n});';
 
     // Act
     const [declaration] = scanTestDeclarations({
@@ -472,8 +463,7 @@ test("scanTestDeclarations reads a line-commented empty table as empty", () => {
 test("scanTestDeclarations leaves an argless row's data source present", () => {
     // Arrange — one row holding no arguments is still one case.
     const content =
-        NODE_IMPORT +
-        'it.each([[]])("checks %s", (value) => {\n    assert.ok(value);\n});';
+        NODE_IMPORT + 'it.each([[]])("checks %s", (value) => {\n    assert.ok(value);\n});';
 
     // Act
     const [declaration] = scanTestDeclarations({
@@ -488,8 +478,7 @@ test("scanTestDeclarations leaves an argless row's data source present", () => {
 test("scanTestDeclarations leaves a one-row table's data source present", () => {
     // Arrange
     const content =
-        NODE_IMPORT +
-        'it.each([1])("checks %s", (value) => {\n    assert.ok(value);\n});';
+        NODE_IMPORT + 'it.each([1])("checks %s", (value) => {\n    assert.ok(value);\n});';
 
     // Act
     const [declaration] = scanTestDeclarations({
@@ -578,8 +567,7 @@ test("scanTestDeclarations leaves a one-row MemberData table's data source prese
 test("scanTestDeclarations leaves a cross-class MemberData table unread", () => {
     // Arrange — the rows live in another type, so the file cannot see them.
     const content = xunitTheoryWithDataMember({
-        attribute:
-            "[MemberData(nameof(Mutations), MemberType = typeof(MutationSets))]",
+        attribute: "[MemberData(nameof(Mutations), MemberType = typeof(MutationSets))]",
         member: "",
     });
 
@@ -868,9 +856,7 @@ test("scanTestDeclarations leaves a dynamic C# data source unread", () => {
 
     // Act
     const found = contents.map(
-        (content) =>
-            scanTestDeclarations({ path: "MathTests.cs", content })[0]
-                ?.dataRowCount,
+        (content) => scanTestDeclarations({ path: "MathTests.cs", content })[0]?.dataRowCount,
     );
 
     // Assert
@@ -1460,9 +1446,7 @@ it("real", () => {});`,
 
     // Act
     const names = contents.map((content) =>
-        scanTestDeclarations({ path: "a.test.ts", content }).map(
-            (declaration) => declaration.name,
-        ),
+        scanTestDeclarations({ path: "a.test.ts", content }).map((declaration) => declaration.name),
     );
 
     // Assert

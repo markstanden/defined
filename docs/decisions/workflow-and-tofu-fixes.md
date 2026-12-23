@@ -54,11 +54,7 @@ workflow-only filter for actionlint:
 
 ```ts
 /** Workflow definitions actionlint may parse (never dependabot.yml). */
-export function filterActionlintFiles({
-    files,
-}: {
-    files: string[];
-}): string[] {
+export function filterActionlintFiles({ files }: { files: string[] }): string[] {
     return files.filter(
         (file) =>
             file.startsWith(".github/workflows/") &&
@@ -165,7 +161,7 @@ formatted, linted or validated.
   auto-discover). This is the escape hatch for ambiguous layouts and matches how
   `node`/`coverage` are config-driven.
 - **Failure notices must name the directory:** `tofu: validate failed in
-infrastructure/: <msg>` — otherwise a monorepo failure is unattributable.
+  infrastructure/: <msg>` — otherwise a monorepo failure is unattributable.
 - Keep the clean skip when no `.tf` is tracked.
 
 ### Tests — `runtime/steps/tofu.test.mts`

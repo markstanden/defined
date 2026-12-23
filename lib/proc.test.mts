@@ -12,12 +12,7 @@ import { test } from "node:test";
 
 import { TRUNCATION_MARKER } from "./capture.mts";
 import { startError } from "./proc-errors.mts";
-import {
-    fixtureGitEnv,
-    run,
-    type CommandResult,
-    type SpawnFn,
-} from "./proc.mts";
+import { fixtureGitEnv, run, type CommandResult, type SpawnFn } from "./proc.mts";
 import { failureDetail } from "./proc-result.mts";
 
 /** A shared baseline so each failureDetail case names only what it varies. */
@@ -169,10 +164,7 @@ test("run cancels a running child when the signal aborts", async () => {
     // Arrange — a child held open behind the injected spawn seam.
     const child = new FakeChild();
     const controller = new AbortController();
-    const promise = run(
-        { cmd: "tool", signal: controller.signal },
-        spawnThat(child),
-    );
+    const promise = run({ cmd: "tool", signal: controller.signal }, spawnThat(child));
 
     // Act
     controller.abort();
@@ -192,10 +184,7 @@ test("run cancels at once when the signal is already aborted", async () => {
     controller.abort();
 
     // Act
-    const result = await run(
-        { cmd: "tool", signal: controller.signal },
-        spawnThat(child),
-    );
+    const result = await run({ cmd: "tool", signal: controller.signal }, spawnThat(child));
 
     // Assert
     assert.equal(result.cancelled, true);
@@ -210,10 +199,7 @@ test("run falls back to killing the child when its process group is gone", async
     controller.abort();
 
     // Act
-    const result = await run(
-        { cmd: "tool", signal: controller.signal },
-        spawnThat(child),
-    );
+    const result = await run({ cmd: "tool", signal: controller.signal }, spawnThat(child));
 
     // Assert
     assert.equal(result.cancelled, true);

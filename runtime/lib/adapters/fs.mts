@@ -138,13 +138,7 @@ export function readBytesSync({ path }: { path: string }): Buffer {
  * @param input.path Path of the file.
  * @param input.text Text to write.
  */
-export async function writeText({
-    path,
-    text,
-}: {
-    path: string;
-    text: string;
-}): Promise<void> {
+export async function writeText({ path, text }: { path: string; text: string }): Promise<void> {
     await writeFile(path, text);
 }
 
@@ -155,13 +149,7 @@ export async function writeText({
  * @param input.path Path of the file.
  * @param input.text Text to write.
  */
-export function writeTextSync({
-    path,
-    text,
-}: {
-    path: string;
-    text: string;
-}): void {
+export function writeTextSync({ path, text }: { path: string; text: string }): void {
     writeFileSync(path, text);
 }
 
@@ -172,13 +160,7 @@ export function writeTextSync({
  * @param input.path Path of the file.
  * @param input.text Text to write.
  */
-export function createTextSync({
-    path,
-    text,
-}: {
-    path: string;
-    text: string;
-}): void {
+export function createTextSync({ path, text }: { path: string; text: string }): void {
     writeFileSync(path, text, { flag: "wx" });
 }
 
@@ -244,13 +226,7 @@ export async function stat({ path }: { path: string }): Promise<Stats> {
  * @param input.from Source path.
  * @param input.to Destination path.
  */
-export async function rename({
-    from,
-    to,
-}: {
-    from: string;
-    to: string;
-}): Promise<void> {
+export async function rename({ from, to }: { from: string; to: string }): Promise<void> {
     await fsRename(from, to);
 }
 
@@ -338,13 +314,7 @@ export async function makeTempDir({
  * @param input.prefix Name prefix for the created directory.
  * @returns The created directory's path.
  */
-export function makeTempDirSync({
-    parent,
-    prefix,
-}: {
-    parent: string;
-    prefix: string;
-}): string {
+export function makeTempDirSync({ parent, prefix }: { parent: string; prefix: string }): string {
     return mkdtempSync(join(parent, prefix));
 }
 

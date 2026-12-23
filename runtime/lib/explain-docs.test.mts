@@ -14,14 +14,10 @@ import { test } from "node:test";
 import type { DefinedConfig } from "./config.mts";
 import { explainTopic } from "./explain.mts";
 import { OWNED_RULE_IDS } from "./explain-topics.mts";
-import {
-    DEFECT_RULES,
-    SUPPRESSIBLE_RULES,
-} from "../core/test-review/rules.mts";
+import { DEFECT_RULES, SUPPRESSIBLE_RULES } from "../core/test-review/rules.mts";
 
 const DOCS_DIR = resolve(import.meta.dirname, "../../docs/defined");
-const CLAIM_SECTION =
-    /^## (?:Facts|Inferred|Tested|Failed approaches|Open questions)\s*$/mu;
+const CLAIM_SECTION = /^## (?:Facts|Inferred|Tested|Failed approaches|Open questions)\s*$/mu;
 const NUDGE_ONE = /`defined explain ([^`\s]+)`/u;
 const NUDGE_ALL = /`defined explain ([^`\s]+)`/gu;
 
@@ -65,9 +61,7 @@ function titleOf(text: string): string | undefined {
 
 /** Every distinct `defined explain <term>` in the doc, in order. */
 function nudgesOf(text: string): string[] {
-    return [
-        ...new Set([...text.matchAll(NUDGE_ALL)].map((match) => match[1]!)),
-    ];
+    return [...new Set([...text.matchAll(NUDGE_ALL)].map((match) => match[1]!))];
 }
 
 /** Deps that never touch the filesystem: fake guidance, config and probe. */
@@ -96,31 +90,20 @@ test("remedyDocs_directoryHoldsTheCatalogue", () => {
     const files = docFiles();
 
     // Assert
-    assert.ok(
-        existsSync(DOCS_DIR),
-        `the catalogue directory exists: ${DOCS_DIR}`,
-    );
+    assert.ok(existsSync(DOCS_DIR), `the catalogue directory exists: ${DOCS_DIR}`);
     assert.ok(files.length > 0, "the catalogue holds at least one doc");
 });
 
 test("remedyDocs_coverEveryFixedRule", () => {
     // Arrange — every emitted test-review rule plus the fixed gate-owned ids.
-    const required = [
-        ...DEFECT_RULES,
-        ...SUPPRESSIBLE_RULES,
-        ...OWNED_RULE_IDS,
-    ];
+    const required = [...DEFECT_RULES, ...SUPPRESSIBLE_RULES, ...OWNED_RULE_IDS];
 
     // Act
     const documented = documentedTerms();
 
     // Assert
     const missing = required.filter((term) => !documented.has(term));
-    assert.deepEqual(
-        missing,
-        [],
-        `undocumented fixed rule ids: ${missing.join(", ")}`,
-    );
+    assert.deepEqual(missing, [], `undocumented fixed rule ids: ${missing.join(", ")}`);
 });
 
 test("remedyDocs_coverEveryCanonAuditRule", () => {
@@ -143,11 +126,7 @@ test("remedyDocs_coverEveryCanonAuditRule", () => {
 
     // Assert
     const missing = required.filter((term) => !documented.has(term));
-    assert.deepEqual(
-        missing,
-        [],
-        `undocumented audit rule ids: ${missing.join(", ")}`,
-    );
+    assert.deepEqual(missing, [], `undocumented audit rule ids: ${missing.join(", ")}`);
 });
 
 test("remedyDocs_representEachUnboundedFamily", () => {
@@ -172,11 +151,7 @@ test("remedyDocs_representEachUnboundedFamily", () => {
 
     // Assert
     const missing = representatives.filter((term) => !documented.has(term));
-    assert.deepEqual(
-        missing,
-        [],
-        `undocumented family representatives: ${missing.join(", ")}`,
-    );
+    assert.deepEqual(missing, [], `undocumented family representatives: ${missing.join(", ")}`);
 });
 
 test("remedyDocs_everyDocCarriesfrontMatterAnH1AndAClaimSection", () => {
@@ -233,20 +208,12 @@ test("remedyDocs_everyDocumentedTermResolves", async () => {
 
     // Act
     const resolutions = await Promise.allSettled(
-        terms.map((topic) =>
-            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
-        ),
+        terms.map((topic) => explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() })),
     );
 
     // Assert — a nudge that does not resolve is a dead pointer.
-    const unresolved = terms.filter(
-        (_, index) => resolutions[index]!.status === "rejected",
-    );
-    assert.deepEqual(
-        unresolved,
-        [],
-        `terms explain does not know: ${unresolved.join(", ")}`,
-    );
+    const unresolved = terms.filter((_, index) => resolutions[index]!.status === "rejected");
+    assert.deepEqual(unresolved, [], `terms explain does not know: ${unresolved.join(", ")}`);
 });
 
 test("remedyDocs_openingBlockquoteCarriesTheNudge", () => {
@@ -257,12 +224,9 @@ test("remedyDocs_openingBlockquoteCarriesTheNudge", () => {
     for (const name of docFiles()) {
         const text = readDoc(name);
         const titleAt = text.indexOf("\n# ");
-        const blockquote =
-            /(?:^|\n)((?:> ?[^\n]*\n)+)/u.exec(text.slice(titleAt))?.[1] ?? "";
+        const blockquote = /(?:^|\n)((?:> ?[^\n]*\n)+)/u.exec(text.slice(titleAt))?.[1] ?? "";
         if (!NUDGE_ONE.test(blockquote)) {
-            problems.push(
-                `${name}: opening blockquote does not name defined explain`,
-            );
+            problems.push(`${name}: opening blockquote does not name defined explain`);
         }
     }
 

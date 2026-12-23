@@ -157,9 +157,7 @@ type RecordCounters = Partial<Record<CounterField, number>>;
 function counterValue({ field, raw }: { field: string; raw: string }): number {
     const value = raw.trim();
     if (!NON_NEGATIVE_INTEGER.test(value)) {
-        throw new LcovError(
-            `${field} counter '${raw.trim()}' is not a non-negative integer`,
-        );
+        throw new LcovError(`${field} counter '${raw.trim()}' is not a non-negative integer`);
     }
     return Number(value);
 }
@@ -174,9 +172,7 @@ function validateRecord(record: RecordCounters): void {
         const found = record[foundField];
         const hit = record[hitField];
         if (found !== undefined && hit !== undefined && hit > found) {
-            throw new LcovError(
-                `${label} hit count ${hit} exceeds found count ${found}`,
-            );
+            throw new LcovError(`${label} hit count ${hit} exceeds found count ${found}`);
         }
     }
 }
@@ -273,9 +269,7 @@ function metricCounts({
     fallbackFound: number;
     fallbackHit: number;
 }): { found: number; hit: number } {
-    return found > 0
-        ? { found, hit }
-        : { found: fallbackFound, hit: fallbackHit };
+    return found > 0 ? { found, hit } : { found: fallbackFound, hit: fallbackHit };
 }
 
 /**
@@ -415,9 +409,7 @@ const DETAIL_READERS = [
  * reporters append a checksum to `DA`).
  */
 function readDetailLine(line: string, detail: RecordDetail): void {
-    const reader = DETAIL_READERS.find((entry) =>
-        line.startsWith(entry.prefix),
-    );
+    const reader = DETAIL_READERS.find((entry) => line.startsWith(entry.prefix));
     reader?.read(line, detail);
 }
 
@@ -474,9 +466,7 @@ interface ParserState {
 }
 
 /** Sorted source lines carrying an untaken branch in the detail map. */
-function uncoveredBranchLinesOf(
-    branches: ReadonlyMap<string, boolean>,
-): readonly number[] {
+function uncoveredBranchLinesOf(branches: ReadonlyMap<string, boolean>): readonly number[] {
     const lines = new Set<number>();
     for (const [key, taken] of branches) {
         if (!taken) {
@@ -488,9 +478,7 @@ function uncoveredBranchLinesOf(
 }
 
 /** Sorted source lines the detail map records as unhit. */
-function uncoveredLinesOf(
-    lines: ReadonlyMap<number, boolean>,
-): readonly number[] {
+function uncoveredLinesOf(lines: ReadonlyMap<number, boolean>): readonly number[] {
     return [...lines]
         .filter(([, hit]) => !hit)
         .map(([line]) => line)
@@ -511,17 +499,12 @@ function uncoveredFunctionsOf(
         .map(([name, detail]) => ({ name, line: detail.line }))
         .sort(
             (left, right) =>
-                functionLineKey(left) - functionLineKey(right) ||
-                (left.name < right.name ? -1 : 1),
+                functionLineKey(left) - functionLineKey(right) || (left.name < right.name ? -1 : 1),
         );
 }
 
 /** Merge one record for `path` into the report, by first sight or by union. */
-function mergeFile(
-    state: ParserState,
-    path: string,
-    summary: LcovSummary,
-): void {
+function mergeFile(state: ParserState, path: string, summary: LcovSummary): void {
     const index = state.fileIndex.get(path);
     const existing = state.details.get(path);
     if (index === undefined || existing === undefined) {
@@ -595,9 +578,7 @@ export function parseLcovReport({ content }: { content: string }): LcovReport {
         if (trimmed.startsWith("SF:")) {
             state.filePath = trimmed.slice("SF:".length);
         } else {
-            const counter = COUNTERS.find((entry) =>
-                trimmed.startsWith(entry.prefix),
-            );
+            const counter = COUNTERS.find((entry) => trimmed.startsWith(entry.prefix));
             if (counter !== undefined) {
                 state.record[counter.key] = counterValue({
                     field: counter.key,
@@ -636,19 +617,10 @@ function counterFailures(summary: LcovSummary): string[] {
     for (const [label, foundField, hitField] of SUMMARY_PAIRS) {
         const found = summary[foundField];
         const hit = summary[hitField];
-        if (
-            !Number.isInteger(found) ||
-            found < 0 ||
-            !Number.isInteger(hit) ||
-            hit < 0
-        ) {
-            failures.push(
-                `${label}: invalid counters (found ${found}, hit ${hit})`,
-            );
+        if (!Number.isInteger(found) || found < 0 || !Number.isInteger(hit) || hit < 0) {
+            failures.push(`${label}: invalid counters (found ${found}, hit ${hit})`);
         } else if (hit > found) {
-            failures.push(
-                `${label}: hit count ${hit} exceeds found count ${found}`,
-            );
+            failures.push(`${label}: hit count ${hit} exceeds found count ${found}`);
         }
     }
     return failures;
@@ -831,13 +803,7 @@ function uncoveredFunctionLabel({ name, line }: LcovUncoveredFunction): string {
 }
 
 /** The failure suffix naming uncovered locations for the failed metric. */
-function uncoveredSuffix({
-    metric,
-    file,
-}: {
-    metric: string;
-    file: LcovFileSummary;
-}): string {
+function uncoveredSuffix({ metric, file }: { metric: string; file: LcovFileSummary }): string {
     if (metric === "line" && file.uncoveredLines.length > 0) {
         return `; uncovered lines: ${cappedUncoveredList(file.uncoveredLines.map(String))}`;
     }
@@ -854,9 +820,7 @@ function uncoveredSuffix({
  * Effective minimums: consumer-provided minimums override the 80% line
  * default. When minimums key is absent entirely, default to 80% line only.
  */
-function effectiveMinimums(
-    configMinimums: CoverageMinimums | undefined,
-): CoverageMinimums {
+function effectiveMinimums(configMinimums: CoverageMinimums | undefined): CoverageMinimums {
     if (configMinimums === undefined) {
         return { line: 80 };
     }
@@ -917,9 +881,7 @@ function aggregateFailure({
         summary: report.totals,
         minimums,
     });
-    return pass
-        ? null
-        : failed({ notice: `node-coverage: ${failures.join("; ")}` });
+    return pass ? null : failed({ notice: `node-coverage: ${failures.join("; ")}` });
 }
 
 /** The files excluded from the per-file floor by a declared exclusion. */
@@ -999,8 +961,7 @@ function fileMinimumsFailure({
     migrations: readonly LegacyMigration[] | undefined;
     today: string;
 }): StepResult | null {
-    const minimums: CoverageMinimums =
-        coverage.fileMinimums ?? defaultFileMinimums();
+    const minimums: CoverageMinimums = coverage.fileMinimums ?? defaultFileMinimums();
     const exempt = excludedFiles({ files, coverage });
     const { pass, failedFiles, failures } = checkFileMinimums({
         files,
@@ -1087,16 +1048,13 @@ function evaluateFileFloors({
             paths: { isAbsolute, relative },
         }),
     }));
-    const minimums: CoverageMinimums =
-        coverage.fileMinimums ?? defaultFileMinimums();
+    const minimums: CoverageMinimums = coverage.fileMinimums ?? defaultFileMinimums();
     const exempt = excludedFiles({ files, coverage });
     const adapters = adapterFiles(purity);
     const excluded = (coverage.exclude ?? []).map(globMatcher);
     const adapterMinimums = coverage.adapterMinimums;
     const judgedAdapters = files.filter(
-        (file) =>
-            adapters.has(file.path) &&
-            !excluded.some((matches) => matches(file.path)),
+        (file) => adapters.has(file.path) && !excluded.some((matches) => matches(file.path)),
     );
     const adapterFloorLowered =
         adapterMinimums !== undefined &&
@@ -1113,10 +1071,8 @@ function evaluateFileFloors({
         .map((file) => ({
             file: file.path,
             isLegacyFile: isBaseFile(file.path),
-            hit: (metric: CoverageMetric) =>
-                reportMetricCounts(file, metric).hit,
-            found: (metric: CoverageMetric) =>
-                reportMetricCounts(file, metric).found,
+            hit: (metric: CoverageMetric) => reportMetricCounts(file, metric).hit,
+            found: (metric: CoverageMetric) => reportMetricCounts(file, metric).found,
         }));
     const gaps = migrationGaps({ files: rows, minimums, migrations });
     const suffix = `${migrationSuffix({ gaps, today })}${retirement}`;
@@ -1186,14 +1142,11 @@ function sourcePopulationFailure({
         absentMessage:
             "not in the coverage report; report every source file in coverage.node.command (e.g. --test-coverage-include-all, or Vitest coverage.all), or declare it in coverage.node.exclude. A type-only module emits no runtime lines: move its types into a runtime module, or add a reviewed coverage exclusion if it must stay separate",
     });
-    return failure === null
-        ? null
-        : failed({ ...failure, errors: [...failure.errors] });
+    return failure === null ? null : failed({ ...failure, errors: [...failure.errors] });
 }
 
 /** One run's parsed report and the working root it came from, or a failure. */
-type ReadCoverageOutcome =
-    { report: LcovReport; workingRoot: string } | StepResult;
+type ReadCoverageOutcome = { report: LcovReport; workingRoot: string } | StepResult;
 
 /** Run the command, read the report and enforce the aggregate floor. */
 async function readAndCheckAggregate({

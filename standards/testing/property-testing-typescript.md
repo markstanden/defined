@@ -125,13 +125,7 @@ Every part earns its place:
 <!-- snippet: clause -->
 
 ```typescript
-function hasAlignedOffsets({
-    original,
-    masked,
-}: {
-    original: string;
-    masked: string;
-}): boolean {
+function hasAlignedOffsets({ original, masked }: { original: string; masked: string }): boolean {
     if (masked.length !== original.length) {
         return false;
     }
@@ -326,8 +320,7 @@ const MUTATIONS: MutationCase[] = [
             }),
     },
     {
-        because:
-            "trimEnd drops the trailing newline, so the length clause must reject it",
+        because: "trimEnd drops the trailing newline, so the length clause must reject it",
         expected: false,
         judge: () =>
             hasAlignedOffsets({
@@ -346,8 +339,7 @@ const MUTATIONS: MutationCase[] = [
             }),
     },
     {
-        because:
-            "slice(1) drops the first character, so the length clause must reject it",
+        because: "slice(1) drops the first character, so the length clause must reject it",
         expected: false,
         judge: () =>
             hasAlignedOffsets({
@@ -359,9 +351,9 @@ const MUTATIONS: MutationCase[] = [
 
 test("maskTestSource_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);

@@ -11,8 +11,7 @@ import {
     nodeTestDiagnosticCommand,
 } from "./coverage-diagnostic.mts";
 
-const DIAGNOSTIC_FLAGS =
-    "--test-reporter=spec --test-reporter-destination=stdout";
+const DIAGNOSTIC_FLAGS = "--test-reporter=spec --test-reporter-destination=stdout";
 
 // Why not use property here: the contract is a finite list of shell command
 // shapes, and each row pins one exact recognition boundary.
@@ -38,8 +37,7 @@ for (const row of [
     },
     {
         name: "recognises a node path after environment assignments",
-        command:
-            "NODE_OPTIONS=--max-old-space-size=4096 node --test a.test.mts",
+        command: "NODE_OPTIONS=--max-old-space-size=4096 node --test a.test.mts",
         expected: `NODE_OPTIONS=--max-old-space-size=4096 node --test ${DIAGNOSTIC_FLAGS} a.test.mts`,
     },
     {
@@ -110,10 +108,7 @@ for (const row of [
 ]) {
     test(`nodeTestDiagnosticCommand_${row.name}`, () => {
         // Act & Assert
-        assert.equal(
-            nodeTestDiagnosticCommand({ command: row.command }),
-            row.expected,
-        );
+        assert.equal(nodeTestDiagnosticCommand({ command: row.command }), row.expected);
     });
 }
 
@@ -180,11 +175,9 @@ test("failureOutputTail_keepsOnlyTheFailingTestsBlock", () => {
     // Assert
     assert.equal(
         tail,
-        [
-            "✖ failing tests:",
-            "test at a.test.mts:1",
-            "AssertionError: Expected 1 to equal 2",
-        ].join("\n"),
+        ["✖ failing tests:", "test at a.test.mts:1", "AssertionError: Expected 1 to equal 2"].join(
+            "\n",
+        ),
     );
 });
 
@@ -212,10 +205,7 @@ test("failureOutputTail_fallsBackToTheBoundedTail", () => {
 
 test("failureOutputTail_reportsEmptyOutputAsNoOutput", () => {
     // Act & Assert
-    assert.equal(
-        failureOutputTail({ stdout: " \n\t", stderr: "" }),
-        "no output",
-    );
+    assert.equal(failureOutputTail({ stdout: " \n\t", stderr: "" }), "no output");
 });
 
 test("failureOutputTail_keepsStderrBeforeStdoutWhenNoMarkerExists", () => {

@@ -60,15 +60,12 @@ test("parseCommand_acceptsTimingsAloneAndAlongsidePresentation", () => {
     });
 
     // Act & Assert
-    assert.deepEqual(
-        parseCommand({ argv: ["verify", "--full", "--timings"] }),
-        {
-            verb: "verify",
-            help: false,
-            presentation: "full",
-            timings: true,
-        },
-    );
+    assert.deepEqual(parseCommand({ argv: ["verify", "--full", "--timings"] }), {
+        verb: "verify",
+        help: false,
+        presentation: "full",
+        timings: true,
+    });
 
     // Act & Assert — scan takes the same presentation surface as the pair.
     assert.deepEqual(parseCommand({ argv: ["scan", "--full", "--timings"] }), {
@@ -116,10 +113,7 @@ test("parseCommand_rejectsExplainWithoutATopic", () => {
     // Act & Assert
     assert.throws(() => parseCommand({ argv: ["explain"] }), /needs a topic/u);
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["explain", "--min"] }),
-        /needs a topic/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["explain", "--min"] }), /needs a topic/u);
 });
 
 test("parseCommand_rejectsExtraExplainArguments", () => {
@@ -150,10 +144,7 @@ test("parseCommand_reportsHelp", () => {
 
 test("parseCommand_rejectsArgumentsAfterHelp", () => {
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["--help", "extra"] }),
-        /unexpected argument/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["--help", "extra"] }), /unexpected argument/u);
 });
 
 test("parseCommand_rejectsAMissingCommand", () => {
@@ -175,29 +166,20 @@ test("parseCommand_rejectsTheRetiredFlags", () => {
     // Act & Assert
     assert.throws(() => parseCommand({ argv: ["--fix"] }), /'--fix' is gone/u);
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["--no-fix"] }),
-        /'--no-fix' is gone/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["--no-fix"] }), /'--no-fix' is gone/u);
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["--silent"] }),
-        /'--silent' is gone/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["--silent"] }), /'--silent' is gone/u);
 });
 
 test("parseCommand_acceptsReflectWithEffort", () => {
     // Act & Assert
-    assert.deepEqual(
-        parseCommand({ argv: ["reflect", "--effort", "reflect-verb"] }),
-        {
-            verb: "reflect",
-            help: false,
-            presentation: "min",
-            timings: false,
-            effort: "reflect-verb",
-        },
-    );
+    assert.deepEqual(parseCommand({ argv: ["reflect", "--effort", "reflect-verb"] }), {
+        verb: "reflect",
+        help: false,
+        presentation: "min",
+        timings: false,
+        effort: "reflect-verb",
+    });
 });
 
 test("parseCommand_acceptsReflectWithBaseInEitherOrder", () => {
@@ -232,10 +214,7 @@ test("parseCommand_rejectsReflectWithoutEffort", () => {
 
 test("parseCommand_rejectsReflectFlagsWithoutValues", () => {
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["reflect", "--effort"] }),
-        /--effort needs a value/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["reflect", "--effort"] }), /--effort needs a value/u);
     // Act & Assert
     assert.throws(
         () => parseCommand({ argv: ["reflect", "--effort", "x", "--base"] }),
@@ -269,15 +248,9 @@ test("parseCommand_rejectsUnknownReflectArguments", () => {
 
 test("parseCommand_rejectsTrailingArguments", () => {
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["comply", "--silent"] }),
-        /unexpected argument/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["comply", "--silent"] }), /unexpected argument/u);
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["verify", "extra"] }),
-        /unexpected argument/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["verify", "extra"] }), /unexpected argument/u);
 });
 
 test("parseCommand_acceptsFilesValuesForScan", () => {
@@ -298,18 +271,12 @@ test("parseCommand_acceptsFilesValuesForScan", () => {
 
 test("parseCommand_rejectsFilesWithoutValues", () => {
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["scan", "--files"] }),
-        /at least one path/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["scan", "--files"] }), /at least one path/u);
 });
 
 test("parseCommand_rejectsFilesForVerify", () => {
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["verify", "--files", "a.test.ts"] }),
-        /scan flag/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["verify", "--files", "a.test.ts"] }), /scan flag/u);
 });
 
 test("parseCommand_acceptsAudit_defaultingToMin", () => {
@@ -335,31 +302,25 @@ test("parseCommand_acceptsAuditDiff", () => {
 
 test("parseCommand_acceptsAuditDiffWithBase", () => {
     // Act & Assert
-    assert.deepEqual(
-        parseCommand({ argv: ["audit", "--diff", "--base", "main"] }),
-        {
-            verb: "audit",
-            help: false,
-            presentation: "min",
-            timings: false,
-            diff: true,
-            base: "main",
-        },
-    );
+    assert.deepEqual(parseCommand({ argv: ["audit", "--diff", "--base", "main"] }), {
+        verb: "audit",
+        help: false,
+        presentation: "min",
+        timings: false,
+        diff: true,
+        base: "main",
+    });
 });
 
 test("parseCommand_acceptsAuditFiles", () => {
     // Act & Assert
-    assert.deepEqual(
-        parseCommand({ argv: ["audit", "--files", "a.ts", "b.ts"] }),
-        {
-            verb: "audit",
-            help: false,
-            presentation: "min",
-            timings: false,
-            files: ["a.ts", "b.ts"],
-        },
-    );
+    assert.deepEqual(parseCommand({ argv: ["audit", "--files", "a.ts", "b.ts"] }), {
+        verb: "audit",
+        help: false,
+        presentation: "min",
+        timings: false,
+        files: ["a.ts", "b.ts"],
+    });
 });
 
 test("parseCommand_acceptsAuditFullPresentation", () => {
@@ -390,10 +351,7 @@ test("parseCommand_rejectsAuditBaseWithoutValue", () => {
 
 test("parseCommand_rejectsAuditFilesWithoutValues", () => {
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["audit", "--files"] }),
-        /at least one path/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["audit", "--files"] }), /at least one path/u);
 });
 
 test("parseCommand_rejectsAuditDiffCombinedWithFiles", () => {
@@ -417,10 +375,7 @@ test("parseCommand_rejectsAuditTimings", () => {
 
 test("parseCommand_rejectsUnknownAuditArguments", () => {
     // Act & Assert
-    assert.throws(
-        () => parseCommand({ argv: ["audit", "extra"] }),
-        /unexpected argument: extra/u,
-    );
+    assert.throws(() => parseCommand({ argv: ["audit", "extra"] }), /unexpected argument: extra/u);
 });
 
 test("parseCommand_listsAuditAmongExpectedVerbs", () => {

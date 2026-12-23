@@ -11,13 +11,7 @@ import { checkMinimums } from "./node-coverage.mts";
 import type { LcovSummary } from "./node-coverage.mts";
 
 /** The lcov summary for a line-counter pair; other metrics stay zero. */
-function summaryOf({
-    found,
-    hit,
-}: {
-    found: number;
-    hit: number;
-}): LcovSummary {
+function summaryOf({ found, hit }: { found: number; hit: number }): LcovSummary {
     return {
         linesFound: found,
         linesHit: hit,
@@ -39,9 +33,7 @@ function hasExactRatioVerdict({
     minimum: number;
 }): boolean {
     const result = check({ summary, minimums: { line: minimum } });
-    return (
-        result.pass === summary.linesHit * 100 >= minimum * summary.linesFound
-    );
+    return result.pass === summary.linesHit * 100 >= minimum * summary.linesFound;
 }
 
 /** Whether a failing message always reads below the minimum it failed. */
@@ -55,9 +47,7 @@ function hasFailureMessageBelowMinimum({
     if (result.pass !== false) {
         return false;
     }
-    const shown = Number(
-        /^line: ([\d.]+)%/u.exec(result.failures[0] ?? "")?.[1],
-    );
+    const shown = Number(/^line: ([\d.]+)%/u.exec(result.failures[0] ?? "")?.[1]);
     return shown < minimum;
 }
 
@@ -65,11 +55,7 @@ function hasFailureMessageBelowMinimum({
 const ROUND_DENOMINATORS = [100, 200, 400, 500, 1000, 2000];
 
 /** The boundary minimums are weighted to the two ends, so a sample must reach them. */
-const boundaryMinimum = fc.oneof(
-    fc.constant(0),
-    fc.constant(100),
-    fc.integer({ min: 1, max: 99 }),
-);
+const boundaryMinimum = fc.oneof(fc.constant(0), fc.constant(100), fc.integer({ min: 1, max: 99 }));
 /** The documented boundary domain: 0, 100 and an interior minimum, crossed with the round coverage totals, so `hit` lands exactly on the threshold. */
 const boundaryCounters = boundaryMinimum.chain((minimum) =>
     fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
@@ -80,11 +66,7 @@ const boundaryCounters = boundaryMinimum.chain((minimum) =>
 );
 
 /** The failing minimums are weighted to the two ends, so a sample must reach them. */
-const failingMinimum = fc.oneof(
-    fc.constant(1),
-    fc.constant(100),
-    fc.integer({ min: 2, max: 99 }),
-);
+const failingMinimum = fc.oneof(fc.constant(1), fc.constant(100), fc.integer({ min: 2, max: 99 }));
 /** The documented failing domain: 1, 100 and an interior minimum, crossed with the round coverage totals, with `hit` one below the threshold. */
 const failingCounters = failingMinimum.chain((minimum) =>
     fc.constantFrom(...ROUND_DENOMINATORS).map((found) => ({
@@ -170,11 +152,7 @@ test("failingCounters_reachesTheDocumentedEdges", () => {
 
     // Assert
     const minimums = new Set(samples.map(({ minimum }) => minimum));
-    assert.equal(
-        minimums.has(1),
-        true,
-        "the smallest failing minimum is reached",
-    );
+    assert.equal(minimums.has(1), true, "the smallest failing minimum is reached");
     assert.equal(minimums.has(100), true, "the maximum minimum is reached");
     const denominators = new Set(samples.map(({ found }) => found));
     assert.equal(
@@ -251,9 +229,9 @@ const MINIMUM_MUTATIONS: MutationCase[] = [
 
 test("checkMinimums_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = MINIMUM_MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = MINIMUM_MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);

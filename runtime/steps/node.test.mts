@@ -1,4 +1,4 @@
-// Tests for steps/node.mts: repo-wide formatting via prettier (default) or oxfmt.
+// Tests for steps/node.mts: repo-wide formatting via oxfmt (default) or prettier.
 // Runner injected, so no host binaries are needed here.
 // Run: node --test runtime/steps/node.test.mts
 
@@ -17,19 +17,13 @@ import {
 } from "./node.mts";
 import { filterPackageJsons } from "../core/node-package-plan.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
-import {
-    baseCtx,
-    cleanupTempDirs,
-    makeTempDir,
-    recordingRunner,
-} from "../test-helpers.mts";
+import { baseCtx, cleanupTempDirs, makeTempDir, recordingRunner } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
-async function writeTree(
-    root: string,
-    files: Record<string, string>,
-): Promise<void> {
+const prettierBaseCtx = { ...baseCtx, formatter: "prettier" as const };
+
+async function writeTree(root: string, files: Record<string, string>): Promise<void> {
     for (const [rel, content] of Object.entries(files)) {
         await mkdir(dirname(join(root, rel)), { recursive: true });
         await writeFile(join(root, rel), content);
@@ -40,12 +34,7 @@ test("filterPackageJsons finds package.json files at any depth", () => {
     // Act & Assert
     assert.deepEqual(
         filterPackageJsons({
-            files: [
-                "package.json",
-                "lib/package.json",
-                "a.sh",
-                "packages/x/package.json",
-            ],
+            files: ["package.json", "lib/package.json", "a.sh", "packages/x/package.json"],
         }),
         ["package.json", "lib/package.json", "packages/x/package.json"],
     );
@@ -63,10 +52,7 @@ test("filterMarkdownFiles finds .md files at any depth", () => {
 
 test("filterPrettierFiles drops a tracked file with no extension", () => {
     // Act & Assert
-    assert.deepEqual(
-        filterPrettierFiles({ files: ["Makefile", "LICENSE", "a.md"] }),
-        ["a.md"],
-    );
+    assert.deepEqual(filterPrettierFiles({ files: ["Makefile", "LICENSE", "a.md"] }), ["a.md"]);
 });
 
 test("filterPrettierFiles keeps parseable extensions and drops the rest", () => {
@@ -118,6 +104,24 @@ test("runNodeStep skips cleanly when neither package.json nor .md is tracked", a
     assert.equal(calls.length, 0);
 });
 
+test("runNodeStep defaults to oxfmt when formatter is omitted", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-default-oxfmt-");
+    await writeTree(root, { "package.json": "{}\n", "a.md": "# a\n" });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: { ...baseCtx, mode: "fix", repoRoot: root },
+        trackedFiles: ["package.json", "a.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls[0]!.cmd, "oxfmt");
+});
+
 test("runNodeStep runs prettier for a docs-only repo (no package.json)", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-");
@@ -130,7 +134,7 @@ test("runNodeStep runs prettier for a docs-only repo (no package.json)", async (
     try {
         // Act
         const result = await runNodeStep({
-            ctx: { ...baseCtx, repoRoot: root, scratch },
+            ctx: { ...prettierBaseCtx, repoRoot: root, scratch },
             trackedFiles: ["README.md", "docs/guide.md"],
             runner,
         });
@@ -174,7 +178,7 @@ test("a narrowed content scope still checks in-scope files when the repo trigger
         try {
             // Act
             const result = await runNodeStep({
-                ctx: { ...baseCtx, repoRoot: root, scratch },
+                ctx: { ...prettierBaseCtx, repoRoot: root, scratch },
                 trackedFiles: ["src/app.ts"],
                 scratchFiles: Object.keys(tree),
                 runner,
@@ -203,7 +207,7 @@ test("check mode runs prettier --check in the scratch working root with the git-
     try {
         // Act
         const result = await runNodeStep({
-            ctx: { ...baseCtx, repoRoot: root, scratch },
+            ctx: { ...prettierBaseCtx, repoRoot: root, scratch },
             trackedFiles: ["package.json", "README.md", "scripts/setup.sh"],
             runner,
         });
@@ -243,7 +247,7 @@ test("oxfmt fix mode writes files using the travelling ignore", async () => {
     // Act
     const result = await runNodeStep({
         ctx: {
-            ...baseCtx,
+            ...prettierBaseCtx,
             mode: "fix",
             repoRoot: root,
             formatter: "oxfmt",
@@ -265,6 +269,93 @@ test("oxfmt fix mode writes files using the travelling ignore", async () => {
     assert.equal(call.cwd, root);
 });
 
+test("runNodeStep excludes gate-owned files from the prettier scope", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-owned-prettier-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "src/app.ts": "const a = 1;\n",
+        "eslint.config.mjs": "export default [];\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...prettierBaseCtx,
+            mode: "fix",
+            repoRoot: root,
+            gateOwnedFiles: ["eslint.config.mjs"],
+        },
+        trackedFiles: ["package.json", "src/app.ts", "eslint.config.mjs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.cmd, "prettier");
+    assert.deepEqual(calls[0]!.args.slice(5), ["package.json", "src/app.ts"]);
+});
+
+test("runNodeStep excludes gate-owned files from the oxfmt scope", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-owned-oxfmt-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "src/app.ts": "const a = 1;\n",
+        "eslint.config.mjs": "export default [];\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...prettierBaseCtx,
+            mode: "fix",
+            repoRoot: root,
+            formatter: "oxfmt",
+            gateOwnedFiles: ["eslint.config.mjs"],
+        },
+        trackedFiles: ["package.json", "src/app.ts", "eslint.config.mjs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(result.notice, "node: oxfmt formatted 2 file(s)");
+    assert.deepEqual(calls[0]!.args.slice(3), ["package.json", "src/app.ts"]);
+});
+
+test("runNodeStep skips when every parseable tracked file is gate-owned", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-owned-only-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "README.md": "# title\n",
+        "eslint.config.mjs": "export default [];\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...prettierBaseCtx,
+            mode: "fix",
+            repoRoot: root,
+            formatter: "oxfmt",
+            gateOwnedFiles: ["README.md", "eslint.config.mjs"],
+        },
+        trackedFiles: ["README.md", "eslint.config.mjs"],
+        scratchFiles: ["package.json", "README.md", "eslint.config.mjs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "skip");
+    assert.equal(calls.length, 0);
+});
+
 test("oxfmt no-fix checks in the scratch working root and names oxfmt", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-oxfmt-check-");
@@ -279,7 +370,7 @@ test("oxfmt no-fix checks in the scratch working root and names oxfmt", async ()
         // Act
         const result = await runNodeStep({
             ctx: {
-                ...baseCtx,
+                ...prettierBaseCtx,
                 repoRoot: root,
                 scratch,
                 formatter: "oxfmt",
@@ -317,7 +408,7 @@ test("oxfmt no-fix reports each listed file as unformatted", async () => {
     // Act
     const result = await runNodeStep({
         ctx: {
-            ...baseCtx,
+            ...prettierBaseCtx,
             repoRoot: root,
             scratch: { dir: root },
             formatter: "oxfmt",
@@ -354,7 +445,7 @@ test("oxfmt no-fix parses padded CRLF output into file findings", async () => {
     // Act
     const result = await runNodeStep({
         ctx: {
-            ...baseCtx,
+            ...prettierBaseCtx,
             repoRoot: root,
             scratch: { dir: root },
             formatter: "oxfmt",
@@ -381,9 +472,36 @@ test("oxfmt no-fix errors when it fails without listed files", async () => {
     // Act
     const result = await runNodeStep({
         ctx: {
-            ...baseCtx,
+            ...prettierBaseCtx,
             repoRoot: root,
             scratch: { dir: root },
+            formatter: "oxfmt",
+        },
+        trackedFiles: ["a.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /oxfmt --list-different failed/u);
+});
+
+test("cached oxfmt no-fix errors when it fails without listed files", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-cache-error-");
+    await writeTree(root, { "a.md": "# a\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-cache-error-dir-");
+    const { runner } = recordingRunner({
+        oxfmt: { status: 1, stderr: "config barfed" },
+    });
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...prettierBaseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            cacheDir,
             formatter: "oxfmt",
         },
         trackedFiles: ["a.md"],
@@ -406,7 +524,7 @@ test("oxfmt fix mode errors when oxfmt fails", async () => {
     // Act
     const result = await runNodeStep({
         ctx: {
-            ...baseCtx,
+            ...prettierBaseCtx,
             mode: "fix",
             repoRoot: root,
             formatter: "oxfmt",
@@ -420,45 +538,77 @@ test("oxfmt fix mode errors when oxfmt fails", async () => {
     assert.match(result.notice ?? "", /oxfmt --write failed/u);
 });
 
-test("oxfmt fix mode ignores a prettier clean cache verdict", async () => {
+test("oxfmt fix mode skips files with a cached clean oxfmt verdict", async () => {
     // Arrange
-    const root = await makeTempDir("quality-node-oxfmt-cache-bypass-");
-    await writeTree(root, { "a.md": "# a\n" });
-    const cacheDir = await makeTempDir("quality-node-oxfmt-cache-");
+    const root = await makeTempDir("quality-node-oxfmt-fix-cache-clean-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-fix-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
+        formatter: "oxfmt" as const,
     };
     await runNodeStep({
         ctx,
-        trackedFiles: ["a.md"],
-        runner: checkedRunner(new Set()).runner,
+        trackedFiles: ["a.md", "b.md"],
+        runner: checkedOxfmtRunner(new Set()).runner,
     });
     const { runner, calls } = recordingRunner();
 
     // Act
     const result = await runNodeStep({
-        ctx: { ...ctx, mode: "fix", formatter: "oxfmt" },
-        trackedFiles: ["a.md"],
+        ctx: { ...ctx, mode: "fix" },
+        trackedFiles: ["a.md", "b.md"],
         runner,
     });
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]!.cmd, "oxfmt");
-    assert.equal(calls[0]!.args[0], "--write");
+    assert.equal(result.notice, "node: oxfmt formatted 0 file(s)");
+    assert.deepEqual(calls, []);
 });
 
-test("oxfmt no-fix bypasses the prettier cache without writing the node manifest", async () => {
+test("oxfmt fix mode repairs only files without a cached clean oxfmt verdict", async () => {
     // Arrange
-    const root = await makeTempDir("quality-node-oxfmt-no-cache-");
+    const root = await makeTempDir("quality-node-oxfmt-fix-cache-dirty-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-fix-cache-");
+    const ctx = {
+        ...prettierBaseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+        formatter: "oxfmt" as const,
+    };
+    await runNodeStep({
+        ctx,
+        trackedFiles: ["a.md", "b.md"],
+        runner: checkedOxfmtRunner(new Set(["b.md"])).runner,
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: { ...ctx, mode: "fix" },
+        trackedFiles: ["a.md", "b.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(result.notice, "node: oxfmt formatted 1 file(s)");
+    assert.deepEqual(calls[0]!.args.slice(3), ["b.md"]);
+});
+
+test("oxfmt no-fix caches in its own manifest without touching the prettier manifest", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-manifest-");
     await writeTree(root, { "a.md": "# a\n" });
-    const cacheDir = await makeTempDir("quality-node-oxfmt-no-cache-dir-");
+    const cacheDir = await makeTempDir("quality-node-oxfmt-manifest-cache-");
     const prettierCtx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -468,25 +618,173 @@ test("oxfmt no-fix bypasses the prettier cache without writing the node manifest
         trackedFiles: ["a.md"],
         runner: checkedRunner(new Set()).runner,
     });
-    const manifest = join(cacheDir, "node.json");
-    const beforeText = await readFile(manifest, "utf8");
-    const beforeMtime = (await stat(manifest, { bigint: true })).mtimeNs;
-    const { runner, calls } = recordingRunner();
+    const nodeManifest = join(cacheDir, "node.json");
+    const beforeText = await readFile(nodeManifest, "utf8");
+    const beforeMtime = (await stat(nodeManifest, { bigint: true })).mtimeNs;
+    const oxfmt = checkedOxfmtRunner(new Set());
 
     // Act
     const result = await runNodeStep({
         ctx: { ...prettierCtx, formatter: "oxfmt" },
         trackedFiles: ["a.md"],
-        runner,
+        runner: oxfmt.runner,
     });
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]!.cmd, "oxfmt");
-    assert.equal(await readFile(manifest, "utf8"), beforeText);
-    assert.equal((await stat(manifest, { bigint: true })).mtimeNs, beforeMtime);
+    assert.deepEqual(oxfmt.calls, [["a.md"]]);
+    assert.equal(await readFile(nodeManifest, "utf8"), beforeText);
+    assert.equal((await stat(nodeManifest, { bigint: true })).mtimeNs, beforeMtime);
+    assert.match(await readFile(join(cacheDir, "oxfmt.json"), "utf8"), /"format":3/u);
 });
+
+test("an unchanged oxfmt scope is served from its cache with no process", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-cache-hit-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-cache-");
+    const ctx = {
+        ...prettierBaseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+        formatter: "oxfmt" as const,
+    };
+    const notes: string[] = [];
+    const first = checkedOxfmtRunner(new Set(["a.md", "b.md"]));
+
+    // Act
+    const r1 = await runNodeStep({
+        ctx,
+        trackedFiles: ["a.md", "b.md"],
+        runner: first.runner,
+    });
+
+    // Assert
+    assert.equal(r1.status, "fail");
+    assert.deepEqual(first.calls, [["a.md", "b.md"]]);
+
+    // Arrange
+    const second = checkedOxfmtRunner(new Set(["a.md", "b.md"]));
+
+    // Act
+    const r2 = await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["a.md", "b.md"],
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(r2.status, "fail");
+    assert.deepEqual(second.calls, [], "all files cached: no process");
+    assert.deepEqual(
+        r2.errors?.map((error) => error.file),
+        ["a.md", "b.md"],
+    );
+    assert.deepEqual(notes, ["defined: cache node hit=2 miss=0"]);
+});
+
+test("an oxfmt config with a relative import bypasses the cache", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-cache-bypass-");
+    await writeTree(root, {
+        "oxfmt.config.ts": 'import shared from "./shared.ts";\nexport default shared;\n',
+        "a.md": "# a\n",
+    });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-cache-bypass-dir-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+        formatter: "oxfmt" as const,
+    };
+    const notes: string[] = [];
+    const first = checkedOxfmtRunner(new Set());
+    const second = checkedOxfmtRunner(new Set());
+
+    // Act
+    await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["oxfmt.config.ts", "a.md"],
+        runner: first.runner,
+    });
+
+    // Assert
+    assert.equal(first.calls.length, 1, "each run still spawns");
+
+    // Act — second run
+    await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["oxfmt.config.ts", "a.md"],
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(second.calls.length, 1, "each run still spawns");
+    assert.deepEqual(notes, [], "no cache metric when bypassed");
+});
+
+// Why not use property here: fixed identity-input cases for Oxfmt's config discovery, not a law
+const OXFMT_IDENTITY_INPUT_CASES = [
+    { file: ".oxfmtrc.json", before: "{}\n", after: '{"printWidth":20}\n' },
+    {
+        file: "nested/.oxfmtrc.jsonc",
+        before: "{}\n",
+        after: '{"printWidth":20}\n',
+    },
+    {
+        file: "oxfmt.config.ts",
+        before: "export default {};\n",
+        after: "export default { printWidth: 20 };\n",
+    },
+    {
+        file: "nested/oxfmt.config.mts",
+        before: "export default {};\n",
+        after: "export default { printWidth: 20 };\n",
+    },
+    { file: ".gitignore", before: "dist/\n", after: "dist/\ncache/\n" },
+    {
+        file: ".editorconfig",
+        before: "root = true\n",
+        after: "root = true\n[*.md]\nindent_size = 3\n",
+    },
+];
+
+for (const row of OXFMT_IDENTITY_INPUT_CASES) {
+    test(`editing ${row.file} invalidates cached oxfmt verdicts`, async () => {
+        // Arrange
+        const root = await makeTempDir("quality-node-oxfmt-cache-input-");
+        await writeTree(root, { "a.md": "# a\n", [row.file]: row.before });
+        const cacheDir = await makeTempDir("quality-node-oxfmt-cache-input-dir-");
+        const ctx = {
+            ...prettierBaseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            cacheDir,
+            formatter: "oxfmt" as const,
+        };
+        await runNodeStep({
+            ctx,
+            trackedFiles: ["a.md"],
+            scratchFiles: ["a.md", row.file],
+            runner: checkedOxfmtRunner(new Set()).runner,
+        });
+        await writeTree(root, { [row.file]: row.after });
+        const second = checkedOxfmtRunner(new Set());
+
+        // Act
+        await runNodeStep({
+            ctx,
+            trackedFiles: ["a.md"],
+            scratchFiles: ["a.md", row.file],
+            runner: second.runner,
+        });
+
+        // Assert
+        assert.deepEqual(second.calls, [["a.md"]]);
+    });
+}
 
 test("no-fix with repoWritable runs prettier in the repo, not a scratch copy", async () => {
     // Arrange — comply is write-capable, so prettier runs in the checkout.
@@ -501,7 +799,7 @@ test("no-fix with repoWritable runs prettier in the repo, not a scratch copy", a
         // Act
         const result = await runNodeStep({
             ctx: {
-                ...baseCtx,
+                ...prettierBaseCtx,
                 repoRoot: root,
                 scratch,
                 repoWritable: true,
@@ -527,7 +825,7 @@ test("fix mode runs the write only and never re-checks (repair-only, #65)", asyn
 
     // Act
     const result = await runNodeStep({
-        ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
+        ctx: { ...prettierBaseCtx, repoRoot: root, mode: "fix" },
         trackedFiles: ["package.json"],
         runner,
     });
@@ -550,7 +848,7 @@ test("fix mode skips prettier when every file has a cached clean verdict", async
     await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
     const cacheDir = await makeTempDir("quality-node-fix-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -580,7 +878,7 @@ test("fix mode repairs only files without a cached clean verdict", async () => {
     await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
     const cacheDir = await makeTempDir("quality-node-fix-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -618,7 +916,7 @@ test("a prettier --write that fails is an execution error", async () => {
 
     // Act
     const result = await runNodeStep({
-        ctx: { ...baseCtx, repoRoot: root, mode: "fix" },
+        ctx: { ...prettierBaseCtx, repoRoot: root, mode: "fix" },
         trackedFiles: ["package.json"],
         runner,
     });
@@ -638,7 +936,7 @@ test("check mode errors when prettier fails with no parsable finding", async () 
     try {
         // Act
         const result = await runNodeStep({
-            ctx: { ...baseCtx, repoRoot: root, scratch },
+            ctx: { ...prettierBaseCtx, repoRoot: root, scratch },
             trackedFiles: ["package.json"],
             runner,
         });
@@ -663,7 +961,7 @@ test("a cached check errors when prettier fails with no parsable finding", async
     // Act
     const result = await runNodeStep({
         ctx: {
-            ...baseCtx,
+            ...prettierBaseCtx,
             repoRoot: root,
             scratch: { dir: root },
             cacheDir,
@@ -686,7 +984,7 @@ test("skips when the content scope holds no prettier-parseable file", async () =
 
     // Act
     const result = await runNodeStep({
-        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        ctx: { ...prettierBaseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["scripts/setup.sh"],
         scratchFiles: ["package.json", "scripts/setup.sh"],
         runner,
@@ -694,7 +992,7 @@ test("skips when the content scope holds no prettier-parseable file", async () =
 
     // Assert
     assert.equal(result.status, "skip");
-    assert.match(result.notice ?? "", /no tracked files prettier can parse/u);
+    assert.match(result.notice ?? "", /no tracked files the formatter can parse/u);
     assert.equal(calls.length, 0);
 });
 
@@ -739,7 +1037,7 @@ test("check mode failure reports each unformatted file as a diagnostic", async (
     try {
         // Act
         const result = await runNodeStep({
-            ctx: { ...baseCtx, repoRoot: root, scratch },
+            ctx: { ...prettierBaseCtx, repoRoot: root, scratch },
             trackedFiles: ["package.json"],
             runner,
         });
@@ -805,7 +1103,7 @@ test("a consumer-owned prettier config replaces the travelling default", async (
     try {
         // Act
         const result = await runNodeStep({
-            ctx: { ...baseCtx, repoRoot: root, scratch },
+            ctx: { ...prettierBaseCtx, repoRoot: root, scratch },
             trackedFiles: ["package.json", "prettier.config.mjs"],
             runner,
         });
@@ -853,13 +1151,44 @@ function checkedRunner(dirty: Set<string>): {
     return { runner, calls };
 }
 
+/**
+ * A fake oxfmt that reports exactly the files in `dirty` as unformatted and
+ * records the file list it was handed each call.
+ */
+function checkedOxfmtRunner(dirty: Set<string>): {
+    runner: typeof import("../../lib/proc.mts").run;
+    calls: string[][];
+} {
+    const calls: string[][] = [];
+    const runner = (async ({ args }: { args: string[] }) => {
+        // args: --list-different --ignore-path <ig> [--ignore-path <ig>] <files...>
+        let start = 1;
+        while (start < args.length && args[start]!.startsWith("--")) {
+            start += 2;
+        }
+        const files = args.slice(start);
+        calls.push(files);
+        const flagged = files.filter((file) => dirty.has(file));
+        return {
+            status: flagged.length > 0 ? 1 : 0,
+            stdout: flagged.map((file) => `${file}\n`).join(""),
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof import("../../lib/proc.mts").run;
+    return { runner, calls };
+}
+
 test("an unchanged scope is served from the cache with no prettier process", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-cache-hit-");
     await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
     const cacheDir = await makeTempDir("quality-node-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -905,7 +1234,7 @@ test("a narrowed run keeps untouched node verdicts warm for the next full run", 
     await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
     const cacheDir = await makeTempDir("quality-node-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -945,7 +1274,7 @@ test("editing one file re-checks only that file", async () => {
     await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
     const cacheDir = await makeTempDir("quality-node-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -970,11 +1299,7 @@ test("editing one file re-checks only that file", async () => {
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.deepEqual(
-        edited.calls,
-        [["a.md"]],
-        "only the edited file is re-run",
-    );
+    assert.deepEqual(edited.calls, [["a.md"]], "only the edited file is re-run");
     assert.deepEqual(
         result.errors?.map((error) => error.file),
         ["a.md"],
@@ -987,7 +1312,7 @@ test("added and deleted files are handled by the per-file keys", async () => {
     await writeTree(root, { "a.md": "# a\n" });
     const cacheDir = await makeTempDir("quality-node-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -1038,7 +1363,7 @@ test("an editorconfig outside the scope still invalidates the cached verdicts", 
     });
     const cacheDir = await makeTempDir("quality-node-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -1056,10 +1381,7 @@ test("an editorconfig outside the scope still invalidates the cached verdicts", 
 
     // The root .editorconfig governs the in-scope file, so editing it must
     // change the cache identity even though the file itself is out of scope.
-    await writeFile(
-        join(root, ".editorconfig"),
-        "root = true\n[*]\nindent_style = tab\n",
-    );
+    await writeFile(join(root, ".editorconfig"), "root = true\n[*]\nindent_style = tab\n");
     const second = checkedRunner(new Set());
 
     // Act
@@ -1085,7 +1407,7 @@ test("cached and uncached runs agree on the verdict", async () => {
     await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
     const cacheDir = await makeTempDir("quality-node-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -1101,7 +1423,7 @@ test("cached and uncached runs agree on the verdict", async () => {
 
     // Act — same scope with the cache disabled
     const uncached = await runNodeStep({
-        ctx: { ...baseCtx, repoRoot: root, scratch: { dir: root } },
+        ctx: { ...prettierBaseCtx, repoRoot: root, scratch: { dir: root } },
         trackedFiles: ["a.md", "b.md"],
         runner: checkedRunner(dirty).runner,
     });
@@ -1123,7 +1445,7 @@ test("a consumer prettier config uses the content cache", async () => {
     });
     const cacheDir = await makeTempDir("quality-node-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -1166,7 +1488,7 @@ test("editing a consumer prettier config invalidates the cached verdicts", async
     });
     const cacheDir = await makeTempDir("quality-node-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
@@ -1177,10 +1499,7 @@ test("editing a consumer prettier config invalidates the cached verdicts", async
         trackedFiles,
         runner: checkedRunner(new Set()).runner,
     });
-    await writeFile(
-        join(root, "prettier.config.mjs"),
-        "export default {};\n\n",
-    );
+    await writeFile(join(root, "prettier.config.mjs"), "export default {};\n\n");
     const second = checkedRunner(new Set());
 
     // Act
@@ -1221,7 +1540,7 @@ for (const row of CONSUMER_CONFIG_INPUTS) {
         const trackedFiles = [".editorconfig", ".prettierignore", "a.md"];
         const cacheDir = await makeTempDir("quality-node-cache-");
         const ctx = {
-            ...baseCtx,
+            ...prettierBaseCtx,
             repoRoot: root,
             scratch: { dir: root },
             cacheDir,
@@ -1250,13 +1569,12 @@ test("a consumer prettier config with a relative import bypasses the cache", asy
     // Arrange
     const root = await makeTempDir("quality-node-cache-bypass-");
     await writeTree(root, {
-        "prettier.config.mjs":
-            'import shared from "./shared.mjs";\nexport default shared;\n',
+        "prettier.config.mjs": 'import shared from "./shared.mjs";\nexport default shared;\n',
         "a.md": "# a\n",
     });
     const cacheDir = await makeTempDir("quality-node-cache-");
     const ctx = {
-        ...baseCtx,
+        ...prettierBaseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,

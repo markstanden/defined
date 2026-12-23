@@ -38,10 +38,7 @@ export interface BoundaryTargets {
 /** Resolution inputs injected by the shell so a pure module imports no host/config. */
 export interface ImportResolution {
     /** Map a relative specifier in `file` to its candidate repo paths, or null. */
-    boundaryTargets(input: {
-        file: string;
-        specifier: string;
-    }): BoundaryTargets | null;
+    boundaryTargets(input: { file: string; specifier: string }): BoundaryTargets | null;
     /** The extension of a repo-relative POSIX path, as `node:path.posix.extname`. */
     extname(path: string): string;
 }
@@ -116,11 +113,7 @@ function scriptKind(file: string): ts.ScriptKind {
     if (file.endsWith(".jsx")) {
         return ts.ScriptKind.JSX;
     }
-    if (
-        file.endsWith(".js") ||
-        file.endsWith(".mjs") ||
-        file.endsWith(".cjs")
-    ) {
+    if (file.endsWith(".js") || file.endsWith(".mjs") || file.endsWith(".cjs")) {
         return ts.ScriptKind.JS;
     }
     return ts.ScriptKind.TS;
@@ -156,14 +149,8 @@ function exportAllTypeOnly(declaration: ts.ExportDeclaration): boolean {
 }
 
 /** The module a static `import` names, or null when it is type-only/absent. */
-function importCandidate(
-    source: ts.SourceFile,
-    node: ts.Node,
-): Candidate | null {
-    if (
-        !ts.isImportDeclaration(node) ||
-        !ts.isStringLiteral(node.moduleSpecifier)
-    ) {
+function importCandidate(source: ts.SourceFile, node: ts.Node): Candidate | null {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) {
         return null;
     }
     if (
@@ -180,10 +167,7 @@ function importCandidate(
 }
 
 /** The module a re-export names, or null when it is type-only. */
-function exportCandidate(
-    source: ts.SourceFile,
-    node: ts.Node,
-): Candidate | null {
+function exportCandidate(source: ts.SourceFile, node: ts.Node): Candidate | null {
     if (
         !ts.isExportDeclaration(node) ||
         node.isTypeOnly ||
@@ -210,18 +194,14 @@ function callCandidate(source: ts.SourceFile, node: ts.Node): Candidate | null {
         return null;
     }
     const dynamic = node.expression.kind === ts.SyntaxKind.ImportKeyword;
-    const required =
-        ts.isIdentifier(node.expression) && node.expression.text === "require";
+    const required = ts.isIdentifier(node.expression) && node.expression.text === "require";
     return dynamic || required
         ? { specifier: argument.text, line: lineOf(source, node), node }
         : null;
 }
 
 /** The module a runtime `import x = require()` names, or null. */
-function importEqualsCandidate(
-    source: ts.SourceFile,
-    node: ts.Node,
-): Candidate | null {
+function importEqualsCandidate(source: ts.SourceFile, node: ts.Node): Candidate | null {
     if (
         !ts.isImportEqualsDeclaration(node) ||
         node.isTypeOnly ||
@@ -243,20 +223,8 @@ function lineOf(source: ts.SourceFile, node: ts.Node): number {
 }
 
 /** The runtime specifiers in one parsed file, in source order. */
-function candidatesOf({
-    text,
-    file,
-}: {
-    text: string;
-    file: string;
-}): Candidate[] {
-    const source = ts.createSourceFile(
-        file,
-        text,
-        ts.ScriptTarget.Latest,
-        true,
-        scriptKind(file),
-    );
+function candidatesOf({ text, file }: { text: string; file: string }): Candidate[] {
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
     const found: Candidate[] = [];
     const visit = (node: ts.Node): void => {
         const candidate =
@@ -274,15 +242,7 @@ function candidatesOf({
 }
 
 /** True when the `note` escape sits above `node`. */
-function notedAbove({
-    text,
-    node,
-    note,
-}: {
-    text: string;
-    node: ts.Node;
-    note: RegExp;
-}): boolean {
+function notedAbove({ text, node, note }: { text: string; node: ts.Node; note: RegExp }): boolean {
     const ranges = ts.getLeadingCommentRanges(text, node.getFullStart()) ?? [];
     return ranges.some((range) => note.test(text.slice(range.pos, range.end)));
 }
@@ -304,9 +264,7 @@ function resolveTarget({
         return null;
     }
     const candidates: string[] =
-        targets.source === null
-            ? [targets.base]
-            : [targets.source, targets.base];
+        targets.source === null ? [targets.base] : [targets.source, targets.base];
     if (resolution.extname(targets.base) === "") {
         for (const candidate of inventory) {
             if (candidate.startsWith(`${targets.base}/index.`)) {
@@ -399,36 +357,19 @@ interface TarjanState {
 }
 
 /** Lower a node's low-link from one of its edges (Tarjan's step). */
-function lowerFrom({
-    state,
-    node,
-    to,
-}: {
-    state: TarjanState;
-    node: string;
-    to: string;
-}): void {
+function lowerFrom({ state, node, to }: { state: TarjanState; node: string; to: string }): void {
     if (!state.indices.has(to)) {
         strongConnect({ state, node: to });
         state.low.set(node, Math.min(state.low.get(node)!, state.low.get(to)!));
         return;
     }
     if (state.onStack.has(to)) {
-        state.low.set(
-            node,
-            Math.min(state.low.get(node)!, state.indices.get(to)!),
-        );
+        state.low.set(node, Math.min(state.low.get(node)!, state.indices.get(to)!));
     }
 }
 
 /** Visit one node and emit its component when it is a root. */
-function strongConnect({
-    state,
-    node,
-}: {
-    state: TarjanState;
-    node: string;
-}): void {
+function strongConnect({ state, node }: { state: TarjanState; node: string }): void {
     // Every strong-connect visit assigns one fresh index; `indices.size` is
     // that next index, so the traversal needs no mutable counter.
     const index = state.indices.size;
@@ -586,9 +527,7 @@ function closingEdge({
         if (!component.has(module.file)) {
             continue;
         }
-        const edge = edges
-            .get(module.file)!
-            .find((candidate) => component.has(candidate.to));
+        const edge = edges.get(module.file)!.find((candidate) => component.has(candidate.to));
         if (edge !== undefined) {
             return { file: module.file, edge };
         }
@@ -682,10 +621,7 @@ export function findImportCycles({
     const judged = new Set(files.map((file) => file.file));
     const tracked = new Set(inventory);
     const edges = new Map(
-        files.map((module) => [
-            module.file,
-            edgesOf({ module, judged, tracked, resolution }),
-        ]),
+        files.map((module) => [module.file, edgesOf({ module, judged, tracked, resolution })]),
     );
     const order = new Map(files.map((file, index) => [file.file, index]));
     const cycles = components({
@@ -712,9 +648,7 @@ export function findImportCycles({
         ];
     });
     // Each component reports one cycle, so file order alone orders cycles.
-    return cycles.sort(
-        (left, right) => order.get(left.file)! - order.get(right.file)!,
-    );
+    return cycles.sort((left, right) => order.get(left.file)! - order.get(right.file)!);
 }
 
 /**
@@ -756,11 +690,7 @@ export function findLayerViolations({
         for (const edge of edgesOf({ module, judged, tracked, resolution })) {
             const fromRank = ranks.get(module.file);
             const toRank = ranks.get(edge.to);
-            if (
-                fromRank === undefined ||
-                toRank === undefined ||
-                fromRank >= toRank
-            ) {
+            if (fromRank === undefined || toRank === undefined || fromRank >= toRank) {
                 continue;
             }
             violations.push({
@@ -811,10 +741,7 @@ export function findPureModuleViolations({
     const judged = new Set(files.map((module) => module.file));
     const tracked = new Set(inventory);
     const edges = new Map(
-        files.map((module) => [
-            module.file,
-            edgesOf({ module, judged, tracked, resolution }),
-        ]),
+        files.map((module) => [module.file, edgesOf({ module, judged, tracked, resolution })]),
     );
     const pure = new Set(pureModules);
     const adapterSet = new Set(adapters);

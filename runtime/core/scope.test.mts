@@ -37,10 +37,7 @@ test("resolveScope keeps only matching files in inventory order", () => {
     const actual = resolveScope({ files: FILES, include });
 
     // Assert
-    assert.deepEqual(actual, [
-        "src/App/Program.cs",
-        "tests/App.Tests/ProgramTests.cs",
-    ]);
+    assert.deepEqual(actual, ["src/App/Program.cs", "tests/App.Tests/ProgramTests.cs"]);
 });
 
 test("resolveScope returns nothing when no file matches", () => {

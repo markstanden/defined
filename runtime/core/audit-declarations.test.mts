@@ -16,20 +16,14 @@ function configWith(purity: DefinedConfig["purity"]): DefinedConfig {
 test("auditDeclarations_pureSelectors_assignThePureRole", () => {
     // Arrange
     const config = configWith({ pureModules: ["runtime/core/**"] });
-    const files = [
-        "runtime/core/a.mts",
-        "runtime/core/a.test.mts",
-        "README.md",
-    ];
+    const files = ["runtime/core/a.mts", "runtime/core/a.test.mts", "README.md"];
 
     // Act
     const audit = auditDeclarations({ config, files, allFiles: files });
 
     // Assert
     assert.deepEqual(audit.findings, []);
-    assert.deepEqual(audit.roles, [
-        { path: "runtime/core/a.mts", roles: ["pure"] },
-    ]);
+    assert.deepEqual(audit.roles, [{ path: "runtime/core/a.mts", roles: ["pure"] }]);
     assert.deepEqual(audit.declarations, {
         pureModules: ["runtime/core/a.mts"],
         commands: [],
@@ -217,8 +211,7 @@ test("auditDeclarations_layerFileInTwoRanks_returnsDeclarationError", () => {
             check: "audit",
             kind: "finding",
             rule: "audit/declaration-error",
-            message:
-                'purity: layers: "lib/a.mts" is declared in rank 0 and rank 1',
+            message: 'purity: layers: "lib/a.mts" is declared in rank 0 and rank 1',
             file: CONFIG_FILE,
         },
     ]);

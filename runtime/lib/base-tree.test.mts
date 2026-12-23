@@ -13,16 +13,8 @@ import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { run } from "../../lib/proc.mts";
-import {
-    cleanupTempDirs,
-    makeGitFixture,
-    makeTempDir,
-} from "../test-helpers.mts";
-import {
-    BASE_REF_ENV,
-    materialiseBaseTree,
-    resolveBaseRef,
-} from "./base-tree.mts";
+import { cleanupTempDirs, makeGitFixture, makeTempDir } from "../test-helpers.mts";
+import { BASE_REF_ENV, materialiseBaseTree, resolveBaseRef } from "./base-tree.mts";
 
 // The gate's read-only verify lends GIT_DIR/GIT_WORK_TREE/GIT_OPTIONAL_LOCKS
 // to scratch children; this fixture suite removes them from the test process so
@@ -312,9 +304,7 @@ test("resolveBaseRef reports no base when the fallback yields no commit", async 
 test("materialiseBaseTree fails loudly when git archive fails", async () => {
     // Arrange
     const runner = cannedRunner(({ args }) =>
-        args?.[0] === "rev-parse"
-            ? { status: 0, stdout: "abc123\n" }
-            : { status: 2 },
+        args?.[0] === "rev-parse" ? { status: 0, stdout: "abc123\n" } : { status: 2 },
     );
 
     // Act & Assert

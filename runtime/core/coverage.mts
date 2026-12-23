@@ -34,15 +34,11 @@ export function normaliseCoveragePath({
     /** Host path operations; the shell supplies node:path. */
     paths: CoveragePathOperations;
 }): string {
-    const withoutScheme = rawPath.startsWith("file://")
-        ? rawPath.slice("file://".length)
-        : rawPath;
+    const withoutScheme = rawPath.startsWith("file://") ? rawPath.slice("file://".length) : rawPath;
     if (paths.isAbsolute(withoutScheme)) {
         return paths.relative(root, withoutScheme);
     }
-    const relativePath = withoutScheme.startsWith("./")
-        ? withoutScheme.slice(2)
-        : withoutScheme;
+    const relativePath = withoutScheme.startsWith("./") ? withoutScheme.slice(2) : withoutScheme;
     if (
         coverageRoot === "" ||
         relativePath === coverageRoot ||

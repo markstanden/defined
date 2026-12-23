@@ -47,8 +47,7 @@ export function brokenFixtureFiles(): Record<string, string> {
         // PR #62.
         // Not auto-fixable, so it stays red after comply like the workflow
         // finding; the regression proof that the house rule catches it.
-        "lib/healthcheck.mts":
-            "export const MARKDOWN_LINK = /\\[[^\\]]*\\]\\(([^)]*)\\)/g;\n",
+        "lib/healthcheck.mts": "export const MARKDOWN_LINK = /\\[[^\\]]*\\]\\(([^)]*)\\)/g;\n",
 
         // eslint offence 2 (2026-10-03): the public-API documentation floor.
         // Undocumented exported function/class, an empty interface-method

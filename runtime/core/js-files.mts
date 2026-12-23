@@ -5,16 +5,7 @@
 // may select, and no rule config may drift from that set.
 
 /** Extensions the baked parsers handle, in house order. */
-export const JS_TS_EXTENSIONS = [
-    "js",
-    "mjs",
-    "cjs",
-    "jsx",
-    "ts",
-    "mts",
-    "cts",
-    "tsx",
-] as const;
+export const JS_TS_EXTENSIONS = ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx"] as const;
 
 /** True when the path's final extension is one the gate parses. */
 export function hasJsTsExtension({ file }: { file: string }): boolean {
@@ -22,9 +13,7 @@ export function hasJsTsExtension({ file }: { file: string }): boolean {
     if (dot === -1) {
         return false;
     }
-    return (JS_TS_EXTENSIONS as readonly string[]).includes(
-        file.slice(dot + 1),
-    );
+    return (JS_TS_EXTENSIONS as readonly string[]).includes(file.slice(dot + 1));
 }
 
 /** Keep only the files the gate can parse. */

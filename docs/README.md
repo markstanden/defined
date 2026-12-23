@@ -37,7 +37,7 @@ verification is the gate's own suite plus the self-host gate.
 - `standards/` — opt-in gate-owned defaults + house doctrine (installed only
   when `.defined.json` `seed` names them; comply restores each copy).
 - `runtime/lib/explain.mts` — step/rule/guide → house-doc map (`docRel`); `defined
-explain` serves `standards/` docs verbatim.
+  explain` serves `standards/` docs verbatim.
 - `docs/` — knowledge: this brief, `<area>/` deep dives, `decisions/`, `issues/`.
   `docs/plans/PLAN_*.md` is session scratch, gitignored via `.git/info/exclude`
   (pattern `PLAN_*.md`), never committed.

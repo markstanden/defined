@@ -8,15 +8,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-    chmod,
-    mkdtemp,
-    mkdir,
-    readFile,
-    rm,
-    stat,
-    writeFile,
-} from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -124,9 +116,7 @@ async function makeFixture(): Promise<Fixture> {
     return { root, home, cache, bin, repo, served };
 }
 
-async function withFixture<T>(
-    fn: (fixture: Fixture) => Promise<T>,
-): Promise<T> {
+async function withFixture<T>(fn: (fixture: Fixture) => Promise<T>): Promise<T> {
     const fixture = await makeFixture();
     try {
         return await fn(fixture);
@@ -250,10 +240,7 @@ test("--refresh re-downloads and replaces the cached launcher", async () => {
 test("refuses a launcher that does not match the checksum", async () => {
     await withFixture(async (fixture) => {
         // Arrange
-        await writeFile(
-            fixture.served,
-            `${await readFile(LAUNCHER, "utf8")}\n# tampered\n`,
-        );
+        await writeFile(fixture.served, `${await readFile(LAUNCHER, "utf8")}\n# tampered\n`);
 
         // Act
         const r = await runScan({ fixture, args: [] });
@@ -304,16 +291,8 @@ test("falls back to HOME/.cache when XDG_CACHE_HOME is unset", async () => {
         // Assert
         assert.equal(result.status, 0, result.stderr ?? "");
         const sha = await launcherSha();
-        const cached = join(
-            fixture.home,
-            ".cache",
-            "defined",
-            `launcher-${sha.slice(0, 12)}`,
-        );
-        assert.equal(
-            await readFile(cached, "utf8"),
-            await readFile(LAUNCHER, "utf8"),
-        );
+        const cached = join(fixture.home, ".cache", "defined", `launcher-${sha.slice(0, 12)}`);
+        assert.equal(await readFile(cached, "utf8"), await readFile(LAUNCHER, "utf8"));
     });
 });
 
@@ -327,9 +306,5 @@ test("the embedded checksum matches cli/defined", async () => {
 
     // Assert
     assert.ok(match, "scan.sh must declare LAUNCHER_SHA256");
-    assert.equal(
-        match[1],
-        expected,
-        "cli/defined changed: update LAUNCHER_SHA256 in cli/scan.sh",
-    );
+    assert.equal(match[1], expected, "cli/defined changed: update LAUNCHER_SHA256 in cli/scan.sh");
 });

@@ -19,19 +19,13 @@ const LENGTH_CASES = [
     'const i = "open\\',
 ];
 
-const MULTI_LINE_CASES = [
-    "// comment\nconst d = 2;",
-    "const g = `multi\nline`;",
-    "a\nb\nc",
-];
+const MULTI_LINE_CASES = ["// comment\nconst d = 2;", "const g = `multi\nline`;", "a\nb\nc"];
 
 const QUOTE_CASES = ['"secret"', "'secret'", "`secret`"];
 
 test("maskTestSource preserves the source length", () => {
     // Act
-    const lengths = LENGTH_CASES.map(
-        (content) => maskTestSource(content).length,
-    );
+    const lengths = LENGTH_CASES.map((content) => maskTestSource(content).length);
 
     // Assert
     assert.deepEqual(
@@ -74,16 +68,12 @@ test("maskTestSource does not let an apostrophe in a comment open a literal", ()
     const comments = ["// the repo's report", "/* don't */"];
 
     // Act
-    const masked = comments.map((comment) =>
-        maskTestSource(`${comment}\nconst kept = 1;`),
-    );
+    const masked = comments.map((comment) => maskTestSource(`${comment}\nconst kept = 1;`));
 
     // Assert
     assert.deepEqual(
         masked,
-        comments.map(
-            (comment) => `${" ".repeat(comment.length)}\nconst kept = 1;`,
-        ),
+        comments.map((comment) => `${" ".repeat(comment.length)}\nconst kept = 1;`),
     );
 });
 
@@ -161,10 +151,7 @@ test("maskTestSource blanks a regex literal and keeps the code after it", () => 
 
     // Assert — the whole pattern is blank and the code after it survives.
     const pattern = content.slice("const re = ".length, content.indexOf(";"));
-    assert.equal(
-        masked,
-        "const re = " + " ".repeat(pattern.length) + ";\nconst kept = 1;",
-    );
+    assert.equal(masked, "const re = " + " ".repeat(pattern.length) + ";\nconst kept = 1;");
 });
 
 test("maskTestSource keeps a regex bracket out of the masked body span", () => {
@@ -176,10 +163,7 @@ test("maskTestSource keeps a regex bracket out of the masked body span", () => {
 
     // Assert
     const pattern = content.slice("const re = ".length, content.indexOf(";"));
-    assert.equal(
-        masked,
-        "const re = " + " ".repeat(pattern.length) + ";\nconst kept = 1;",
-    );
+    assert.equal(masked, "const re = " + " ".repeat(pattern.length) + ";\nconst kept = 1;");
 });
 
 test("maskTestSource blanks a regex literal at the start of the source", () => {
@@ -270,10 +254,7 @@ for (const row of KEYWORD_REGEX_CASES) {
     test(`maskTestSource blanks a regex literal after ${row.keyword}`, () => {
         // Arrange
         const pattern = '/"/';
-        const expected = row.source.replace(
-            pattern,
-            " ".repeat(pattern.length),
-        );
+        const expected = row.source.replace(pattern, " ".repeat(pattern.length));
 
         // Act
         const masked = maskTestSource(row.source);

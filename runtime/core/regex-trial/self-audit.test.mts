@@ -29,14 +29,7 @@ const density = (pattern: string) => regexDensity(pattern).total;
 const SOURCE = new Set([".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"]);
 
 /** Directories holding dependencies or generated output, never sources. */
-const SKIP = new Set([
-    "node_modules",
-    ".git",
-    "coverage",
-    "dist",
-    "build",
-    ".mutation-testing",
-]);
+const SKIP = new Set(["node_modules", ".git", "coverage", "dist", "build", ".mutation-testing"]);
 
 /** Codepoint order; never `localeCompare`, whose answer depends on the host. */
 function byText(left: string, right: string): number {
@@ -48,15 +41,13 @@ function byText(left: string, right: string): number {
 
 /** Every source file under `dir`, as a repo-relative path, in sorted order. */
 function sourceFiles(dir = ROOT, prefix = ""): string[] {
-    const entries = readdirSync(dir, { withFileTypes: true }).sort(
-        (left, right) => byText(left.name, right.name),
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((left, right) =>
+        byText(left.name, right.name),
     );
     return entries.flatMap((entry) => {
         const path = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
         if (entry.isDirectory()) {
-            return SKIP.has(entry.name)
-                ? []
-                : sourceFiles(join(dir, entry.name), path);
+            return SKIP.has(entry.name) ? [] : sourceFiles(join(dir, entry.name), path);
         }
         return SOURCE.has(extname(entry.name)) ? [path] : [];
     });
@@ -81,20 +72,16 @@ const EXEMPT: ReadonlyArray<readonly [string, string]> = [
 function unescapedFindings(): string[] {
     const found = sourceFiles().flatMap((path) => {
         const text = readFileSync(join(ROOT, path), "utf8");
-        return analyseDetectors(
-            analyseRegexSites({ path, text, density }),
-        ).filter((finding) => finding.rule === "unescaped-interpolation");
+        return analyseDetectors(analyseRegexSites({ path, text, density })).filter(
+            (finding) => finding.rule === "unescaped-interpolation",
+        );
     });
-    return found
-        .map(({ path, evidence }) => `${path}\t${evidence}`)
-        .sort(byText);
+    return found.map(({ path, evidence }) => `${path}\t${evidence}`).sort(byText);
 }
 
 test("every unescaped interpolation is a documented exemption", () => {
     // Arrange — a new site is the failure this test exists for.
-    const expected = EXEMPT.map(
-        ([path, evidence]) => `${path}\t${evidence}`,
-    ).sort(byText);
+    const expected = EXEMPT.map(([path, evidence]) => `${path}\t${evidence}`).sort(byText);
 
     // Act
     const actual = unescapedFindings();

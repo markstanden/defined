@@ -64,32 +64,15 @@ const TSCONFIG = "tsconfig.json";
  * `composite` project refuses the flag (TS6379) and writes its build info
  * anyway; that write lands in the no-fix scratch root, never the checkout.
  */
-const TSC_ARGS = [
-    "-p",
-    TSCONFIG,
-    "--noEmit",
-    "--pretty",
-    "false",
-    "--incremental",
-    "false",
-];
+const TSC_ARGS = ["-p", TSCONFIG, "--noEmit", "--pretty", "false", "--incremental", "false"];
 
 /** `path(line,col): error TSxxxx: message` — tsc's `--pretty false` shape. */
 const DIAGNOSTIC_RE =
     /^(?<file>.+?)\((?<line>\d+),(?<column>\d+)\): error (?<rule>TS\d+): (?<message>.*)$/u;
 
 /** Repo-relative path for a diagnostic, whether tsc printed absolute or not. */
-function repoRelative({
-    file,
-    workingRoot,
-}: {
-    file: string;
-    workingRoot: string;
-}): string {
-    return relative(
-        workingRoot,
-        isAbsolute(file) ? file : resolve(workingRoot, file),
-    );
+function repoRelative({ file, workingRoot }: { file: string; workingRoot: string }): string {
+    return relative(workingRoot, isAbsolute(file) ? file : resolve(workingRoot, file));
 }
 
 /**

@@ -19,12 +19,7 @@ import {
 function runDotNetStep(input: Parameters<typeof runDotNetStepReal>[0]) {
     return runDotNetStepReal({ env: { read: () => undefined }, ...input });
 }
-import {
-    baseCtx,
-    cleanupTempDirs,
-    fakeRunner,
-    makeTempDir,
-} from "../test-helpers.mts";
+import { baseCtx, cleanupTempDirs, fakeRunner, makeTempDir } from "../test-helpers.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 
 afterEach(cleanupTempDirs);
@@ -32,10 +27,7 @@ afterEach(cleanupTempDirs);
 /** A real temp repo with a root csproj, so no-fix scratch copies succeed. */
 async function makeDotnetRepo(): Promise<string> {
     const repoRoot = await makeTempDir("quality-dotnet-");
-    await writeFile(
-        join(repoRoot, "MyProj.csproj"),
-        '<Project Sdk="Microsoft.NET.Sdk"/>',
-    );
+    await writeFile(join(repoRoot, "MyProj.csproj"), '<Project Sdk="Microsoft.NET.Sdk"/>');
     return repoRoot;
 }
 
@@ -129,10 +121,7 @@ test("discoverWorkspace throws on multiple solutions", () => {
 
 test("discoverWorkspace names the depth rule and bounds the solution list", () => {
     // Arrange
-    const slnFiles = Array.from(
-        { length: 7 },
-        (_, index) => `src/s${index}/App.sln`,
-    );
+    const slnFiles = Array.from({ length: 7 }, (_, index) => `src/s${index}/App.sln`);
 
     // Act & Assert
     assert.throws(
@@ -155,10 +144,7 @@ test("discoverWorkspace names the depth rule and bounds the solution list", () =
 
 test("discoverWorkspace bounds the multiple-project list", () => {
     // Arrange
-    const csprojFiles = Array.from(
-        { length: 6 },
-        (_, index) => `src/p${index}/P.csproj`,
-    );
+    const csprojFiles = Array.from({ length: 6 }, (_, index) => `src/p${index}/P.csproj`);
 
     // Act & Assert
     assert.throws(
@@ -311,11 +297,7 @@ test("fix mode names the formatted file in the notice", async () => {
     const testFile = join(repoRoot, "tests/B.Tests.cs");
     await writeFile(testFile, "class B {}\n");
     const { runner: record } = fakeRunner({}, true);
-    const runner = (async (options: {
-        cmd: string;
-        args?: string[];
-        cwd?: string;
-    }) => {
+    const runner = (async (options: { cmd: string; args?: string[]; cwd?: string }) => {
         const result = await record(options);
         if (options.cmd === "dotnet" && options.args?.[0] === "format") {
             await writeFile(testFile, "class B { int X; }\n");
@@ -353,10 +335,7 @@ test("fix mode clean format keeps the plain notice", async () => {
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.equal(
-        result.notice,
-        "dotnet: restored and formatted (1 project(s))",
-    );
+    assert.equal(result.notice, "dotnet: restored and formatted (1 project(s))");
 });
 
 test("fix mode caps the formatted file list at five and counts the rest", async () => {
@@ -367,18 +346,11 @@ test("fix mode caps the formatted file list at five and counts the rest", async 
         await writeFile(join(repoRoot, file), "class X {}\n");
     }
     const { runner: record } = fakeRunner({}, true);
-    const runner = (async (options: {
-        cmd: string;
-        args?: string[];
-        cwd?: string;
-    }) => {
+    const runner = (async (options: { cmd: string; args?: string[]; cwd?: string }) => {
         const result = await record(options);
         if (options.cmd === "dotnet" && options.args?.[0] === "format") {
             for (const file of files) {
-                await writeFile(
-                    join(repoRoot, file),
-                    "class Rewritten { int Value; }\n",
-                );
+                await writeFile(join(repoRoot, file), "class Rewritten { int Value; }\n");
             }
         }
         return result;
@@ -427,10 +399,7 @@ test("restore failure fails the step before any build", async () => {
 
 test("format failure in fix mode fails the step", async () => {
     // Arrange
-    const { runner } = fakeRunner(
-        { "dotnet format": { status: 1, stderr: "format error" } },
-        true,
-    );
+    const { runner } = fakeRunner({ "dotnet format": { status: 1, stderr: "format error" } }, true);
 
     // Act
     const result = await runDotNetStep({
@@ -474,10 +443,7 @@ test("test failure fails the step", async () => {
     const repoRoot = await makeDotnetRepo();
     const scratch = { dir: null as string | null };
     try {
-        const { runner } = fakeRunner(
-            { "dotnet test": { status: 1, stdout: "Failed: 1" } },
-            true,
-        );
+        const { runner } = fakeRunner({ "dotnet test": { status: 1, stdout: "Failed: 1" } }, true);
 
         // Act
         const result = await runDotNetStep({
@@ -512,11 +478,7 @@ test("runDotNetStep skips when dotnet is disabled by .defined.json", async () =>
 
     // Assert
     assert.equal(result.status, "skip");
-    assert.equal(
-        calls.length,
-        0,
-        "the switch wins even with .NET files tracked",
-    );
+    assert.equal(calls.length, 0, "the switch wins even with .NET files tracked");
 });
 
 /** A temp repo holding two projects and no solution: discovery alone throws. */
@@ -536,10 +498,7 @@ async function makeTwoProjectRepo(): Promise<string> {
 }
 
 /** Write a .defined.json into a temp repo. */
-async function writeConfig(
-    repoRoot: string,
-    config: Record<string, unknown>,
-): Promise<void> {
+async function writeConfig(repoRoot: string, config: Record<string, unknown>): Promise<void> {
     await writeFile(join(repoRoot, ".defined.json"), JSON.stringify(config));
 }
 
@@ -589,18 +548,9 @@ test("a failing declared workspace names itself and stops the run", async () => 
     });
     const scratch = { dir: null as string | null };
     const calls: string[][] = [];
-    const runner = (async ({
-        cmd,
-        args,
-        cwd,
-    }: {
-        cmd: string;
-        args: string[];
-        cwd?: string;
-    }) => {
+    const runner = (async ({ cmd, args, cwd }: { cmd: string; args: string[]; cwd?: string }) => {
         calls.push([cmd, ...args, cwd ?? ""]);
-        const buildB =
-            args[0] === "build" && (args[1] ?? "").includes("B.csproj");
+        const buildB = args[0] === "build" && (args[1] ?? "").includes("B.csproj");
         return buildB
             ? { status: 1, stdout: "", stderr: "boom" }
             : { status: 0, stdout: "", stderr: "" };
@@ -616,9 +566,7 @@ test("a failing declared workspace names itself and stops the run", async () => 
     // Assert
     assert.equal(result.status, "fail");
     assert.match(result.notice ?? "", /dotnet: build failed \[b\/B\.csproj\]/u);
-    const testedA = calls.some(
-        (call) => call[0] === "dotnet" && call[1] === "test",
-    );
+    const testedA = calls.some((call) => call[0] === "dotnet" && call[1] === "test");
     assert.equal(testedA, true, "the first workspace completed its checks");
     cleanupScratch(scratch);
 });
@@ -631,19 +579,9 @@ test("a failing format check names its workspace", async () => {
     });
     const scratch = { dir: null as string | null };
     const calls: string[][] = [];
-    const runner = (async ({
-        cmd,
-        args,
-        cwd,
-    }: {
-        cmd: string;
-        args: string[];
-        cwd?: string;
-    }) => {
+    const runner = (async ({ cmd, args, cwd }: { cmd: string; args: string[]; cwd?: string }) => {
         calls.push([cmd, ...args, cwd ?? ""]);
-        const formatB =
-            args[0] === "format" &&
-            args.some((arg) => arg.includes("B.csproj"));
+        const formatB = args[0] === "format" && args.some((arg) => arg.includes("B.csproj"));
         return formatB
             ? {
                   status: 1,
@@ -674,13 +612,9 @@ test("a failing format check names its workspace", async () => {
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(
-        result.notice ?? "",
-        /dotnet: format findings \[b\/B\.csproj\]: exit 1: diff/u,
-    );
+    assert.match(result.notice ?? "", /dotnet: format findings \[b\/B\.csproj\]: exit 1: diff/u);
     const builtB = calls.some(
-        (call) =>
-            call[1] === "build" && call.some((arg) => arg.includes("B.csproj")),
+        (call) => call[1] === "build" && call.some((arg) => arg.includes("B.csproj")),
     );
     assert.equal(builtB, false, "the run stops at the first failing workspace");
     cleanupScratch(scratch);
@@ -748,11 +682,7 @@ test("declared workspaces aggregate formatted files into one notice", async () =
         dotnet: { workspaces: ["a/A.csproj", "b/B.csproj"] },
     });
     const { runner: record } = fakeRunner({}, true);
-    const runner = (async (options: {
-        cmd: string;
-        args?: string[];
-        cwd?: string;
-    }) => {
+    const runner = (async (options: { cmd: string; args?: string[]; cwd?: string }) => {
         const result = await record(options);
         if (options.cmd === "dotnet" && options.args?.[0] === "format") {
             await writeFile(join(repoRoot, "a/A.cs"), "class A { int X; }\n");
@@ -847,10 +777,7 @@ test("MTP global.json uses --solution then --project for declared workspaces", a
     await mkdir(join(repoRoot, "a"), { recursive: true });
     await mkdir(join(repoRoot, "b"), { recursive: true });
     await writeFile(join(repoRoot, "a/A.slnx"), "<Solution />");
-    await writeFile(
-        join(repoRoot, "b/B.csproj"),
-        '<Project Sdk="Microsoft.NET.Sdk"/>',
-    );
+    await writeFile(join(repoRoot, "b/B.csproj"), '<Project Sdk="Microsoft.NET.Sdk"/>');
     await writeFile(join(repoRoot, "global.json"), MTP_GLOBAL_JSON);
     await writeConfig(repoRoot, {
         dotnet: { workspaces: ["a/A.slnx", "b/B.csproj"] },
@@ -861,12 +788,7 @@ test("MTP global.json uses --solution then --project for declared workspaces", a
         // Act
         const result = await runDotNetStep({
             ctx: { mode: "no-fix", repoRoot, scratch },
-            trackedFiles: [
-                "a/A.slnx",
-                "b/B.csproj",
-                "global.json",
-                ".defined.json",
-            ],
+            trackedFiles: ["a/A.slnx", "b/B.csproj", "global.json", ".defined.json"],
             runner,
         });
 
@@ -893,9 +815,7 @@ test("DOTNET_TEST_RUNNER selects MTP without a global.json", async () => {
     const { runner, calls } = fakeRunner(resolvesSdk("11.0.101"), true);
     const env = {
         read: ({ name }: { name: string }) =>
-            name === "DOTNET_TEST_RUNNER"
-                ? "Microsoft.Testing.Platform"
-                : undefined,
+            name === "DOTNET_TEST_RUNNER" ? "Microsoft.Testing.Platform" : undefined,
     };
     try {
         // Act
@@ -1059,10 +979,7 @@ for (const row of [
     test(`DOTNET_TEST_RUNNER ${row.label} overrides global.json VSTest`, async () => {
         // Arrange
         const repoRoot = await makeDotnetRepo();
-        await writeFile(
-            join(repoRoot, "global.json"),
-            '{"test":{"runner":"VSTest"}}',
-        );
+        await writeFile(join(repoRoot, "global.json"), '{"test":{"runner":"VSTest"}}');
         const scratch = { dir: null as string | null };
         const { runner, calls } = fakeRunner(resolvesSdk("11.0.101"), true);
         const env = {
@@ -1118,9 +1035,7 @@ for (const row of [
         const { runner, calls } = fakeRunner(resolvesSdk(row.resolved), true);
         const env = {
             read: ({ name }: { name: string }) =>
-                name === "DOTNET_TEST_RUNNER"
-                    ? "Microsoft.Testing.Platform"
-                    : undefined,
+                name === "DOTNET_TEST_RUNNER" ? "Microsoft.Testing.Platform" : undefined,
         };
         try {
             // Act
@@ -1205,8 +1120,7 @@ for (const row of [
     },
     {
         label: "a latestMajor rollForward over an SDK 10 pin",
-        globalJson:
-            '{"sdk":{"version":"10.0.100","rollForward":"latestMajor"}}',
+        globalJson: '{"sdk":{"version":"10.0.100","rollForward":"latestMajor"}}',
         resolved: "11.0.101",
     },
     {
@@ -1228,9 +1142,7 @@ for (const row of [
         const { runner, calls } = fakeRunner(resolvesSdk(row.resolved), true);
         const env = {
             read: ({ name }: { name: string }) =>
-                name === "DOTNET_TEST_RUNNER"
-                    ? "Microsoft.Testing.Platform"
-                    : undefined,
+                name === "DOTNET_TEST_RUNNER" ? "Microsoft.Testing.Platform" : undefined,
         };
         try {
             // Act
@@ -1276,15 +1188,10 @@ for (const row of [
         // Arrange
         const repoRoot = await makeDotnetRepo();
         const scratch = { dir: null as string | null };
-        const { runner, calls } = fakeRunner(
-            { "dotnet --version": row.outcome },
-            true,
-        );
+        const { runner, calls } = fakeRunner({ "dotnet --version": row.outcome }, true);
         const env = {
             read: ({ name }: { name: string }) =>
-                name === "DOTNET_TEST_RUNNER"
-                    ? "Microsoft.Testing.Platform"
-                    : undefined,
+                name === "DOTNET_TEST_RUNNER" ? "Microsoft.Testing.Platform" : undefined,
         };
         try {
             // Act
@@ -1330,9 +1237,7 @@ test("DOTNET_TEST_RUNNER is ignored when dotnet --version prints a warning above
     );
     const env = {
         read: ({ name }: { name: string }) =>
-            name === "DOTNET_TEST_RUNNER"
-                ? "Microsoft.Testing.Platform"
-                : undefined,
+            name === "DOTNET_TEST_RUNNER" ? "Microsoft.Testing.Platform" : undefined,
     };
     try {
         // Act

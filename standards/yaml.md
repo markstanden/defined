@@ -1,7 +1,8 @@
 # YAML standards
 
 The gate lints tracked `*.yml` / `*.yaml` with **yamllint** and formats YAML
-with **prettier** (the `node` step). Both run over the repo's git scope.
+with the **node formatter** (Oxfmt by default, or Prettier when opted in). Both
+run over the repo's git scope.
 
 ## yamllint
 
@@ -11,7 +12,7 @@ with **prettier** (the `node` step). Both run over the repo's git scope.
 - It runs with `-s`: **warnings are failures**. The bar is identical locally
   (`defined comply`) and in CI (`defined verify`).
 - Findings are reported as a count (`yaml: N yamllint finding(s)`). There is no
-  autofix — YAML formatting is prettier's job.
+  autofix — YAML formatting is the node formatter's job.
 
 The travelling config extends yamllint's defaults with a few deliberate
 relaxations:
@@ -25,6 +26,6 @@ relaxations:
 
 ## Formatting
 
-Prettier formats YAML as part of the `node` step, so the linter and the
-formatter agree rather than fight. See [`naming.md`](naming.md) for the
+The node formatter formats YAML as part of the `node` step, so the linter and
+the formatter agree rather than fight. See [`naming.md`](naming.md) for the
 workflow filename grammar.

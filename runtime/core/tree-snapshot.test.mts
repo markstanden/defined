@@ -23,10 +23,7 @@ test("treeChanged notices a size-only difference", () => {
 
 test("treeChanged notices an identity change", () => {
     // Act
-    const changed = treeChanged(
-        new Map([["a.ts", "one"]]),
-        new Map([["a.ts", "two"]]),
-    );
+    const changed = treeChanged(new Map([["a.ts", "one"]]), new Map([["a.ts", "two"]]));
 
     // Assert
     assert.equal(changed, true);
@@ -34,10 +31,7 @@ test("treeChanged notices an identity change", () => {
 
 test("treeChanged reports an unchanged tree", () => {
     // Act
-    const unchanged = treeChanged(
-        new Map([["a.ts", "one"]]),
-        new Map([["a.ts", "one"]]),
-    );
+    const unchanged = treeChanged(new Map([["a.ts", "one"]]), new Map([["a.ts", "one"]]));
 
     // Assert
     assert.equal(unchanged, false);

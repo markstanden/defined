@@ -13,9 +13,7 @@ import { tfDirectories } from "./tofu.mts";
 const moduleDir = fc
     .array(fc.constantFrom("a", "b", "c"), { maxLength: 3 })
     .map((segments) => segments.join("/"));
-const tfFile = moduleDir.map((dir) =>
-    dir === "" ? "main.tf" : `${dir}/main.tf`,
-);
+const tfFile = moduleDir.map((dir) => (dir === "" ? "main.tf" : `${dir}/main.tf`));
 /** The documented tofu file domain: zero to twelve `main.tf` files, at the root or one of three nested directories. */
 const tfFiles = fc.array(tfFile, { maxLength: 12 });
 
@@ -36,9 +34,7 @@ function isEveryModuleCovered({
     files: string[];
 }): boolean {
     const dirs = reduce({ files });
-    return files.every((file) =>
-        dirs.some((entry) => isCoveredBy({ entry, dir: dirname(file) })),
-    );
+    return files.every((file) => dirs.some((entry) => isCoveredBy({ entry, dir: dirname(file) })));
 }
 
 /** Whether the result is an antichain: no entry contains another. */
@@ -51,21 +47,12 @@ function hasNoNestedDirectories({
 }): boolean {
     const dirs = reduce({ files });
     return dirs.every((outer) =>
-        dirs.every(
-            (inner) =>
-                !isCoveredBy({ entry: outer, dir: inner }) || outer === inner,
-        ),
+        dirs.every((inner) => !isCoveredBy({ entry: outer, dir: inner }) || outer === inner),
     );
 }
 
 /** Whether the result is in strict ascending codepoint order. */
-function isAscending({
-    reduce,
-    files,
-}: {
-    reduce: ReduceDirectories;
-    files: string[];
-}): boolean {
+function isAscending({ reduce, files }: { reduce: ReduceDirectories; files: string[] }): boolean {
     const dirs = reduce({ files });
     return dirs.every((dir, index) => index === 0 || dirs[index - 1]! < dir);
 }
@@ -78,10 +65,7 @@ function isOrderIndependent({
     reduce: ReduceDirectories;
     files: string[];
 }): boolean {
-    return (
-        reduce({ files }).join("\n") ===
-        reduce({ files: [...files].reverse() }).join("\n")
-    );
+    return reduce({ files }).join("\n") === reduce({ files: [...files].reverse() }).join("\n");
 }
 
 /** Every discovered module directory is named in the result or sits below one that is. */
@@ -194,10 +178,7 @@ interface MutationCase {
 }
 
 const TOFU_FILES = ["main.tf", "infrastructure/main.tf"];
-const NESTED_FILES = [
-    "infrastructure/main.tf",
-    "infrastructure/modules/vnet/main.tf",
-];
+const NESTED_FILES = ["infrastructure/main.tf", "infrastructure/modules/vnet/main.tf"];
 const ORDERED_FILES = ["a/main.tf", "b/main.tf"];
 
 /** Mutants of the reducer: each violates one documented law. */
@@ -214,8 +195,7 @@ const firstFileOnly: ReduceDirectories = ({ files }) =>
 
 const TOFU_MUTATIONS: MutationCase[] = [
     {
-        because:
-            "control: the real reducer covers, reduces, orders and ignores input order",
+        because: "control: the real reducer covers, reduces, orders and ignores input order",
         expected: true,
         judge: () =>
             isEveryModuleCovered({
@@ -253,22 +233,20 @@ const TOFU_MUTATIONS: MutationCase[] = [
     {
         because: "a reducer that returns descending order must be caught",
         expected: false,
-        judge: () =>
-            isAscending({ reduce: reversedDirectories, files: ORDERED_FILES }),
+        judge: () => isAscending({ reduce: reversedDirectories, files: ORDERED_FILES }),
     },
     {
         because: "a reducer that depends on input order must be caught",
         expected: false,
-        judge: () =>
-            isOrderIndependent({ reduce: firstFileOnly, files: ORDERED_FILES }),
+        judge: () => isOrderIndependent({ reduce: firstFileOnly, files: ORDERED_FILES }),
     },
 ];
 
 test("tfDirectories_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = TOFU_MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = TOFU_MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);

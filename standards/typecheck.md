@@ -20,13 +20,10 @@ per-repo `node.checks` entry. A repo opts in by installing the gate-owned
   inventory and is classified with the whole-repo judges (`WHOLE_REPO_STEP_IDS`).
 - The **seeded default** (2026-12-08): `standards/tsconfig.json`, installed as a
   gate-owned copy. Editing it in a repo is drift: `verify` reports it and
-  `comply` restores it. A repo that needs `paths`, `jsx`, `types` additions or a
-  bundler resolution owns the whole file instead.
-
-    Seed `editorconfig` alongside `tsconfig`: the installed file is formatted by
-    the house prettier like any tracked file, so a repo whose effective indent
-    differs (no `.editorconfig`, or a repo-owned prettier config) reformats it and
-    reports drift on every run — the same hazard as the managed workflow.
+  `comply` restores it. Seeded gate-owned targets stay out of the formatter, so
+  a differing `.editorconfig` or formatter config cannot drift them. A repo that
+  needs `paths`, `jsx`, `types` additions or a bundler resolution owns the whole
+  file instead.
 
 ## The floor
 

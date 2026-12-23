@@ -29,10 +29,7 @@ export type EslintMigrationOutcome = MigrationOutcome;
 export { findingKey } from "./finding-migrations.mts";
 
 /** One migration's run notices, shared with every gated step. */
-export {
-    migrationNotices,
-    migrationStatusSuffix,
-} from "./finding-migrations.mts";
+export { migrationNotices, migrationStatusSuffix } from "./finding-migrations.mts";
 
 /** The migration prefix the eslint step owns. */
 const HOUSE_RULE_PREFIX = "house/";
@@ -46,9 +43,7 @@ const HOUSE_RULE_PREFIX = "house/";
 export function houseMigrations(
     migrations: readonly LegacyMigration[] | undefined,
 ): LegacyMigration[] {
-    return (migrations ?? []).filter((migration) =>
-        migration.rule.startsWith(HOUSE_RULE_PREFIX),
-    );
+    return (migrations ?? []).filter((migration) => migration.rule.startsWith(HOUSE_RULE_PREFIX));
 }
 
 /**

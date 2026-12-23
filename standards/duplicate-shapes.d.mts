@@ -30,9 +30,7 @@ export function duplicateConditionals(input: {
 }): DuplicateConditional[];
 
 /** Every optional spread from the second occurrence. */
-export function optionalSpreadDuplications(input: {
-    root: unknown;
-}): DuplicateOptionalSpread[];
+export function optionalSpreadDuplications(input: { root: unknown }): DuplicateOptionalSpread[];
 
 /** The slice of ESLint's `context` the rules read. */
 export interface DuplicateRuleContext {
@@ -41,11 +39,7 @@ export interface DuplicateRuleContext {
     /** Pre-10 accessor, kept for the unit tests' fake context. */
     getSourceCode?: () => { getText(node: unknown): string };
     /** ESLint's reporter. */
-    report(descriptor: {
-        node: unknown;
-        messageId: string;
-        data: Record<string, string>;
-    }): void;
+    report(descriptor: { node: unknown; messageId: string; data: Record<string, string> }): void;
 }
 
 /** The visitor either rule builds. */

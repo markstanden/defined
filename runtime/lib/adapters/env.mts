@@ -3,11 +3,7 @@
 // Thin wiring only: reads and snapshots the process environment and returns
 // the OS temporary directory.
 
-import {
-    cpus as osCpus,
-    homedir as osHomedir,
-    tmpdir as osTmpdir,
-} from "node:os";
+import { cpus as osCpus, homedir as osHomedir, tmpdir as osTmpdir } from "node:os";
 
 /** The environment capability the gate depends on. */
 export interface Environment {
@@ -70,9 +66,7 @@ export function homedir(): string {
  * @param input.cpus Returns the platform's CPU list; injectable for tests.
  * @returns The CPU model string, or `unknown` when the source reports no CPUs.
  */
-export function cpuModel({
-    cpus = osCpus,
-}: { cpus?: typeof osCpus } = {}): string {
+export function cpuModel({ cpus = osCpus }: { cpus?: typeof osCpus } = {}): string {
     return cpus()[0]?.model ?? "unknown";
 }
 

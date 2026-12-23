@@ -32,11 +32,7 @@ function isWithinBounds({
     values: readonly number[];
 }): boolean {
     const value = medianFn({ values });
-    return (
-        value !== null &&
-        value >= Math.min(...values) &&
-        value <= Math.max(...values)
-    );
+    return value !== null && value >= Math.min(...values) && value <= Math.max(...values);
 }
 
 /** A plausible mutant that offsets the median past the list bounds. */
@@ -63,8 +59,7 @@ const MEDIAN_MUTATIONS: MutationCase[] = [
     {
         because: "an offset median outside its bounds must be caught",
         expected: false,
-        judge: () =>
-            isWithinBounds({ medianFn: offsetMedian, values: ZERO_VALUES }),
+        judge: () => isWithinBounds({ medianFn: offsetMedian, values: ZERO_VALUES }),
     },
 ];
 
@@ -75,9 +70,7 @@ const MEDIAN_MUTATIONS: MutationCase[] = [
 test("median_ForAnyNonEmptyList_liesBetweenMinAndMax", () => {
     // Act & Assert
     fc.assert(
-        fc.property(valuesArbitrary, (values) =>
-            isWithinBounds({ medianFn: median, values }),
-        ),
+        fc.property(valuesArbitrary, (values) => isWithinBounds({ medianFn: median, values })),
         { seed: PROPERTY_SEED },
     );
 });
@@ -104,9 +97,9 @@ test("valuesArbitrary_reachesTheDocumentedEdges", () => {
 
 test("median_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = MEDIAN_MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = MEDIAN_MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);

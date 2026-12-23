@@ -12,10 +12,7 @@
 // still reports.
 
 import { runGit, type BaseTreeRunner } from "../core/base-tree-git.mts";
-import {
-    isMarkerSourceFile,
-    scanSuppressionLine,
-} from "../core/suppression-grammar.mts";
+import { isMarkerSourceFile, scanSuppressionLine } from "../core/suppression-grammar.mts";
 
 /** The mechanical candidate classes the scan reports. */
 export type CircumventionKind =
@@ -79,8 +76,7 @@ const GATE_VERIFY_WORKFLOW = ".github/workflows/defined--verify.yml";
 const ESLINT_CONFIG_FILE = /^eslint\.config\.[^/]+$/u;
 const TEST_FILE_PATH = /\.(?:test|spec)\.[^/]+$/u;
 const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
-const STRING_LITERAL =
-    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gu;
+const STRING_LITERAL = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gu;
 
 /** One file's diff evidence accumulated while parsing. */
 export interface FileScan {
@@ -143,10 +139,7 @@ function stripLineComment({ line }: { line: string }): string {
 
 /** Code text with strings and comments blanked for assertion counting. */
 function assertionText({ line }: { line: string }): string {
-    const masked = maskStringLiterals({ text: line }).replace(
-        /\/\*.*?\*\//gu,
-        "",
-    );
+    const masked = maskStringLiterals({ text: line }).replace(/\/\*.*?\*\//gu, "");
     return stripLineComment({ line: masked });
 }
 
@@ -168,13 +161,7 @@ function maskStringLiterals({ text }: { text: string }): string {
 }
 
 /** The marker classes one added line matches, in fixed kind order. */
-function markersFor({
-    text,
-    isTest,
-}: {
-    text: string;
-    isTest: boolean;
-}): CircumventionKind[] {
+function markersFor({ text, isTest }: { text: string; isTest: boolean }): CircumventionKind[] {
     const kinds: CircumventionKind[] = [];
     for (const match of scanSuppressionLine({
         text,
@@ -226,11 +213,7 @@ function addedLineCandidates({
 }
 
 /** Hunks whose why-note covers a set/restore pair of env markers. */
-function suppressedEnvHunks({
-    markers,
-}: {
-    markers: readonly HunkMarker[];
-}): Set<number> {
+function suppressedEnvHunks({ markers }: { markers: readonly HunkMarker[] }): Set<number> {
     const byHunk = new Map<number, HunkMarker[]>();
     for (const marker of markers) {
         const group = byHunk.get(marker.hunk) ?? [];
@@ -240,9 +223,7 @@ function suppressedEnvHunks({
     const suppressed = new Set<number>();
     for (const [hunk, group] of byHunk) {
         const hasWhyNote = group.some(({ kind }) => kind === "why-note");
-        const envCount = group.filter(
-            ({ kind }) => kind === "environment-detection",
-        ).length;
+        const envCount = group.filter(({ kind }) => kind === "environment-detection").length;
         if (hasWhyNote && envCount >= 2) {
             suppressed.add(hunk);
         }
@@ -255,10 +236,7 @@ function fileMarkers({ file }: { file: FileScan }): CircumventionCandidate[] {
     const suppressed = suppressedEnvHunks({ markers: file.markers });
     const kept: CircumventionCandidate[] = [];
     for (const marker of file.markers) {
-        if (
-            marker.kind === "environment-detection" &&
-            suppressed.has(marker.hunk)
-        ) {
+        if (marker.kind === "environment-detection" && suppressed.has(marker.hunk)) {
             continue;
         }
         kept.push({
@@ -290,9 +268,7 @@ function deletedTestCandidate({
         kind: "deleted-test-file",
         file: file.oldPath!,
         line: 0,
-        detail: renamed
-            ? `renamed test file to ${file.newPath}`
-            : "deleted test file",
+        detail: renamed ? `renamed test file to ${file.newPath}` : "deleted test file",
     };
 }
 
@@ -333,9 +309,7 @@ function gateConfigCandidate({
     renamed: boolean;
 }): CircumventionCandidate | null {
     const moved =
-        renamed &&
-        (isGateConfig({ path: file.oldPath! }) ||
-            isGateConfig({ path: file.newPath! }));
+        renamed && (isGateConfig({ path: file.oldPath! }) || isGateConfig({ path: file.newPath! }));
     if (moved) {
         return {
             kind: "gate-config-changed",
@@ -344,9 +318,7 @@ function gateConfigCandidate({
             detail: `${file.oldPath} -> ${file.newPath} (renamed)`,
         };
     }
-    const changed =
-        isGateConfig({ path }) &&
-        (file.added.length > 0 || file.removed.length > 0);
+    const changed = isGateConfig({ path }) && (file.added.length > 0 || file.removed.length > 0);
     if (!changed) {
         return null;
     }
@@ -364,22 +336,15 @@ function finalizeFile({ file }: { file: FileScan }): CircumventionCandidate[] {
     if (path === null) {
         return [];
     }
-    const oldIsTest =
-        file.oldPath !== null && isTestFile({ path: file.oldPath });
-    const newIsTest =
-        file.newPath !== null && isTestFile({ path: file.newPath });
-    const renamed =
-        file.oldPath !== null &&
-        file.newPath !== null &&
-        file.oldPath !== file.newPath;
+    const oldIsTest = file.oldPath !== null && isTestFile({ path: file.oldPath });
+    const newIsTest = file.newPath !== null && isTestFile({ path: file.newPath });
+    const renamed = file.oldPath !== null && file.newPath !== null && file.oldPath !== file.newPath;
     const judgedAsTest = newIsTest || (file.newPath === null && oldIsTest);
     const whole = [
         deletedTestCandidate({ file, oldIsTest, newIsTest, renamed }),
         netRemovedCandidate({ file, path, judgedAsTest }),
         gateConfigCandidate({ file, path, renamed }),
-    ].filter(
-        (candidate): candidate is CircumventionCandidate => candidate !== null,
-    );
+    ].filter((candidate): candidate is CircumventionCandidate => candidate !== null);
     return [...whole, ...fileMarkers({ file })];
 }
 
@@ -423,13 +388,7 @@ export function beginFile({ parser }: { parser: DiffParser }): DiffParser {
 }
 
 /** Enter a hunk for the current file, or leave hunk mode on a bad header. */
-function beginHunk({
-    parser,
-    line,
-}: {
-    parser: DiffParser;
-    line: string;
-}): DiffParser {
+function beginHunk({ parser, line }: { parser: DiffParser; line: string }): DiffParser {
     const match = HUNK_HEADER.exec(line);
     const path = scanPath({ file: parser.file });
     if (match === null || path === null) {
@@ -497,13 +456,7 @@ export function consumeHunkLine({
 }
 
 /** Dispatch one diff text line to the section, hunk or header state. */
-function readDiffLine({
-    parser,
-    line,
-}: {
-    parser: DiffParser;
-    line: string;
-}): DiffParser {
+function readDiffLine({ parser, line }: { parser: DiffParser; line: string }): DiffParser {
     if (line.startsWith("diff --git ")) {
         return beginFile({ parser });
     }
@@ -557,42 +510,26 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Structural equality of two JSON arrays. */
-function jsonArraysEqual(
-    left: readonly unknown[],
-    right: readonly unknown[],
-): boolean {
+function jsonArraysEqual(left: readonly unknown[], right: readonly unknown[]): boolean {
     return (
         left.length === right.length &&
-        left.every((element, index) =>
-            jsonEqual({ left: element, right: right[index] }),
-        )
+        left.every((element, index) => jsonEqual({ left: element, right: right[index] }))
     );
 }
 
 /** Structural equality of two JSON objects. */
-function jsonObjectsEqual(
-    left: Record<string, unknown>,
-    right: Record<string, unknown>,
-): boolean {
+function jsonObjectsEqual(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
     const leftKeys = Object.keys(left);
     return (
         leftKeys.length === Object.keys(right).length &&
         leftKeys.every(
-            (key) =>
-                Object.hasOwn(right, key) &&
-                jsonEqual({ left: left[key], right: right[key] }),
+            (key) => Object.hasOwn(right, key) && jsonEqual({ left: left[key], right: right[key] }),
         )
     );
 }
 
 /** Structural equality over parsed JSON values. */
-function jsonEqual({
-    left,
-    right,
-}: {
-    left: unknown;
-    right: unknown;
-}): boolean {
+function jsonEqual({ left, right }: { left: unknown; right: unknown }): boolean {
     if (Array.isArray(left) && Array.isArray(right)) {
         return jsonArraysEqual(left, right);
     }
@@ -644,20 +581,14 @@ const TIGHTENING_REMOVAL_ARRAYS = new Set([
 /** True for the `purity.effects.allow` adapter map itself. */
 function isAdapterAllowMap({ path }: { path: readonly string[] }): boolean {
     return (
-        path.length === 3 &&
-        path[0] === "purity" &&
-        path[1] === "effects" &&
-        path[2] === "allow"
+        path.length === 3 && path[0] === "purity" && path[1] === "effects" && path[2] === "allow"
     );
 }
 
 /** True for one adapter's allowed-effect list under `purity.effects.allow`. */
 function isAdapterAllowEntry({ path }: { path: readonly string[] }): boolean {
     return (
-        path.length === 4 &&
-        path[0] === "purity" &&
-        path[1] === "effects" &&
-        path[2] === "allow"
+        path.length === 4 && path[0] === "purity" && path[1] === "effects" && path[2] === "allow"
     );
 }
 
@@ -672,23 +603,13 @@ function isTighteningArrayRemoval({
     path: readonly string[];
 }): boolean {
     const key = path.join(".");
-    const tightening =
-        TIGHTENING_REMOVAL_ARRAYS.has(key) || isAdapterAllowEntry({ path });
+    const tightening = TIGHTENING_REMOVAL_ARRAYS.has(key) || isAdapterAllowEntry({ path });
     return tightening && arrayRemovesOnly({ before, after });
 }
 
 /** Whether removing `key` at `path` can only tighten the config. */
-function isSafeKeyRemoval({
-    key,
-    path,
-}: {
-    key: string;
-    path: readonly string[];
-}): boolean {
-    return (
-        TIGHTENING_REMOVAL_KEYS.has([...path, key].join(".")) ||
-        isAdapterAllowMap({ path })
-    );
+function isSafeKeyRemoval({ key, path }: { key: string; path: readonly string[] }): boolean {
+    return TIGHTENING_REMOVAL_KEYS.has([...path, key].join(".")) || isAdapterAllowMap({ path });
 }
 
 /** Whether two objects differ only by equal values and tightening removals. */
@@ -772,11 +693,7 @@ export function isTighteningConfigRemoval({
  * @param input.text The unified diff stdout.
  * @returns Candidates in diff order; empty when nothing matched.
  */
-export function analyseDiff({
-    text,
-}: {
-    text: string;
-}): CircumventionCandidate[] {
+export function analyseDiff({ text }: { text: string }): CircumventionCandidate[] {
     let parser: DiffParser = {
         file: emptyFile(),
         inHunk: false,
@@ -791,8 +708,7 @@ export function analyseDiff({
     return [...parser.candidates, ...finalizeFile({ file: parser.file })];
 }
 
-type ParsedJsonBlob =
-    { readonly ok: true; readonly value: unknown } | { readonly ok: false };
+type ParsedJsonBlob = { readonly ok: true; readonly value: unknown } | { readonly ok: false };
 
 /** Read and parse a commit's blob, refusing absent or unparseable content. */
 async function readJsonBlob({

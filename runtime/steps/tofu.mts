@@ -26,17 +26,8 @@
 import { dirname, join } from "node:path";
 
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
-import {
-    failed,
-    passed,
-    skipped,
-    type StepResult,
-} from "../core/step-result.mts";
-import {
-    cleanupScratch,
-    resolveWorkingRoot,
-    type Scratch,
-} from "../lib/scratch.mts";
+import { failed, passed, skipped, type StepResult } from "../core/step-result.mts";
+import { cleanupScratch, resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { loadConfig } from "../lib/config.mts";
@@ -77,9 +68,7 @@ export function tfDirectories({ files }: { files: string[] }): string[] {
     for (const file of filterTofuFiles({ files })) {
         dirs.add(dirname(file));
     }
-    return [...dirs]
-        .filter((dir) => !hasModuleAncestor({ dir, dirs }))
-        .sort(comparePaths);
+    return [...dirs].filter((dir) => !hasModuleAncestor({ dir, dirs })).sort(comparePaths);
 }
 
 /** Codepoint order for paths: deterministic and locale-independent. */
@@ -94,13 +83,7 @@ function comparePaths(a: string, b: string): number {
 }
 
 /** True when `dir` sits below a discovered module dir other than the root. */
-function hasModuleAncestor({
-    dir,
-    dirs,
-}: {
-    dir: string;
-    dirs: Set<string>;
-}): boolean {
+function hasModuleAncestor({ dir, dirs }: { dir: string; dirs: Set<string> }): boolean {
     let parent = dirname(dir);
     while (parent !== "." && parent !== "/" && parent !== "") {
         if (dirs.has(parent)) {
@@ -115,19 +98,11 @@ function hasModuleAncestor({
     return false;
 }
 
-function runTofuCommand(
-    runner: Runner,
-    args: string[],
-    cwd: string,
-): Promise<CommandResult> {
+function runTofuCommand(runner: Runner, args: string[], cwd: string): Promise<CommandResult> {
     return runner({ cmd: "tofu", args, cwd });
 }
 
-function runTflintCommand(
-    runner: Runner,
-    args: string[],
-    cwd: string,
-): Promise<CommandResult> {
+function runTflintCommand(runner: Runner, args: string[], cwd: string): Promise<CommandResult> {
     return runner({ cmd: "tflint", args, cwd });
 }
 
@@ -221,11 +196,7 @@ async function runFmtPhase({
     tfFiles: string[];
 }): Promise<StepResult | null> {
     // fmt: exact git scope — the tracked .tf files, never a recursive walk.
-    const fmtWrite = await runTofuCommand(
-        runner,
-        ["fmt", "-write", ...tfFiles],
-        workingRoot,
-    );
+    const fmtWrite = await runTofuCommand(runner, ["fmt", "-write", ...tfFiles], workingRoot);
     if (fmtWrite.status !== 0) {
         return failed({
             notice: `tofu: fmt -write failed: ${failureDetail({ result: fmtWrite })}`,
@@ -247,11 +218,7 @@ async function runFmtCheck({
     workingRoot: string;
     tfFiles: string[];
 }): Promise<StepResult | null> {
-    const fmtCheck = await runTofuCommand(
-        runner,
-        ["fmt", "-check", ...tfFiles],
-        workingRoot,
-    );
+    const fmtCheck = await runTofuCommand(runner, ["fmt", "-check", ...tfFiles], workingRoot);
     if (fmtCheck.status !== 0) {
         return failed({ notice: "tofu: fmt found diffs (run with --fix)" });
     }
@@ -361,13 +328,7 @@ async function runTofuVerify({
  * Give only the `tofu` child the plugin-cache environment; tflint keeps its
  * own environment. Absent cache config returns the runner unchanged.
  */
-function tofuScopedRunner({
-    runner,
-    env,
-}: {
-    runner: Runner;
-    env?: NodeJS.ProcessEnv;
-}): Runner {
+function tofuScopedRunner({ runner, env }: { runner: Runner; env?: NodeJS.ProcessEnv }): Runner {
     if (env === undefined) {
         return runner;
     }
@@ -431,9 +392,7 @@ export async function runTofuStep({
             moduleRoot,
             tfFiles,
         };
-        return ctx.mode === "fix"
-            ? await runTofuRepair(args)
-            : await runTofuVerify(args);
+        return ctx.mode === "fix" ? await runTofuRepair(args) : await runTofuVerify(args);
     } finally {
         if (ownsScratch) {
             cleanupScratch(scratch);

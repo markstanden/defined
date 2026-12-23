@@ -8,11 +8,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
-import {
-    readLatestRunRecord,
-    readRunRecord,
-    saveRunRecord,
-} from "./run-record.mts";
+import { readLatestRunRecord, readRunRecord, saveRunRecord } from "./run-record.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -56,10 +52,7 @@ test("saveRunRecord_whenTheDirectoryIsAbsent_createsIt", async () => {
     await saveRunRecord({ dir, verb: "verify", text: "verify\n" });
 
     // Assert
-    assert.equal(
-        await readFile(join(dir, "run-verify.log"), "utf8"),
-        "verify\n",
-    );
+    assert.equal(await readFile(join(dir, "run-verify.log"), "utf8"), "verify\n");
 });
 
 test("saveRunRecord_aSecondRun_replacesTheEarlierRecord", async () => {
@@ -114,9 +107,7 @@ test("saveRunRecord_whenTheDirectoryIsAFile_rejects", async () => {
     await writeFile(blocker, "x");
 
     // Act & Assert
-    await assert.rejects(
-        saveRunRecord({ dir: blocker, verb: "comply", text: "x\n" }),
-    );
+    await assert.rejects(saveRunRecord({ dir: blocker, verb: "comply", text: "x\n" }));
 });
 
 test("saveRunRecord_whenTheTempPathIsBlocked_keepsTheEarlierRecord", async () => {
@@ -126,9 +117,7 @@ test("saveRunRecord_whenTheTempPathIsBlocked_keepsTheEarlierRecord", async () =>
     await mkdir(join(dir, "run-comply.log.tmp"));
 
     // Act
-    await assert.rejects(
-        saveRunRecord({ dir, verb: "comply", text: "second\n" }),
-    );
+    await assert.rejects(saveRunRecord({ dir, verb: "comply", text: "second\n" }));
 
     // Assert
     assert.equal(await readRunRecord({ dir, verb: "comply" }), "first\n");
@@ -140,9 +129,7 @@ test("saveRunRecord_whenRenameFails_cleansUpTheTempFile", async () => {
     await mkdir(join(dir, "run-comply.log"));
 
     // Act
-    await assert.rejects(
-        saveRunRecord({ dir, verb: "comply", text: "second\n" }),
-    );
+    await assert.rejects(saveRunRecord({ dir, verb: "comply", text: "second\n" }));
 
     // Assert
     await assert.rejects(readFile(join(dir, "run-comply.log.tmp"), "utf8"));
@@ -187,9 +174,7 @@ test("readLatestRunRecord_whenTheNewestPathIsUnreadable_rejects", async () => {
     await mkdir(join(dir, "run-verify.log"));
 
     // Act & Assert
-    await assert.rejects(
-        readLatestRunRecord({ dir, verbs: ["comply", "verify"] }),
-    );
+    await assert.rejects(readLatestRunRecord({ dir, verbs: ["comply", "verify"] }));
 });
 
 test("readLatestRunRecord_whenTheDirectoryIsAFile_rejects", async () => {
@@ -199,7 +184,5 @@ test("readLatestRunRecord_whenTheDirectoryIsAFile_rejects", async () => {
     await writeFile(blocker, "x");
 
     // Act & Assert
-    await assert.rejects(
-        readLatestRunRecord({ dir: blocker, verbs: ["comply"] }),
-    );
+    await assert.rejects(readLatestRunRecord({ dir: blocker, verbs: ["comply"] }));
 });

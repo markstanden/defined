@@ -39,7 +39,5 @@ export function latestRunRecord({
             latest = record;
         }
     }
-    return latest === undefined
-        ? null
-        : { verb: latest.verb, text: latest.text };
+    return latest === undefined ? null : { verb: latest.verb, text: latest.text };
 }

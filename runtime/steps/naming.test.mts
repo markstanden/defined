@@ -6,11 +6,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { afterEach, test } from "node:test";
 
-import {
-    isValidWorkflowName,
-    runNamingStep,
-    workflowNameViolations,
-} from "./naming.mts";
+import { isValidWorkflowName, runNamingStep, workflowNameViolations } from "./naming.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
 import { baseCtx, cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
 import type { CommandResult } from "../../lib/proc.mts";
@@ -20,9 +16,7 @@ afterEach(cleanupTempDirs);
 type RunInput = { cmd: string; args: string[]; cwd?: string };
 
 /** Records full runner input and maps each shell command to an outcome. */
-function recordingRunner(
-    outcomes: Record<string, { status: number; out?: string }> = {},
-): {
+function recordingRunner(outcomes: Record<string, { status: number; out?: string }> = {}): {
     runner: typeof import("../../lib/proc.mts").run;
     calls: RunInput[];
 } {
@@ -76,11 +70,7 @@ test("workflowNameViolations names only the offending workflow files", () => {
     // Act & Assert
     assert.deepEqual(
         workflowNameViolations({
-            files: [
-                ".github/workflows/defined--verify.yml",
-                ".github/workflows/ci.yml",
-                "a.sh",
-            ],
+            files: [".github/workflows/defined--verify.yml", ".github/workflows/ci.yml", "a.sh"],
         }),
         [".github/workflows/ci.yml"],
     );
@@ -251,10 +241,7 @@ test("a failing consumer rules command fails the step", async () => {
         `naming: rules failed: exit 1 (working root ${root}) — failing command: check-names.sh`,
     );
     assert.doesNotMatch(result.notice ?? "", /bad name/u);
-    assert.deepEqual(notes, [
-        "defined: command output tail:",
-        "bad name: fooBar",
-    ]);
+    assert.deepEqual(notes, ["defined: command output tail:", "bad name: fooBar"]);
 });
 
 test("no-fix runs the consumer rules in a scratch copy, never the repo", async () => {

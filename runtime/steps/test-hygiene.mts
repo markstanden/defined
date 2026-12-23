@@ -74,11 +74,7 @@ export interface TestHygieneRunContext {
 type Reader = (path: string) => Promise<string>;
 
 /** The tracked files the engine can read. */
-export function filterTestHygieneFiles({
-    files,
-}: {
-    files: string[];
-}): string[] {
+export function filterTestHygieneFiles({ files }: { files: string[] }): string[] {
     return files.filter((file) =>
         (TEST_HYGIENE_EXTENSIONS as readonly string[]).some((extension) =>
             file.endsWith(extension),
@@ -182,10 +178,7 @@ async function readNamed({
 }
 
 /** Deterministic ordering by file, then line, then rule. */
-function compareFindings(
-    left: TestHygieneFinding,
-    right: TestHygieneFinding,
-): number {
+function compareFindings(left: TestHygieneFinding, right: TestHygieneFinding): number {
     if (left.file !== right.file) {
         return left.file < right.file ? -1 : 1;
     }
@@ -242,9 +235,7 @@ async function readHygieneInputs({
         return scripts;
     }
     const candidateFiles =
-        suite.commands.length === 0
-            ? []
-            : inventoryFiles.filter((file) => isTestFilePath(file));
+        suite.commands.length === 0 ? [] : inventoryFiles.filter((file) => isTestFilePath(file));
     const fileContents = await readNamed({
         repoRoot,
         paths: candidateFiles,
@@ -258,9 +249,7 @@ async function readHygieneInputs({
         paths:
             dotnetCommand === undefined
                 ? []
-                : inventoryFiles.filter(
-                      (file) => isProjectFile(file) || isSolutionFile(file),
-                  ),
+                : inventoryFiles.filter((file) => isProjectFile(file) || isSolutionFile(file)),
         reader,
     });
     if (typeof dotnetFiles === "string") {
@@ -281,15 +270,11 @@ function cleanNotice({
         files.length === 0
             ? "test-hygiene: discovery clean"
             : `test-hygiene: ${files.length} file(s) clean`;
-    return unproven === null
-        ? clean
-        : `${clean}; discovery unproven: ${unproven}`;
+    return unproven === null ? clean : `${clean}; discovery unproven: ${unproven}`;
 }
 
 /** One step diagnostic per finding. */
-function diagnostics(
-    findings: readonly TestHygieneFinding[],
-): StepDiagnostic[] {
+function diagnostics(findings: readonly TestHygieneFinding[]): StepDiagnostic[] {
     return findings.map((finding) => ({
         kind: "finding",
         file: finding.file,
@@ -301,22 +286,14 @@ function diagnostics(
 }
 
 /** The pass notice when findings failed it. */
-function failureNotice({
-    count,
-    unproven,
-}: {
-    count: number;
-    unproven: string | null;
-}): string {
+function failureNotice({ count, unproven }: { count: number; unproven: string | null }): string {
     return unproven === null
         ? `test-hygiene: ${count} finding(s)`
         : `test-hygiene: ${count} finding(s); discovery unproven: ${unproven}`;
 }
 
 /** The selection notice for test projects omitted by `dotnet.testProjects`. */
-function dotnetSelectionNotices(
-    omitted: readonly string[] | undefined,
-): StepNotice[] {
+function dotnetSelectionNotices(omitted: readonly string[] | undefined): StepNotice[] {
     if (omitted === undefined || omitted.length === 0) {
         return [];
     }
@@ -370,9 +347,7 @@ function dotnetDiscovery({
         trackedFiles: inventoryFiles,
         command: dotnetCommand,
         fileContents: inputs.dotnetFiles,
-        ...(dotnetTestProjects === undefined
-            ? {}
-            : { testProjects: dotnetTestProjects }),
+        ...(dotnetTestProjects === undefined ? {} : { testProjects: dotnetTestProjects }),
     });
 }
 
@@ -408,8 +383,7 @@ function discoveryPass({
     });
     return {
         findings: [...discovery.findings, ...(dotnet?.findings ?? [])],
-        unproven:
-            suite.unproven ?? discovery.unproven ?? dotnet?.unproven ?? null,
+        unproven: suite.unproven ?? discovery.unproven ?? dotnet?.unproven ?? null,
         notices: dotnetSelectionNotices(dotnet?.omitted),
     };
 }
@@ -452,12 +426,8 @@ function emptyPass({
     dotnetCommand: string | undefined;
 }): StepResult | null {
     const nothing =
-        files.length === 0 &&
-        suite.commands.length === 0 &&
-        dotnetCommand === undefined;
-    return nothing
-        ? skipped({ notice: "test-hygiene: no sources to read" })
-        : null;
+        files.length === 0 && suite.commands.length === 0 && dotnetCommand === undefined;
+    return nothing ? skipped({ notice: "test-hygiene: no sources to read" }) : null;
 }
 
 /**
@@ -475,9 +445,7 @@ function emptyPass({
  *   diagnostic per finding, or error when a source cannot be read. A pass whose
  *   discovery check could not be proven says so in its notice.
  */
-export async function runTestHygieneStep(
-    input: TestHygieneStepInput,
-): Promise<StepResult> {
+export async function runTestHygieneStep(input: TestHygieneStepInput): Promise<StepResult> {
     return runTestHygieneStepWithPorts({
         ...input,
         fs: input.fs ?? nodeFs,
@@ -514,8 +482,7 @@ async function runTestHygieneStepWithPorts({
             notice: "test-hygiene: read-only; checked in the verification pass",
         });
     }
-    const loadedConfig =
-        config ?? (await loadConfig({ repoRoot: ctx.repoRoot }));
+    const loadedConfig = config ?? (await loadConfig({ repoRoot: ctx.repoRoot }));
     const suite = suiteCommands(loadedConfig);
     const dotnetCommand = loadedConfig.coverage?.dotnet?.command;
     const dotnetTestProjects = loadedConfig.dotnet?.testProjects;
@@ -542,10 +509,9 @@ async function runTestHygieneStepWithPorts({
         inventoryFiles,
         inputs,
     });
-    const findings = [
-        ...reviewTestSources(inputs.sources),
-        ...discovered.findings,
-    ].sort(compareFindings);
+    const findings = [...reviewTestSources(inputs.sources), ...discovered.findings].sort(
+        compareFindings,
+    );
     return hygieneResult({
         files,
         findings,

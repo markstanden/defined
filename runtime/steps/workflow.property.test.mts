@@ -62,10 +62,7 @@ function hasMatchedExactlyItsLiteral({
     candidate: string;
 }): boolean {
     const pattern = patternFor(expected);
-    return (
-        pattern.test(expected) &&
-        pattern.test(candidate) === (candidate === expected)
-    );
+    return pattern.test(expected) && pattern.test(candidate) === (candidate === expected);
 }
 
 /** For any escaped path, the pattern matches that literal and no other generated candidate. */
@@ -118,8 +115,7 @@ const overEscapedPattern: PatternFor = (literal) =>
     new RegExp(`^${escapeRegexPath(literal).replace(/\+/gu, "\\+")}$`, "u");
 
 /** An unescaped pattern: the literal is read as regex source. */
-const unescapedPattern: PatternFor = (literal) =>
-    new RegExp(`^${literal}$`, "u");
+const unescapedPattern: PatternFor = (literal) => new RegExp(`^${literal}$`, "u");
 
 const ESCAPE_MUTATIONS: MutationCase[] = [
     {
@@ -156,9 +152,9 @@ const ESCAPE_MUTATIONS: MutationCase[] = [
 
 test("escapeRegexPath_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = ESCAPE_MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = ESCAPE_MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);

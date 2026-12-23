@@ -10,16 +10,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import {
-    chmod,
-    mkdtemp,
-    mkdir,
-    readFile,
-    rm,
-    stat,
-    symlink,
-    writeFile,
-} from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -76,9 +67,7 @@ interface Fixture {
  * `pin` is either a version string, a full config object (for versionless
  * configs), or undefined (no .defined.json at all).
  */
-async function makeFixture(
-    pin?: string | Record<string, unknown>,
-): Promise<Fixture> {
+async function makeFixture(pin?: string | Record<string, unknown>): Promise<Fixture> {
     const root = await mkdtemp(join(tmpdir(), "quality-launcher-"));
     const bin = join(root, "bin");
     const repo = join(root, "repo");
@@ -91,20 +80,11 @@ async function makeFixture(
     // The fake downloader serves the real launcher + installer, so the
     // installer's embedded checksum and the launcher bytes stay a matched pair.
     await writeFile(join(remote, "cli", "defined"), await readFile(LAUNCHER));
-    await writeFile(
-        join(remote, "cli", "install.sh"),
-        await readFile(INSTALL_SH),
-    );
+    await writeFile(join(remote, "cli", "install.sh"), await readFile(INSTALL_SH));
     if (typeof pin === "string") {
-        await writeFile(
-            join(repo, ".defined.json"),
-            `${JSON.stringify({ version: pin })}\n`,
-        );
+        await writeFile(join(repo, ".defined.json"), `${JSON.stringify({ version: pin })}\n`);
     } else if (pin !== undefined) {
-        await writeFile(
-            join(repo, ".defined.json"),
-            `${JSON.stringify(pin)}\n`,
-        );
+        await writeFile(join(repo, ".defined.json"), `${JSON.stringify(pin)}\n`);
     }
     return { root, bin, repo, install, remote };
 }
@@ -242,15 +222,7 @@ exit 0
  * without exposing a real container engine.
  */
 async function symlinkTools(bin: string): Promise<void> {
-    for (const tool of [
-        "bash",
-        "basename",
-        "cut",
-        "readlink",
-        "sed",
-        "sha256sum",
-        "tr",
-    ]) {
+    for (const tool of ["bash", "basename", "cut", "readlink", "sed", "sha256sum", "tr"]) {
         const link = join(bin, tool);
         try {
             await symlink(`/usr/bin/${tool}`, link);
@@ -337,10 +309,7 @@ cp "\${src}" "\${dest}"
  */
 async function bakeLauncher(fixture: Fixture, rev: string): Promise<string> {
     const source = await readFile(LAUNCHER, "utf8");
-    const baked = source.replace(
-        /^LAUNCHER_REV=""$/mu,
-        `LAUNCHER_REV="${rev}"`,
-    );
+    const baked = source.replace(/^LAUNCHER_REV=""$/mu, `LAUNCHER_REV="${rev}"`);
     assert.notEqual(baked, source, "the LAUNCHER_REV slot must exist");
     const path = join(fixture.bin, "defined");
     await writeFile(path, baked);
@@ -384,9 +353,7 @@ async function runLauncher({
     await rm(join(fixture.bin, "curl.log"), { force: true });
     await rm(join(fixture.bin, "observe.log"), { force: true });
 
-    const path = barePath
-        ? fixture.bin
-        : [fixture.bin, process.env.PATH ?? ""].join(":");
+    const path = barePath ? fixture.bin : [fixture.bin, process.env.PATH ?? ""].join(":");
     const result = spawnSync(launcher, args, {
         cwd: cwd ?? fixture.repo,
         encoding: "utf8",
@@ -399,10 +366,7 @@ async function runLauncher({
     const log: string[] = [];
     for (const engine of engines) {
         try {
-            const content = await readFile(
-                join(fixture.bin, `${engine}.log`),
-                "utf8",
-            );
+            const content = await readFile(join(fixture.bin, `${engine}.log`), "utf8");
             log.push(...content.trim().split("\n").filter(Boolean));
         } catch {
             // engine not invoked
@@ -417,10 +381,7 @@ async function runLauncher({
     }
     const observed: string[] = [];
     try {
-        const content = await readFile(
-            join(fixture.bin, "observe.log"),
-            "utf8",
-        );
+        const content = await readFile(join(fixture.bin, "observe.log"), "utf8");
         observed.push(...content.trim().split("\n").filter(Boolean));
     } catch {
         // the engine was never asked to observe anything
@@ -448,15 +409,8 @@ test("prefers podman over docker", async () => {
         // Assert
         assert.equal(r.status, 0);
         const runs = r.log.filter((line) => line.startsWith("run --rm"));
-        assert.equal(
-            runs.length,
-            1,
-            "only podman runs, docker is never called",
-        );
-        assert.match(
-            runs[0]!,
-            new RegExp(`${escapeRegex(IMAGE_REPO)}:abc12345 verify$`),
-        );
+        assert.equal(runs.length, 1, "only podman runs, docker is never called");
+        assert.match(runs[0]!, new RegExp(`${escapeRegex(IMAGE_REPO)}:abc12345 verify$`));
     });
 });
 
@@ -466,9 +420,7 @@ test("warns when podman volume pressure approaches the num_locks ceiling", async
         const volumes = join(fixture.bin, "volumes.txt");
         await writeFile(
             volumes,
-            Array.from({ length: 2001 }, (_, index) => `volume-${index}`).join(
-                "\n",
-            ) + "\n",
+            Array.from({ length: 2001 }, (_, index) => `volume-${index}`).join("\n") + "\n",
         );
 
         // Act
@@ -493,9 +445,7 @@ test("does not warn at the volume pressure boundary", async () => {
         const volumes = join(fixture.bin, "volumes.txt");
         await writeFile(
             volumes,
-            Array.from({ length: 2000 }, (_, index) => `volume-${index}`).join(
-                "\n",
-            ) + "\n",
+            Array.from({ length: 2000 }, (_, index) => `volume-${index}`).join("\n") + "\n",
         );
 
         // Act
@@ -545,10 +495,7 @@ test("resolves the repo root via git and mounts it for comply", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "comply must invoke the engine");
-        assert.match(
-            run!,
-            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo( |$)`),
-        );
+        assert.match(run!, new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo( |$)`));
         assert.doesNotMatch(run!, /:ro/);
         assert.ok(run!.endsWith(`${IMAGE_REPO}:abc12345 comply`));
     });
@@ -581,10 +528,7 @@ test("mounts the repo read-only for verify", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "verify must invoke the engine");
-        assert.match(
-            run!,
-            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
-        );
+        assert.match(run!, new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`));
         assert.ok(run!.endsWith(`${IMAGE_REPO}:abc12345 verify`));
     });
 });
@@ -599,10 +543,7 @@ test("mounts the repo read-only and keeps the cache for scan", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "scan must invoke the engine");
-        assert.match(
-            run!,
-            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
-        );
+        assert.match(run!, new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`));
         // The content cache lives outside /repo, so a read-only scan can use it.
         assert.match(
             run!,
@@ -622,10 +563,7 @@ test("mounts read-only with no cache volumes for explain", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "explain must invoke the engine");
-        assert.match(
-            run!,
-            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
-        );
+        assert.match(run!, new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`));
         assert.doesNotMatch(run!, /defined-node-/, "explain writes nothing");
         assert.doesNotMatch(run!, /defined-cache-/, "explain writes nothing");
         assert.ok(
@@ -648,10 +586,7 @@ test("mounts read-only with no cache volumes for audit", async () => {
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "audit must invoke the engine");
-        assert.match(
-            run!,
-            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
-        );
+        assert.match(run!, new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`));
         assert.doesNotMatch(run!, /defined-node-/, "audit writes nothing");
         assert.doesNotMatch(run!, /defined-cache-/, "audit writes nothing");
         assert.ok(
@@ -674,26 +609,17 @@ test("mounts the repo read-only with the content cache only for reflect", async 
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "reflect must invoke the engine");
-        assert.match(
-            run!,
-            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
-        );
+        assert.match(run!, new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`));
         assert.match(
             run!,
             /-v defined-cache-abc12345-[0-9a-f]{12}:\/home\/node\/\.cache\/defined:ro( |$)/u,
         );
         assert.doesNotMatch(run!, /defined-node-/, "reflect mounts no deps");
-        assert.doesNotMatch(
-            run!,
-            /defined-npm:/,
-            "reflect mounts no npm store",
-        );
+        assert.doesNotMatch(run!, /defined-npm:/, "reflect mounts no npm store");
         assert.doesNotMatch(run!, /defined-nuget:/, "reflect mounts no nuget");
         assert.match(run!, /-e DEFINED_REPO_NAME=repo( |$)/);
         assert.ok(
-            run!.endsWith(
-                `${IMAGE_REPO}:abc12345 reflect --effort reflect-verb --base main`,
-            ),
+            run!.endsWith(`${IMAGE_REPO}:abc12345 reflect --effort reflect-verb --base main`),
             `the reflect flags must reach the container, got: ${run}`,
         );
     });
@@ -735,10 +661,7 @@ test("forwards the baked launcher revision for the report gate pin", async () =>
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "reflect must invoke the engine");
-        assert.match(
-            run!,
-            new RegExp(`-e DEFINED_LAUNCHER_REV=${escapeRegex(rev)}( |$)`),
-        );
+        assert.match(run!, new RegExp(`-e DEFINED_LAUNCHER_REV=${escapeRegex(rev)}( |$)`));
     });
 });
 
@@ -778,15 +701,9 @@ test("creates the deps mount point as the host user, then removes it", async () 
         // Assert
         assert.equal(r.status, 0);
         assert.deepEqual(r.observed, [`present:${hostUid()}:0`]);
-        await assert.rejects(
-            stat(deps),
-            "the launcher's own mount point must not persist",
-        );
+        await assert.rejects(stat(deps), "the launcher's own mount point must not persist");
         const run = r.log.find((line) => line.startsWith("run --rm"));
-        assert.match(
-            run!,
-            /-v defined-node-abc12345-[0-9a-f]{12}:\/repo\/node_modules( |$)/u,
-        );
+        assert.match(run!, /-v defined-node-abc12345-[0-9a-f]{12}:\/repo\/node_modules( |$)/u);
     });
 });
 
@@ -861,10 +778,7 @@ test("forwards DOTNET_TEST_RUNNER to the engine when the caller names one", asyn
         // Assert
         assert.equal(r.status, 0);
         const run = r.log.find((line) => line.startsWith("run --rm"));
-        assert.match(
-            run!,
-            /-e DOTNET_TEST_RUNNER=Microsoft\.Testing\.Platform( |$)/u,
-        );
+        assert.match(run!, /-e DOTNET_TEST_RUNNER=Microsoft\.Testing\.Platform( |$)/u);
     });
 });
 
@@ -930,10 +844,7 @@ test("leaves a host node_modules and its contents in place", async () => {
         // Assert
         assert.equal(r.status, 0);
         assert.deepEqual(r.observed, [`present:${hostUid()}:1`]);
-        assert.equal(
-            await readFile(join(deps, "keep.txt"), "utf8"),
-            "host install\n",
-        );
+        assert.equal(await readFile(join(deps, "keep.txt"), "utf8"), "host install\n");
     });
 });
 
@@ -953,10 +864,7 @@ test("leaves no mount point behind after a read-only verify run", async () => {
         // needed, but a read-only run must not leave anything in the checkout.
         assert.equal(r.status, 0);
         assert.deepEqual(r.observed, [`present:${hostUid()}:0`]);
-        await assert.rejects(
-            stat(deps),
-            "verify must leave the tree untouched",
-        );
+        await assert.rejects(stat(deps), "verify must leave the tree untouched");
     });
 });
 
@@ -1004,9 +912,7 @@ test("puts the mount point at the git root, not the working directory", async ()
 
 test("runs the engine when it cannot create the mount point", async (t) => {
     if (process.getuid?.() === 0) {
-        t.skip(
-            "root writes through any mode, so the condition cannot be built",
-        );
+        t.skip("root writes through any mode, so the condition cannot be built");
         return;
     }
     await withFixture("abc12345", async (fixture) => {
@@ -1081,18 +987,13 @@ test("removes its mount point even when the run fails", async () => {
 
         // Assert
         assert.equal(r.status, 7);
-        await assert.rejects(
-            stat(deps),
-            "cleanup must not depend on the run succeeding",
-        );
+        await assert.rejects(stat(deps), "cleanup must not depend on the run succeeding");
     });
 });
 
 test("warns when an existing deps mount point is not writable", async (t) => {
     if (process.getuid?.() === 0) {
-        t.skip(
-            "root writes through any mode, so the condition cannot be built",
-        );
+        t.skip("root writes through any mode, so the condition cannot be built");
         return;
     }
     await withFixture("abc12345", async (fixture) => {
@@ -1142,16 +1043,8 @@ test("pulls the exact pinned image when it is not present locally", async () => 
 
         // Assert
         assert.equal(r.status, 0);
-        assert.ok(
-            r.log.some((line) =>
-                line.startsWith(`image inspect ${IMAGE_REPO}:feedface`),
-            ),
-        );
-        assert.ok(
-            r.log.some((line) =>
-                line.startsWith(`pull ${IMAGE_REPO}:feedface`),
-            ),
-        );
+        assert.ok(r.log.some((line) => line.startsWith(`image inspect ${IMAGE_REPO}:feedface`)));
+        assert.ok(r.log.some((line) => line.startsWith(`pull ${IMAGE_REPO}:feedface`)));
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run!.includes(`${IMAGE_REPO}:feedface`));
     });
@@ -1165,11 +1058,7 @@ test("does not pull when the image is already present", async () => {
 
         // Assert
         assert.equal(r.status, 0);
-        assert.ok(
-            r.log.some((line) =>
-                line.startsWith(`image inspect ${IMAGE_REPO}:feedface`),
-            ),
-        );
+        assert.ok(r.log.some((line) => line.startsWith(`image inspect ${IMAGE_REPO}:feedface`)));
         assert.ok(
             !r.log.some((line) => line.startsWith("pull")),
             "no pull when the image is present",
@@ -1349,10 +1238,7 @@ test("honours DEFINED_ENGINE override", async () => {
         const runs = r.log.filter((line) => line.startsWith("run --rm"));
         assert.equal(runs.length, 1);
         // The override picks docker, whose log lives in docker.log.
-        const dockerLog = await readFile(
-            join(fixture.bin, "docker.log"),
-            "utf8",
-        );
+        const dockerLog = await readFile(join(fixture.bin, "docker.log"), "utf8");
         assert.ok(dockerLog.includes("run --rm"));
     });
 });
@@ -1580,9 +1466,7 @@ test("version reports launcher, pin, image, engine and drift", async () => {
 
         // Assert
         assert.equal(r.status, 0);
-        assert.ok(
-            hasLine(r.stdout, "launcher", launcher, `rev ${LAUNCHER_SHORT}`),
-        );
+        assert.ok(hasLine(r.stdout, "launcher", launcher, `rev ${LAUNCHER_SHORT}`));
         assert.ok(hasLine(r.stdout, "pin", `.defined.json -> ${PIN}`));
         assert.ok(hasLine(r.stdout, "image", `${IMAGE_REPO}:${PIN}`));
         assert.ok(hasLine(r.stdout, "local", "present sha256:aa11bb22cc33…"));
@@ -1755,9 +1639,7 @@ test("update resolves latest and moves pin, launcher and image together", async 
         // Assert
         assert.equal(r.status, 0);
 
-        const config = JSON.parse(
-            await readFile(join(fixture.repo, ".defined.json"), "utf8"),
-        );
+        const config = JSON.parse(await readFile(join(fixture.repo, ".defined.json"), "utf8"));
         assert.equal(config.version, PIN);
         assert.deepEqual(config.coverage, { node: {} });
 
@@ -1770,9 +1652,7 @@ test("update resolves latest and moves pin, launcher and image together", async 
 
         assert.ok(r.log.some((line) => line === `pull ${IMAGE_REPO}:${PIN}`));
         assert.ok(
-            r.curlLog.some((url) =>
-                url.endsWith(`/${REMOTE_REV}/cli/install.sh`),
-            ),
+            r.curlLog.some((url) => url.endsWith(`/${REMOTE_REV}/cli/install.sh`)),
             "install.sh is fetched at the resolved revision",
         );
         assert.ok(
@@ -1804,9 +1684,7 @@ test("update prints the new image's recent changes offline", async () => {
         assert.ok(r.stdout.includes("abc1234 adds one"));
         assert.ok(r.stdout.includes("beef567 adds two"));
         assert.ok(
-            r.log.some((line) =>
-                /run --rm --entrypoint cat .*RECENT_CHANGES\.txt/u.test(line),
-            ),
+            r.log.some((line) => /run --rm --entrypoint cat .*RECENT_CHANGES\.txt/u.test(line)),
             "the changelog comes from the pulled image, not the network",
         );
     });
@@ -1848,13 +1726,9 @@ test("update accepts an explicit short SHA and replaces the pin", async () => {
 
         // Assert
         assert.equal(r.status, 0);
-        const config = JSON.parse(
-            await readFile(join(fixture.repo, ".defined.json"), "utf8"),
-        );
+        const config = JSON.parse(await readFile(join(fixture.repo, ".defined.json"), "utf8"));
         assert.equal(config.version, PIN);
-        assert.ok(
-            r.curlLog.some((url) => url.endsWith(`/${PIN}/cli/install.sh`)),
-        );
+        assert.ok(r.curlLog.some((url) => url.endsWith(`/${PIN}/cli/install.sh`)));
     });
 });
 
@@ -1877,15 +1751,10 @@ test("update is a no-op when everything is already current", async () => {
 
         // Assert
         assert.equal(first.status, 0);
-        assert.ok(
-            first.log.some((line) => line === `pull ${IMAGE_REPO}:${PIN}`),
-        );
+        assert.ok(first.log.some((line) => line === `pull ${IMAGE_REPO}:${PIN}`));
 
         // Arrange — the config the second, already-current run must leave alone.
-        const before = await readFile(
-            join(fixture.repo, ".defined.json"),
-            "utf8",
-        );
+        const before = await readFile(join(fixture.repo, ".defined.json"), "utf8");
 
         // Act
         const second = await runLauncher({
@@ -1901,10 +1770,7 @@ test("update is a no-op when everything is already current", async () => {
             !second.log.some((line) => line.startsWith("pull")),
             "the image is already present on the second run",
         );
-        assert.equal(
-            await readFile(join(fixture.repo, ".defined.json"), "utf8"),
-            before,
-        );
+        assert.equal(await readFile(join(fixture.repo, ".defined.json"), "utf8"), before);
     });
 });
 
@@ -2024,14 +1890,8 @@ test("update still succeeds when pruning the old volumes fails", async () => {
 
         // Assert
         assert.equal(r.status, 0, "a failed prune must not fail the update");
-        assert.match(
-            r.stderr,
-            /could not prune/u,
-            "the failed prune is reported, not swallowed",
-        );
-        const config = JSON.parse(
-            await readFile(join(fixture.repo, ".defined.json"), "utf8"),
-        );
+        assert.match(r.stderr, /could not prune/u, "the failed prune is reported, not swallowed");
+        const config = JSON.parse(await readFile(join(fixture.repo, ".defined.json"), "utf8"));
         assert.equal(config.version, PIN);
         assert.ok(
             r.log.some((line) => line.startsWith("volume rm")),
@@ -2060,9 +1920,7 @@ test("update refuses to pin a revision whose image is not published", async () =
         // Assert
         assert.equal(r.status, 1);
         assert.match(r.stderr, /no published image/u);
-        const config = JSON.parse(
-            await readFile(join(fixture.repo, ".defined.json"), "utf8"),
-        );
+        const config = JSON.parse(await readFile(join(fixture.repo, ".defined.json"), "utf8"));
         assert.equal(
             config.version,
             "olddeadbeef0",
@@ -2150,10 +2008,7 @@ test("runs the local runtime for comply and verify in the source repo", async ()
         const shimDir = join(fixture.repo, "runtime");
         await mkdir(shimDir, { recursive: true });
         const shim = join(shimDir, "comply.sh");
-        await writeFile(
-            shim,
-            "#!/usr/bin/env bash\nprintf 'shim:%s\\n' \"$*\"\n",
-        );
+        await writeFile(shim, "#!/usr/bin/env bash\nprintf 'shim:%s\\n' \"$*\"\n");
         await chmod(shim, 0o755);
 
         // A non-`origin` remote name proves every remote is scanned.
@@ -2230,10 +2085,7 @@ test("runs the local runtime for audit in the source repo", async () => {
         const shimDir = join(fixture.repo, "runtime");
         await mkdir(shimDir, { recursive: true });
         const shim = join(shimDir, "comply.sh");
-        await writeFile(
-            shim,
-            "#!/usr/bin/env bash\nprintf 'shim:%s\\n' \"$*\"\n",
-        );
+        await writeFile(shim, "#!/usr/bin/env bash\nprintf 'shim:%s\\n' \"$*\"\n");
         await chmod(shim, 0o755);
 
         // Act
@@ -2260,10 +2112,7 @@ test("runs the local runtime for reflect in the source repo", async () => {
         const shimDir = join(fixture.repo, "runtime");
         await mkdir(shimDir, { recursive: true });
         const shim = join(shimDir, "comply.sh");
-        await writeFile(
-            shim,
-            "#!/usr/bin/env bash\nprintf 'shim:%s\\n' \"$*\"\n",
-        );
+        await writeFile(shim, "#!/usr/bin/env bash\nprintf 'shim:%s\\n' \"$*\"\n");
         await chmod(shim, 0o755);
 
         // Act
@@ -2279,10 +2128,7 @@ test("runs the local runtime for reflect in the source repo", async () => {
         // Assert
         assert.equal(reflect.status, 0);
         assert.match(reflect.stderr, /source repo/u);
-        assert.equal(
-            reflect.stdout.trim(),
-            "shim:reflect --effort e --base main",
-        );
+        assert.equal(reflect.stdout.trim(), "shim:reflect --effort e --base main");
         assert.deepEqual(reflect.log, [], "no engine runs in the source repo");
     });
 });
@@ -2415,10 +2261,7 @@ function sourceCall(
 
 /** The launcher's repo key: sha256 of the resolved toplevel, first 12 chars. */
 function estateHash(path: string): string {
-    return createHash("sha256")
-        .update(realpathSync(path))
-        .digest("hex")
-        .slice(0, 12);
+    return createHash("sha256").update(realpathSync(path)).digest("hex").slice(0, 12);
 }
 
 // Why use assertion-in-loop here: one behaviour (the class matrix), and each
@@ -2632,10 +2475,7 @@ async function writeVolumes(
     const volumes = join(fixture.bin, "volumes.txt");
     const labelFile = join(fixture.bin, "labels.tsv");
     await writeFile(volumes, names.map((name) => `${name}\n`).join(""));
-    await writeFile(
-        labelFile,
-        labels.map(([name, path]) => `${name}\t${path}\n`).join(""),
-    );
+    await writeFile(labelFile, labels.map(([name, path]) => `${name}\t${path}\n`).join(""));
     return { volumes, labels: labelFile };
 }
 
@@ -2643,10 +2483,7 @@ async function writeVolumes(
 async function makeCheckout(dir: string, pin?: string): Promise<void> {
     await mkdir(join(dir, ".git"), { recursive: true });
     if (pin !== undefined) {
-        await writeFile(
-            join(dir, ".defined.json"),
-            `${JSON.stringify({ version: pin })}\n`,
-        );
+        await writeFile(join(dir, ".defined.json"), `${JSON.stringify({ version: pin })}\n`);
     }
 }
 
@@ -2691,9 +2528,7 @@ test("prune removes dead-path and orphan-pin volumes, keeping live ones", async 
         // Assert — two removals, the two live caches untouched name-for-name.
         assert.equal(r.status, 0, r.stderr);
         assert.ok(
-            r.log.includes(
-                `volume rm -f defined-cache-deadbeef1234-${liveHash}`,
-            ),
+            r.log.includes(`volume rm -f defined-cache-deadbeef1234-${liveHash}`),
             "the superseded pin is removed",
         );
         assert.ok(
@@ -2701,9 +2536,7 @@ test("prune removes dead-path and orphan-pin volumes, keeping live ones", async 
             "the dead path's repo-scoped cache is removed",
         );
         assert.ok(
-            !r.log.includes(
-                `volume rm -f defined-node-abc123def456-${liveHash}`,
-            ),
+            !r.log.includes(`volume rm -f defined-node-abc123def456-${liveHash}`),
             "the current pin's dependency cache survives",
         );
         assert.ok(
@@ -2796,10 +2629,7 @@ test("prune trusts a path label over the estate hash", async () => {
         const elsewhere = join(fixture.root, "never-existed");
         const volumes = await writeVolumes(
             fixture,
-            [
-                `defined-node-abc123def456-${liveHash}`,
-                "defined-cache-abc123def456-ffffffffffff",
-            ],
+            [`defined-node-abc123def456-${liveHash}`, "defined-cache-abc123def456-ffffffffffff"],
             [
                 [`defined-node-abc123def456-${liveHash}`, elsewhere],
                 ["defined-cache-abc123def456-ffffffffffff", live],
@@ -2816,15 +2646,11 @@ test("prune trusts a path label over the estate hash", async () => {
         // Assert
         assert.equal(r.status, 0, r.stderr);
         assert.ok(
-            r.log.includes(
-                `volume rm -f defined-node-abc123def456-${liveHash}`,
-            ),
+            r.log.includes(`volume rm -f defined-node-abc123def456-${liveHash}`),
             "a labelled volume whose path is gone is dead despite its hash",
         );
         assert.ok(
-            !r.log.includes(
-                "volume rm -f defined-cache-abc123def456-ffffffffffff",
-            ),
+            !r.log.includes("volume rm -f defined-cache-abc123def456-ffffffffffff"),
             "a live labelled volume is kept even when the estate cannot see it",
         );
     });
@@ -2871,9 +2697,7 @@ test("prune joins labelled volumes by estate hash when labels cannot be read", a
 test("prune reports an engine refusal without failing", async () => {
     // Arrange
     await withFixture(undefined, async (fixture) => {
-        const volumes = await writeVolumes(fixture, [
-            "defined-npm-0123456789ab",
-        ]);
+        const volumes = await writeVolumes(fixture, ["defined-npm-0123456789ab"]);
 
         // Act
         const r = await runPrune(fixture, {
@@ -2993,17 +2817,8 @@ test("prune rejects a malformed invocation with usage and no action", async () =
         // Act
         const seen: Array<[number, string, number, boolean]> = [];
         for (const args of cases) {
-            const r = await runPrune(
-                fixture,
-                { FAKE_VOLUME_LS_FAIL: "1" },
-                args,
-            );
-            seen.push([
-                r.status,
-                r.stdout,
-                r.log.length,
-                r.stderr.startsWith("usage: defined "),
-            ]);
+            const r = await runPrune(fixture, { FAKE_VOLUME_LS_FAIL: "1" }, args);
+            seen.push([r.status, r.stdout, r.log.length, r.stderr.startsWith("usage: defined ")]);
         }
 
         // Assert
@@ -3055,9 +2870,7 @@ test("update's sweep leaves unlabelled volumes to prune", async () => {
     // estate, and the sweep must not spend that scan on every update.
     const oldPin = "abcdef123456";
     await withFixture(oldPin, async (fixture) => {
-        const volumes = await writeVolumes(fixture, [
-            "defined-npm-0123456789ab",
-        ]);
+        const volumes = await writeVolumes(fixture, ["defined-npm-0123456789ab"]);
 
         // Act
         const r = await runLauncher({
@@ -3165,10 +2978,7 @@ test("comply labels the pin-keyed volumes before the run", async () => {
         const cacheCreate = `defined-cache-abc12345-${repoHash}`;
         const node = r.log.find((line) => line.includes(nodeCreate));
         const cache = r.log.find((line) => line.includes(cacheCreate));
-        assert.equal(
-            node,
-            `volume create --label defined.repo.path=${fixture.repo} ${nodeCreate}`,
-        );
+        assert.equal(node, `volume create --label defined.repo.path=${fixture.repo} ${nodeCreate}`);
         assert.equal(
             cache,
             `volume create --label defined.repo.path=${fixture.repo} ${cacheCreate}`,
@@ -3212,10 +3022,7 @@ test("mounts the machine-global npm and nuget stores", async () => {
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "comply must invoke the engine");
         assert.match(run!, /-v defined-npm:\/home\/node\/\.npm( |$)/u);
-        assert.match(
-            run!,
-            /-v defined-nuget:\/home\/node\/\.nuget\/packages( |$)/u,
-        );
+        assert.match(run!, /-v defined-nuget:\/home\/node\/\.nuget\/packages( |$)/u);
         assert.doesNotMatch(run!, /defined-npm-/u, "no per-repo npm store");
         assert.doesNotMatch(run!, /defined-nuget-/u, "no per-repo nuget store");
     });

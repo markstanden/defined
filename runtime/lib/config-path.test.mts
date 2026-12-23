@@ -5,12 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 
-import {
-    gateConfigPath,
-    standardsDir,
-    standardsPath,
-    toolVersionsPath,
-} from "./config-path.mts";
+import { gateConfigPath, standardsDir, standardsPath, toolVersionsPath } from "./config-path.mts";
 
 test("gateConfigPath resolves under the runtime's own config directory", () => {
     // Act

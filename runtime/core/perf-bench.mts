@@ -28,8 +28,7 @@ export interface BenchOptions {
 }
 
 /** A parsed benchmark command: help or a run with options. */
-export type BenchInvocation =
-    { kind: "help" } | { kind: "run"; options: BenchOptions };
+export type BenchInvocation = { kind: "help" } | { kind: "run"; options: BenchOptions };
 
 /** Host and checkout facts shown in the report header. */
 export interface CheckoutMetadata {
@@ -92,11 +91,7 @@ export interface LabelSummary {
 const USAGE =
     "usage: node tools/perf/bench.mts [--repo <path>] ... [--runs N] [--verb comply|verify|scan] [--cold] [--json <file>] [--compare <file>]";
 
-const BENCH_VERBS: ReadonlySet<BenchVerb> = new Set([
-    "comply",
-    "verify",
-    "scan",
-]);
+const BENCH_VERBS: ReadonlySet<BenchVerb> = new Set(["comply", "verify", "scan"]);
 
 /** Parsed command-line options as each flag is applied in order. */
 export interface BenchParseState {
@@ -122,15 +117,11 @@ type FlagSpec =
     | {
           readonly kind: "value";
           readonly missing: string;
-          readonly apply: (
-              state: BenchParseState,
-              value: string,
-          ) => BenchParseState;
+          readonly apply: (state: BenchParseState, value: string) => BenchParseState;
       };
 
 function parseRunCount({ value }: { value: string }): number {
-    const valid =
-        /^[1-9]\d*$/u.test(value) && Number.isSafeInteger(Number(value));
+    const valid = /^[1-9]\d*$/u.test(value) && Number.isSafeInteger(Number(value));
     if (!valid) {
         throw new Error(`--runs must be a positive integer: ${value}`);
     }
@@ -139,9 +130,7 @@ function parseRunCount({ value }: { value: string }): number {
 
 function parseBenchVerb({ value }: { value: string }): BenchVerb {
     if (!BENCH_VERBS.has(value as BenchVerb)) {
-        throw new Error(
-            `unknown verb '${value}' — expected comply, verify or scan`,
-        );
+        throw new Error(`unknown verb '${value}' — expected comply, verify or scan`);
     }
     return value as BenchVerb;
 }
@@ -225,13 +214,7 @@ export function applyBenchFlag({
     return spec.apply(state, value);
 }
 
-function benchOptions({
-    state,
-    cwd,
-}: {
-    state: BenchParseState;
-    cwd: string;
-}): BenchOptions {
+function benchOptions({ state, cwd }: { state: BenchParseState; cwd: string }): BenchOptions {
     return {
         repos: state.repos.length === 0 ? [cwd] : [...state.repos],
         runs: state.runs,
@@ -297,15 +280,9 @@ export function parseBenchArgs({
  * @param input.names The candidate volume names.
  * @returns The volume names safe to remove.
  */
-export function coldVolumesToRemove({
-    names,
-}: {
-    names: readonly string[];
-}): string[] {
+export function coldVolumesToRemove({ names }: { names: readonly string[] }): string[] {
     return names.filter(
-        (name) =>
-            name.startsWith("defined-node-") ||
-            name.startsWith("defined-cache-"),
+        (name) => name.startsWith("defined-node-") || name.startsWith("defined-cache-"),
     );
 }
 
@@ -317,11 +294,7 @@ export function coldVolumesToRemove({
  * @param input.values The unsorted numbers.
  * @returns The median, or null for an empty list.
  */
-export function median({
-    values,
-}: {
-    values: readonly number[];
-}): number | null {
+export function median({ values }: { values: readonly number[] }): number | null {
     if (values.length === 0) {
         return null;
     }
@@ -383,11 +356,7 @@ function warmValues({
  * @param input.checkout The checkout's raw runs.
  * @returns One row per timing label.
  */
-export function summariseCheckout({
-    checkout,
-}: {
-    checkout: CheckoutBench;
-}): LabelSummary[] {
+export function summariseCheckout({ checkout }: { checkout: CheckoutBench }): LabelSummary[] {
     const { labels, values } = collectLabelValues({ checkout });
     return labels.map((label) => {
         const byRun = values.get(label)!;
@@ -411,11 +380,7 @@ interface CheckoutSummary {
 
 type RowsByLabel = Map<string, LabelSummary>;
 
-function summariseDocument({
-    document,
-}: {
-    document: BenchDocument;
-}): CheckoutSummary[] {
+function summariseDocument({ document }: { document: BenchDocument }): CheckoutSummary[] {
     return document.checkouts.map((checkout) => ({
         metadata: checkout.metadata,
         rows: summariseCheckout({ checkout }),
@@ -426,28 +391,18 @@ function rowsAsMap({ rows }: { rows: readonly LabelSummary[] }): RowsByLabel {
     return new Map(rows.map((row) => [row.label, row] as const));
 }
 
-function baselineMaps({
-    baseline,
-}: {
-    baseline?: BenchDocument;
-}): Map<string, RowsByLabel> {
+function baselineMaps({ baseline }: { baseline?: BenchDocument }): Map<string, RowsByLabel> {
     if (baseline === undefined) {
         return new Map();
     }
-    const entries: [string, RowsByLabel][] = baseline.checkouts.map(
-        (checkout) => [
-            checkout.metadata.repo,
-            rowsAsMap({ rows: summariseCheckout({ checkout }) }),
-        ],
-    );
+    const entries: [string, RowsByLabel][] = baseline.checkouts.map((checkout) => [
+        checkout.metadata.repo,
+        rowsAsMap({ rows: summariseCheckout({ checkout }) }),
+    ]);
     return new Map(entries);
 }
 
-function labelsInOrder({
-    summaries,
-}: {
-    summaries: readonly CheckoutSummary[];
-}): string[] {
+function labelsInOrder({ summaries }: { summaries: readonly CheckoutSummary[] }): string[] {
     const labels: string[] = [];
     for (const summary of summaries) {
         for (const row of summary.rows) {
@@ -459,11 +414,7 @@ function labelsInOrder({
     return labels;
 }
 
-function metadataTableLines({
-    summaries,
-}: {
-    summaries: readonly CheckoutSummary[];
-}): string[] {
+function metadataTableLines({ summaries }: { summaries: readonly CheckoutSummary[] }): string[] {
     return [
         "| checkout | HEAD | pin | launcher | cores | CPU |",
         "| --- | --- | --- | --- | ---: | --- |",
@@ -577,11 +528,7 @@ function renderCells({
             repo: metadata.repo,
             label,
         });
-        return [
-            first,
-            warm,
-            formatDelta(warmDelta({ current: row, baseline })),
-        ];
+        return [first, warm, formatDelta(warmDelta({ current: row, baseline }))];
     });
 }
 
@@ -604,9 +551,7 @@ export function renderBenchmark({
     baseline?: BenchDocument;
 }): string {
     const summaries = summariseDocument({ document });
-    const rowsByCheckout = summaries.map((summary) =>
-        rowsAsMap({ rows: summary.rows }),
-    );
+    const rowsByCheckout = summaries.map((summary) => rowsAsMap({ rows: summary.rows }));
     const baselineByRepo = baselineMaps({ baseline });
     const comparing = baseline !== undefined;
     const lines = [

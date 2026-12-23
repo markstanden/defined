@@ -58,7 +58,7 @@ and only then unpack it into PATH.
   at floor `style`.
 - Corrupting one character of `SHELLCHECK_SHA256_AMD64` failed the build at the
   verify step (`/tmp/shellcheck.tar.gz: FAILED`, `1 computed checksum did NOT
-match`, build exit 1); the pin was restored immediately.
+  match`, build exit 1); the pin was restored immediately.
 
 ## Inferred
 

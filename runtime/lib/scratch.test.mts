@@ -9,18 +9,8 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { fixtureGitEnv, run } from "../../lib/proc.mts";
-import {
-    cleanupTempDirs,
-    makeGitFixture,
-    makeTempDir,
-    recordingRunner,
-} from "../test-helpers.mts";
-import {
-    cleanupScratch,
-    ensureScratch,
-    scratchGitRunner,
-    snapshotTree,
-} from "./scratch.mts";
+import { cleanupTempDirs, makeGitFixture, makeTempDir, recordingRunner } from "../test-helpers.mts";
+import { cleanupScratch, ensureScratch, scratchGitRunner, snapshotTree } from "./scratch.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -42,10 +32,7 @@ test("ensureScratch copies the git-scoped file list into a fresh dir", async () 
         assert.notEqual(dir, repoRoot);
         assert.equal(scratch.dir, dir);
         assert.ok(existsSync(join(dir, "App.csproj")));
-        assert.equal(
-            await readFile(join(dir, ".editorconfig"), "utf8"),
-            "root = true\n",
-        );
+        assert.equal(await readFile(join(dir, ".editorconfig"), "utf8"), "root = true\n");
     } finally {
         cleanupScratch(scratch);
         await rm(repoRoot, { recursive: true, force: true });
@@ -67,10 +54,7 @@ test("ensureScratch copies nested files preserving the tree", async () => {
         });
 
         // Assert
-        assert.equal(
-            await readFile(join(dir, "src/Nested/Deep.cs"), "utf8"),
-            "namespace N;\n",
-        );
+        assert.equal(await readFile(join(dir, "src/Nested/Deep.cs"), "utf8"), "namespace N;\n");
     } finally {
         cleanupScratch(scratch);
         await rm(repoRoot, { recursive: true, force: true });
@@ -185,10 +169,7 @@ test("ensureScratch retries when a copy throws mid-copy", async () => {
         });
 
         // Assert
-        assert.equal(
-            await readFile(join(dir, "App.csproj"), "utf8"),
-            "<Project/>\n",
-        );
+        assert.equal(await readFile(join(dir, "App.csproj"), "utf8"), "<Project/>\n");
     } finally {
         cleanupScratch(scratch);
         await rm(repoRoot, { recursive: true, force: true });
@@ -323,11 +304,7 @@ test("scratchGitRunner_secondScratchChild_reusesProbeVerdict", async () => {
             calls.map((call) => call.cmd),
             ["git", "sh", "sh"],
         );
-        assert.ok(
-            calls
-                .slice(1)
-                .every((call) => call.env?.GIT_DIR === join(repoRoot, ".git")),
-        );
+        assert.ok(calls.slice(1).every((call) => call.env?.GIT_DIR === join(repoRoot, ".git")));
     } finally {
         cleanupScratch(scratch);
     }
@@ -433,10 +410,7 @@ for (const shape of UNUSABLE_GIT_ROWS) {
         // Arrange
         const repoRoot = await makeTempDir("quality-scratch-git-shape-");
         if (shape === "pointerFile") {
-            await writeFile(
-                join(repoRoot, ".git"),
-                "gitdir: /main/.git/worktrees/wt\n",
-            );
+            await writeFile(join(repoRoot, ".git"), "gitdir: /main/.git/worktrees/wt\n");
         }
         const scratch = { dir: null as string | null };
         const scratchDir = ensureScratch({ scratch, repoRoot, files: [] });
@@ -489,9 +463,7 @@ test("scratchGitRunner_failedProbe_injectsNothingAndIsNotRepeated", async () => 
             calls.map((call) => call.cmd),
             ["git", "sh", "sh"],
         );
-        assert.ok(
-            calls.slice(1).every((call) => call.env?.GIT_DIR === undefined),
-        );
+        assert.ok(calls.slice(1).every((call) => call.env?.GIT_DIR === undefined));
     } finally {
         cleanupScratch(scratch);
     }
@@ -630,9 +602,7 @@ test("scratchGitRunner_rejectedProbe_injectsNothingAndIsNotRepeated", async () =
             ["git", "sh", "sh"],
         );
         assert.ok(calls.slice(1).every((call) => call.env?.PATH === "/bin"));
-        assert.ok(
-            calls.slice(1).every((call) => call.env?.GIT_DIR === undefined),
-        );
+        assert.ok(calls.slice(1).every((call) => call.env?.GIT_DIR === undefined));
     } finally {
         cleanupScratch(scratch);
     }
@@ -661,11 +631,7 @@ async function createScrubbedFixture({
             cwd: root,
             env,
         });
-        assert.equal(
-            result.status,
-            0,
-            `git ${args.join(" ")}: ${result.stderr}`,
-        );
+        assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
         return result.stdout.trim();
     };
     await git(["init", "-q", "-b", "main"]);

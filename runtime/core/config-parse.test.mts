@@ -41,10 +41,7 @@ test("parseConfigText rejects a non-string node package dir", () => {
     });
 
     // Act & Assert
-    assertParseRejects(
-        content,
-        /\.defined\.json: "node\.packages\[0\]\.dir" must be a string/u,
-    );
+    assertParseRejects(content, /\.defined\.json: "node\.packages\[0\]\.dir" must be a string/u);
 });
 
 // Why not use property here: these are two fixed boundary spellings of a
@@ -160,10 +157,7 @@ test("parseConfigText rejects an empty effects allow map", () => {
     });
 
     // Act & Assert
-    assertParseRejects(
-        content,
-        /"purity\.effects\.allow" must be a non-empty object/u,
-    );
+    assertParseRejects(content, /"purity\.effects\.allow" must be a non-empty object/u);
 });
 
 test("parseConfigText rejects a non-numeric migration from", () => {
@@ -247,10 +241,7 @@ test("parseConfigText rejects a negative to in a lower migration", () => {
     });
 
     // Act & Assert
-    assertParseRejects(
-        content,
-        /"from" and "to" must be integers 0–9007199254740991/u,
-    );
+    assertParseRejects(content, /"from" and "to" must be integers 0–9007199254740991/u);
 });
 
 test("parseConfigText rejects a lower migration past the safe integer limit", () => {
@@ -262,10 +253,7 @@ test("parseConfigText rejects a lower migration past the safe integer limit", ()
     });
 
     // Act & Assert
-    assertParseRejects(
-        content,
-        /"from" and "to" must be integers 0–9007199254740991/u,
-    );
+    assertParseRejects(content, /"from" and "to" must be integers 0–9007199254740991/u);
 });
 
 test("parseConfigText accepts a higher migration at the 0–100 bounds", () => {

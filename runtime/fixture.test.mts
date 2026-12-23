@@ -31,11 +31,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 
-import {
-    cleanFixtureFiles,
-    brokenFixtureFiles,
-    FIXTURE_TSCONFIG,
-} from "./core/fixture-files.mts";
+import { cleanFixtureFiles, brokenFixtureFiles, FIXTURE_TSCONFIG } from "./core/fixture-files.mts";
 import { createBrokenFixture, createFixture } from "./lib/fixture.mts";
 import { nodeEnv } from "./lib/adapters/env.mts";
 import { fixtureGitEnv, run } from "../lib/proc.mts";
@@ -75,9 +71,7 @@ function hashTree(root: string): Map<string, string> {
                 if (path === join(".git", "index")) {
                     continue;
                 }
-                const digest = createHash("sha256")
-                    .update(readFileSync(full))
-                    .digest("hex");
+                const digest = createHash("sha256").update(readFileSync(full)).digest("hex");
                 hashes.set(path, digest);
             }
         }
@@ -145,8 +139,7 @@ for (const row of [
                 await createFixture({
                     root,
                     files: {
-                        ".defined.json":
-                            '{ "seed": ["editorconfig", "dotnetProps"] }\n',
+                        ".defined.json": '{ "seed": ["editorconfig", "dotnetProps"] }\n',
                         ".gitignore": "obj/\nbin/\n",
                         "src/Contracts/Contracts.csproj":
                             '<Project Sdk="Microsoft.NET.Sdk">\n' +
@@ -223,11 +216,7 @@ test(
             });
 
             // Assert
-            assert.equal(
-                checkOnly.status,
-                1,
-                `check-only should fail, got:\n${checkOnly.stdout}`,
-            );
+            assert.equal(checkOnly.status, 1, `check-only should fail, got:\n${checkOnly.stdout}`);
             // --timings is instrumentation only: stdout stays one JSON result
             // line, and the phase/step durations land on stderr.
             assert.match(
@@ -235,20 +224,10 @@ test(
                 /defined: timing no-fix\/naming \d+ms/u,
                 "check-only must report step timings on stderr with --timings",
             );
-            assert.match(
-                checkOnly.stderr,
-                /defined: timing verify total \d+ms/u,
-            );
+            assert.match(checkOnly.stderr, /defined: timing verify total \d+ms/u);
             const checked = parseGate(checkOnly.stdout);
             assert.equal(checked.status, "not_compliant");
-            for (const step of [
-                "node",
-                "eslint",
-                "shell",
-                "yaml",
-                "workflow",
-                "tofu",
-            ]) {
+            for (const step of ["node", "eslint", "shell", "yaml", "workflow", "tofu"]) {
                 assert.ok(
                     isUnsuccessful(checked, step),
                     `${step} should be picked up by the check-only pass, got ${checked.results[step]}`,
@@ -263,9 +242,7 @@ test(
             );
             // The documentation floor must appear in errors: broken docblocks
             // are findings (eslint), never repair output (no autofill).
-            const eslintError = checked.errors?.find(
-                (error) => error.check === "eslint",
-            );
+            const eslintError = checked.errors?.find((error) => error.check === "eslint");
             assert.ok(eslintError, "an eslint finding must appear in errors");
             assert.ok(
                 eslintError.rule?.startsWith("jsdoc/") ?? false,
@@ -283,11 +260,7 @@ test(
             });
 
             // Assert
-            assert.equal(
-                comply.status,
-                1,
-                "comply still fails (workflow is check-only)",
-            );
+            assert.equal(comply.status, 1, "comply still fails (workflow is check-only)");
             const repaired = parseGate(comply.stdout);
             assert.equal(repaired.status, "not_compliant");
             for (const step of ["node", "shell", "yaml", "tofu"]) {
@@ -319,14 +292,8 @@ test(
             );
 
             // Ignored file untouched even by comply's repair pass.
-            const ignored = await readFile(
-                join(root, "dotfiles/nvim/lazy-lock.json"),
-                "utf8",
-            );
-            assert.equal(
-                ignored,
-                brokenFixtureFiles()["dotfiles/nvim/lazy-lock.json"],
-            );
+            const ignored = await readFile(join(root, "dotfiles/nvim/lazy-lock.json"), "utf8");
+            assert.equal(ignored, brokenFixtureFiles()["dotfiles/nvim/lazy-lock.json"]);
         } finally {
             await removeFixtureRepo(root);
         }
@@ -357,21 +324,10 @@ test(
             });
 
             // Assert
-            assert.equal(
-                scan.status,
-                1,
-                `scan should fail, got:\n${scan.stdout}`,
-            );
+            assert.equal(scan.status, 1, `scan should fail, got:\n${scan.stdout}`);
             const gate = parseGate(scan.stdout);
             assert.equal(gate.status, "not_compliant");
-            for (const step of [
-                "node",
-                "eslint",
-                "shell",
-                "yaml",
-                "workflow",
-                "tofu",
-            ]) {
+            for (const step of ["node", "eslint", "shell", "yaml", "workflow", "tofu"]) {
                 assert.ok(
                     isUnsuccessful(gate, step),
                     `${step} should be picked up by scan, got ${gate.results[step]}`,
@@ -381,8 +337,7 @@ test(
             // never a drift finding, because scan never adopts.
             assert.equal(gate.results.bootstrap, "skip");
             assert.equal(
-                gate.errors?.some((error) => error.check === "bootstrap") ??
-                    false,
+                gate.errors?.some((error) => error.check === "bootstrap") ?? false,
                 false,
                 "scan must not report bootstrap drift",
             );
@@ -393,10 +348,7 @@ test(
             assert.equal(gate.results.typecheck, "skip");
             assert.equal(gate.results.dotnet, "skip");
             assert.equal(gate.results["dotnet-coverage"], "skip");
-            assert.match(
-                scanSelectionMessage(gate),
-                /typecheck.*run comply for the full verdict/u,
-            );
+            assert.match(scanSelectionMessage(gate), /typecheck.*run comply for the full verdict/u);
             // Never adopts: every gate-owned artefact stays absent, and the
             // whole tree (including .git) is byte-identical afterwards. The
             // fixture ships its own .defined.json; the tree hash covers it.
@@ -441,11 +393,7 @@ test(
             });
 
             // Assert
-            assert.equal(
-                scan.status,
-                0,
-                `scan should pass, got:\n${scan.stdout}`,
-            );
+            assert.equal(scan.status, 0, `scan should pass, got:\n${scan.stdout}`);
             const gate = parseGate(scan.stdout);
             assert.equal(gate.status, "compliant");
             assert.equal(gate.results.bootstrap, "skip");
@@ -489,18 +437,11 @@ test(
             });
 
             // Assert
-            assert.equal(
-                scan.status,
-                0,
-                `scan should pass, got:\n${scan.stdout}`,
-            );
+            assert.equal(scan.status, 0, `scan should pass, got:\n${scan.stdout}`);
             const gate = parseGate(scan.stdout);
             assert.equal(gate.status, "compliant");
             assert.equal(gate.results.typecheck, "skip");
-            assert.match(
-                scanSelectionMessage(gate),
-                /typecheck.*run comply for the full verdict/u,
-            );
+            assert.match(scanSelectionMessage(gate), /typecheck.*run comply for the full verdict/u);
             assertTreeUntouched(root, before);
         } finally {
             await removeFixtureRepo(root);
@@ -522,8 +463,7 @@ test(
                 root,
                 files: {
                     ...cleanFixtureFiles(),
-                    "package.json":
-                        '{\n  "name": "fixture",\n  "private": true\n}\n',
+                    "package.json": '{\n  "name": "fixture",\n  "private": true\n}\n',
                     ".gitignore": ".defined.json\n",
                 },
             });
@@ -554,11 +494,7 @@ test(
 
             // Assert — the declared ESLint disable took effect, proving the
             // config was read off the mount even though git ignores it.
-            assert.equal(
-                scan.status,
-                0,
-                `scan should pass, got:\n${scan.stdout}`,
-            );
+            assert.equal(scan.status, 0, `scan should pass, got:\n${scan.stdout}`);
             const gate = parseGate(scan.stdout);
             assert.equal(gate.status, "compliant");
             assert.equal(gate.results.eslint, "skip");
@@ -603,10 +539,7 @@ test(
             // (zizmor: excessive-permissions) and a runs-on. The fix must also
             // be prettier-formatted (4-space indent, per the .editorconfig
             // comply installed), or the node step stays red.
-            const workflowPath = join(
-                root,
-                ".github/workflows/fixture--build.yml",
-            );
+            const workflowPath = join(root, ".github/workflows/fixture--build.yml");
             const repaired = [
                 "name: CI",
                 "on: push",
@@ -697,9 +630,7 @@ test(
 
             // Act & Assert — each variant must be green after the repair.
             for (const args of [["--check-only", "--full"], ["--full"]]) {
-                const label = args.includes("--check-only")
-                    ? "--check-only"
-                    : "comply";
+                const label = args.includes("--check-only") ? "--check-only" : "comply";
                 const result = await run({
                     cmd: gateShim(),
                     args,
@@ -712,11 +643,7 @@ test(
                     `${label} should pass after semantic repair, got:\n${result.stdout}`,
                 );
                 const gate = parseGate(result.stdout);
-                assert.equal(
-                    gate.status,
-                    "compliant",
-                    `${label} must report a compliant result`,
-                );
+                assert.equal(gate.status, "compliant", `${label} must report a compliant result`);
                 assert.equal(
                     "errors" in gate,
                     false,

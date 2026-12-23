@@ -51,23 +51,10 @@ import { nodeProcess, type ProcessHost } from "../lib/adapters/process.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { outcomeLabel } from "../../lib/proc-result.mts";
-import {
-    boundedTail,
-    boundText,
-    outputBlock,
-    TAIL_CHARS,
-} from "../core/bounded-output.mts";
+import { boundedTail, boundText, outputBlock, TAIL_CHARS } from "../core/bounded-output.mts";
 import { standardsPath, toolVersionsPath } from "../lib/config-path.mts";
-import {
-    loadConfig,
-    type DefinedConfig,
-    type LegacyMigration,
-} from "../lib/config.mts";
-import {
-    baseCommit,
-    baseFileInventory,
-    baseTreeDir,
-} from "../core/base-session.mts";
+import { loadConfig, type DefinedConfig, type LegacyMigration } from "../lib/config.mts";
+import { baseCommit, baseFileInventory, baseTreeDir } from "../core/base-session.mts";
 import {
     applyEslintMigrations,
     houseMigrations,
@@ -138,13 +125,7 @@ const KIND_LABEL: Record<ConfigKind, string> = {
  * lookup order — choosing for the consumer is not the gate's call, so that is
  * a policy error naming both.
  */
-function chooseConfig({
-    config,
-    files,
-}: {
-    config: DefinedConfig;
-    files: string[];
-}): ConfigChoice {
+function chooseConfig({ config, files }: { config: DefinedConfig; files: string[] }): ConfigChoice {
     if (config.seed?.includes("eslintConfig") === true) {
         const conflicts = conflictingEslintConfigs({
             files,
@@ -198,21 +179,8 @@ function houseArgs({
     ];
 }
 
-function repoCommand({
-    files,
-    fix,
-}: {
-    files: string[];
-    fix: boolean;
-}): string {
-    return [
-        "eslint",
-        ...(fix ? ["--fix"] : []),
-        "--format",
-        "json",
-        "--no-warn-ignored",
-        ...files,
-    ]
+function repoCommand({ files, fix }: { files: string[]; fix: boolean }): string {
+    return ["eslint", ...(fix ? ["--fix"] : []), "--format", "json", "--no-warn-ignored", ...files]
         .map((file) => shellQuote({ arg: file }))
         .join(" ");
 }
@@ -311,8 +279,7 @@ function toFinding({
         file,
         line,
         column: typeof message.column === "number" ? message.column : 0,
-        rule:
-            typeof message.ruleId === "string" ? message.ruleId : "parse error",
+        rule: typeof message.ruleId === "string" ? message.ruleId : "parse error",
         message: typeof message.message === "string" ? message.message : "",
         source: line > 0 ? (lines[line - 1] ?? "") : "",
     };
@@ -331,9 +298,7 @@ function fileFindings({
     if (typeof file !== "string" || !Array.isArray(messages)) {
         return [];
     }
-    const failures = (messages as EslintMessage[]).filter(
-        (message) => message?.severity === 2,
-    );
+    const failures = (messages as EslintMessage[]).filter((message) => message?.severity === 2);
     if (failures.length === 0) {
         return [];
     }
@@ -358,9 +323,7 @@ function parseFindings({
     if (!Array.isArray(parsed)) {
         return [];
     }
-    return (parsed as EslintFileResult[]).flatMap((raw) =>
-        fileFindings({ raw, fs }),
-    );
+    return (parsed as EslintFileResult[]).flatMap((raw) => fileFindings({ raw, fs }));
 }
 
 /** Every finding as a repo-relative diagnostic (complete, never truncated). */
@@ -407,11 +370,7 @@ function groupDiagnostics({
 }
 
 /** Output markers Node prints when V8 exhausts its heap. */
-const HEAP_MARKERS = [
-    /heap out of memory/iu,
-    /Last few GCs/u,
-    /Reached heap limit/iu,
-];
+const HEAP_MARKERS = [/heap out of memory/iu, /Last few GCs/u, /Reached heap limit/iu];
 
 /** The first exit code that encodes a terminating signal (128 + signum). */
 const SIGNAL_EXIT_FLOOR = 128;
@@ -422,11 +381,7 @@ const SIGNAL_EXIT_FLOOR = 128;
  * uses for its own verdict (the config/parse path). The shared outcome label
  * keeps a capped run's "output truncated" marker.
  */
-function crashReason({
-    result,
-}: {
-    result: CommandResult;
-}): string | undefined {
+function crashReason({ result }: { result: CommandResult }): string | undefined {
     const plainExit =
         result.timedOut === false &&
         result.cancelled === false &&
@@ -439,18 +394,12 @@ function crashReason({
     }
     // A plain zero exit never reaches here: the callers route 0 to a pass.
     const label = outcomeLabel({ result });
-    const heap = HEAP_MARKERS.some((marker) =>
-        marker.test(outputBlock({ result })),
-    );
+    const heap = HEAP_MARKERS.some((marker) => marker.test(outputBlock({ result })));
     return heap ? `${label}, heap exhausted` : label;
 }
 
 /** The first output line naming an error type, where a config crash puts it. */
-function firstErrorLine({
-    result,
-}: {
-    result: CommandResult;
-}): string | undefined {
+function firstErrorLine({ result }: { result: CommandResult }): string | undefined {
     return outputBlock({ result })
         .split("\n")
         .map((line) => line.trim())
@@ -570,29 +519,17 @@ function houseConfigEnv(
         return undefined;
     }
     const overrides: Record<string, string> = {};
-    setOverride(
-        overrides,
-        "DEFINED_ESLINT_COMPLEXITY_MAX",
-        eslint.complexityMax,
-        (max) => (max === false ? "off" : String(max)),
+    setOverride(overrides, "DEFINED_ESLINT_COMPLEXITY_MAX", eslint.complexityMax, (max) =>
+        max === false ? "off" : String(max),
     );
-    setOverride(
-        overrides,
-        "DEFINED_ESLINT_COGNITIVE_MAX",
-        eslint.cognitiveComplexityMax,
-        (max) => (max === false ? "off" : String(max)),
+    setOverride(overrides, "DEFINED_ESLINT_COGNITIVE_MAX", eslint.cognitiveComplexityMax, (max) =>
+        max === false ? "off" : String(max),
     );
-    setOverride(
-        overrides,
-        "DEFINED_ESLINT_REQUIRE_JSDOC",
-        eslint.requireJsdoc,
-        (value) => (value ? "on" : "off"),
+    setOverride(overrides, "DEFINED_ESLINT_REQUIRE_JSDOC", eslint.requireJsdoc, (value) =>
+        value ? "on" : "off",
     );
-    setOverride(
-        overrides,
-        "DEFINED_ESLINT_RECOMMENDED",
-        eslint.recommended,
-        (value) => (value ? "on" : "off"),
+    setOverride(overrides, "DEFINED_ESLINT_RECOMMENDED", eslint.recommended, (value) =>
+        value ? "on" : "off",
     );
     if (Object.keys(overrides).length === 0) {
         return undefined;
@@ -654,9 +591,7 @@ async function repairEslint({
  * is lintable; otherwise runs the repo's config when present, else the baked
  * house config, and reports on a final no-fix pass.
  */
-export async function runEslintStep(
-    input: EslintStepInput,
-): Promise<StepResult> {
+export async function runEslintStep(input: EslintStepInput): Promise<StepResult> {
     return runEslintStepWithPorts({
         ...input,
         fs: input.fs ?? nodeFs,
@@ -758,11 +693,7 @@ async function runEslintStepWithPorts({
  * previewed with the baked house config: the working-tree seed no longer
  * carries the gate's rules, and read-only verify must still judge the new pin.
  */
-async function verifyPreparedEslint({
-    ctx,
-    kind,
-    ...pass
-}: VerifyPass): Promise<StepResult> {
+async function verifyPreparedEslint({ ctx, kind, ...pass }: VerifyPass): Promise<StepResult> {
     const driftFiles = ctx.eslintSeedDriftFiles ?? [];
     const preview = kind === "seeded" && driftFiles.length > 0;
     const result = await verifyEslint({
@@ -860,9 +791,7 @@ async function prepareEslint({
  */
 async function verifyEslint(pass: VerifyPass): Promise<StepResult> {
     const migrations =
-        pass.kind === "repo"
-            ? []
-            : houseMigrations(pass.config.legacyCodebase?.migrations);
+        pass.kind === "repo" ? [] : houseMigrations(pass.config.legacyCodebase?.migrations);
     const base = await baseTreeFindings({
         enabled: migrations.length > 0,
         configPath: pass.configPath,
@@ -883,9 +812,7 @@ async function verifyEslint(pass: VerifyPass): Promise<StepResult> {
         inventory: pass.inventory,
     });
     const run = { ...pass, baseFindings: base.findings, migrations };
-    return cache === undefined
-        ? verifyWholeRun({ run })
-        : verifyCachedRun({ run, cache });
+    return cache === undefined ? verifyWholeRun({ run }) : verifyCachedRun({ run, cache });
 }
 
 /** One authoritative verify pass, with the base set already derived. */
@@ -933,11 +860,7 @@ function verdict({
 }
 
 /** The whole-scope (uncached) lint. */
-async function verifyWholeRun({
-    run,
-}: {
-    run: VerifyRun;
-}): Promise<StepResult> {
+async function verifyWholeRun({ run }: { run: VerifyRun }): Promise<StepResult> {
     const check = await invokeEslint({
         kind: run.kind,
         configPath: run.configPath,
@@ -955,10 +878,7 @@ async function verifyWholeRun({
             fs: run.fs,
         });
     }
-    const findings =
-        check.status === 0
-            ? []
-            : parseFindings({ stdout: check.stdout, fs: run.fs });
+    const findings = check.status === 0 ? [] : parseFindings({ stdout: check.stdout, fs: run.fs });
     if (check.status === 1 && findings.length === 0) {
         return lintFailure({
             check,
@@ -1124,14 +1044,13 @@ async function baseTreeFindings({
         cacheBaseTree(cache, []);
         return { findings: [] };
     }
-    const findings =
-        check.status === 1 ? parseFindings({ stdout: check.stdout, fs }) : [];
+    const findings = check.status === 1 ? parseFindings({ stdout: check.stdout, fs }) : [];
     if (check.status !== 1 || findings.length === 0) {
         return {
             failure: errored({
-                message: `eslint: base-tree lint failed (migration set): ${configDetail(
-                    { result: check },
-                )}`,
+                message: `eslint: base-tree lint failed (migration set): ${configDetail({
+                    result: check,
+                })}`,
             }),
         };
     }
@@ -1144,9 +1063,7 @@ async function baseTreeFindings({
 }
 
 /** A diagnostic always carries the fields a finding key needs. */
-function locatedFindings(
-    diagnostics: readonly StepDiagnostic[],
-): LocatedFinding[] {
+function locatedFindings(diagnostics: readonly StepDiagnostic[]): LocatedFinding[] {
     return diagnostics.map((diagnostic) => ({
         file: diagnostic.file ?? "",
         line: diagnostic.line ?? 0,
@@ -1244,8 +1161,7 @@ function collectFindings({
     if (check.status !== 0 && check.status !== 1) {
         return lintFailure({ check, kind, workingRoot, fs });
     }
-    const findings =
-        check.status === 0 ? [] : parseFindings({ stdout: check.stdout, fs });
+    const findings = check.status === 0 ? [] : parseFindings({ stdout: check.stdout, fs });
     if (check.status === 1 && findings.length === 0) {
         return lintFailure({ check, kind, workingRoot, fs });
     }
@@ -1368,11 +1284,7 @@ function eslintFileCache({
 }
 
 /** Root lockfile names that pin a consumer toolchain. */
-const ROOT_LOCKFILES = [
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-] as const;
+const ROOT_LOCKFILES = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"] as const;
 
 /**
  * The seeded-config identity: the seeded gate-owned files, the root package
@@ -1513,9 +1425,9 @@ function lintFailure({
     if (check.status !== 1) {
         if (crash !== undefined) {
             return errored({
-                message: `eslint: crashed (${label}): ${crash}; last output: ${crashDetail(
-                    { result: check },
-                )}`,
+                message: `eslint: crashed (${label}): ${crash}; last output: ${crashDetail({
+                    result: check,
+                })}`,
             });
         }
         return errored({

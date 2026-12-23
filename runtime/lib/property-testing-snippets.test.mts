@@ -58,18 +58,14 @@ function snippetsFrom(doc: string): Map<string, string> {
         const regionEnd = nextMarker === -1 ? lines.length : nextMarker;
         const open = lines.findIndex(
             (line, candidate) =>
-                candidate > index &&
-                candidate < regionEnd &&
-                FENCE_OPEN.test(line),
+                candidate > index && candidate < regionEnd && FENCE_OPEN.test(line),
         );
         if (open === -1) {
             throw new Error(`snippet "${name}" has no csharp fence`);
         }
         const close = lines.findIndex(
             (line, candidate) =>
-                candidate > open &&
-                candidate < regionEnd &&
-                FENCE_CLOSE.test(line),
+                candidate > open && candidate < regionEnd && FENCE_CLOSE.test(line),
         );
         if (close === -1) {
             throw new Error(`snippet "${name}" has an unterminated fence`);
@@ -106,9 +102,7 @@ function findDrift({
             continue;
         }
         if (!fixtureContent(fileName).includes(block)) {
-            drift.push(
-                `snippet "${name}" does not appear verbatim in ${fileName}`,
-            );
+            drift.push(`snippet "${name}" does not appear verbatim in ${fileName}`);
         }
     }
     return drift;
@@ -149,8 +143,7 @@ test("propertyTestingSnippets_mutatedBlock_isReportedAsDrift", () => {
         "public void RenderThenParse_RestoresOriginal(Customer original)",
         "```",
     ].join("\n");
-    const fixtureContent = () =>
-        "public void RenderThenParse_RestoresChanged(Customer original)";
+    const fixtureContent = () => "public void RenderThenParse_RestoresChanged(Customer original)";
 
     // Act
     const drift = findDrift({ doc, fixtureContent });

@@ -174,9 +174,7 @@ async function runInstall({
     env?: Record<string, string>;
     bare?: boolean;
 }): Promise<InstallRun> {
-    const path = bare
-        ? fixture.bin
-        : [fixture.bin, process.env.PATH ?? ""].join(":");
+    const path = bare ? fixture.bin : [fixture.bin, process.env.PATH ?? ""].join(":");
     const result = spawnSync(BASH, [script, ...args], {
         cwd: fixture.root,
         encoding: "utf8",
@@ -193,12 +191,9 @@ async function runInstall({
     };
 }
 
-const checkoutScript = (fixture: Fixture): string =>
-    join(fixture.checkout, "cli", "install.sh");
-const standaloneScript = (fixture: Fixture): string =>
-    join(fixture.standalone, "install.sh");
-const installedPath = (fixture: Fixture): string =>
-    join(fixture.bin, "defined");
+const checkoutScript = (fixture: Fixture): string => join(fixture.checkout, "cli", "install.sh");
+const standaloneScript = (fixture: Fixture): string => join(fixture.standalone, "install.sh");
+const installedPath = (fixture: Fixture): string => join(fixture.bin, "defined");
 
 // Why use process-spawn here: the test installs the launcher and then spawns
 // the installed copy, because the baked revision it reports is the behaviour.
@@ -221,10 +216,7 @@ test("installs the launcher and bakes the revision", async () => {
         // Assert
         assert.equal(r.status, 0, r.stderr);
         assert.match(r.stdout, /installed launcher/u);
-        assert.match(
-            r.stdout,
-            new RegExp(`rev ${escapeRegex(REV_SHORT)}`, "u"),
-        );
+        assert.match(r.stdout, new RegExp(`rev ${escapeRegex(REV_SHORT)}`, "u"));
 
         const target = installedPath(fixture);
         const content = await readFile(target, "utf8");
@@ -288,10 +280,7 @@ test("refuses a launcher that does not match the installer checksum", async () =
         // Arrange
         await fakeGit(fixture.bin);
         const tampered = join(fixture.checkout, "cli", "defined");
-        await writeFile(
-            tampered,
-            `${await readFile(LAUNCHER, "utf8")}\n# tampered\n`,
-        );
+        await writeFile(tampered, `${await readFile(LAUNCHER, "utf8")}\n# tampered\n`);
 
         // Act
         const r = await runInstall({

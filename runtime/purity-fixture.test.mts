@@ -45,9 +45,7 @@ function hashTree(root: string): Map<string, string> {
             } else if (entry.isFile()) {
                 hashes.set(
                     relative(root, full),
-                    createHash("sha256")
-                        .update(readFileSync(full))
-                        .digest("hex"),
+                    createHash("sha256").update(readFileSync(full)).digest("hex"),
                 );
             }
         }
@@ -193,10 +191,9 @@ const RED_FILES: Record<string, string> = {
         "export function compute(value: number) { return double(value); }",
         "",
     ].join("\n"),
-    "lib/pure/double.mts": [
-        "export function double(value: number) { return value * 2; }",
-        "",
-    ].join("\n"),
+    "lib/pure/double.mts": ["export function double(value: number) { return value * 2; }", ""].join(
+        "\n",
+    ),
     "lib/pure/wrapper.mts": [
         'import { readText } from "../adapters/io.mts";',
         'export function load() { return readText("x"); }',
@@ -384,11 +381,7 @@ const GREEN_FILES: Record<string, string> = {
         "}",
         "",
     ].join("\n"),
-    "lib/unrelated.mts": [
-        "const unused = 1;",
-        "export const value = 2;",
-        "",
-    ].join("\n"),
+    "lib/unrelated.mts": ["const unused = 1;", "export const value = 2;", ""].join("\n"),
 };
 
 test(
@@ -411,16 +404,10 @@ test(
             });
 
             // Assert
-            assert.equal(
-                check.status,
-                1,
-                `the impure fixture must fail, got:\n${check.stdout}`,
-            );
+            assert.equal(check.status, 1, `the impure fixture must fail, got:\n${check.stdout}`);
             const gate = parseGate(check.stdout);
             assert.equal(gate.results.purity, "fail");
-            const errors = (gate.errors ?? []).filter(
-                (error) => error.check === "purity",
-            );
+            const errors = (gate.errors ?? []).filter((error) => error.check === "purity");
 
             const byFile = (file: string): GateError[] =>
                 errors.filter((error) => error.file === file);
@@ -428,9 +415,7 @@ test(
             // Runtime dependencies: every import/loader form is red.
             const imports = byFile("lib/pure/imports.mts");
             assert.equal(imports.length, 10);
-            assert.ok(
-                imports.every((error) => error.rule === "defined/pure-module"),
-            );
+            assert.ok(imports.every((error) => error.rule === "defined/pure-module"));
             const firstImport = imports.find((error) => error.line === 1);
             assert.match(
                 firstImport?.message ?? "",
@@ -469,28 +454,15 @@ test(
             // CQS: value-bearing returns, captured writes and parameter writes.
             const receipts = byFile("lib/receipts.mts");
             assert.equal(
-                receipts.filter((error) => error.rule === "defined/cqs-command")
-                    .length,
+                receipts.filter((error) => error.rule === "defined/cqs-command").length,
                 4,
                 "expression arrows, async payloads, a return after mutation and a shadowed undefined must all fail",
             );
-            assert.equal(
-                receipts.filter((error) => error.rule === "defined/cqs-query")
-                    .length,
-                6,
-            );
-            const targets = receipts.filter(
-                (error) => error.rule === "defined/cqs-targets",
-            );
+            assert.equal(receipts.filter((error) => error.rule === "defined/cqs-query").length, 6);
+            const targets = receipts.filter((error) => error.rule === "defined/cqs-targets");
             assert.equal(targets.length, 5);
-            assert.ok(
-                targets.some((error) => error.message.includes('"saveStale"')),
-            );
-            assert.ok(
-                targets.some((error) =>
-                    error.message.includes("no implemented body"),
-                ),
-            );
+            assert.ok(targets.some((error) => error.message.includes('"saveStale"')));
+            assert.ok(targets.some((error) => error.message.includes("no implemented body")));
 
             // Read-only verify never writes to the checkout.
             assert.deepEqual([...hashTree(root)].sort(), [...before].sort());
@@ -507,9 +479,7 @@ test(
             // Assert
             assert.equal(repaired.results.purity, "fail");
             const repairedPurity = (repaired.errors ?? []).find(
-                (error) =>
-                    error.check === "purity" &&
-                    error.file === "lib/pure/imports.mts",
+                (error) => error.check === "purity" && error.file === "lib/pure/imports.mts",
             );
             assert.deepEqual(
                 {
@@ -546,9 +516,7 @@ test(
             assert.equal(gate.results.purity, "pass");
             assert.equal(gate.results.eslint, "fail");
             const unrelatedLint = (gate.errors ?? []).find(
-                (error) =>
-                    error.check === "eslint" &&
-                    error.file === "lib/unrelated.mts",
+                (error) => error.check === "eslint" && error.file === "lib/unrelated.mts",
             );
             assert.deepEqual(
                 {
@@ -609,9 +577,7 @@ test(
 
             // Assert
             assert.deepEqual(
-                answers.map(({ status, stderr }) =>
-                    status === 0 ? "ok" : stderr,
-                ),
+                answers.map(({ status, stderr }) => (status === 0 ? "ok" : stderr)),
                 ["ok", "ok", "ok", "ok"],
             );
             assert.deepEqual(
@@ -671,12 +637,7 @@ const EFFECT_FILES: Record<string, string> = {
         "}",
         "",
     ].join("\n"),
-    "lib/clock.mts": [
-        "export function now() {",
-        "    return Date.now();",
-        "}",
-        "",
-    ].join("\n"),
+    "lib/clock.mts": ["export function now() {", "    return Date.now();", "}", ""].join("\n"),
     "lib/reads-fs.mts": [
         'import { readFile } from "node:fs/promises";',
         "export const read = readFile;",
@@ -713,12 +674,9 @@ const EFFECT_FILES: Record<string, string> = {
         "}",
         "",
     ].join("\n"),
-    "lib/reads-env.mts": [
-        "export function home() {",
-        "    return process.env.HOME;",
-        "}",
-        "",
-    ].join("\n"),
+    "lib/reads-env.mts": ["export function home() {", "    return process.env.HOME;", "}", ""].join(
+        "\n",
+    ),
     "lib/dead.mts": ["export const nothing = 1;", ""].join("\n"),
     "lib/loader.mts": [
         'const dynamic = import("node:fs");',
@@ -759,9 +717,7 @@ test(
             assert.equal(check.status, 1, `must fail, got:\n${check.stdout}`);
             const gate = parseGate(check.stdout);
             assert.equal(gate.results.purity, "fail");
-            const errors = (gate.errors ?? []).filter(
-                (error) => error.check === "purity",
-            );
+            const errors = (gate.errors ?? []).filter((error) => error.check === "purity");
             const byFile = (file: string): GateError[] =>
                 errors.filter((error) => error.file === file);
 
@@ -786,29 +742,16 @@ test(
             // A computed key stops static member resolution, so the root's
             // capability is reported rather than nothing — exactly once.
             const computed = byFile("lib/computed.mts");
-            assert.equal(
-                computed.length,
-                2,
-                "each computed ambient read reports once",
-            );
-            assert.match(
-                computed.map((error) => error.message).join(" "),
-                /"env"/u,
-            );
-            assert.match(
-                computed.map((error) => error.message).join(" "),
-                /"console"/u,
-            );
+            assert.equal(computed.length, 2, "each computed ambient read reports once");
+            assert.match(computed.map((error) => error.message).join(" "), /"env"/u);
+            assert.match(computed.map((error) => error.message).join(" "), /"console"/u);
 
             // An undeclared effect is reported once, naming the config key.
             const fs = byFile("lib/reads-fs.mts");
             assert.equal(fs.length, 1);
             assert.equal(fs[0]?.rule, "defined/effect-adapter");
             assert.match(fs[0]?.message ?? "", /"fs"/u);
-            assert.match(
-                fs[0]?.message ?? "",
-                /purity\.effects\.allow\["lib\/reads-fs\.mts"\]/u,
-            );
+            assert.match(fs[0]?.message ?? "", /purity\.effects\.allow\["lib\/reads-fs\.mts"\]/u);
 
             const env = byFile("lib/reads-env.mts");
             assert.equal(env.length, 1, "process.env reports once, not twice");
@@ -868,11 +811,7 @@ const BOUNDARY_FILES: Record<string, string> = {
         "export const value = read;",
         "",
     ].join("\n"),
-    "lib/core/up.mts": [
-        'import { value } from "..";',
-        "export const keep = value;",
-        "",
-    ].join("\n"),
+    "lib/core/up.mts": ['import { value } from "..";', "export const keep = value;", ""].join("\n"),
     "lib/core/equals.cts": [
         'import store = require("../infra/store.cts");',
         "export const value = store.read;",
@@ -897,15 +836,10 @@ const BOUNDARY_FILES: Record<string, string> = {
         "}",
         "",
     ].join("\n"),
-    "lib/infra/store.cts": [
-        "export function read(): number {",
-        "    return 1;",
-        "}",
-        "",
-    ].join("\n"),
-    "lib/infra/index.mts": ['export { read } from "./store.mts";', ""].join(
+    "lib/infra/store.cts": ["export function read(): number {", "    return 1;", "}", ""].join(
         "\n",
     ),
+    "lib/infra/index.mts": ['export { read } from "./store.mts";', ""].join("\n"),
     "lib/index.mts": ["export const value = 1;", ""].join("\n"),
 };
 
@@ -929,9 +863,7 @@ test(
             // Assert
             assert.equal(check.status, 1, `must fail, got:\n${check.stdout}`);
             const gate = parseGate(check.stdout);
-            const errors = (gate.errors ?? []).filter(
-                (error) => error.check === "purity",
-            );
+            const errors = (gate.errors ?? []).filter((error) => error.check === "purity");
             const byFile = (file: string): GateError[] =>
                 errors.filter((error) => error.file === file);
 
@@ -949,10 +881,7 @@ test(
             // A directory import reaches a denied file through its index.
             const directory = byFile("lib/core/directory.mts");
             assert.equal(directory.length, 1);
-            assert.match(
-                directory[0]?.message ?? "",
-                /directory "lib\/infra"/u,
-            );
+            assert.match(directory[0]?.message ?? "", /directory "lib\/infra"/u);
             // A directory that merely contains a denied one is not a breach:
             // importing it resolves its own index, which the rule allows.
             assert.deepEqual(byFile("lib/core/up.mts"), []);
@@ -1316,35 +1245,28 @@ test(
                 "fail",
                 `purity must report findings, got:\n${check.stdout}`,
             );
-            const errors = (gate.errors ?? []).filter(
-                (error) => error.check === "purity",
-            );
+            const errors = (gate.errors ?? []).filter((error) => error.check === "purity");
             const byFile = (file: string): GateError[] =>
                 errors.filter((error) => error.file === file);
 
             // A pure export inside an adapter is the finding, and it names the
             // move-or-note remedy.
-            const surface = errors.filter(
-                (error) => error.rule === "defined/adapter-surface",
-            );
-            assert.deepEqual(
-                surface.map((error) => `${error.file}:${error.message}`).sort(),
-                [
-                    'lib/delegate.mts:export "describe" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/delegate.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/io.mts:export "baseName" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/mounts.mts:export "describe" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/mounts.mts:export "describeEntry" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/mounts.mts:export "handler" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/mounts.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/mounts.mts:export "summarise" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/private.mts:export "forwarded" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/private.mts:export "named" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/private.mts:export "shadowed" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/private.mts:private function "arrowed" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                    'lib/private.mts:private function "dangle" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
-                ],
-            );
+            const surface = errors.filter((error) => error.rule === "defined/adapter-surface");
+            assert.deepEqual(surface.map((error) => `${error.file}:${error.message}`).sort(), [
+                'lib/delegate.mts:export "describe" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/delegate.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/io.mts:export "baseName" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/mounts.mts:export "describe" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/mounts.mts:export "describeEntry" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/mounts.mts:export "handler" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/mounts.mts:export "label" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/mounts.mts:export "summarise" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/private.mts:export "forwarded" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/private.mts:export "named" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/private.mts:export "shadowed" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/private.mts:private function "arrowed" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+                'lib/private.mts:private function "dangle" reaches none of the effects declared for this adapter (fs): move a pure helper into its own module, or record "Why use adapter-surface here:" above it',
+            ]);
 
             // A private function declaration and a private const arrow are
             // judged alike; an export keeps its own binding and label however a

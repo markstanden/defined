@@ -5,19 +5,13 @@
 
 import type { DefinedConfig, PurityConfig } from "../lib/config.mts";
 import { hasJsTsExtension, isTestFile } from "./js-files.mts";
-import {
-    compareStrings,
-    selectLayers,
-    selectPurityPolicy,
-    type PurityPolicy,
-} from "./purity.mts";
+import { compareStrings, selectLayers, selectPurityPolicy, type PurityPolicy } from "./purity.mts";
 import type { Diagnostic } from "./report.mts";
 
 const CONFIG_FILE = ".defined.json";
 
 /** The declaration roles a non-test JS/TS file can carry. */
-export type DeclarationRole =
-    "pure" | "adapter" | "frontier" | "cqs" | "undeclared";
+export type DeclarationRole = "pure" | "adapter" | "frontier" | "cqs" | "undeclared";
 
 /** One file's resolved purity roles. */
 export interface FileRoles {
@@ -149,13 +143,7 @@ function declarationsFor(policy: PurityPolicy): AuditDeclarations {
     };
 }
 
-function rolesFor({
-    file,
-    policy,
-}: {
-    file: string;
-    policy: PurityPolicy;
-}): DeclarationRole[] {
+function rolesFor({ file, policy }: { file: string; policy: PurityPolicy }): DeclarationRole[] {
     const roles: DeclarationRole[] = [];
     if (policy.pure.includes(file)) {
         roles.push("pure");
@@ -222,11 +210,7 @@ export function auditDeclarations({
     }
     const policy = resolved.policy;
     const jsFiles = [
-        ...new Set(
-            files.filter(
-                (file) => hasJsTsExtension({ file }) && !isTestFile({ file }),
-            ),
-        ),
+        ...new Set(files.filter((file) => hasJsTsExtension({ file }) && !isTestFile({ file }))),
     ];
     const roles: FileRoles[] = [];
     const findings: Diagnostic[] = [];

@@ -102,8 +102,7 @@ test("reads a theory with and without a data source", () => {
 test("reads a skip with its annotation reason", () => {
     // Arrange
     const content =
-        '[Fact(Skip = "flaky until #12")]\n' +
-        "public void Adds()\n{\n    Assert.Equal(1, 1);\n}";
+        '[Fact(Skip = "flaky until #12")]\n' + "public void Adds()\n{\n    Assert.Equal(1, 1);\n}";
 
     // Act
     const [declaration] = scan(content);
@@ -115,8 +114,7 @@ test("reads a skip with its annotation reason", () => {
 
 test("reads an ignore marker without a reason", () => {
     // Arrange
-    const content =
-        "[Test]\n[Ignore]\npublic void Adds()\n{\n    Assert.Equal(1, 1);\n}";
+    const content = "[Test]\n[Ignore]\npublic void Adds()\n{\n    Assert.Equal(1, 1);\n}";
 
     // Act
     const [declaration] = scan(content);
@@ -190,8 +188,7 @@ test("leaves an expression-bodied method without a body", () => {
 test("does not read a commented-out attribute", () => {
     // Arrange
     const content =
-        "public class MathTests\n{\n" +
-        "    // [Fact]\n    public void Helper()\n    {\n    }\n}";
+        "public class MathTests\n{\n" + "    // [Fact]\n    public void Helper()\n    {\n    }\n}";
 
     // Act
     const declarations = scan(content);
@@ -338,10 +335,7 @@ test("records a wrapped class attribute block", () => {
 
     // Assert
     assert.equal(declaration?.container?.name, "CustomerXmlPropertyTests");
-    assert.match(
-        declaration?.container?.attributes ?? "",
-        /Properties\(\s*Arbitrary/u,
-    );
+    assert.match(declaration?.container?.attributes ?? "", /Properties\(\s*Arbitrary/u);
 });
 
 test("does not absorb a collection expression above a property", () => {
@@ -610,9 +604,7 @@ test("leaves populated theory data alone", () => {
     const populated = ["[[]]", "[1]", "new TheoryData<int>([1])", "rows"];
 
     // Act
-    const results = populated.map((expression) =>
-        isEmptyTheoryData(expression),
-    );
+    const results = populated.map((expression) => isEmptyTheoryData(expression));
 
     // Assert
     assert.deepEqual(
@@ -738,9 +730,7 @@ test("precedingAttributes returns no block for an unclosed wrapped attribute", (
 
 test("precedingAttributes ignores a code line containing a bracket expression", () => {
     // Arrange
-    const content = ["const x = [Fact];", "public void Helper() {}", "{"].join(
-        "\n",
-    );
+    const content = ["const x = [Fact];", "public void Helper() {}", "{"].join("\n");
 
     // Act
     const block = precedingAttributes({
@@ -793,10 +783,7 @@ test("keeps attributes when comments and blank lines sit above the method", () =
 
 test("caps an attribute block at sixteen lines", () => {
     // Arrange — seventeen attribute lines above one method.
-    const attributes = Array.from(
-        { length: 17 },
-        (_value, index) => `    [InlineData(${index})]`,
-    );
+    const attributes = Array.from({ length: 17 }, (_value, index) => `    [InlineData(${index})]`);
     const content = [
         "public class Tests",
         "{",
@@ -905,22 +892,14 @@ test("reads a wrapped attribute across comment and blank lines", () => {
     );
 
     // Assert
-    assert.deepEqual(attributes, [
-        "[Theory,\nInlineData(1)]",
-        "[Theory,\nInlineData(1)]",
-    ]);
+    assert.deepEqual(attributes, ["[Theory,\nInlineData(1)]", "[Theory,\nInlineData(1)]"]);
 });
 
 test("reads method heads with spaced modifiers, generic returns and spaced names", () => {
     // Arrange
     const methods = [
         ["    public  static void Adds()", "    {", "    }"],
-        [
-            "    public async Task<int> Checks()",
-            "    {",
-            "        return 1;",
-            "    }",
-        ],
+        ["    public async Task<int> Checks()", "    {", "        return 1;", "    }"],
         ["    public void Adds  ()", "    {", "    }"],
         ["    public void Adds   (  )", "    {", "    }"],
     ];
@@ -981,8 +960,7 @@ test("NUnit metadata Property forms are not FsCheck laws", () => {
 
     // Act
     const properties = contents.map(
-        (content) =>
-            scanTestDeclarations({ path: "T.cs", content })[0]?.property,
+        (content) => scanTestDeclarations({ path: "T.cs", content })[0]?.property,
     );
 
     // Assert
@@ -1080,23 +1058,21 @@ test("reads an MSTest DataTestMethod", () => {
 
 test("reads a Skip reason with no space around the equals sign", () => {
     // Arrange
-    const contents = ['    [Test, Skip="why"]', '    [Test, Skip= "why"]'].map(
-        (attribute) =>
-            [
-                "public class Tests",
-                "{",
-                attribute,
-                "    public void Checks()",
-                "    {",
-                "    }",
-                "}",
-            ].join("\n"),
+    const contents = ['    [Test, Skip="why"]', '    [Test, Skip= "why"]'].map((attribute) =>
+        [
+            "public class Tests",
+            "{",
+            attribute,
+            "    public void Checks()",
+            "    {",
+            "    }",
+            "}",
+        ].join("\n"),
     );
 
     // Act
     const reasons = contents.map(
-        (content) =>
-            scanTestDeclarations({ path: "Tests.cs", content })[0]?.skipReason,
+        (content) => scanTestDeclarations({ path: "Tests.cs", content })[0]?.skipReason,
     );
 
     // Assert
@@ -1105,24 +1081,22 @@ test("reads a Skip reason with no space around the equals sign", () => {
 
 test("reads spaced NUnit Ignore forms", () => {
     // Arrange
-    const contents = ['    [Ignore ("why")]', '    [Ignore( "why")]'].map(
-        (attribute) =>
-            [
-                "public class Tests",
-                "{",
-                "    [Test]",
-                attribute,
-                "    public void Checks()",
-                "    {",
-                "    }",
-                "}",
-            ].join("\n"),
+    const contents = ['    [Ignore ("why")]', '    [Ignore( "why")]'].map((attribute) =>
+        [
+            "public class Tests",
+            "{",
+            "    [Test]",
+            attribute,
+            "    public void Checks()",
+            "    {",
+            "    }",
+            "}",
+        ].join("\n"),
     );
 
     // Act
     const reasons = contents.map(
-        (content) =>
-            scanTestDeclarations({ path: "Tests.cs", content })[0]?.skipReason,
+        (content) => scanTestDeclarations({ path: "Tests.cs", content })[0]?.skipReason,
     );
 
     // Assert

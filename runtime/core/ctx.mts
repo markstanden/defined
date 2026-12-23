@@ -56,10 +56,7 @@ export function resolveScanPath({
     if (!ops.exists(absolute)) {
         throw new Error(`--files: no such file: ${file}`);
     }
-    const relativePath = ops
-        .relative(repoRoot, absolute)
-        .split(ops.sep)
-        .join("/");
+    const relativePath = ops.relative(repoRoot, absolute).split(ops.sep).join("/");
     if (relativePath.startsWith("..") || ops.isAbsolute(relativePath)) {
         throw new Error(`--files: no such file in the repository: ${file}`);
     }

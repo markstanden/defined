@@ -3,25 +3,12 @@
 // Run: node --test runtime/lib/lock.test.mts
 
 import assert from "node:assert/strict";
-import {
-    existsSync,
-    mkdirSync,
-    statSync,
-    unlinkSync,
-    utimesSync,
-    writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
-import {
-    acquireLock,
-    isStale,
-    LOCK_FILE,
-    type AcquireLockResult,
-    type LockInfo,
-} from "./lock.mts";
+import { acquireLock, isStale, LOCK_FILE, type AcquireLockResult, type LockInfo } from "./lock.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -65,11 +52,7 @@ test("one holder excludes a second acquire; release frees the checkout", async (
     }
 
     // Assert — release removes the lock file.
-    assert.equal(
-        existsSync(join(dir, LOCK_FILE)),
-        false,
-        "release removes the lock file",
-    );
+    assert.equal(existsSync(join(dir, LOCK_FILE)), false, "release removes the lock file");
 
     // Act & Assert — the freed checkout can be acquired again.
     const third = acquireLock({ gitDir: dir, info: info(), repoRoot: dir });
@@ -138,10 +121,7 @@ test("the holder refreshes the lock mtime so a live run is not reclaimed", async
         await new Promise((resolve) => setTimeout(resolve, 50));
 
         // Assert
-        assert.ok(
-            statSync(path).mtimeMs > 0,
-            "heartbeat should have refreshed the mtime",
-        );
+        assert.ok(statSync(path).mtimeMs > 0, "heartbeat should have refreshed the mtime");
     } finally {
         result.handle.release();
     }

@@ -68,26 +68,22 @@ const SHA_RE = /^[0-9a-f]{7,40}$/u;
 
 function validateVersion(version: unknown): string {
     if (typeof version !== "string" || !SHA_RE.test(version)) {
-        throw new Error(
-            `.defined.json: "version" must be a 7–40 character hex SHA`,
-        );
+        throw new Error(`.defined.json: "version" must be a 7–40 character hex SHA`);
     }
     return version;
 }
 
 const NODE_FORMATTERS = ["prettier", "oxfmt"] as const;
 
+/** Node formatter used when `.defined.json` omits `formatter`. */
+export const DEFAULT_NODE_FORMATTER: NodeFormatter = "oxfmt";
+
 function validateFormatter(raw: unknown): NodeFormatter | undefined {
     if (raw === undefined) {
         return undefined;
     }
-    if (
-        typeof raw !== "string" ||
-        !(NODE_FORMATTERS as readonly string[]).includes(raw)
-    ) {
-        throw new Error(
-            `.defined.json: "formatter" must be "prettier" or "oxfmt"`,
-        );
+    if (typeof raw !== "string" || !(NODE_FORMATTERS as readonly string[]).includes(raw)) {
+        throw new Error(`.defined.json: "formatter" must be "prettier" or "oxfmt"`);
     }
     return raw as NodeFormatter;
 }
@@ -110,12 +106,7 @@ function validateMinimumEntry(
     // Integers only: the gate's comparison is exact integer arithmetic, and a
     // fractional floor would compare in float (29% of 100 lines can read as
     // 28.999999999999996). Reject it at the boundary rather than mis-gate.
-    if (
-        typeof value !== "number" ||
-        !Number.isInteger(value) ||
-        value < floor ||
-        value > 100
-    ) {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < floor || value > 100) {
         throw new Error(
             floor === 0
                 ? `.defined.json: "coverage.${key}.${field}.${metric}" must be an integer 0–100`
@@ -151,57 +142,32 @@ function validateMinimums(
  * @param raw The raw `adapterMinimums` value from `.defined.json`.
  * @returns The validated floor, or undefined when absent.
  */
-function validateAdapterMinimums(
-    key: string,
-    raw: unknown,
-): CoverageMinimums | undefined {
+function validateAdapterMinimums(key: string, raw: unknown): CoverageMinimums | undefined {
     if (isAbsent(raw)) {
         return undefined;
     }
     const minimums = validateMinimums(key, raw, "adapterMinimums", 80);
     if (minimums?.line === undefined) {
-        throw new Error(
-            `.defined.json: "coverage.${key}.adapterMinimums" must state a line floor`,
-        );
+        throw new Error(`.defined.json: "coverage.${key}.adapterMinimums" must state a line floor`);
     }
     return minimums;
 }
 
-function validateSatisfies(
-    key: string,
-    raw: unknown,
-): CoverageSatisfies | undefined {
+function validateSatisfies(key: string, raw: unknown): CoverageSatisfies | undefined {
     if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject(`coverage.${key}.satisfies`, raw);
-    rejectUnknownKeys(
-        entry,
-        new Set(["package", "check"]),
-        `coverage.${key}.satisfies`,
-    );
-    const check = expectNonEmptyString(
-        `coverage.${key}.satisfies.check`,
-        entry.check,
-    );
+    rejectUnknownKeys(entry, new Set(["package", "check"]), `coverage.${key}.satisfies`);
+    const check = expectNonEmptyString(`coverage.${key}.satisfies.check`, entry.check);
     const pkg =
         entry.package === undefined
             ? ""
-            : validateNodePackageDir(
-                  `coverage.${key}.satisfies`,
-                  entry.package,
-              );
+            : validateNodePackageDir(`coverage.${key}.satisfies`, entry.package);
     return { package: pkg, check };
 }
 
-const COVERAGE_KEYS = new Set([
-    "command",
-    "minimums",
-    "fileMinimums",
-    "source",
-    "exclude",
-    "root",
-]);
+const COVERAGE_KEYS = new Set(["command", "minimums", "fileMinimums", "source", "exclude", "root"]);
 
 /**
  * `satisfies` names a `node.checks` entry the coverage command also runs, and
@@ -209,11 +175,7 @@ const COVERAGE_KEYS = new Set([
  * neither concept, so both keys are rejected under `coverage.dotnet` rather
  * than accepted and ignored.
  */
-const NODE_COVERAGE_KEYS = new Set([
-    ...COVERAGE_KEYS,
-    "satisfies",
-    "adapterMinimums",
-]);
+const NODE_COVERAGE_KEYS = new Set([...COVERAGE_KEYS, "satisfies", "adapterMinimums"]);
 
 /** `reports` merges Cobertura files and has no node analogue. */
 const DOTNET_COVERAGE_KEYS = new Set([...COVERAGE_KEYS, "reports"]);
@@ -228,51 +190,31 @@ function validateCoverageEntry(key: string, raw: unknown): CoverageConfig {
     return {
         command: expectNonEmptyString(`coverage.${key}.command`, entry.command),
         minimums: validateMinimums(key, entry.minimums),
-        fileMinimums: validateMinimums(
-            key,
-            entry.fileMinimums,
-            "fileMinimums",
-            80,
-        ),
+        fileMinimums: validateMinimums(key, entry.fileMinimums, "fileMinimums", 80),
         ...(key === "node"
             ? {
-                  adapterMinimums: validateAdapterMinimums(
-                      key,
-                      entry.adapterMinimums,
-                  ),
+                  adapterMinimums: validateAdapterMinimums(key, entry.adapterMinimums),
               }
             : {}),
         satisfies: validateSatisfies(key, entry.satisfies),
         ...(entry.source === undefined
             ? {}
             : {
-                  source: validateSelectorList(
-                      `coverage.${key}.source`,
-                      entry.source,
-                  ),
+                  source: validateSelectorList(`coverage.${key}.source`, entry.source),
               }),
         ...(entry.exclude === undefined
             ? {}
             : {
-                  exclude: validateSelectorList(
-                      `coverage.${key}.exclude`,
-                      entry.exclude,
-                  ),
+                  exclude: validateSelectorList(`coverage.${key}.exclude`, entry.exclude),
               }),
         ...(entry.root === undefined
             ? {}
             : {
-                  root: validateCoverageRoot(
-                      `coverage.${key}.root`,
-                      entry.root,
-                  ),
+                  root: validateCoverageRoot(`coverage.${key}.root`, entry.root),
               }),
         ...(key === "dotnet" && entry.reports !== undefined
             ? {
-                  reports: validateSelectorList(
-                      "coverage.dotnet.reports",
-                      entry.reports,
-                  ),
+                  reports: validateSelectorList("coverage.dotnet.reports", entry.reports),
               }
             : {}),
     };
@@ -285,9 +227,7 @@ function validateCoverageRoot(where: string, raw: unknown): string {
         return "";
     }
     if (!isRepoRelativePath(normalised)) {
-        throw new Error(
-            `.defined.json: "${where}" must be a repo-relative directory`,
-        );
+        throw new Error(`.defined.json: "${where}" must be a repo-relative directory`);
     }
     return normalised;
 }
@@ -300,12 +240,12 @@ function validateCoverage(raw: unknown): DefinedConfig["coverage"] {
     const result: NonNullable<DefinedConfig["coverage"]> = {};
     for (const [key, value] of Object.entries(coverage)) {
         if (key !== "node" && key !== "dotnet") {
-            throw new Error(
-                `.defined.json: unknown coverage ecosystem "${key}"`,
-            );
+            throw new Error(`.defined.json: unknown coverage ecosystem "${key}"`);
         }
-        result[key as keyof NonNullable<DefinedConfig["coverage"]>] =
-            validateCoverageEntry(key, value);
+        result[key as keyof NonNullable<DefinedConfig["coverage"]>] = validateCoverageEntry(
+            key,
+            value,
+        );
     }
     return result;
 }
@@ -365,10 +305,7 @@ function validateNodeCheck(where: string, raw: unknown): NodeCheck {
     return {
         name: expectNonEmptyString(`${where}.name`, entry.name),
         command: expectNonEmptyString(`${where}.command`, entry.command),
-        fix:
-            entry.fix === undefined
-                ? undefined
-                : expectNonEmptyString(`${where}.fix`, entry.fix),
+        fix: entry.fix === undefined ? undefined : expectNonEmptyString(`${where}.fix`, entry.fix),
     };
 }
 
@@ -382,17 +319,12 @@ function validateNodePackageDir(where: string, value: unknown): string {
 }
 
 /** A dependency-restore command: a non-empty string, or `false` to skip. */
-function validateNodePackageInstall(
-    where: string,
-    value: unknown,
-): string | false {
+function validateNodePackageInstall(where: string, value: unknown): string | false {
     if (value === false) {
         return false;
     }
     if (typeof value !== "string" || value.trim() === "") {
-        throw new Error(
-            `.defined.json: "${where}.install" must be a non-empty string or false`,
-        );
+        throw new Error(`.defined.json: "${where}.install" must be a non-empty string or false`);
     }
     return value;
 }
@@ -401,17 +333,13 @@ function validateNodePackage(raw: unknown, where: string): NodePackageConfig {
     const entry = expectObject(where, raw);
     rejectUnknownKeys(entry, NODE_PACKAGE_KEYS, where);
     return {
-        dir:
-            entry.dir === undefined
-                ? undefined
-                : validateNodePackageDir(where, entry.dir),
+        dir: entry.dir === undefined ? undefined : validateNodePackageDir(where, entry.dir),
         install:
             entry.install === undefined
                 ? undefined
                 : validateNodePackageInstall(where, entry.install),
-        checks: expectNonEmptyArray(`${where}.checks`, entry.checks).map(
-            (check, index) =>
-                validateNodeCheck(`${where}.checks[${index}]`, check),
+        checks: expectNonEmptyArray(`${where}.checks`, entry.checks).map((check, index) =>
+            validateNodeCheck(`${where}.checks[${index}]`, check),
         ),
     };
 }
@@ -432,9 +360,7 @@ function validateNode(raw: unknown): NodeChecksConfig | undefined {
     const entry = expectObject("node", raw);
     rejectUnknownKeys(entry, NODE_KEYS, "node");
     if (entry.packages !== undefined && entry.checks !== undefined) {
-        throw new Error(
-            `.defined.json: "node" cannot set both "packages" and "checks"`,
-        );
+        throw new Error(`.defined.json: "node" cannot set both "packages" and "checks"`);
     }
     if (entry.packages !== undefined) {
         return validateNodePackages(entry.packages);
@@ -478,9 +404,7 @@ function validateNaming(raw: unknown): NamingConfig | undefined {
         return undefined;
     }
     if (result.fix !== undefined && result.command === undefined) {
-        throw new Error(
-            `.defined.json: "naming.fix" requires "naming.command"`,
-        );
+        throw new Error(`.defined.json: "naming.fix" requires "naming.command"`);
     }
     return result;
 }
@@ -497,9 +421,7 @@ function validateTofuDir(where: string, raw: unknown): string {
         normalised.startsWith("../") ||
         normalised.startsWith("/")
     ) {
-        throw new Error(
-            `.defined.json: "${where}" must be a repo-relative directory`,
-        );
+        throw new Error(`.defined.json: "${where}" must be a repo-relative directory`);
     }
     return normalised;
 }
@@ -521,9 +443,7 @@ function validateTofu(raw: unknown): TofuConfig | undefined {
         throw new Error(`.defined.json: "tofu.dirs" must be a non-empty array`);
     }
     return {
-        dirs: entry.dirs.map((dir, index) =>
-            validateTofuDir(`tofu.dirs[${index}]`, dir),
-        ),
+        dirs: entry.dirs.map((dir, index) => validateTofuDir(`tofu.dirs[${index}]`, dir)),
     };
 }
 
@@ -547,9 +467,7 @@ function validateComplexityMax({
         return false;
     }
     if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
-        throw new TypeError(
-            `.defined.json: "eslint.${key}" must be a positive integer or false`,
-        );
+        throw new TypeError(`.defined.json: "eslint.${key}" must be a positive integer or false`);
     }
     return value;
 }
@@ -569,9 +487,7 @@ function optionalBoolean({
         return undefined;
     }
     if (typeof value !== "boolean") {
-        throw new TypeError(
-            `.defined.json: "${where}.${key}" must be a boolean`,
-        );
+        throw new TypeError(`.defined.json: "${where}.${key}" must be a boolean`);
     }
     return value;
 }
@@ -637,13 +553,8 @@ function validateTypecheck(raw: unknown): TypecheckConfig | undefined {
 }
 
 function validateSeedToken(where: string, raw: unknown): SeedToken {
-    if (
-        typeof raw !== "string" ||
-        !(SEED_TOKENS as readonly string[]).includes(raw)
-    ) {
-        throw new Error(
-            `.defined.json: "${where}" must be one of ${SEED_TOKENS.join(", ")}`,
-        );
+    if (typeof raw !== "string" || !(SEED_TOKENS as readonly string[]).includes(raw)) {
+        throw new Error(`.defined.json: "${where}" must be one of ${SEED_TOKENS.join(", ")}`);
     }
     return raw as SeedToken;
 }
@@ -685,9 +596,7 @@ function validateDotnetPath({
         path.includes("?") ||
         !suffixes.some((suffix) => path.endsWith(suffix))
     ) {
-        throw new Error(
-            `.defined.json: "${where}" must be a repo-relative ${label} path`,
-        );
+        throw new Error(`.defined.json: "${where}" must be a repo-relative ${label} path`);
     }
     return path;
 }
@@ -730,9 +639,7 @@ function validateDotnetTestProjects(raw: unknown): string[] {
 
 function validateDotnetDisable(value: unknown): boolean {
     if (typeof value !== "boolean") {
-        throw new TypeError(
-            `.defined.json: "dotnet.disable" must be a boolean`,
-        );
+        throw new TypeError(`.defined.json: "dotnet.disable" must be a boolean`);
     }
     return value;
 }
@@ -744,9 +651,7 @@ function validateDotnet(raw: unknown): DotnetConfig | undefined {
     const entry = expectObject("dotnet", raw);
     rejectUnknownKeys(entry, DOTNET_KEYS, "dotnet");
     const result: DotnetConfig = {
-        ...(entry.disable === undefined
-            ? {}
-            : { disable: validateDotnetDisable(entry.disable) }),
+        ...(entry.disable === undefined ? {} : { disable: validateDotnetDisable(entry.disable) }),
         ...(entry.workspaces === undefined
             ? {}
             : { workspaces: validateDotnetWorkspaces(entry.workspaces) }),
@@ -784,9 +689,7 @@ function validateScopeSelector(where: string, raw: unknown): string {
         selector += "**";
     }
     if (!isRepoRelativePath(selector)) {
-        throw new Error(
-            `.defined.json: "${where}" must be a repo-relative path or glob`,
-        );
+        throw new Error(`.defined.json: "${where}" must be a repo-relative path or glob`);
     }
     return selector;
 }
@@ -803,9 +706,8 @@ function validateScope(raw: unknown): ScopeConfig | undefined {
     }
     return {
         include: dedupeBy(
-            expectNonEmptyArray("scope.include", entry.include).map(
-                (selector, index) =>
-                    validateScopeSelector(`scope.include[${index}]`, selector),
+            expectNonEmptyArray("scope.include", entry.include).map((selector, index) =>
+                validateScopeSelector(`scope.include[${index}]`, selector),
             ),
             (selector) => selector,
         ),
@@ -837,18 +739,14 @@ function isRepoRelativePath(path: string): boolean {
     }
     return path
         .split("/")
-        .every(
-            (segment) => segment !== "" && segment !== "." && segment !== "..",
-        );
+        .every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
 /** A positive pure-module selector: exact path or `*`/`**`/`?` glob. */
 function validatePureSelector(where: string, raw: unknown): string {
     const selector = withoutDotSlash(expectNonEmptyString(where, raw));
     if (!isRepoRelativePath(selector)) {
-        throw new Error(
-            `.defined.json: "${where}" must be a repo-relative path or glob`,
-        );
+        throw new Error(`.defined.json: "${where}" must be a repo-relative path or glob`);
     }
     return selector;
 }
@@ -865,9 +763,7 @@ function validatePurityTargetFile(where: string, raw: unknown): string {
         file.includes("?") ||
         !hasJsTsExtension({ file })
     ) {
-        throw new Error(
-            `.defined.json: "${where}" must be ${TARGET_FILE_RULE}`,
-        );
+        throw new Error(`.defined.json: "${where}" must be ${TARGET_FILE_RULE}`);
     }
     return file;
 }
@@ -875,20 +771,11 @@ function validatePurityTargetFile(where: string, raw: unknown): string {
 const JS_IDENTIFIER_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 
 /** One adapter's capability list: known names, deduped, declared order kept. */
-function validateEffectList({
-    file,
-    raw,
-}: {
-    file: string;
-    raw: unknown;
-}): PurityEffect[] {
+function validateEffectList({ file, raw }: { file: string; raw: unknown }): PurityEffect[] {
     const where = `purity.effects.allow["${file}"]`;
     const effects: PurityEffect[] = [];
     for (const value of expectNonEmptyArray(where, raw)) {
-        if (
-            typeof value !== "string" ||
-            !PURITY_EFFECTS.includes(value as PurityEffect)
-        ) {
+        if (typeof value !== "string" || !PURITY_EFFECTS.includes(value as PurityEffect)) {
             throw new Error(
                 `.defined.json: unknown effect ${JSON.stringify(value)} for "${file}" — expected one of ${PURITY_EFFECTS.join(", ")}`,
             );
@@ -901,23 +788,16 @@ function validateEffectList({
 /** The adapter map: exact JS/TS files, each naming at least one effect. */
 function validateEffectAllow(raw: unknown): Record<string, PurityEffect[]> {
     if (isAbsent(raw)) {
-        throw new Error(
-            `.defined.json: "purity.effects.allow" must be a non-empty object`,
-        );
+        throw new Error(`.defined.json: "purity.effects.allow" must be a non-empty object`);
     }
     const entry = expectObject("purity.effects.allow", raw);
     const keys = Object.keys(entry);
     if (keys.length === 0) {
-        throw new Error(
-            `.defined.json: "purity.effects.allow" must be a non-empty object`,
-        );
+        throw new Error(`.defined.json: "purity.effects.allow" must be a non-empty object`);
     }
     const allow: Record<string, PurityEffect[]> = {};
     for (const key of keys) {
-        const file = validatePurityTargetFile(
-            `purity.effects.allow["${key}"]`,
-            key,
-        );
+        const file = validatePurityTargetFile(`purity.effects.allow["${key}"]`, key);
         allow[file] = validateEffectList({ file, raw: entry[key] });
     }
     return allow;
@@ -1003,13 +883,9 @@ const BOUNDARY_KEYS = new Set(["from", "deny", "allow"]);
 function validateBoundaryRule(where: string, raw: unknown): PurityBoundaryRule {
     const entry = expectObject(where, raw);
     rejectUnknownKeys(entry, BOUNDARY_KEYS, where);
-    const declared = [entry.deny, entry.allow].filter(
-        (list) => list !== undefined,
-    );
+    const declared = [entry.deny, entry.allow].filter((list) => list !== undefined);
     if (declared.length !== 1) {
-        throw new Error(
-            `.defined.json: "${where}" must declare exactly one of "deny" or "allow"`,
-        );
+        throw new Error(`.defined.json: "${where}" must declare exactly one of "deny" or "allow"`);
     }
     const from = validateSelectorList(`${where}.from`, entry.from);
     if (entry.deny !== undefined) {
@@ -1035,9 +911,7 @@ const LAYER_KEYS = new Set(["rank", "selectors"]);
 /** A declared rank: a non-negative integer, unique across the list. */
 function validateNonNegativeInteger(where: string, raw: unknown): number {
     if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0) {
-        throw new Error(
-            `.defined.json: "${where}" must be a non-negative integer`,
-        );
+        throw new Error(`.defined.json: "${where}" must be a non-negative integer`);
     }
     return raw;
 }
@@ -1053,13 +927,11 @@ function validateLayerRule(where: string, raw: unknown): PurityLayerRule {
 }
 
 function validateLayers(raw: unknown): PurityLayerRule[] {
-    const layers = expectNonEmptyArray("purity.layers", raw).map(
-        (entry, index) => validateLayerRule(`purity.layers[${index}]`, entry),
+    const layers = expectNonEmptyArray("purity.layers", raw).map((entry, index) =>
+        validateLayerRule(`purity.layers[${index}]`, entry),
     );
     if (new Set(layers.map((layer) => layer.rank)).size !== layers.length) {
-        throw new Error(
-            `.defined.json: "purity.layers" must declare each rank once`,
-        );
+        throw new Error(`.defined.json: "purity.layers" must declare each rank once`);
     }
     return layers;
 }
@@ -1087,10 +959,7 @@ function validatePurity(raw: unknown): PurityConfig | undefined {
         result.pureModules = validatePureModules(entry.pureModules);
     }
     if (entry.commands !== undefined) {
-        result.commands = validatePurityTargets(
-            "purity.commands",
-            entry.commands,
-        );
+        result.commands = validatePurityTargets("purity.commands", entry.commands);
     }
     if (entry.queries !== undefined) {
         result.queries = validatePurityTargets("purity.queries", entry.queries);
@@ -1173,12 +1042,9 @@ function validateNumericTargets({
     const ends = integerTargets({ where, rule, from, to });
     const limit = direction === "higher" ? 100 : Number.MAX_SAFE_INTEGER;
     if (ends.from < 0 || ends.to < 0 || ends.from > limit || ends.to > limit) {
-        throw new Error(
-            `.defined.json: "${where}" "from" and "to" must be integers 0–${limit}`,
-        );
+        throw new Error(`.defined.json: "${where}" "from" and "to" must be integers 0–${limit}`);
     }
-    const tightens =
-        direction === "higher" ? ends.to > ends.from : ends.to < ends.from;
+    const tightens = direction === "higher" ? ends.to > ends.from : ends.to < ends.from;
     if (!tightens) {
         throw new Error(
             `.defined.json: "${where}" rule "${rule}" must tighten the ratchet — "to" (${ends.to}) is not stricter than "from" (${ends.from})`,
@@ -1212,32 +1078,15 @@ function validateMigrationDue(where: string, raw: unknown): string {
         throw new Error(`.defined.json: "${where}" must be an ISO date`);
     }
     const parsed = new Date(`${due}T00:00:00Z`);
-    if (
-        Number.isNaN(parsed.getTime()) ||
-        parsed.toISOString().slice(0, 10) !== due
-    ) {
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== due) {
         throw new Error(`.defined.json: "${where}" is not a calendar date`);
     }
     return due;
 }
 
-const MIGRATION_KEYS = new Set([
-    "rule",
-    "from",
-    "to",
-    "owner",
-    "ticket",
-    "due",
-    "legacy",
-]);
+const MIGRATION_KEYS = new Set(["rule", "from", "to", "owner", "ticket", "due", "legacy"]);
 
-function validateMigration({
-    where,
-    raw,
-}: {
-    where: string;
-    raw: unknown;
-}): LegacyMigration {
+function validateMigration({ where, raw }: { where: string; raw: unknown }): LegacyMigration {
     const entry = expectObject(where, raw);
     rejectUnknownKeys(entry, MIGRATION_KEYS, where);
     const rule = expectNonEmptyString(`${where}.rule`, entry.rule);
@@ -1256,45 +1105,36 @@ function validateMigration({
         due: validateMigrationDue(`${where}.due`, entry.due),
     };
     if (entry.legacy !== undefined) {
-        migration.legacy = expectNonEmptyString(
-            `${where}.legacy`,
-            entry.legacy,
-        );
+        migration.legacy = expectNonEmptyString(`${where}.legacy`, entry.legacy);
     }
     return migration;
 }
 
 const LEGACY_KEYS = new Set(["purpose", "migrations"]);
 
-function validateLegacyCodebase(
-    raw: unknown,
-): LegacyCodebaseConfig | undefined {
+function validateLegacyCodebase(raw: unknown): LegacyCodebaseConfig | undefined {
     if (isAbsent(raw)) {
         return undefined;
     }
     const entry = expectObject("legacyCodebase", raw);
     rejectUnknownKeys(entry, LEGACY_KEYS, "legacyCodebase");
     const seen = new Set<string>();
-    const migrations = expectNonEmptyArray(
-        "legacyCodebase.migrations",
-        entry.migrations,
-    ).map((migration, index) => {
-        const where = `legacyCodebase.migrations[${index}]`;
-        const parsed = validateMigration({ where, raw: migration });
-        if (seen.has(parsed.rule)) {
-            throw new Error(
-                `.defined.json: "${where}" repeats the rule "${parsed.rule}" — one migration per rule`,
-            );
-        }
-        seen.add(parsed.rule);
-        return parsed;
-    });
+    const migrations = expectNonEmptyArray("legacyCodebase.migrations", entry.migrations).map(
+        (migration, index) => {
+            const where = `legacyCodebase.migrations[${index}]`;
+            const parsed = validateMigration({ where, raw: migration });
+            if (seen.has(parsed.rule)) {
+                throw new Error(
+                    `.defined.json: "${where}" repeats the rule "${parsed.rule}" — one migration per rule`,
+                );
+            }
+            seen.add(parsed.rule);
+            return parsed;
+        },
+    );
     const result: LegacyCodebaseConfig = { migrations };
     if (entry.purpose !== undefined) {
-        result.purpose = expectNonEmptyString(
-            "legacyCodebase.purpose",
-            entry.purpose,
-        );
+        result.purpose = expectNonEmptyString("legacyCodebase.purpose", entry.purpose);
     }
     return result;
 }
@@ -1311,8 +1151,7 @@ function validateParsed(raw: unknown): DefinedConfig {
     }
     // Omitted version = "use the current published default image". A present
     // version must be an immutable pin; empty/null/non-string are errors.
-    const version =
-        obj.version === undefined ? "" : validateVersion(obj.version);
+    const version = obj.version === undefined ? "" : validateVersion(obj.version);
     const formatter = validateFormatter(obj.formatter);
     const coverage = validateCoverage(obj.coverage);
     const node = validateNode(obj.node);
@@ -1355,11 +1194,7 @@ function validateParsed(raw: unknown): DefinedConfig {
  * @returns The validated config.
  * @throws On invalid JSON or a schema violation.
  */
-export function parseConfigText({
-    content,
-}: {
-    content: string;
-}): DefinedConfig {
+export function parseConfigText({ content }: { content: string }): DefinedConfig {
     let parsed: unknown;
     try {
         parsed = JSON.parse(content);

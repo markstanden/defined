@@ -27,12 +27,7 @@ import { join } from "node:path";
 
 import { run } from "../../lib/proc.mts";
 
-import {
-    listFiles,
-    resolveCommit,
-    runGit,
-    type BaseTreeRunner,
-} from "../core/base-tree-git.mts";
+import { listFiles, resolveCommit, runGit, type BaseTreeRunner } from "../core/base-tree-git.mts";
 import { nodeEnv } from "./adapters/env.mts";
 import { nodeFs } from "./adapters/fs.mts";
 
@@ -133,9 +128,7 @@ async function extractTree({
     });
     if (result.status !== 0) {
         const detail = (result.stderr || result.stdout).trim() || "no output";
-        throw new Error(
-            `tar extraction of ${commit} failed (exit ${result.status}): ${detail}`,
-        );
+        throw new Error(`tar extraction of ${commit} failed (exit ${result.status}): ${detail}`);
     }
     await nodeFs.removeFile({ path: archive });
 }

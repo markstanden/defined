@@ -107,10 +107,6 @@ export async function createFixture({
  * Write the broken fixture into root, git-init it, and commit so every file is
  * tracked. Returns the repo root.
  */
-export async function createBrokenFixture({
-    root,
-}: {
-    root: string;
-}): Promise<string> {
+export async function createBrokenFixture({ root }: { root: string }): Promise<string> {
     return createFixture({ root, files: brokenFixtureFiles() });
 }

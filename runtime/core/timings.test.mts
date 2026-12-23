@@ -9,6 +9,7 @@ import {
     createTimings,
     formatterId,
     measure,
+    RESOLVED_FORMATTERS,
     type Timings,
 } from "./timings.mts";
 
@@ -29,6 +30,17 @@ test("record writes one labelled millisecond line", () => {
 
     // Assert
     assert.deepEqual(lines, ["defined: timing comply fix 13ms"]);
+});
+
+test("RESOLVED_FORMATTERS names oxfmt as the default node formatter", () => {
+    // Arrange
+    const expected = { node: "oxfmt", dotnet: "dotnet-format" };
+
+    // Act
+    const resolved = RESOLVED_FORMATTERS;
+
+    // Assert
+    assert.deepEqual(resolved, expected);
 });
 
 test("createTimings writes the identity line when a run identity is supplied", () => {
@@ -79,9 +91,7 @@ test("createTimings writes the formatters line when a resolved pair is supplied"
     });
 
     // Assert
-    assert.deepEqual(lines, [
-        "defined: formatters node=oxfmt dotnet=csharpier",
-    ]);
+    assert.deepEqual(lines, ["defined: formatters node=oxfmt dotnet=csharpier"]);
 });
 
 test("createTimings writes identity before formatters when both are supplied", () => {
@@ -280,10 +290,7 @@ const FORMATTER_ID_CASES = [
 for (const row of FORMATTER_ID_CASES) {
     test(`formatterId returns ${row.expected ?? "no id"} when ${row.scenario}`, () => {
         // Act & Assert
-        assert.equal(
-            formatterId({ cmd: row.cmd, args: row.args }),
-            row.expected,
-        );
+        assert.equal(formatterId({ cmd: row.cmd, args: row.args }), row.expected);
     });
 }
 
@@ -302,9 +309,7 @@ test("createFormatterTally sums repeated invocations under one formatter label",
     tally.flush({ timings, mode: "no-fix" });
 
     // Assert
-    assert.deepEqual(lines, [
-        "defined: timing formatter/no-fix/dotnet-format 60ms",
-    ]);
+    assert.deepEqual(lines, ["defined: timing formatter/no-fix/dotnet-format 60ms"]);
 });
 
 // Why use multi-statement-act here: the throwing invocation and the flush are one timed-invocation contract.

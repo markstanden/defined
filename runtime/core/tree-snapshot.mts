@@ -16,10 +16,7 @@ export const MISSING_SNAPSHOT = "missing";
  * @param after The source's identity after the copy.
  * @returns True when any entry appeared, vanished or changed.
  */
-export function treeChanged(
-    before: TreeSnapshot,
-    after: TreeSnapshot,
-): boolean {
+export function treeChanged(before: TreeSnapshot, after: TreeSnapshot): boolean {
     if (before.size !== after.size) {
         return true;
     }

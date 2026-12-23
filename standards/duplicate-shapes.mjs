@@ -106,11 +106,7 @@ export function duplicateConditionals({ root, text }) {
 
 /** True when a node is a conditional test worth counting. */
 function isRepeatedDecision(node) {
-    return (
-        CONDITION_NODES.has(node.type) &&
-        isNode(node.test) &&
-        !isLiteralTest(node.test)
-    );
+    return CONDITION_NODES.has(node.type) && isNode(node.test) && !isLiteralTest(node.test);
 }
 
 /** The duplicate findings for one collected condition. */
@@ -138,9 +134,7 @@ function isInequality(operator) {
 
 /** The identifier beside `undefined`, or undefined. */
 function identifierBesideUndefined(candidate, other) {
-    return isUndefined(other) && candidate?.type === "Identifier"
-        ? candidate.name
-        : undefined;
+    return isUndefined(other) && candidate?.type === "Identifier" ? candidate.name : undefined;
 }
 
 /** True for `x !== undefined` / `x != undefined`, either side. */
@@ -193,8 +187,7 @@ function optionalSpreadName(node) {
     if (name === undefined) {
         return undefined;
     }
-    return isShorthandObject(argument.consequent, name) &&
-        isEmptyObject(argument.alternate)
+    return isShorthandObject(argument.consequent, name) && isEmptyObject(argument.alternate)
         ? name
         : undefined;
 }
@@ -217,9 +210,7 @@ export function optionalSpreadDuplications({ root }) {
     if (spreads.length < 2) {
         return [];
     }
-    return spreads
-        .slice(1)
-        .map(({ node, name }) => ({ node, name, count: spreads.length }));
+    return spreads.slice(1).map(({ node, name }) => ({ node, name, count: spreads.length }));
 }
 
 /** The duplicate-conditional rule. */

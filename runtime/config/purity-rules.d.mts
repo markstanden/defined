@@ -33,9 +33,7 @@ export function boundaryTargets(input: {
 export function staticMemberKey(member: unknown): string | null;
 
 /** The static member path (`base` + `keys`), or null when any link is dynamic. */
-export function memberPath(
-    node: unknown,
-): { base: unknown; keys: string[] } | null;
+export function memberPath(node: unknown): { base: unknown; keys: string[] } | null;
 
 /** The root identifier of a member chain through TypeScript wrappers, or null. */
 export function rootIdentifier(node: unknown): unknown;
@@ -47,9 +45,7 @@ export function isVoidExpression(node: unknown): boolean;
 export function isUndefinedIdentifier(node: unknown): boolean;
 
 /** True when comments carry the deliberate dynamic-import seam note. */
-export function hasDynamicImportNote(
-    comments: readonly { value?: string | null }[],
-): boolean;
+export function hasDynamicImportNote(comments: readonly { value?: string | null }[]): boolean;
 
 /** The ESLint rule object for the pure-module floor. */
 export const pureModuleRule: unknown;

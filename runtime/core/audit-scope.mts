@@ -4,11 +4,7 @@
 // runner: base and merge-base resolution, tracked changes against the working
 // tree, and untracked non-ignored files.
 
-import {
-    resolveCommit,
-    runGit,
-    type BaseTreeRunner,
-} from "./base-tree-git.mts";
+import { resolveCommit, runGit, type BaseTreeRunner } from "./base-tree-git.mts";
 import { resolveReflectBase } from "./reflect-facts.mts";
 
 /** One changed file from git's name-status or untracked listing. */
@@ -98,14 +94,7 @@ export async function collectDiffScope({
     ).stdout.trim();
     const diff = await runGit({
         repoRoot,
-        args: [
-            "--no-optional-locks",
-            "diff",
-            "--name-status",
-            "-z",
-            "--no-renames",
-            mergeBase,
-        ],
+        args: ["--no-optional-locks", "diff", "--name-status", "-z", "--no-renames", mergeBase],
         runner,
         what: `diff --name-status ${mergeBase}`,
     });
@@ -134,12 +123,6 @@ export async function collectDiffScope({
  * @param input.entries Changed entries from the diff scope.
  * @returns Repo-relative paths in entry order.
  */
-export function markerScanFiles({
-    entries,
-}: {
-    entries: readonly ChangedFile[];
-}): string[] {
-    return entries
-        .filter((entry) => entry.status !== "D")
-        .map((entry) => entry.path);
+export function markerScanFiles({ entries }: { entries: readonly ChangedFile[] }): string[] {
+    return entries.filter((entry) => entry.status !== "D").map((entry) => entry.path);
 }

@@ -49,7 +49,7 @@ slice.
 ## Tested
 
 - `node --test runtime/core/ratchet.test.mts runtime/core/audit.test.mts
-runtime/lib/ratchet-run.test.mts`: a new path entry applies with an
+  runtime/lib/ratchet-run.test.mts`: a new path entry applies with an
   inventory naming other paths; a base-tracked path newly brought inside the
   working scope takes its first allow entry; a new capability or exemption for
   a base-scope path is ignored; a null or omitted inventory ignores new

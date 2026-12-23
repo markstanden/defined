@@ -41,10 +41,7 @@ import prettierConfig from "eslint-config-prettier";
 import { cognitiveComplexityRule } from "./cognitive-complexity.mjs";
 import { read } from "./eslint-env.mjs";
 import { noBooleanFlagRule } from "./no-boolean-flag.mjs";
-import {
-    duplicateConditionalsRule,
-    optionalSpreadDuplicationRule,
-} from "./duplicate-shapes.mjs";
+import { duplicateConditionalsRule, optionalSpreadDuplicationRule } from "./duplicate-shapes.mjs";
 import { regexDensityRule } from "./regex-density.mjs";
 
 // The cyclomatic-complexity ceiling (2026-10-01): every function max 10 by
@@ -69,9 +66,7 @@ function complexityMaxFromEnv() {
         return null;
     }
     const parsed = Number.parseInt(raw, 10);
-    return Number.isInteger(parsed) && parsed > 0
-        ? parsed
-        : DEFAULT_COMPLEXITY_MAX;
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_COMPLEXITY_MAX;
 }
 
 const complexityMax = complexityMaxFromEnv();
@@ -95,9 +90,7 @@ function cognitiveMaxFromEnv() {
         return null;
     }
     const parsed = Number.parseInt(raw, 10);
-    return Number.isInteger(parsed) && parsed > 0
-        ? parsed
-        : DEFAULT_COGNITIVE_MAX;
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_COGNITIVE_MAX;
 }
 
 const cognitiveMax = cognitiveMaxFromEnv();
@@ -174,11 +167,7 @@ const LINT_FILES = [
 // - `require-description` covers the same declaration forms that require a
 //   block, so an EMPTY block is a finding everywhere a block is required
 //   (`ExportNamedDeclaration:not(Program)` spans the export-node cases).
-const FUNCTION_CONTEXTS = [
-    "FunctionDeclaration",
-    "ArrowFunctionExpression",
-    "FunctionExpression",
-];
+const FUNCTION_CONTEXTS = ["FunctionDeclaration", "ArrowFunctionExpression", "FunctionExpression"];
 
 const JSDOC_RULES = {
     "jsdoc/require-jsdoc": [
@@ -224,9 +213,7 @@ const JSDOC_RULES = {
 // The whole JSDoc block as "off" (anything dropping the floor also drops the
 // bare-tag blocks), spelled out so eslint-config-prettier does not need to know
 // these rules exist.
-const JSDOC_OFF = Object.fromEntries(
-    Object.keys(JSDOC_RULES).map((rule) => [rule, "off"]),
-);
+const JSDOC_OFF = Object.fromEntries(Object.keys(JSDOC_RULES).map((rule) => [rule, "off"]));
 
 // The naming floor (2026-10-12): the reference implementation named in
 // standards/naming/typescript.md, ported from a TypeScript OpenCode plugin's
@@ -318,8 +305,7 @@ export default [
                     "cognitive-complexity": cognitiveComplexityRule,
                     "no-boolean-flag": noBooleanFlagRule,
                     "duplicate-conditionals": duplicateConditionalsRule,
-                    "optional-spread-duplication":
-                        optionalSpreadDuplicationRule,
+                    "optional-spread-duplication": optionalSpreadDuplicationRule,
                     "regex-density": regexDensityRule,
                 },
             },
@@ -332,17 +318,12 @@ export default [
             "regexp/no-super-linear-backtracking": "error",
             "regexp/no-super-linear-move": "error",
             // 2026-10-01: the cyclomatic-complexity floor (see the header).
-            ...(complexityMax === null
-                ? {}
-                : { complexity: ["error", { max: complexityMax }] }),
+            ...(complexityMax === null ? {} : { complexity: ["error", { max: complexityMax }] }),
             // 2026-12-08: the cognitive-complexity floor (see the header).
             ...(cognitiveMax === null
                 ? {}
                 : {
-                      "house/cognitive-complexity": [
-                          "error",
-                          { max: cognitiveMax },
-                      ],
+                      "house/cognitive-complexity": ["error", { max: cognitiveMax }],
                   }),
             // 2026-12-10: a boolean parameter never selects behaviour — the
             // caller branch or two named functions is the honest shape. No

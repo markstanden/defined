@@ -210,12 +210,7 @@ import { escapeRegex, identifierPattern } from "../regex-escape.mts";
 import type { TestDeclaration, TestFramework } from "./declarations.mts";
 import { createLineIndex, type LineIndex } from "./line-index.mts";
 import { maskTestSource } from "./mask.mts";
-import {
-    commentBlockAboveIndex,
-    isVacuous,
-    readNote,
-    resolveRule,
-} from "./suppression.mts";
+import { commentBlockAboveIndex, isVacuous, readNote, resolveRule } from "./suppression.mts";
 import {
     isEnvironmentPath,
     readCollectionRequest,
@@ -375,13 +370,7 @@ const NOTE_FAULTS: Partial<Record<NoteKind, (rule: string) => string>> = {
 };
 
 /** Classify one note: a defect, an unknown id, a vacuous reason, or a rule. */
-function classifyNote({
-    rule,
-    reason,
-}: {
-    rule: string;
-    reason: string;
-}): NoteKind {
+function classifyNote({ rule, reason }: { rule: string; reason: string }): NoteKind {
     if (DEFECT_IDS.has(rule)) {
         return "defect";
     }
@@ -401,13 +390,10 @@ function classifyNote({
  * rule suppresses that rule for this declaration; a note naming an intent lead
  * is accepted and inert.
  */
-function readSuppressions({
-    source,
-    line,
-}: {
-    source: TestReviewSource;
-    line: number;
-}): { suppressed: ReadonlySet<string>; faults: TestHygieneFinding[] } {
+function readSuppressions({ source, line }: { source: TestReviewSource; line: number }): {
+    suppressed: ReadonlySet<string>;
+    faults: TestHygieneFinding[];
+} {
     const suppressed = new Set<string>();
     const faults: TestHygieneFinding[] = [];
     for (const entry of commentBlockAboveIndex({
@@ -455,8 +441,7 @@ function commentAnchor(declaration: TestDeclaration): number {
 const FOCUSED_TEST = /\b(it|test|specify)\.only\b/g;
 
 /** A focused suite declaration: every other suite in the file is skipped. */
-const FOCUSED_SUITE =
-    /(?:describe|suite)\.only\s*\(|\bf(?:describe|suite)\s*\(/g;
+const FOCUSED_SUITE = /(?:describe|suite)\.only\s*\(|\bf(?:describe|suite)\s*\(/g;
 
 /** Every match of one rule in one masked source, in source order. */
 function matchFindings({
@@ -492,18 +477,10 @@ const TICKET = /(?:#\d+\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/\S+)/;
  * Whether a skip is parked: its own line or the contiguous comment block
  * immediately above it carries a ticket reference.
  */
-function parkedSkip({
-    source,
-    line,
-}: {
-    source: TestReviewSource;
-    line: number;
-}): boolean {
+function parkedSkip({ source, line }: { source: TestReviewSource; line: number }): boolean {
     const lines = linesOf(source);
     const own = lines.line(line);
-    const block = commentBlockAboveIndex({ lines, line }).map(
-        (entry) => entry.text,
-    );
+    const block = commentBlockAboveIndex({ lines, line }).map((entry) => entry.text);
     return TICKET.test([own, ...block].join("\n"));
 }
 
@@ -610,15 +587,13 @@ const DETERMINISM_RULES: ReadonlyArray<{
     },
     {
         rule: "ambient-locale",
-        pattern:
-            /\b(?:CultureInfo\.(?:CurrentCulture|CurrentUICulture)|Locale\.getDefault)\b/g,
+        pattern: /\b(?:CultureInfo\.(?:CurrentCulture|CurrentUICulture)|Locale\.getDefault)\b/g,
         subject: "ambient locale read",
         consequence: "the result depends on the machine's locale",
     },
     {
         rule: "real-network",
-        pattern:
-            /\b(?:HttpClient|axios|requests\.|http\.Get|net\.Dial)\b|\bfetch\s*\(/g,
+        pattern: /\b(?:HttpClient|axios|requests\.|http\.Get|net\.Dial)\b|\bfetch\s*\(/g,
         subject: "real network client",
         consequence: "the test needs a reachable peer",
     },
@@ -653,38 +628,36 @@ function determinismFindings({
     source: TestReviewSource;
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            const body = declaration.maskedBody;
-            if (body === null) {
-                return [];
-            }
-            const raw = declaration.body!;
-            return DETERMINISM_RULES.flatMap((rule): TestHygieneFinding[] =>
-                suppressed.has(rule.rule)
-                    ? []
-                    : [...body.matchAll(rule.pattern)]
-                          .filter(
-                              (match) =>
-                                  rule.confirm === undefined ||
-                                  rule.confirm.test(raw.slice(match.index!)),
-                          )
-                          .map((match) => {
-                              const index = match.index!;
-                              return {
-                                  rule: rule.rule,
-                                  file: source.path,
-                                  line: lineInBody({
-                                      body,
-                                      bodyLine: declaration.bodyLine,
-                                      index,
-                                  }),
-                                  message: `${rule.subject} in test "${declaration.name}": "${collapse(raw.slice(index, index + match[0].length))}" — ${rule.consequence} (or record "Why use ${rule.rule} here: <reason>" above the test)`,
-                              };
-                          }),
-            );
-        },
-    );
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        const body = declaration.maskedBody;
+        if (body === null) {
+            return [];
+        }
+        const raw = declaration.body!;
+        return DETERMINISM_RULES.flatMap((rule): TestHygieneFinding[] =>
+            suppressed.has(rule.rule)
+                ? []
+                : [...body.matchAll(rule.pattern)]
+                      .filter(
+                          (match) =>
+                              rule.confirm === undefined ||
+                              rule.confirm.test(raw.slice(match.index!)),
+                      )
+                      .map((match) => {
+                          const index = match.index!;
+                          return {
+                              rule: rule.rule,
+                              file: source.path,
+                              line: lineInBody({
+                                  body,
+                                  bodyLine: declaration.bodyLine,
+                                  index,
+                              }),
+                              message: `${rule.subject} in test "${declaration.name}": "${collapse(raw.slice(index, index + match[0].length))}" — ${rule.consequence} (or record "Why use ${rule.rule} here: <reason>" above the test)`,
+                          };
+                      }),
+        );
+    });
 }
 
 /** A fast-check property assertion, whose options can pin a seed. */
@@ -715,9 +688,7 @@ const CLOSERS = new Set([")", "]", "}"]);
  * The comma-separated argument slices of a call body, with their offsets.
  * Bracket depth keeps a nested call's commas inside one slice.
  */
-function argumentSlices(
-    text: string,
-): Array<{ readonly start: number; readonly text: string }> {
+function argumentSlices(text: string): Array<{ readonly start: number; readonly text: string }> {
     const slices: Array<{ start: number; text: string }> = [];
     let depth = 0;
     let start = 0;
@@ -850,13 +821,7 @@ function closingQuote({ raw, quote }: { raw: string; quote: number }): number {
 }
 
 /** Read the quoted value assigned at `from`, looking past `$`/`@` prefixes. */
-function replayValue({
-    raw,
-    from,
-}: {
-    raw: string;
-    from: number;
-}): ReplayValue | null {
+function replayValue({ raw, from }: { raw: string; from: number }): ReplayValue | null {
     const opening = replayQuote({ raw, from });
     if (opening === null) {
         return null;
@@ -882,8 +847,7 @@ function replayGamma(value: string): string | null {
 }
 
 /** A C# replay seed constant: `const string` or `static readonly string`. */
-const REPLAY_CONSTANT =
-    /\b(?:const|static\s+readonly)\s+string\s+([A-Za-z_]\w*)\s*=/gu;
+const REPLAY_CONSTANT = /\b(?:const|static\s+readonly)\s+string\s+([A-Za-z_]\w*)\s*=/gu;
 
 /** An identifier chain naming a same-file constant. */
 const REPLAY_IDENTIFIER = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/u;
@@ -993,20 +957,12 @@ function replayValueMatches({
  * is judged only when its gamma is a literal tail. An identifier is followed to
  * a same-file literal constant, or left alone.
  */
-function replayMatches({
-    masked,
-    raw,
-}: {
-    masked: string;
-    raw: string;
-}): PropertySeedMatch[] {
+function replayMatches({ masked, raw }: { masked: string; raw: string }): PropertySeedMatch[] {
     const constants = replayConstants({ masked, raw });
     return [...masked.matchAll(REPLAY_ASSIGNMENT)].flatMap((match) => {
         const index = match.index!;
         const from = index + match[0].length;
-        const replay =
-            replayValue({ raw, from }) ??
-            replayIdentifier({ raw, from, constants });
+        const replay = replayValue({ raw, from }) ?? replayIdentifier({ raw, from, constants });
         return replay === null ? [] : replayValueMatches({ index, replay });
     });
 }
@@ -1021,10 +977,7 @@ function bodyCovers(declaration: TestDeclaration, line: number): boolean {
 }
 
 /** One message for a property-seed match, in the gate's vocabulary. */
-function propertySeedMessage(
-    match: PropertySeedMatch,
-    testName: string | null,
-): string {
+function propertySeedMessage(match: PropertySeedMatch, testName: string | null): string {
     const test = testName === null ? "" : ` in test "${testName}"`;
     if (match.kind === "seed") {
         return `literal fast-check seed "${match.evidence}"${test}: a pinned seed freezes the run; replay the printed seed locally and promote the counterexample`;
@@ -1066,9 +1019,7 @@ function propertySeedFindings({
     ];
     return matches.flatMap((match): TestHygieneFinding[] => {
         const line = linesOf(source).lineAt(match.index);
-        const owner = entries.find(({ declaration }) =>
-            bodyCovers(declaration, line),
-        );
+        const owner = entries.find(({ declaration }) => bodyCovers(declaration, line));
         if (match.kind === "missing" && owner?.declaration.property !== true) {
             return [];
         }
@@ -1083,10 +1034,7 @@ function propertySeedFindings({
                 rule,
                 file: source.path,
                 line,
-                message: propertySeedMessage(
-                    match,
-                    owner?.declaration.name ?? null,
-                ),
+                message: propertySeedMessage(match, owner?.declaration.name ?? null),
             },
         ];
     });
@@ -1148,10 +1096,7 @@ function missingCanaryFindings({
     suppressed: ReadonlySet<string>;
     canaried: ReadonlySet<string>;
 }): TestHygieneFinding[] {
-    if (
-        declaration.property !== true ||
-        suppressed.has("property-canary-missing")
-    ) {
+    if (declaration.property !== true || suppressed.has("property-canary-missing")) {
         return [];
     }
     const container = declaration.container?.name ?? "";
@@ -1185,10 +1130,7 @@ function typeScriptLawFamily(name: string): string {
 
 /** Whether a declaration is a TypeScript falsifiability canary. */
 function isTypeScriptCanary(declaration: TestDeclaration): boolean {
-    return (
-        isTypeScriptDeclaration(declaration) &&
-        declaration.name.endsWith(CANARY_SUFFIX)
-    );
+    return isTypeScriptDeclaration(declaration) && declaration.name.endsWith(CANARY_SUFFIX);
 }
 
 /** Index of the `]` closing the `[` at `open`, or the last index. */
@@ -1209,11 +1151,7 @@ function matchingSquare(text: string, open: number): number {
 
 /** The first array literal in `text` whose body carries an `expected:` row. */
 function firstMatrixArray(text: string): string | null {
-    for (
-        let index = text.indexOf("[");
-        index !== -1;
-        index = text.indexOf("[", index + 1)
-    ) {
+    for (let index = text.indexOf("["); index !== -1; index = text.indexOf("[", index + 1)) {
         const close = matchingSquare(text, index);
         const slice = text.slice(index, close + 1);
         if (/\bexpected\s*:/u.test(slice)) {
@@ -1292,30 +1230,25 @@ function typeScriptCanaryFindings({
             .map(({ declaration }) => declaration.name),
     );
     const reported = new Set<string>();
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (
-                declaration.property !== true ||
-                suppressed.has("property-canary-missing")
-            ) {
-                return [];
-            }
-            const family = typeScriptLawFamily(declaration.name);
-            const canaryName = `${family}${CANARY_SUFFIX}`;
-            if (canaries.has(canaryName) || reported.has(family)) {
-                return [];
-            }
-            reported.add(family);
-            return [
-                {
-                    rule: "property-canary-missing",
-                    file: source.path,
-                    line: declaration.line,
-                    message: `property "${declaration.name}" has no falsifiability canary in this file: add ${canaryName} (the canary is named from the law's first token, "${family}"); rename the law if that subject is not a whole word, or add a why-note saying why this law needs none`,
-                },
-            ];
-        },
-    );
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        if (declaration.property !== true || suppressed.has("property-canary-missing")) {
+            return [];
+        }
+        const family = typeScriptLawFamily(declaration.name);
+        const canaryName = `${family}${CANARY_SUFFIX}`;
+        if (canaries.has(canaryName) || reported.has(family)) {
+            return [];
+        }
+        reported.add(family);
+        return [
+            {
+                rule: "property-canary-missing",
+                file: source.path,
+                line: declaration.line,
+                message: `property "${declaration.name}" has no falsifiability canary in this file: add ${canaryName} (the canary is named from the law's first token, "${family}"); rename the law if that subject is not a whole word, or add a why-note saying why this law needs none`,
+            },
+        ];
+    });
 }
 
 /**
@@ -1333,24 +1266,22 @@ function typeScriptCanaryShapeFindings({
     masked: string;
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "property-canary-shape";
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (suppressed.has(rule) || !isTypeScriptCanary(declaration)) {
-                return [];
-            }
-            if (typeScriptMatrix({ declaration, masked }) !== null) {
-                return [];
-            }
-            return [
-                {
-                    rule,
-                    file: source.path,
-                    line: declaration.line,
-                    message: `canary "${declaration.name}" has no mutation matrix: build a MutationCase table with a control row, or put a why-note above the test`,
-                },
-            ];
-        },
-    );
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        if (suppressed.has(rule) || !isTypeScriptCanary(declaration)) {
+            return [];
+        }
+        if (typeScriptMatrix({ declaration, masked }) !== null) {
+            return [];
+        }
+        return [
+            {
+                rule,
+                file: source.path,
+                line: declaration.line,
+                message: `canary "${declaration.name}" has no mutation matrix: build a MutationCase table with a control row, or put a why-note above the test`,
+            },
+        ];
+    });
 }
 
 /**
@@ -1368,28 +1299,26 @@ function typeScriptCanaryControlRowFindings({
     masked: string;
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "property-canary-control-row";
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (suppressed.has(rule) || !isTypeScriptCanary(declaration)) {
-                return [];
-            }
-            const matrix = typeScriptMatrix({ declaration, masked });
-            if (matrix === null) {
-                return [];
-            }
-            if (/\bexpected\s*:\s*true\b/iu.test(matrix.text)) {
-                return [];
-            }
-            return [
-                {
-                    rule,
-                    file: source.path,
-                    line: declaration.line,
-                    message: `canary matrix "${matrix.name}" has no control row: add a row whose expected verdict is true for the real implementation, or put a why-note above the canary`,
-                },
-            ];
-        },
-    );
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        if (suppressed.has(rule) || !isTypeScriptCanary(declaration)) {
+            return [];
+        }
+        const matrix = typeScriptMatrix({ declaration, masked });
+        if (matrix === null) {
+            return [];
+        }
+        if (/\bexpected\s*:\s*true\b/iu.test(matrix.text)) {
+            return [];
+        }
+        return [
+            {
+                rule,
+                file: source.path,
+                line: declaration.line,
+                message: `canary matrix "${matrix.name}" has no control row: add a row whose expected verdict is true for the real implementation, or put a why-note above the canary`,
+            },
+        ];
+    });
 }
 
 /** An attribute that makes the method a single-case test. */
@@ -1411,32 +1340,28 @@ function canaryShapeFindings({
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "property-canary-shape";
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (
-                suppressed.has(rule) ||
-                !isCanaryDeclaration(declaration) ||
-                !SINGLE_CASE_ATTRIBUTE.test(declaration.attributes ?? "")
-            ) {
-                return [];
-            }
-            return [
-                {
-                    rule,
-                    file: source.path,
-                    line: declaration.line,
-                    message: `canary "${declaration.name}" is a single-case test: the standard's canary is a [Theory] over a mutation matrix, so each mutant is its own named case — convert it, or put a why-note above the method`,
-                },
-            ];
-        },
-    );
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        if (
+            suppressed.has(rule) ||
+            !isCanaryDeclaration(declaration) ||
+            !SINGLE_CASE_ATTRIBUTE.test(declaration.attributes ?? "")
+        ) {
+            return [];
+        }
+        return [
+            {
+                rule,
+                file: source.path,
+                line: declaration.line,
+                message: `canary "${declaration.name}" is a single-case test: the standard's canary is a [Theory] over a mutation matrix, so each mutant is its own named case — convert it, or put a why-note above the method`,
+            },
+        ];
+    });
 }
 
 /** The law class a subject's property file takes its name from. */
 function lawClassName(container: string): string {
-    const subject = container.endsWith("Tests")
-        ? container.slice(0, -"Tests".length)
-        : container;
+    const subject = container.endsWith("Tests") ? container.slice(0, -"Tests".length) : container;
     return `${subject === "" ? "Subject" : subject}PropertyTests`;
 }
 
@@ -1524,9 +1449,7 @@ const INLINE_GENERATOR = /\bProp\s*\.\s*ForAll\s*\(/u;
 function unregisteredArbitraryFindings(
     args: Parameters<typeof dotNetArbitraryFindings>[0],
 ): TestHygieneFinding[] {
-    return args.source.path.endsWith(".cs")
-        ? dotNetArbitraryFindings(args)
-        : [];
+    return args.source.path.endsWith(".cs") ? dotNetArbitraryFindings(args) : [];
 }
 
 /**
@@ -1739,26 +1662,24 @@ function oneLawFindings({
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "property-one-law";
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (propertyRuleSilent(declaration, suppressed, rule)) {
-                return [];
-            }
-            const body = declaration.maskedBody ?? "";
-            const count = [...body.matchAll(FAST_CHECK_ASSERT)].length;
-            if (count <= 1) {
-                return [];
-            }
-            return [
-                {
-                    rule,
-                    file: source.path,
-                    line: declaration.line,
-                    message: `test "${declaration.name}" holds ${count} fast-check laws: split it so one test states one law, or add a why-note`,
-                },
-            ];
-        },
-    );
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        if (propertyRuleSilent(declaration, suppressed, rule)) {
+            return [];
+        }
+        const body = declaration.maskedBody ?? "";
+        const count = [...body.matchAll(FAST_CHECK_ASSERT)].length;
+        if (count <= 1) {
+            return [];
+        }
+        return [
+            {
+                rule,
+                file: source.path,
+                line: declaration.line,
+                message: `test "${declaration.name}" holds ${count} fast-check laws: split it so one test states one law, or add a why-note`,
+            },
+        ];
+    });
 }
 
 /** Whether a JSDoc block ends on the line directly above the declaration. */
@@ -1781,10 +1702,7 @@ function hasDocblockAbove(content: string, line: number): boolean {
  * attribute block. A blank line or a code line ends the block; a class docblock
  * does not count because the walk starts at the attribute block.
  */
-function hasCsharpDocblockAbove(
-    content: string,
-    attributeStartLine: number,
-): boolean {
+function hasCsharpDocblockAbove(content: string, attributeStartLine: number): boolean {
     const lines = content.split("\n");
     for (let index = attributeStartLine - 2; index >= 0; index -= 1) {
         const trimmed = lines[index]!.trim();
@@ -1817,26 +1735,24 @@ function docblockFindings({
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "property-docblock";
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (
-                declaration.property !== true ||
-                !isTypeScriptDeclaration(declaration) ||
-                suppressed.has(rule) ||
-                hasDocblockAbove(source.content, declaration.line)
-            ) {
-                return [];
-            }
-            return [
-                {
-                    rule,
-                    file: source.path,
-                    line: declaration.line,
-                    message: `property "${declaration.name}" has no docblock summary: state the law and its domain above the declaration, or add a why-note`,
-                },
-            ];
-        },
-    );
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        if (
+            declaration.property !== true ||
+            !isTypeScriptDeclaration(declaration) ||
+            suppressed.has(rule) ||
+            hasDocblockAbove(source.content, declaration.line)
+        ) {
+            return [];
+        }
+        return [
+            {
+                rule,
+                file: source.path,
+                line: declaration.line,
+                message: `property "${declaration.name}" has no docblock summary: state the law and its domain above the declaration, or add a why-note`,
+            },
+        ];
+    });
 }
 
 /**
@@ -1857,33 +1773,31 @@ function csharpDocblockFindings({
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "property-docblock";
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            if (
-                declaration.property !== true ||
-                isTypeScriptDeclaration(declaration) ||
-                suppressed.has(rule) ||
-                hasCsharpDocblockAbove(
-                    source.content,
-                    precedingAttributes({
-                        content: source.content,
-                        masked,
-                        declarationLine: declaration.line,
-                    }).startLine,
-                )
-            ) {
-                return [];
-            }
-            return [
-                {
-                    rule,
-                    file: source.path,
-                    line: declaration.line,
-                    message: `property "${declaration.name}" has no <summary> docblock: state the law and its domain above the [Property] attribute, or add a why-note`,
-                },
-            ];
-        },
-    );
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        if (
+            declaration.property !== true ||
+            isTypeScriptDeclaration(declaration) ||
+            suppressed.has(rule) ||
+            hasCsharpDocblockAbove(
+                source.content,
+                precedingAttributes({
+                    content: source.content,
+                    masked,
+                    declarationLine: declaration.line,
+                }).startLine,
+            )
+        ) {
+            return [];
+        }
+        return [
+            {
+                rule,
+                file: source.path,
+                line: declaration.line,
+                message: `property "${declaration.name}" has no <summary> docblock: state the law and its domain above the [Property] attribute, or add a why-note`,
+            },
+        ];
+    });
 }
 
 /** A fast-check sample call: the distribution proof. */
@@ -2088,16 +2002,10 @@ function samplingFindings({
         return [];
     }
     const laws = entries.filter(
-        ({ declaration }) =>
-            declaration.property === true &&
-            isTypeScriptDeclaration(declaration),
+        ({ declaration }) => declaration.property === true && isTypeScriptDeclaration(declaration),
     );
     const first = laws[0];
-    if (
-        first === undefined ||
-        first.suppressed.has(rule) ||
-        FAST_CHECK_SAMPLE.test(masked)
-    ) {
+    if (first === undefined || first.suppressed.has(rule) || FAST_CHECK_SAMPLE.test(masked)) {
         return [];
     }
     return [
@@ -2112,8 +2020,7 @@ function samplingFindings({
 
 /** A file-level property marker: code, or the fast-check import specifier. */
 const PROPERTY_TRIGGER_MARKER = /\bfc\.assert\b|\[Property\]/u;
-const FAST_CHECK_IMPORT =
-    /\bfrom\s+["']fast-check["']|\brequire\s*\(\s*["']fast-check["']\s*\)/u;
+const FAST_CHECK_IMPORT = /\bfrom\s+["']fast-check["']|\brequire\s*\(\s*["']fast-check["']\s*\)/u;
 
 /**
  * Parameterised tables of four or more static rows with no property marker or
@@ -2132,10 +2039,7 @@ function propertyTriggerFindings({
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
     const rule: SuppressibleRule = "property-trigger-unmet";
-    if (
-        PROPERTY_TRIGGER_MARKER.test(masked) ||
-        FAST_CHECK_IMPORT.test(source.content)
-    ) {
+    if (PROPERTY_TRIGGER_MARKER.test(masked) || FAST_CHECK_IMPORT.test(source.content)) {
         return [];
     }
     return entries.flatMap(({ declaration, suppressed }) =>
@@ -2161,9 +2065,7 @@ function triggerFindingsFor({
     }
     const line = declaration.dataRowLine ?? declaration.line;
     if (declaration.dataRowLine === undefined) {
-        return suppressed.has(rule)
-            ? []
-            : [triggerFinding({ source, rule, line, rows })];
+        return suppressed.has(rule) ? [] : [triggerFinding({ source, rule, line, rows })];
     }
     const loop = readSuppressions({ source, line });
     return loop.suppressed.has(rule)
@@ -2229,9 +2131,7 @@ function clauseNameFindings({
             continue;
         }
         const called = new RegExp(String.raw`\b${escapeRegex(name)}\b`, "u");
-        const fromALaw = laws.some(({ declaration }) =>
-            called.test(declaration.maskedBody!),
-        );
+        const fromALaw = laws.some(({ declaration }) => called.test(declaration.maskedBody!));
         if (!fromALaw) {
             continue;
         }
@@ -2282,15 +2182,9 @@ interface CanaryRows {
 const MUTATION_ROW = /\bnew\s+MutationCase(?:\s*<[^<>]*>)?\s*\(/gu;
 
 /** The verdict one row's argument text states, or `null` when it is computed. */
-function rowVerdict(
-    args: ReadonlyArray<{ readonly text: string }>,
-): boolean | null {
-    const named = args.find((argument) =>
-        /^\s*Expected\s*:/u.test(argument.text),
-    );
-    const value = (named ?? args[1])?.text
-        .replace(/^\s*Expected\s*:\s*/u, "")
-        .trim();
+function rowVerdict(args: ReadonlyArray<{ readonly text: string }>): boolean | null {
+    const named = args.find((argument) => /^\s*Expected\s*:/u.test(argument.text));
+    const value = (named ?? args[1])?.text.replace(/^\s*Expected\s*:\s*/u, "").trim();
     if (value === "true") {
         return true;
     }
@@ -2312,11 +2206,7 @@ function mutationRows(body: string): MutationRow[] {
 
 /** The readable `MutationCase` rows of a member expression, or `null`. */
 function readableMutationRows(body: string | null): MutationRow[] | null {
-    if (
-        body === null ||
-        isEmptyTheoryData(body) ||
-        !/\bMutationCase\b/u.test(body)
-    ) {
+    if (body === null || isEmptyTheoryData(body) || !/\bMutationCase\b/u.test(body)) {
         return null;
     }
     const rows = mutationRows(body);
@@ -2336,10 +2226,7 @@ function memberDataName(attributes: string): string {
  * not in this file, the table is empty (a `theory-without-data` defect), or the
  * rows are not built as `MutationCase` values here, so the rows cannot be read.
  */
-function canaryRows(
-    declaration: TestDeclaration,
-    masked: string,
-): CanaryRows | null {
+function canaryRows(declaration: TestDeclaration, masked: string): CanaryRows | null {
     const attributes = declaration.attributes!;
     if (!isMatrixTheory(attributes)) {
         return null;
@@ -2354,9 +2241,7 @@ function canaryRows(
     if (!NAMED_MEMBER_DATA.test(attributes)) {
         return null;
     }
-    const rows = readableMutationRows(
-        memberDataBody({ masked, annotations: attributes }),
-    );
+    const rows = readableMutationRows(memberDataBody({ masked, annotations: attributes }));
     if (rows === null) {
         return null;
     }
@@ -2461,10 +2346,7 @@ function uncoveredClauseFindings({
         if (reported.has(clause.name)) {
             continue;
         }
-        const called = new RegExp(
-            String.raw`\b${escapeRegex(clause.name)}\b`,
-            "u",
-        );
+        const called = new RegExp(String.raw`\b${escapeRegex(clause.name)}\b`, "u");
         if (!called.test(law.maskedBody ?? "") || called.test(canaryText)) {
             continue;
         }
@@ -2533,13 +2415,9 @@ const TS_BOOL_CLAUSE =
     /^(?:export\s+)?function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*:\s*boolean\b/gmu;
 
 /** The TypeScript property laws in one source. */
-function typeScriptLaws(
-    entries: readonly ReviewedDeclaration[],
-): ReviewedDeclaration[] {
+function typeScriptLaws(entries: readonly ReviewedDeclaration[]): ReviewedDeclaration[] {
     return entries.filter(
-        ({ declaration }) =>
-            declaration.property === true &&
-            isTypeScriptDeclaration(declaration),
+        ({ declaration }) => declaration.property === true && isTypeScriptDeclaration(declaration),
     );
 }
 
@@ -2583,13 +2461,8 @@ function typeScriptClauseNameFindings({
         if (TS_CLAUSE_VOCABULARY.test(clause.name)) {
             continue;
         }
-        const called = new RegExp(
-            String.raw`${identifierPattern(clause.name)}\s*\(`,
-            "u",
-        );
-        const fromALaw = laws.some(({ declaration }) =>
-            called.test(declaration.maskedBody!),
-        );
+        const called = new RegExp(String.raw`${identifierPattern(clause.name)}\s*\(`, "u");
+        const fromALaw = laws.some(({ declaration }) => called.test(declaration.maskedBody!));
         if (!fromALaw) {
             continue;
         }
@@ -2671,8 +2544,7 @@ function familyCanary({
 }): ReviewedDeclaration | undefined {
     const canaryName = `${typeScriptLawFamily(law.name)}${CANARY_SUFFIX}`;
     return entries.find(
-        ({ declaration }) =>
-            declaration.name === canaryName && isTypeScriptCanary(declaration),
+        ({ declaration }) => declaration.name === canaryName && isTypeScriptCanary(declaration),
     );
 }
 
@@ -2697,10 +2569,7 @@ function uncoveredTypeScriptClauseFindings({
         if (reported.has(clause.name)) {
             continue;
         }
-        const called = new RegExp(
-            String.raw`${identifierPattern(clause.name)}\s*\(`,
-            "u",
-        );
+        const called = new RegExp(String.raw`${identifierPattern(clause.name)}\s*\(`, "u");
         if (!called.test(law.maskedBody!) || called.test(matrix.text)) {
             continue;
         }
@@ -2788,8 +2657,7 @@ const TAUTOLOGY_RULES: ReadonlyArray<{
         derivation: "both operands of the assertion are the same literal",
     },
     {
-        pattern:
-            /\bexpect\s*\(\s*([\w.]+)\s*\)\s*\.to(?:Be|Equal)\s*\(\s*\1\s*\)/g,
+        pattern: /\bexpect\s*\(\s*([\w.]+)\s*\)\s*\.to(?:Be|Equal)\s*\(\s*\1\s*\)/g,
         derivation: "both operands are the same expression",
     },
     {
@@ -2850,27 +2718,25 @@ function tautologyFindings({
         }
         const claimed = new Set<number>();
         return TAUTOLOGY_RULES.flatMap((rule): TestHygieneFinding[] =>
-            [...body.matchAll(rule.pattern)].flatMap(
-                (match): TestHygieneFinding[] => {
-                    const index = match.index!;
-                    if (claimed.has(index)) {
-                        return [];
-                    }
-                    claimed.add(index);
-                    return [
-                        {
-                            rule: "literal-tautology",
-                            file: source.path,
-                            line: lineInBody({
-                                body,
-                                bodyLine: declaration.bodyLine,
-                                index,
-                            }),
-                            message: `literal tautology in test "${declaration.name}": ${rule.derivation}, so it cannot fail`,
-                        },
-                    ];
-                },
-            ),
+            [...body.matchAll(rule.pattern)].flatMap((match): TestHygieneFinding[] => {
+                const index = match.index!;
+                if (claimed.has(index)) {
+                    return [];
+                }
+                claimed.add(index);
+                return [
+                    {
+                        rule: "literal-tautology",
+                        file: source.path,
+                        line: lineInBody({
+                            body,
+                            bodyLine: declaration.bodyLine,
+                            index,
+                        }),
+                        message: `literal tautology in test "${declaration.name}": ${rule.derivation}, so it cannot fail`,
+                    },
+                ];
+            }),
         );
     });
 }
@@ -2917,8 +2783,7 @@ const ASSERTION_CALLS: Readonly<Record<TestFramework, readonly RegExp[]>> = {
 };
 
 /** An assertion call shape inside comment text. */
-const ASSERTION_CALL =
-    /\b(?:Assert|assert|expect|should|verify)(?:\.\w+\s*\(|\()/;
+const ASSERTION_CALL = /\b(?:Assert|assert|expect|should|verify)(?:\.\w+\s*\(|\()/;
 
 /**
  * Assertion calls left behind in comments inside one source's declarations.
@@ -3008,9 +2873,7 @@ function noAssertionFindings({
             body === null ||
             declaration.skipped ||
             isPropertyReturningLaw(declaration) ||
-            ASSERTION_CALLS[declaration.framework].some((pattern) =>
-                pattern.test(body),
-            )
+            ASSERTION_CALLS[declaration.framework].some((pattern) => pattern.test(body))
         ) {
             return [];
         }
@@ -3038,8 +2901,7 @@ const ASYNC_ASSERTION = /\b(?:ThrowsAsync|ThrowAsync)\s*[<(]|\.rejects\b/g;
  * `ThrowAsync` chained to one of these arranges mock behaviour; it is not an
  * assertion and is never awaited.
  */
-const MOQ_CONFIGURATION =
-    /\.(?:Setup|SetupSet|SetupSequence)\s*(?:<[^(]*>\s*)?\(/u;
+const MOQ_CONFIGURATION = /\.(?:Setup|SetupSet|SetupSequence)\s*(?:<[^(]*>\s*)?\(/u;
 
 /** Start of the statement containing `index`: after the last statement end. */
 function statementStart(body: string, index: number): number {
@@ -3086,39 +2948,31 @@ function unawaitedAssertionFindings({
         // The mask blanks literals in place, so the raw body shares its
         // offsets: quote the original when the message needs to be readable.
         const raw = declaration.body!;
-        return [...body.matchAll(ASYNC_ASSERTION)].flatMap(
-            (match): TestHygieneFinding[] => {
-                const index = match.index!;
-                const start = statementStart(body, index);
-                const prefix = body.slice(start, index);
-                // A ThrowsAsync/ThrowAsync chained to a Moq setup call is mock
-                // configuration, not an assertion.
-                if (
-                    /ThrowsAsync|ThrowAsync/u.test(match[0]) &&
-                    MOQ_CONFIGURATION.test(prefix)
-                ) {
-                    return [];
-                }
-                if (
-                    /(?:^|[^A-Za-z0-9_$])await\b/u.test(prefix) ||
-                    /\breturn\b/u.test(prefix)
-                ) {
-                    return [];
-                }
-                return [
-                    {
-                        rule: "unawaited-async-assertion",
-                        file: source.path,
-                        line: lineInBody({
-                            body,
-                            bodyLine: declaration.bodyLine,
-                            index,
-                        }),
-                        message: `unawaited async assertion in test "${declaration.name}": "${collapse(raw.slice(start, statementEnd(body, index)))}" — it never runs unless awaited or returned`,
-                    },
-                ];
-            },
-        );
+        return [...body.matchAll(ASYNC_ASSERTION)].flatMap((match): TestHygieneFinding[] => {
+            const index = match.index!;
+            const start = statementStart(body, index);
+            const prefix = body.slice(start, index);
+            // A ThrowsAsync/ThrowAsync chained to a Moq setup call is mock
+            // configuration, not an assertion.
+            if (/ThrowsAsync|ThrowAsync/u.test(match[0]) && MOQ_CONFIGURATION.test(prefix)) {
+                return [];
+            }
+            if (/(?:^|[^A-Za-z0-9_$])await\b/u.test(prefix) || /\breturn\b/u.test(prefix)) {
+                return [];
+            }
+            return [
+                {
+                    rule: "unawaited-async-assertion",
+                    file: source.path,
+                    line: lineInBody({
+                        body,
+                        bodyLine: declaration.bodyLine,
+                        index,
+                    }),
+                    message: `unawaited async assertion in test "${declaration.name}": "${collapse(raw.slice(start, statementEnd(body, index)))}" — it never runs unless awaited or returned`,
+                },
+            ];
+        });
     });
 }
 
@@ -3170,19 +3024,11 @@ function matchingOpen(text: string, close: number): number {
  * Whether a catch body only assigns flags and a later assertion reads one.
  * The documented flag-then-assert exception: a lexical read, not a parser's.
  */
-function flagThenAssert({
-    contents,
-    after,
-}: {
-    contents: string;
-    after: string;
-}): boolean {
+function flagThenAssert({ contents, after }: { contents: string; after: string }): boolean {
     if (!ASSERTION_VERB.test(after)) {
         return false;
     }
-    return [
-        ...contents.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*=(?!=)/gu),
-    ].some((match) =>
+    return [...contents.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*=(?!=)/gu)].some((match) =>
         new RegExp(identifierPattern(match[1]!), "u").test(after),
     );
 }
@@ -3203,33 +3049,31 @@ function swallowedExceptionFindings({
         if (body === null) {
             return [];
         }
-        return [...body.matchAll(CATCH_OPEN)].flatMap(
-            (match): TestHygieneFinding[] => {
-                const index = match.index!;
-                const open = index + match[0].length - 1;
-                const close = matchingClose(body, open);
-                const contents = body.slice(open + 1, close);
-                if (
-                    ASSERTION_VERB.test(contents) ||
-                    /\bthrow\b/u.test(contents) ||
-                    flagThenAssert({ contents, after: body.slice(close + 1) })
-                ) {
-                    return [];
-                }
-                return [
-                    {
-                        rule: "swallowed-exception",
-                        file: source.path,
-                        line: lineInBody({
-                            body,
-                            bodyLine: declaration.bodyLine,
-                            index,
-                        }),
-                        message: `swallowed exception in test "${declaration.name}": "${collapse(declaration.body!.slice(index, index + match[0].length).replace(/\{$/u, ""))}" neither asserts nor rethrows, so the test passes when anything throws`,
-                    },
-                ];
-            },
-        );
+        return [...body.matchAll(CATCH_OPEN)].flatMap((match): TestHygieneFinding[] => {
+            const index = match.index!;
+            const open = index + match[0].length - 1;
+            const close = matchingClose(body, open);
+            const contents = body.slice(open + 1, close);
+            if (
+                ASSERTION_VERB.test(contents) ||
+                /\bthrow\b/u.test(contents) ||
+                flagThenAssert({ contents, after: body.slice(close + 1) })
+            ) {
+                return [];
+            }
+            return [
+                {
+                    rule: "swallowed-exception",
+                    file: source.path,
+                    line: lineInBody({
+                        body,
+                        bodyLine: declaration.bodyLine,
+                        index,
+                    }),
+                    message: `swallowed exception in test "${declaration.name}": "${collapse(declaration.body!.slice(index, index + match[0].length).replace(/\{$/u, ""))}" neither asserts nor rethrows, so the test passes when anything throws`,
+                },
+            ];
+        });
     });
 }
 
@@ -3279,26 +3123,24 @@ function environmentFindings(source: TestReviewSource): TestHygieneFinding[] {
     if (!isEnvironmentPath(source.path)) {
         return [];
     }
-    return readEnvironmentVariables(source.content).flatMap(
-        (variable): TestHygieneFinding[] => {
-            if (
-                !SECRET_NAME.test(variable.name) ||
-                variable.secret ||
-                variable.value === "" ||
-                variable.value.startsWith("{{")
-            ) {
-                return [];
-            }
-            return [
-                {
-                    rule: "unlabelled-secret-var",
-                    file: source.path,
-                    line: variable.line,
-                    message: `environment variable "${variable.name}" holds a literal value and is not marked secret: true, so the value is committed`,
-                },
-            ];
-        },
-    );
+    return readEnvironmentVariables(source.content).flatMap((variable): TestHygieneFinding[] => {
+        if (
+            !SECRET_NAME.test(variable.name) ||
+            variable.secret ||
+            variable.value === "" ||
+            variable.value.startsWith("{{")
+        ) {
+            return [];
+        }
+        return [
+            {
+                rule: "unlabelled-secret-var",
+                file: source.path,
+                line: variable.line,
+                message: `environment variable "${variable.name}" holds a literal value and is not marked secret: true, so the value is committed`,
+            },
+        ];
+    });
 }
 
 /** One phase a structure label can name. */
@@ -3385,11 +3227,7 @@ function topLevelStatements(slice: string): number {
     for (const character of slice) {
         if (character === "{" || character === "(" || character === "[") {
             depth++;
-        } else if (
-            character === "}" ||
-            character === ")" ||
-            character === "]"
-        ) {
+        } else if (character === "}" || character === ")" || character === "]") {
             depth = Math.max(0, depth - 1);
         } else if (character === ";" && depth === 0) {
             count++;
@@ -3446,8 +3284,7 @@ function missingStructureFinding(
     }
 
     const present = PHASE_LABELS.filter((label) => found.has(label));
-    const evidence =
-        present.length === 0 ? "found: none" : `found: ${present.join(", ")}`;
+    const evidence = present.length === 0 ? "found: none" : `found: ${present.join(", ")}`;
     const assertOnly =
         present.length === 1 && present[0] === "assert"
             ? ` — an assert-only body may label it "// Act & Assert"`
@@ -3512,8 +3349,7 @@ const FOR_EACH_CALL = /\.forEach\s*\(/g;
 const ELSE_BLOCK = /\belse\s*\{/g;
 
 /** A braceless `else` whose statement is an assertion. */
-const ELSE_BARE =
-    /\belse\b(?!\s*if\b)\s*(?=(?:Assert|Assertions|assert|expect|Should)[.(])/g;
+const ELSE_BARE = /\belse\b(?!\s*if\b)\s*(?=(?:Assert|Assertions|assert|expect|Should)[.(])/g;
 
 /**
  * Boolean assertion calls whose operand can join two conditions. The
@@ -3612,38 +3448,33 @@ function conditionalAssertionFindings({
 }: {
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            const body = declaration.maskedBody;
-            if (body === null || suppressed.has("conditional-assertion")) {
-                return [];
-            }
-            const blocks = assertionBlocks({
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        const body = declaration.maskedBody;
+        if (body === null || suppressed.has("conditional-assertion")) {
+            return [];
+        }
+        const blocks = assertionBlocks({
+            body,
+            pattern: CONDITIONAL_OPEN,
+            evidenceOf: (_body, _index, text) => headerText(text),
+        });
+        const bare = [CONDITIONAL_BARE_CALL, CONDITIONAL_BARE_PYTHON].flatMap((pattern) =>
+            [...body.matchAll(pattern)].map((match) => ({
+                index: match.index!,
+                evidence: headerText(match[0]),
+            })),
+        );
+        return [...blocks, ...bare].map((match) =>
+            assertionFinding({
+                declaration,
                 body,
-                pattern: CONDITIONAL_OPEN,
-                evidenceOf: (_body, _index, text) => headerText(text),
-            });
-            const bare = [
-                CONDITIONAL_BARE_CALL,
-                CONDITIONAL_BARE_PYTHON,
-            ].flatMap((pattern) =>
-                [...body.matchAll(pattern)].map((match) => ({
-                    index: match.index!,
-                    evidence: headerText(match[0]),
-                })),
-            );
-            return [...blocks, ...bare].map((match) =>
-                assertionFinding({
-                    declaration,
-                    body,
-                    rule: "conditional-assertion",
-                    match,
-                    message: (evidence) =>
-                        `assertion guarded by a conditional in test "${declaration.name}": "${collapse(evidence)}" — it may never run, let alone fail`,
-                }),
-            );
-        },
-    );
+                rule: "conditional-assertion",
+                match,
+                message: (evidence) =>
+                    `assertion guarded by a conditional in test "${declaration.name}": "${collapse(evidence)}" — it may never run, let alone fail`,
+            }),
+        );
+    });
 }
 
 /** Assertions inside a loop body or a forEach callback. */
@@ -3652,35 +3483,32 @@ function loopAssertionFindings({
 }: {
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            const body = declaration.maskedBody;
-            if (body === null || suppressed.has("assertion-in-loop")) {
-                return [];
-            }
-            const loops = assertionBlocks({
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        const body = declaration.maskedBody;
+        if (body === null || suppressed.has("assertion-in-loop")) {
+            return [];
+        }
+        const loops = assertionBlocks({
+            body,
+            pattern: LOOP_OPEN,
+            evidenceOf: (_body, _index, text) => headerText(text),
+        });
+        const callbacks = assertionBlocks({
+            body,
+            pattern: FOR_EACH_CALL,
+            evidenceOf: (text, index) => `${receiverBefore(text, index)}.forEach(`,
+        });
+        return [...loops, ...callbacks].map((match) =>
+            assertionFinding({
+                declaration,
                 body,
-                pattern: LOOP_OPEN,
-                evidenceOf: (_body, _index, text) => headerText(text),
-            });
-            const callbacks = assertionBlocks({
-                body,
-                pattern: FOR_EACH_CALL,
-                evidenceOf: (text, index) =>
-                    `${receiverBefore(text, index)}.forEach(`,
-            });
-            return [...loops, ...callbacks].map((match) =>
-                assertionFinding({
-                    declaration,
-                    body,
-                    rule: "assertion-in-loop",
-                    match,
-                    message: (evidence) =>
-                        `assertion inside a loop in test "${declaration.name}": "${collapse(evidence)}" — several cases reported as one test, only the first failure visible; split independent cases into separate tests, or keep one behaviour in the loop with a "Why use assertion-in-loop here:" note`,
-                }),
-            );
-        },
-    );
+                rule: "assertion-in-loop",
+                match,
+                message: (evidence) =>
+                    `assertion inside a loop in test "${declaration.name}": "${collapse(evidence)}" — several cases reported as one test, only the first failure visible; split independent cases into separate tests, or keep one behaviour in the loop with a "Why use assertion-in-loop here:" note`,
+            }),
+        );
+    });
 }
 
 /** Assertions in an else branch: the outcome depends on the branch taken. */
@@ -3689,40 +3517,38 @@ function elseBranchFindings({
 }: {
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            const body = declaration.maskedBody;
-            if (body === null || suppressed.has("else-branch-assertion")) {
-                return [];
-            }
-            const blocks = assertionBlocks({
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        const body = declaration.maskedBody;
+        if (body === null || suppressed.has("else-branch-assertion")) {
+            return [];
+        }
+        const blocks = assertionBlocks({
+            body,
+            pattern: ELSE_BLOCK,
+            evidenceOf: () => "",
+        }).map((match) => ({
+            ...match,
+            evidence: previousBranchAsserts(body, match.index)
+                ? "both branches assert"
+                : "else branch asserts",
+        }));
+        const bare = [...body.matchAll(ELSE_BARE)].map((match) => ({
+            index: match.index!,
+            evidence: previousBranchAsserts(body, match.index!)
+                ? "both branches assert"
+                : "else branch asserts",
+        }));
+        return [...blocks, ...bare].map((match) =>
+            assertionFinding({
+                declaration,
                 body,
-                pattern: ELSE_BLOCK,
-                evidenceOf: () => "",
-            }).map((match) => ({
-                ...match,
-                evidence: previousBranchAsserts(body, match.index)
-                    ? "both branches assert"
-                    : "else branch asserts",
-            }));
-            const bare = [...body.matchAll(ELSE_BARE)].map((match) => ({
-                index: match.index!,
-                evidence: previousBranchAsserts(body, match.index!)
-                    ? "both branches assert"
-                    : "else branch asserts",
-            }));
-            return [...blocks, ...bare].map((match) =>
-                assertionFinding({
-                    declaration,
-                    body,
-                    rule: "else-branch-assertion",
-                    match,
-                    message: (evidence) =>
-                        `asserting else branch in test "${declaration.name}": ${evidence} — a different outcome per branch should be parameterised or split`,
-                }),
-            );
-        },
-    );
+                rule: "else-branch-assertion",
+                match,
+                message: (evidence) =>
+                    `asserting else branch in test "${declaration.name}": ${evidence} — a different outcome per branch should be parameterised or split`,
+            }),
+        );
+    });
 }
 
 /** Two conditions joined in one boolean assertion: one ambiguous failure. */
@@ -3731,36 +3557,32 @@ function compoundAssertionFindings({
 }: {
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            const body = declaration.maskedBody;
-            if (body === null || suppressed.has("compound-assertion")) {
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        const body = declaration.maskedBody;
+        if (body === null || suppressed.has("compound-assertion")) {
+            return [];
+        }
+        return [...body.matchAll(BOOLEAN_ASSERTION)].flatMap((match): TestHygieneFinding[] => {
+            const index = match.index!;
+            const open = index + match[0].length - 1;
+            const close = matchingClose(body, open);
+            if (!/[&|]{2}/.test(body.slice(open + 1, close))) {
                 return [];
             }
-            return [...body.matchAll(BOOLEAN_ASSERTION)].flatMap(
-                (match): TestHygieneFinding[] => {
-                    const index = match.index!;
-                    const open = index + match[0].length - 1;
-                    const close = matchingClose(body, open);
-                    if (!/[&|]{2}/.test(body.slice(open + 1, close))) {
-                        return [];
-                    }
-                    return [
-                        {
-                            rule: "compound-assertion",
-                            file: declaration.path,
-                            line: lineInBody({
-                                body,
-                                bodyLine: declaration.bodyLine,
-                                index,
-                            }),
-                            message: `compound boolean assertion in test "${declaration.name}": "${collapse(declaration.body!.slice(index, close + 1))}" — the failure message cannot say which condition broke`,
-                        },
-                    ];
+            return [
+                {
+                    rule: "compound-assertion",
+                    file: declaration.path,
+                    line: lineInBody({
+                        body,
+                        bodyLine: declaration.bodyLine,
+                        index,
+                    }),
+                    message: `compound boolean assertion in test "${declaration.name}": "${collapse(declaration.body!.slice(index, close + 1))}" — the failure message cannot say which condition broke`,
                 },
-            );
-        },
-    );
+            ];
+        });
+    });
 }
 
 /** One source's structure leads: phase coverage and the act region's shape. */
@@ -3769,36 +3591,32 @@ function structureFindings({
 }: {
     entries: readonly ReviewedDeclaration[];
 }): TestHygieneFinding[] {
-    return entries.flatMap(
-        ({ declaration, suppressed }): TestHygieneFinding[] => {
-            // A delimited block is the only body a label can mark.
-            if (
-                declaration.body === null ||
-                declaration.maskedBody === null ||
-                !declaration.body.startsWith("{")
-            ) {
-                return [];
-            }
-            // A statement-free body has no phases to label; a missing
-            // assertion is `no-assertions`' finding, not a structure fault.
-            const inner = declaration.maskedBody.slice(1, -1);
-            if (!inner.split("\n").some((line) => line.trim() !== "")) {
-                return [];
-            }
-            const labels = labelLines(declaration.body);
-            const found = phasesFound(labels);
-            return [
-                suppressed.has("missing-structure")
-                    ? null
-                    : missingStructureFinding(declaration, labels, found),
-                suppressed.has("multi-statement-act")
-                    ? null
-                    : multiStatementActFinding(declaration, labels),
-            ].filter(
-                (finding): finding is TestHygieneFinding => finding !== null,
-            );
-        },
-    );
+    return entries.flatMap(({ declaration, suppressed }): TestHygieneFinding[] => {
+        // A delimited block is the only body a label can mark.
+        if (
+            declaration.body === null ||
+            declaration.maskedBody === null ||
+            !declaration.body.startsWith("{")
+        ) {
+            return [];
+        }
+        // A statement-free body has no phases to label; a missing
+        // assertion is `no-assertions`' finding, not a structure fault.
+        const inner = declaration.maskedBody.slice(1, -1);
+        if (!inner.split("\n").some((line) => line.trim() !== "")) {
+            return [];
+        }
+        const labels = labelLines(declaration.body);
+        const found = phasesFound(labels);
+        return [
+            suppressed.has("missing-structure")
+                ? null
+                : missingStructureFinding(declaration, labels, found),
+            suppressed.has("multi-statement-act")
+                ? null
+                : multiStatementActFinding(declaration, labels),
+        ].filter((finding): finding is TestHygieneFinding => finding !== null);
+    });
 }
 
 /** All findings from one source, in line order. */
@@ -3843,20 +3661,13 @@ const TOP_LEVEL_FUNCTION =
     /(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/uy;
 
 /** A top-level arrow-function declaration head, through the `=`. */
-const TOP_LEVEL_ARROW =
-    /(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?/uy;
+const TOP_LEVEL_ARROW = /(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?/uy;
 
 /** An arrow parameter list, optional return type and `=>`. */
 const ARROW_TAIL = /(?:\([^)]*\)|[\w$]+)\s*(?::[^=]+)?=>\s*/uy;
 
 /** The end of an expression-bodied arrow declaration, at depth zero. */
-function expressionArrowEnd({
-    masked,
-    start,
-}: {
-    masked: string;
-    start: number;
-}): number {
+function expressionArrowEnd({ masked, start }: { masked: string; start: number }): number {
     let depth = 0;
     for (let index = start; index < masked.length; index += 1) {
         const character = masked[index]!;
@@ -3914,30 +3725,17 @@ function declarationBodyAt({
     }
     return {
         name: arrow[1]!,
-        body: masked.slice(
-            bodyStart,
-            expressionArrowEnd({ masked, start: bodyStart }),
-        ),
+        body: masked.slice(bodyStart, expressionArrowEnd({ masked, start: bodyStart })),
     };
 }
 
 /** True when a helper body creates a temp directory without cleaning it. */
 function isTempCreatingHelper(body: string): boolean {
-    return (
-        TEMP_CREATE.test(body) &&
-        !TEMP_CLEANUP.test(body) &&
-        !TEST_SCOPED_CLEANUP.test(body)
-    );
+    return TEMP_CREATE.test(body) && !TEMP_CLEANUP.test(body) && !TEST_SCOPED_CLEANUP.test(body);
 }
 
 /** The name of a temp-creating helper declared at `index`, or null. */
-function tempHelperNameAt({
-    masked,
-    index,
-}: {
-    masked: string;
-    index: number;
-}): string | null {
+function tempHelperNameAt({ masked, index }: { masked: string; index: number }): string | null {
     const declaration = declarationBodyAt({ masked, index });
     if (declaration === null || !isTempCreatingHelper(declaration.body)) {
         return null;
@@ -4014,8 +3812,7 @@ function leakingTempDeclarations(
         const body = declaration.maskedBody;
         return (
             body !== null &&
-            (TEMP_CREATE.test(body) ||
-                helperCalls.some((helperCall) => helperCall.test(body))) &&
+            (TEMP_CREATE.test(body) || helperCalls.some((helperCall) => helperCall.test(body))) &&
             !TEMP_CLEANUP.test(body) &&
             !TEST_SCOPED_CLEANUP.test(body)
         );
@@ -4041,16 +3838,14 @@ function tempCleanupFindings({
     if (!suiteAfterCleans(masked)) {
         return [];
     }
-    return leakingTempDeclarations(
-        entries,
-        "temp-cleanup-after",
-        tempCreatingHelpers(masked),
-    ).map(({ declaration }) => ({
-        rule: "temp-cleanup-after" as const,
-        file: source.path,
-        line: declaration.line,
-        message: `temp directory created in "${declaration.name}" is cleaned only in a file-level after() hook: a failing test leaks it until the suite ends — clean it in the test (try/finally or t.after)`,
-    }));
+    return leakingTempDeclarations(entries, "temp-cleanup-after", tempCreatingHelpers(masked)).map(
+        ({ declaration }) => ({
+            rule: "temp-cleanup-after" as const,
+            file: source.path,
+            line: declaration.line,
+            message: `temp directory created in "${declaration.name}" is cleaned only in a file-level after() hook: a failing test leaks it until the suite ends — clean it in the test (try/finally or t.after)`,
+        }),
+    );
 }
 
 /**
@@ -4094,12 +3889,10 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
     const suppressions = declarations.map((declaration) =>
         readSuppressions({ source, line: commentAnchor(declaration) }),
     );
-    const entries: ReviewedDeclaration[] = declarations.map(
-        (declaration, index) => ({
-            declaration,
-            suppressed: suppressions[index]!.suppressed,
-        }),
-    );
+    const entries: ReviewedDeclaration[] = declarations.map((declaration, index) => ({
+        declaration,
+        suppressed: suppressions[index]!.suppressed,
+    }));
     return [
         ...collectionFindings(source),
         ...environmentFindings(source),
@@ -4168,10 +3961,7 @@ function sourceFindings(source: TestReviewSource): TestHygieneFinding[] {
 }
 
 /** Deterministic code-unit ordering (never the ambient locale). */
-function compareFindings(
-    left: TestHygieneFinding,
-    right: TestHygieneFinding,
-): number {
+function compareFindings(left: TestHygieneFinding, right: TestHygieneFinding): number {
     if (left.file !== right.file) {
         return left.file < right.file ? -1 : 1;
     }
@@ -4191,13 +3981,9 @@ function compareFindings(
  * @returns Findings ordered by file, line and rule; the first property-shape
  *   finding per file also names the expected property-file shape.
  */
-export function reviewTestSources(
-    sources: readonly TestReviewSource[],
-): TestHygieneFinding[] {
+export function reviewTestSources(sources: readonly TestReviewSource[]): TestHygieneFinding[] {
     return addPropertyShapeHints(
-        sources
-            .flatMap((source) => sourceFindings(source))
-            .sort(compareFindings),
+        sources.flatMap((source) => sourceFindings(source)).sort(compareFindings),
     );
 }
 
@@ -4217,15 +4003,10 @@ const PROPERTY_SHAPE_HINT =
  * finding in each file, so a new property file reads the whole target shape
  * once rather than discovering one rule at a time.
  */
-function addPropertyShapeHints(
-    findings: readonly TestHygieneFinding[],
-): TestHygieneFinding[] {
+function addPropertyShapeHints(findings: readonly TestHygieneFinding[]): TestHygieneFinding[] {
     const hinted = new Set<string>();
     return findings.map((finding) => {
-        if (
-            !PROPERTY_SHAPE_RULES.has(finding.rule) ||
-            hinted.has(finding.file)
-        ) {
+        if (!PROPERTY_SHAPE_RULES.has(finding.rule) || hinted.has(finding.file)) {
             return finding;
         }
         hinted.add(finding.file);

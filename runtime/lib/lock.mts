@@ -98,18 +98,9 @@ function readLock({ path }: { path: string }): LockInfo | null {
  * @param input.staleMs The stale window in milliseconds.
  * @returns True when the file is absent or its mtime is older than the window.
  */
-export function isStale({
-    path,
-    staleMs,
-}: {
-    path: string;
-    staleMs: number;
-}): boolean {
+export function isStale({ path, staleMs }: { path: string; staleMs: number }): boolean {
     try {
-        return (
-            nodeClock.now().getTime() - nodeFs.statSync({ path }).mtimeMs >
-            staleMs
-        );
+        return nodeClock.now().getTime() - nodeFs.statSync({ path }).mtimeMs > staleMs;
     } catch {
         // Vanished between the failed create and the stat: reclaimable.
         return true;
@@ -120,13 +111,7 @@ export function isStale({
  * The identity of a live holder we must wait on, or null when the existing file
  * is absent, malformed or stale — i.e. ours to reclaim.
  */
-function liveHolder({
-    path,
-    staleMs,
-}: {
-    path: string;
-    staleMs: number;
-}): LockInfo | null {
+function liveHolder({ path, staleMs }: { path: string; staleMs: number }): LockInfo | null {
     const existing = readLock({ path });
     if (existing === null) {
         return null;
@@ -156,9 +141,7 @@ function newerThanRun({
     const edited: string[] = [];
     for (const file of files) {
         try {
-            if (
-                nodeFs.statSync({ path: join(repoRoot, file) }).mtimeMs > since
-            ) {
+            if (nodeFs.statSync({ path: join(repoRoot, file) }).mtimeMs > since) {
                 edited.push(file);
             }
         } catch {

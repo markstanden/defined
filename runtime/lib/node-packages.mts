@@ -24,11 +24,7 @@ import { failureDetail } from "../../lib/proc-result.mts";
 import { nodeEnv } from "./adapters/env.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 import { npmLockfileIsCurrent } from "../core/node-lockfile.mts";
-import {
-    packageLabel,
-    resolvePackageDir,
-    type RestoreTarget,
-} from "../core/node-package-plan.mts";
+import { packageLabel, resolvePackageDir, type RestoreTarget } from "../core/node-package-plan.mts";
 import { snapshotTree } from "./scratch.mts";
 import { treeChanged } from "../core/tree-snapshot.mts";
 
@@ -44,10 +40,7 @@ export const LOCKFILE_INSTALLS = [
 ] as const;
 
 /** Lockfiles whose warm tree `warmTreeIsCurrent` can verify for reuse. */
-const WARMABLE_LOCKFILES: ReadonlySet<string> = new Set([
-    "package-lock.json",
-    "pnpm-lock.yaml",
-]);
+const WARMABLE_LOCKFILES: ReadonlySet<string> = new Set(["package-lock.json", "pnpm-lock.yaml"]);
 
 /** The tracked lockfile a package's default install freezes, if any. */
 export type DetectedLockfile = (typeof LOCKFILE_INSTALLS)[number];
@@ -170,17 +163,9 @@ function manifestsMatch({
 }
 
 /** Compare two files' bytes, treating any read failure as unequal. */
-function filesEqual({
-    first,
-    second,
-}: {
-    first: string;
-    second: string;
-}): boolean {
+function filesEqual({ first, second }: { first: string; second: string }): boolean {
     try {
-        return nodeFs
-            .readBytesSync({ path: first })
-            .equals(nodeFs.readBytesSync({ path: second }));
+        return nodeFs.readBytesSync({ path: first }).equals(nodeFs.readBytesSync({ path: second }));
     } catch {
         return false;
     }
@@ -295,10 +280,7 @@ function reuseWarmTree({
         const before = snapshotTree(source);
         // `before` always holds the source itself, so one entry is an empty
         // tree: a cold volume mount, not a warm restore.
-        if (
-            !nodeFs.lstatSync({ path: source }).isSymbolicLink() &&
-            before.size > 1
-        ) {
+        if (!nodeFs.lstatSync({ path: source }).isSymbolicLink() && before.size > 1) {
             // Keep relative bin links relative: resolving them would bake the
             // source tree's absolute path into the copy (#67).
             fs.copyTreeSync({ from: source, to: destination });

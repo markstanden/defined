@@ -32,11 +32,7 @@
 import { childNodes, isNode } from "./ast-walk.mjs";
 
 /** Function nodes that own parameters. */
-const FUNCTIONS = new Set([
-    "FunctionDeclaration",
-    "FunctionExpression",
-    "ArrowFunctionExpression",
-]);
+const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
 /** Nodes whose `test` is a condition a parameter can select. */
 const CONDITION_TESTS = new Set([
@@ -174,9 +170,7 @@ function referencesName(node, name) {
 
 /** True when any child sits in a condition matching `reads`. */
 function childCondition(node, reads, shadowed, skip) {
-    return childNodes(node).some((child) =>
-        usedInCondition(child, reads, shadowed, skip),
-    );
+    return childNodes(node).some((child) => usedInCondition(child, reads, shadowed, skip));
 }
 
 /** True when the node itself is a condition holding a match for `reads`. */
@@ -188,9 +182,7 @@ function conditionMatches(node, reads) {
         return node.operator === "!" && reads(node.argument);
     }
     if (node.type === "LogicalExpression") {
-        return (
-            (node.operator === "&&" || node.operator === "||") && reads(node)
-        );
+        return (node.operator === "&&" || node.operator === "||") && reads(node);
     }
     return false;
 }
@@ -200,19 +192,12 @@ function conditionMatches(node, reads) {
  * function matching `shadowed` is a different scope and is not entered; a
  * node matching `skip` (a nested class) is opaque.
  */
-function usedInCondition(
-    body,
-    reads,
-    shadowed = () => false,
-    skip = () => false,
-) {
+function usedInCondition(body, reads, shadowed = () => false, skip = () => false) {
     if (!isNode(body) || skip(body)) {
         return false;
     }
     if (FUNCTIONS.has(body.type)) {
-        return (
-            !shadowed(body) && usedInCondition(body.body, reads, shadowed, skip)
-        );
+        return !shadowed(body) && usedInCondition(body.body, reads, shadowed, skip);
     }
     if (conditionMatches(body, reads)) {
         return true;
@@ -257,8 +242,7 @@ function functionName(node, parent) {
 
 /** The name a function expression is bound to, or undefined. */
 function variableName(parent) {
-    return parent?.type === "VariableDeclarator" &&
-        parent.id?.type === "Identifier"
+    return parent?.type === "VariableDeclarator" && parent.id?.type === "Identifier"
         ? parent.id.name
         : undefined;
 }
@@ -266,8 +250,7 @@ function variableName(parent) {
 /** True when the function is an argument whose signature a library fixes. */
 function isCallArgument(node, parent) {
     return (
-        (parent?.type === "CallExpression" ||
-            parent?.type === "NewExpression") &&
+        (parent?.type === "CallExpression" || parent?.type === "NewExpression") &&
         (parent.arguments ?? []).includes(node)
     );
 }
@@ -337,8 +320,7 @@ function propertyAssignment(node, bindings) {
         return undefined;
     }
     const property = thisPropertyName(node.left);
-    const name =
-        node.right?.type === "Identifier" ? node.right.name : undefined;
+    const name = node.right?.type === "Identifier" ? node.right.name : undefined;
     if (property === undefined || name === undefined || !bindings.has(name)) {
         return undefined;
     }
@@ -396,9 +378,7 @@ function classPropertyFlags(classBody) {
     if (assignments.length === 0) {
         return [];
     }
-    const properties = new Set(
-        assignments.map((assignment) => assignment.property),
-    );
+    const properties = new Set(assignments.map((assignment) => assignment.property));
     const read = new Set();
     for (const { fn } of methods) {
         for (const property of properties) {
@@ -476,16 +456,11 @@ export const noBooleanFlagRule = {
                 for (const flag of booleanFlags(program)) {
                     context.report({
                         node: flag.node,
-                        messageId:
-                            flag.property === undefined
-                                ? "booleanFlag"
-                                : "booleanProperty",
+                        messageId: flag.property === undefined ? "booleanFlag" : "booleanProperty",
                         data: {
                             name: flag.name,
                             fn: flag.fnName,
-                            ...(flag.property === undefined
-                                ? {}
-                                : { property: flag.property }),
+                            ...(flag.property === undefined ? {} : { property: flag.property }),
                         },
                     });
                 }

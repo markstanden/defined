@@ -1,44 +1,47 @@
-// steps/node.mts — Node/JS projects: repo-wide formatting via prettier.
+// steps/node.mts — Node/JS projects: repo-wide formatting via Oxfmt.
 //
-// Tools:    prettier (default) or oxfmt when `.defined.json` `formatter` is
-//           "oxfmt"; the oxfmt trial uses its own defaults, ignores consumer
-//           Prettier configs, bypasses the content cache and checks the whole
-//           scope on every pass.
-// Config:   runtime/config/prettier.config.mjs (pure defaults) + prettierignore,
+// Tools:    oxfmt (default) or prettier when `.defined.json` `formatter` is
+//           "prettier"; each formatter has its own per-file content cache,
+//           keyed by its tool/version, effective ignore/config discovery and
+//           `.editorconfig` inputs. Oxfmt uses its own defaults, ignores
+//           consumer Prettier configs, and discovers `.oxfmtrc.json(c)` and
+//           `oxfmt.config.ts(mts)` files.
+// Config:   Oxfmt uses its defaults + the shared prettierignore. Prettier uses
+//           runtime/config/prettier.config.mjs (pure defaults) + prettierignore,
 //           passed explicitly (--config/--ignore-path) so they travel with the
 //           gate. A consumer-owned prettier config at the repo root wins when
 //           present (see prettierConfigArgs). Indentation comes from the
 //           project's .editorconfig, which prettier reads natively and gives
 //           higher priority than --config (verified 2026-08-30) — so a repo
-//           opting into .editorconfig makes prettier, shfmt and IDEs agree from
-//           one source, and a consumer config cannot break the indent invariant.
-//           NOTE (2026-08-30): prettier resolves ignore patterns relative to
-//           the ignore FILE, not CWD (getRelativePath(file, ignoreFile)) — a
-//           travelling/temp ignore must live at the repo root for
-//           repo-relative directory patterns to match.
-// Fix:      prettier --write only. This is the repair pass (#65): the check-only
-//           run happens once, in the authoritative no-fix verification pass — a
-//           fix that leaves diffs is caught there, never read as success here.
-//           (A read-only verify cannot write, so it checks the scratch copy.)
+//           opting into .editorconfig makes the formatters, shfmt and IDEs agree
+//           from one source, and a consumer config cannot break the indent
+//           invariant. NOTE (2026-08-30): prettier resolves ignore patterns
+//           relative to the ignore FILE, not CWD (getRelativePath(file,
+//           ignoreFile)) — a travelling/temp ignore must live at the repo root
+//           for repo-relative directory patterns to match.
+// Fix:      Write only (oxfmt --write / prettier --write). This is the repair
+//           pass (#65): the check-only run happens once, in the authoritative
+//           no-fix verification pass — a fix that leaves diffs is caught there,
+//           never read as success here. (A read-only verify cannot write, so it
+//           checks the scratch copy.)
 //
-// Scope is git's (decision: "gate scope = git scope"). Prettier runs over the
-// gate's tracked list (git ls-files -co --exclude-standard — tracked plus
-// untracked-but-not-ignored) filtered to the extensions prettier can parse,
-// NOT over the whole CWD tree: prettier does not honour .gitignore, so a
-// whole-tree walk would format gitignored build dirs (bin/obj/dist) and make
-// local vs CI disagree. Build dirs are gitignored, so they are absent from
-// the tracked list by construction. The travelling ignore still excludes
-// committed-but-not-for-prettier files (lockfiles, toml, properties) and a
-// consumer's own .prettierignore stays additive for the rare committed-but-
-// exempt case.
+// Scope is git's (decision: "gate scope = git scope"). The node formatter runs
+// over the gate's tracked list (git ls-files -co --exclude-standard — tracked
+// plus untracked-but-not-ignored) filtered to the extensions it can parse, NOT
+// over the whole CWD tree: a whole-tree walk would format gitignored build dirs
+// (bin/obj/dist) and make local vs CI disagree. Build dirs are gitignored, so
+// they are absent from the tracked list by construction. The travelling ignore
+// still excludes committed-but-not-formatter files (lockfiles, toml, properties)
+// and a consumer's own .prettierignore stays additive for the rare
+// committed-but-exempt case.
 //
 // Detection is sync and data-driven: activation = at least one tracked
-// package.json (any depth) OR a tracked *.md file. Prettier is repo-wide
+// package.json (any depth) OR a tracked *.md file. Formatting is repo-wide
 // (markdown, JSON/JSONC, YAML, CSS) regardless of Node, so a docs-only repo
-// still gets markdown formatting — the house prettier config claims repo-wide
-// scope and the step must honour it. ESLint/tsc/vitest are not here: they run
-// in the dedicated `node-checks` step, against the dependencies `node-deps`
-// restored (issue #19/#21/#40).
+// still gets markdown formatting — the house formatter claims repo-wide scope
+// and the step must honour it. ESLint/tsc/vitest are not here: they run in the
+// dedicated `node-checks` step, against the dependencies `node-deps` restored
+// (issue #19/#21/#40).
 //
 // Working root: prettier runs in the same directory the node family restores
 // and checks in — the repo for fix, the shared /tmp scratch copy for no-fix —
@@ -63,6 +66,7 @@ import { failureDetail } from "../../lib/proc-result.mts";
 import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
 import { filterPackageJsons } from "../core/node-package-plan.mts";
 import { CONSUMER_PRETTIER_CONFIGS } from "../core/prettier-config.mts";
+import { DEFAULT_NODE_FORMATTER } from "../core/config-parse.mts";
 import type { NodeFormatter } from "../lib/config.mts";
 import {
     createFileCache,
@@ -91,23 +95,29 @@ export interface NodeRunContext {
     notify?: (line: string) => void;
     /** Write-capable invocation: no-fix formats in the repo (comply). */
     repoWritable?: boolean;
-    /** Resolved node formatter; omitted means the house prettier default. */
+    /** Resolved node formatter; omitted means the house oxfmt default. */
     formatter?: NodeFormatter;
+    /**
+     * Opted-in gate-owned target paths (`.defined.json` seed). They stay at
+     * the gate's copy, so a consumer formatter must neither rewrite nor judge
+     * them — bootstrap owns their content.
+     */
+    gateOwnedFiles?: readonly string[];
 }
 
 type Runner = typeof run;
 
-/** Tracked markdown files; the node step formats the `.md` scope with prettier. */
+/** Tracked markdown files; the node step formats the `.md` scope with the formatter. */
 export function filterMarkdownFiles({ files }: { files: string[] }): string[] {
     return files.filter((file) => file.endsWith(".md"));
 }
 
 /**
- * File extensions prettier can parse with pure defaults (no plugins) —
- * verified 2026-09-06 against prettier 3.9.6 in the gate image. Files outside
- * this set are never handed to prettier as explicit paths: prettier errors
- * on an explicitly-listed file it cannot parse ("No parser could be
- * inferred"), whereas a whole-tree walk silently skips it.
+ * File extensions the node formatters can parse with pure defaults (no
+ * plugins) — verified 2026-09-06 against prettier 3.9.6 in the gate image.
+ * Files outside this set are never handed to a formatter as explicit paths:
+ * a formatter errors on an explicitly-listed file it cannot parse ("No parser
+ * could be inferred"), whereas a whole-tree walk silently skips it.
  */
 export const PRETTIER_EXTENSIONS = [
     "js",
@@ -139,18 +149,25 @@ export const PRETTIER_EXTENSIONS = [
 ] as const;
 
 /**
- * Keep only the tracked files prettier can parse. The input is already
+ * Keep only the tracked files the formatter can parse. The input is already
  * git-scoped (tracked + untracked-but-not-ignored), so gitignored build dirs
- * never reach prettier and no per-tool build-dir ignore is needed.
+ * never reach it and no per-tool build-dir ignore is needed.
  */
-export function filterPrettierFiles({ files }: { files: string[] }): string[] {
+export function filterPrettierFiles({
+    files,
+    gateOwnedFiles = [],
+}: {
+    files: string[];
+    gateOwnedFiles?: readonly string[];
+}): string[] {
+    const owned = new Set(gateOwnedFiles);
     return files.filter((file) => {
         const dot = file.lastIndexOf(".");
         if (dot === -1) {
             return false;
         }
         const ext = file.slice(dot + 1);
-        return (PRETTIER_EXTENSIONS as readonly string[]).includes(ext);
+        return (PRETTIER_EXTENSIONS as readonly string[]).includes(ext) && !owned.has(file);
     });
 }
 
@@ -198,10 +215,7 @@ export async function prettierConfigArgs({
     fs?: Pick<FileSystem, "existsSync">;
 }): Promise<string[]> {
     const consumer = consumerPrettierConfigPath({ workingRoot: repoRoot, fs });
-    return [
-        "--config",
-        consumer ?? gateConfigPath({ name: "prettier.config.mjs" }),
-    ];
+    return ["--config", consumer ?? gateConfigPath({ name: "prettier.config.mjs" })];
 }
 
 /** The consumer prettier config prettier will load from `workingRoot`, if any. */
@@ -227,11 +241,7 @@ function consumerPrettierConfigPath({
 const PRETTIER_WARN = /^\[warn\] (.+)$/u;
 
 /** Every unformatted file prettier named, as a structured diagnostic. */
-export function parsePrettierFindings({
-    stderr,
-}: {
-    stderr: string;
-}): StepDiagnostic[] {
+export function parsePrettierFindings({ stderr }: { stderr: string }): StepDiagnostic[] {
     const errors: StepDiagnostic[] = [];
     for (const raw of stderr.split("\n")) {
         const match = PRETTIER_WARN.exec(raw.trim());
@@ -290,10 +300,15 @@ export async function runNodeStep({
 
     // Gate scope = git scope: format exactly the tracked files prettier can
     // parse (see module header). Gitignored build dirs never appear here.
-    const prettierFiles = filterPrettierFiles({ files: trackedFiles });
+    // Seeded gate-owned artefacts are installed from the image and stay at
+    // that copy, so the formatter never rewrites or judges them.
+    const prettierFiles = filterPrettierFiles({
+        files: trackedFiles,
+        gateOwnedFiles: ctx.gateOwnedFiles,
+    });
     if (prettierFiles.length === 0) {
         return skipped({
-            notice: "node: no tracked files prettier can parse",
+            notice: "node: no tracked files the formatter can parse",
         });
     }
 
@@ -310,12 +325,13 @@ export async function runNodeStep({
     });
     const ignoreArgs = await prettierIgnoreArgs({ repoRoot: workingRoot, fs });
     const summary = `${manifests.length} package(s), ${markdownFiles.length} md, ${prettierFiles.length} parseable`;
-    if (ctx.formatter === "oxfmt") {
+    if (nodeFormatterFor(ctx) === "oxfmt") {
         return runOxfmtStep({
             ctx,
             files: prettierFiles,
             ignoreArgs,
             workingRoot,
+            trackedFiles: scratchFiles,
             runner,
             summary,
         });
@@ -354,12 +370,18 @@ export async function runNodeStep({
     });
 }
 
+/** The resolved node formatter for a pass, applying the house default. */
+function nodeFormatterFor(ctx: NodeRunContext): NodeFormatter {
+    return ctx.formatter ?? DEFAULT_NODE_FORMATTER;
+}
+
 /** Dispatch one oxfmt pass, keeping the main node step's branching shallow. */
 function runOxfmtStep({
     ctx,
     files,
     ignoreArgs,
     workingRoot,
+    trackedFiles,
     runner,
     summary,
 }: {
@@ -367,36 +389,56 @@ function runOxfmtStep({
     files: string[];
     ignoreArgs: string[];
     workingRoot: string;
+    trackedFiles: string[];
     runner: Runner;
     summary: string;
 }): Promise<StepResult> {
     if (ctx.mode === "fix") {
-        return repairOxfmt({ files, ignoreArgs, workingRoot, runner });
+        return repairOxfmt({ ctx, files, ignoreArgs, workingRoot, trackedFiles, runner });
     }
     return verifyOxfmt({
+        ctx,
         files,
         ignoreArgs,
         workingRoot,
+        trackedFiles,
         runner,
         summary,
     });
 }
 
-/** Repair the whole scope with oxfmt; the trial formatter bypasses the cache. */
+/** Repair with oxfmt, skipping files with a cached clean oxfmt verdict. */
 async function repairOxfmt({
+    ctx,
     files,
     ignoreArgs,
     workingRoot,
+    trackedFiles,
     runner,
 }: {
+    ctx: NodeRunContext;
     files: string[];
     ignoreArgs: string[];
     workingRoot: string;
+    trackedFiles: string[];
     runner: Runner;
 }): Promise<StepResult> {
+    const cache = oxfmtFileCache({ ctx, trackedFiles, workingRoot });
+    let repairFiles = files;
+    if (cache !== undefined) {
+        const { cached } = partitionByHash<boolean>({
+            paths: files,
+            workingRoot,
+            cache,
+        });
+        repairFiles = files.filter((file) => cached.get(file) !== true);
+    }
+    if (repairFiles.length === 0) {
+        return passed({ notice: "node: oxfmt formatted 0 file(s)" });
+    }
     const write = await runner({
         cmd: "oxfmt",
-        args: ["--write", ...ignoreArgs, ...files],
+        args: ["--write", ...ignoreArgs, ...repairFiles],
         cwd: workingRoot,
     });
     if (write.status !== 0) {
@@ -407,12 +449,118 @@ async function repairOxfmt({
         });
     }
     return passed({
-        notice: `node: oxfmt formatted ${files.length} file(s)`,
+        notice: `node: oxfmt formatted ${repairFiles.length} file(s)`,
     });
 }
 
-/** The authoritative no-fix oxfmt check, uncached for the trial. */
+/** The authoritative no-fix oxfmt check, via the per-file oxfmt cache. */
 async function verifyOxfmt({
+    ctx,
+    files,
+    ignoreArgs,
+    workingRoot,
+    trackedFiles,
+    runner,
+    summary,
+}: {
+    ctx: NodeRunContext;
+    files: string[];
+    ignoreArgs: string[];
+    workingRoot: string;
+    trackedFiles: string[];
+    runner: Runner;
+    summary: string;
+}): Promise<StepResult> {
+    const cache = oxfmtFileCache({ ctx, trackedFiles, workingRoot });
+    if (cache === undefined) {
+        return runOxfmtCheck({ files, ignoreArgs, workingRoot, runner, summary });
+    }
+    const { cached, missing, hashes } = partitionByHash<boolean>({
+        paths: files,
+        workingRoot,
+        cache,
+    });
+    const dirty = cachedDirtyFiles({ cached });
+    const outcome =
+        missing.length > 0
+            ? await checkOxfmt({ files: missing, ignoreArgs, workingRoot, runner })
+            : { findings: [] };
+    if ("error" in outcome) {
+        return errored({ message: outcome.error });
+    }
+    for (const finding of outcome.findings) {
+        dirty.add(finding.file ?? "");
+    }
+    recordMissingVerdicts({ cache, missing, hashes, dirty });
+    cache.flush();
+    reportCacheMetric({ notify: ctx.notify, step: "node", cache });
+    return oxfmtCacheResult({ files, dirty, cache, missing, summary });
+}
+
+/** The files a prior oxfmt check found unformatted, from cached verdicts. */
+function cachedDirtyFiles({ cached }: { cached: Map<string, boolean> }): Set<string> {
+    const dirty = new Set<string>();
+    for (const [file, clean] of cached) {
+        if (!clean) {
+            dirty.add(file);
+        }
+    }
+    return dirty;
+}
+
+/** Record this run's oxfmt verdicts for every file it checked. */
+function recordMissingVerdicts({
+    cache,
+    missing,
+    hashes,
+    dirty,
+}: {
+    cache: FileCache<boolean>;
+    missing: string[];
+    hashes: Map<string, string>;
+    dirty: Set<string>;
+}): void {
+    for (const file of missing) {
+        const hash = hashes.get(file);
+        if (hash !== undefined) {
+            cache.record({ path: file, hash }, !dirty.has(file));
+        }
+    }
+}
+
+/** Turn the merged cached/fresh oxfmt verdicts into a step result. */
+function oxfmtCacheResult({
+    files,
+    dirty,
+    cache,
+    missing,
+    summary,
+}: {
+    files: string[];
+    dirty: Set<string>;
+    cache: FileCache<boolean>;
+    missing: string[];
+    summary: string;
+}): StepResult {
+    const errors = files
+        .filter((file) => dirty.has(file))
+        .map((file) => ({
+            kind: "finding" as const,
+            file,
+            message: "unformatted (run oxfmt --write)",
+        }));
+    const counts = `${cache.hits} cached, ${missing.length} checked`;
+    if (errors.length > 0) {
+        return failed({
+            notice: `node: oxfmt found ${errors.length} unformatted file(s) (${counts})`,
+            errors,
+        });
+    }
+    return passed({ notice: `node: tree formatted (${summary}; oxfmt; ${counts})` });
+}
+
+/** A whole-scope (uncached) oxfmt --list-different and its result. */
+async function runOxfmtCheck({
     files,
     ignoreArgs,
     workingRoot,
@@ -425,26 +573,173 @@ async function verifyOxfmt({
     runner: Runner;
     summary: string;
 }): Promise<StepResult> {
+    const outcome = await checkOxfmt({ files, ignoreArgs, workingRoot, runner });
+    if ("error" in outcome) {
+        return errored({ message: outcome.error });
+    }
+    if (outcome.findings.length > 0) {
+        return failed({
+            notice: `node: oxfmt found ${outcome.findings.length} unformatted file(s)`,
+            errors: outcome.findings,
+        });
+    }
+    return passed({ notice: `node: tree formatted (${summary}; oxfmt)` });
+}
+
+/** Run oxfmt --list-different over `files` and parse its findings. */
+async function checkOxfmt({
+    files,
+    ignoreArgs,
+    workingRoot,
+    runner,
+}: {
+    files: string[];
+    ignoreArgs: string[];
+    workingRoot: string;
+    runner: Runner;
+}): Promise<{ findings: StepDiagnostic[] } | { error: string }> {
     const check = await runner({
         cmd: "oxfmt",
         args: ["--list-different", ...ignoreArgs, ...files],
         cwd: workingRoot,
     });
     if (check.status === 0) {
-        return passed({ notice: `node: tree formatted (${summary}; oxfmt)` });
+        return { findings: [] };
     }
     const findings = parseOxfmtFindings({ stdout: check.stdout });
     if (findings.length === 0) {
-        return errored({
-            message: `node: oxfmt --list-different failed: ${failureDetail({
+        return {
+            error: `node: oxfmt --list-different failed: ${failureDetail({
                 result: check,
             })}`,
-        });
+        };
     }
-    return failed({
-        notice: `node: oxfmt found ${findings.length} unformatted file(s)`,
-        errors: findings,
+    return { findings };
+}
+
+const OXFMT_CONFIG_NAMES = new Set([
+    ".oxfmtrc.json",
+    ".oxfmtrc.jsonc",
+    "oxfmt.config.ts",
+    "oxfmt.config.mts",
+]);
+const OXFMT_TS_CONFIG_NAMES = new Set(["oxfmt.config.ts", "oxfmt.config.mts"]);
+
+/** The oxfmt content cache: own manifest and identity, never Prettier's. */
+function oxfmtFileCache({
+    ctx,
+    trackedFiles,
+    workingRoot,
+}: {
+    ctx: NodeRunContext;
+    trackedFiles: string[];
+    workingRoot: string;
+}): FileCache<boolean> | undefined {
+    if (ctx.cacheDir === undefined) {
+        return undefined;
+    }
+    const parts = oxfmtIdentityParts({ trackedFiles, workingRoot });
+    if (parts === undefined) {
+        return undefined;
+    }
+    return createFileCache<boolean>({
+        dir: ctx.cacheDir,
+        step: "oxfmt",
+        identity: identityHash({ parts }),
+        inventory: trackedFiles,
     });
+}
+
+/**
+ * Both house formatter config shas: the Prettier config and the shared ignore
+ * policy. Hashing the pair in every node cache identity means a house formatter
+ * config change invalidates both Prettier's and Oxfmt's cached verdicts.
+ */
+function houseFormatterConfigParts(): Record<string, string> {
+    return {
+        "formatter-config": hashFileOr({
+            path: gateConfigPath({ name: "prettier.config.mjs" }),
+            fallback: "unknown",
+        }),
+        "formatter-ignore": hashFileOr({
+            path: gateConfigPath({ name: "prettierignore" }),
+            fallback: "unknown",
+        }),
+    };
+}
+
+/**
+ * Oxfmt's per-file verdict inputs: the pinned tool, both house formatter config
+ * shas, the repo ignore file, tracked `.editorconfig` files, tracked
+ * `.gitignore` files (Oxfmt honours VCS ignore), and discovered
+ * `.oxfmtrc.json(c)` / `oxfmt.config.ts(mts)` configs. A TypeScript config with
+ * a relative import bypasses the cache (the imported module is outside the
+ * hashed bytes).
+ */
+function oxfmtIdentityParts({
+    trackedFiles,
+    workingRoot,
+}: {
+    trackedFiles: string[];
+    workingRoot: string;
+}): Record<string, string> | undefined {
+    const parts: Record<string, string> = {
+        step: "oxfmt",
+        tool: hashFileOr({
+            path: toolVersionsPath(),
+            fallback: "unknown",
+        }),
+        ...houseFormatterConfigParts(),
+        "ignore-repo": hashFileOr({
+            path: join(workingRoot, ".prettierignore"),
+            fallback: "missing",
+        }),
+    };
+    for (const file of trackedFiles) {
+        const name = file.split("/").pop() ?? "";
+        if (OXFMT_CONFIG_NAMES.has(name)) {
+            const config = oxfmtConfigHash({ file, name, workingRoot });
+            if (config === "bypass") {
+                return undefined;
+            }
+            parts[`oxfmt-config:${file}`] = config.hash;
+        } else if (name === ".editorconfig") {
+            parts[`editorconfig:${file}`] = hashFileOr({
+                path: join(workingRoot, file),
+                fallback: "missing",
+            });
+        } else if (name === ".gitignore") {
+            parts[`gitignore:${file}`] = hashFileOr({
+                path: join(workingRoot, file),
+                fallback: "missing",
+            });
+        }
+    }
+    return parts;
+}
+
+/** One Oxfmt config's identity hash, or bypass when a TS config has an unhashed import. */
+function oxfmtConfigHash({
+    file,
+    name,
+    workingRoot,
+}: {
+    file: string;
+    name: string;
+    workingRoot: string;
+}): { hash: string } | "bypass" {
+    if (OXFMT_TS_CONFIG_NAMES.has(name)) {
+        const content = readTextFile({ path: join(workingRoot, file) });
+        if (content === undefined || relativeImportSpecifiers({ content }).length > 0) {
+            return "bypass";
+        }
+    }
+    return {
+        hash: hashFileOr({
+            path: join(workingRoot, file),
+            fallback: "missing",
+        }),
+    };
 }
 
 /** Every non-empty stdout line from oxfmt --list-different is an unformatted file. */
@@ -696,11 +991,7 @@ function nodeFileCache({
 }
 
 /** Root lockfile names that pin a consumer toolchain. */
-const ROOT_LOCKFILES = [
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-] as const;
+const ROOT_LOCKFILES = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"] as const;
 
 /**
  * Every input that can change prettier's per-file verdict: the pinned tool and
@@ -725,14 +1016,7 @@ function prettierIdentityParts({
             path: toolVersionsPath(),
             fallback: "unknown",
         }),
-        config: hashFileOr({
-            path: gateConfigPath({ name: "prettier.config.mjs" }),
-            fallback: "unknown",
-        }),
-        ignore: hashFileOr({
-            path: gateConfigPath({ name: "prettierignore" }),
-            fallback: "unknown",
-        }),
+        ...houseFormatterConfigParts(),
         "ignore-repo": hashFileOr({
             path: join(workingRoot, ".prettierignore"),
             fallback: "missing",
@@ -741,10 +1025,7 @@ function prettierIdentityParts({
     const consumer = consumerPrettierConfigPath({ workingRoot, fs });
     if (consumer !== undefined) {
         const content = readTextFile({ path: consumer });
-        if (
-            content === undefined ||
-            relativeImportSpecifiers({ content }).length > 0
-        ) {
+        if (content === undefined || relativeImportSpecifiers({ content }).length > 0) {
             return undefined;
         }
         parts["consumer-config"] = sha256Hex({ data: content });

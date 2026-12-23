@@ -24,15 +24,13 @@ function snippetBlock({
     const regionEnd = nextMarker === -1 ? lines.length : nextMarker;
     const openFence = `\`\`\`${fence}`;
     const open = lines.findIndex(
-        (line, candidate) =>
-            candidate > index && candidate < regionEnd && line === openFence,
+        (line, candidate) => candidate > index && candidate < regionEnd && line === openFence,
     );
     if (open === -1) {
         throw new Error(`snippet "${name}" has no ${fence} fence`);
     }
     const close = lines.findIndex(
-        (line, candidate) =>
-            candidate > open && candidate < regionEnd && line === "```",
+        (line, candidate) => candidate > open && candidate < regionEnd && line === "```",
     );
     if (close === -1) {
         throw new Error(`snippet "${name}" has an unterminated fence`);
@@ -50,13 +48,7 @@ function snippetBlock({
  * @throws When a marker is repeated, lacks its fence, or has an unterminated
  *   fence in its own region.
  */
-export function snippetsFrom({
-    doc,
-    fence,
-}: {
-    doc: string;
-    fence: string;
-}): Map<string, string> {
+export function snippetsFrom({ doc, fence }: { doc: string; fence: string }): Map<string, string> {
     const lines = doc.split("\n");
     const snippets = new Map<string, string>();
     for (let index = 0; index < lines.length; index += 1) {
@@ -106,9 +98,7 @@ export function snippetDrift({
             continue;
         }
         if (!sourceContent(sourcePath).includes(block)) {
-            drift.push(
-                `snippet "${name}" does not appear verbatim in ${sourcePath}`,
-            );
+            drift.push(`snippet "${name}" does not appear verbatim in ${sourcePath}`);
         }
     }
     return drift;

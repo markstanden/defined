@@ -16,10 +16,7 @@ import { resolveWorkingRoot, type Scratch } from "./scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
 import { outcomeLabel } from "../../lib/proc-result.mts";
 import type { ProcessHost } from "./adapters/process.mts";
-import {
-    failureOutputTail,
-    nodeTestDiagnosticCommand,
-} from "../core/coverage-diagnostic.mts";
+import { failureOutputTail, nodeTestDiagnosticCommand } from "../core/coverage-diagnostic.mts";
 
 type Runner = typeof run;
 

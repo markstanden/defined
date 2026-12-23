@@ -139,7 +139,7 @@ contract is minimal, whether a docblock means anything.
 
 - **Measured 2026-12-08 at `576064d3b148`**, clean tree, production `.mts` under
   `runtime`, `lib` and `cli` (`--glob '*.mts' --glob '!*.test.mts'
---glob '!*test-helpers*'`; files from `rg -l`, matches from `rg -o`):
+  --glob '!*test-helpers*'`; files from `rg -l`, matches from `rg -o`):
 
     | Pattern              | Files              | Matches |
     | -------------------- | ------------------ | ------- |

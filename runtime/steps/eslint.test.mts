@@ -8,12 +8,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
-import {
-    eslintCacheIdentity,
-    filterEslintFiles,
-    runEslintStep,
-    shellQuote,
-} from "./eslint.mts";
+import { eslintCacheIdentity, filterEslintFiles, runEslintStep, shellQuote } from "./eslint.mts";
 import {
     applyBaseCommit,
     applyBaseFiles,
@@ -24,12 +19,7 @@ import {
 } from "../core/base-session.mts";
 import { ESLINT_EXAMPLE_NAME } from "../core/eslint-config.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
-import {
-    baseCtx,
-    cleanupTempDirs,
-    makeTempDir,
-    recordingRunner,
-} from "../test-helpers.mts";
+import { baseCtx, cleanupTempDirs, makeTempDir, recordingRunner } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 afterEach(() => {
@@ -38,10 +28,7 @@ afterEach(() => {
     resetBaseTreeDir();
 });
 
-async function writeTree(
-    root: string,
-    files: Record<string, string>,
-): Promise<void> {
+async function writeTree(root: string, files: Record<string, string>): Promise<void> {
     for (const [rel, content] of Object.entries(files)) {
         await mkdir(dirname(join(root, rel)), { recursive: true });
         await writeFile(join(root, rel), content);
@@ -49,28 +36,14 @@ async function writeTree(
 }
 
 function houseConfigPath(): string {
-    return join(
-        import.meta.dirname,
-        "..",
-        "..",
-        "standards",
-        "eslint.config.mjs",
-    );
+    return join(import.meta.dirname, "..", "..", "standards", "eslint.config.mjs");
 }
 
 test("filterEslintFiles keeps lintable extensions and drops the rest", () => {
     // Act & Assert
     assert.deepEqual(
         filterEslintFiles({
-            files: [
-                "src/a.ts",
-                "b.mts",
-                "c.jsx",
-                "d.json",
-                "e.sh",
-                "f.md",
-                "g.css",
-            ],
+            files: ["src/a.ts", "b.mts", "c.jsx", "d.json", "e.sh", "f.md", "g.css"],
         }),
         ["src/a.ts", "b.mts", "c.jsx"],
     );
@@ -596,10 +569,7 @@ test("repo config in no-fix writes no sidecar and does not notify", async () => 
         // Assert
         assert.equal(result.status, "pass");
         assert.equal(calls.length, 1);
-        assert.equal(
-            existsSync(join(scratch.dir!, ESLINT_EXAMPLE_NAME)),
-            false,
-        );
+        assert.equal(existsSync(join(scratch.dir!, ESLINT_EXAMPLE_NAME)), false);
         assert.equal(existsSync(join(root, ESLINT_EXAMPLE_NAME)), false);
     } finally {
         cleanupScratch(scratch);
@@ -834,12 +804,7 @@ test("a second root config beside the seeded one is a policy error", async () =>
     // Act
     const result = await runEslintStep({
         ctx: { ...baseCtx, repoRoot: root, mode: "no-fix" },
-        trackedFiles: [
-            "eslint.config.js",
-            "eslint.config.mjs",
-            ".defined.json",
-            "src/a.ts",
-        ],
+        trackedFiles: ["eslint.config.js", "eslint.config.mjs", ".defined.json", "src/a.ts"],
         runner,
     });
 
@@ -1027,10 +992,7 @@ test("exit 2 is a config/parse error, distinct from a finding", async () => {
 
         // Assert
         assert.equal(result.status, "error");
-        assert.match(
-            result.notice ?? "",
-            /config\/parse error \(house config\)/u,
-        );
+        assert.match(result.notice ?? "", /config\/parse error \(house config\)/u);
         assert.doesNotMatch(result.notice ?? "", /finding\(s\)/u);
         assert.deepEqual(result.errors, [
             {
@@ -1085,10 +1047,7 @@ test("a signalled eslint run reports the crash and the heap tail", async () => {
         assert.match(notice, /heap exhausted/u);
         assert.match(notice, /JavaScript heap out of memory/u);
         assert.doesNotMatch(notice, /config\/parse error/u);
-        assert.ok(
-            Buffer.byteLength(notice) < 500,
-            `notice is ${notice.length}`,
-        );
+        assert.ok(Buffer.byteLength(notice) < 500, `notice is ${notice.length}`);
     } finally {
         cleanupScratch(scratch);
     }
@@ -1127,10 +1086,7 @@ test("a crashed eslint run keeps a bounded tail, not the first line", async () =
     const root = await makeTempDir("quality-eslint-tail-");
     await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
     const scratch = { dir: null };
-    const filler = Array.from(
-        { length: 40 },
-        (_, i) => `gc line ${i + 1} ${"x".repeat(200)}`,
-    );
+    const filler = Array.from({ length: 40 }, (_, i) => `gc line ${i + 1} ${"x".repeat(200)}`);
     const stderr = [
         "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory",
         ...filler,
@@ -1220,10 +1176,7 @@ test("a config error in the fix pass keeps the config label", async () => {
 
     // Assert
     assert.equal(result.status, "error");
-    assert.match(
-        result.notice ?? "",
-        /fix failed \(house config\): config\/parse error: boom/u,
-    );
+    assert.match(result.notice ?? "", /fix failed \(house config\): config\/parse error: boom/u);
 });
 
 test("a cancelled eslint run says it was cancelled", async () => {
@@ -1241,10 +1194,7 @@ test("a cancelled eslint run says it was cancelled", async () => {
         });
 
         // Assert
-        assert.match(
-            result.notice ?? "",
-            /crashed \(house config\): cancelled/u,
-        );
+        assert.match(result.notice ?? "", /crashed \(house config\): cancelled/u);
     } finally {
         cleanupScratch(scratch);
     }
@@ -1278,10 +1228,9 @@ test("a multibyte tail is bounded by bytes without splitting a character", async
     const root = await makeTempDir("quality-eslint-cjk-");
     await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
     const scratch = { dir: null };
-    const stderr = Array.from(
-        { length: 40 },
-        (_, i) => `堆栈 ${i + 1} ${"字".repeat(80)}`,
-    ).join("\n");
+    const stderr = Array.from({ length: 40 }, (_, i) => `堆栈 ${i + 1} ${"字".repeat(80)}`).join(
+        "\n",
+    );
     const runner = crashRunner({ status: null, signal: "SIGKILL", stderr });
     try {
         // Act
@@ -1452,9 +1401,7 @@ test("a stale example is removed when the repo has no config", async () => {
     assert.match(exclude, /other/u);
 });
 
-function failingRunner(
-    stdout: string,
-): typeof import("../../lib/proc.mts").run {
+function failingRunner(stdout: string): typeof import("../../lib/proc.mts").run {
     return (async () => ({
         status: 1,
         stdout,
@@ -1495,9 +1442,7 @@ test("every finding is reported without truncation", async () => {
         severity: 2,
         line: i + 1,
     }));
-    const report = JSON.stringify([
-        { filePath: join(dir, "src/a.ts"), messages },
-    ]);
+    const report = JSON.stringify([{ filePath: join(dir, "src/a.ts"), messages }]);
 
     // Act
     const result = await runEslintStep({
@@ -1650,10 +1595,7 @@ test("prune leaves an exclude file without the entry untouched", async () => {
     });
 
     // Assert
-    assert.equal(
-        await readFile(join(root, ".git/info/exclude"), "utf8"),
-        "other\n",
-    );
+    assert.equal(await readFile(join(root, ".git/info/exclude"), "utf8"), "other\n");
 });
 
 /**
@@ -1819,11 +1761,7 @@ test("editing one file re-lints only that file", async () => {
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.deepEqual(
-        edited.calls,
-        [["a.ts"]],
-        "only the edited file is re-run",
-    );
+    assert.deepEqual(edited.calls, [["a.ts"]], "only the edited file is re-run");
     assert.deepEqual(
         result.errors?.map((error) => error.file),
         ["a.ts"],
@@ -2150,8 +2088,7 @@ test("a seeded config with a relative import outside its seeded files bypasses t
     // Arrange
     const root = await makeTempDir("quality-eslint-seeded-relative-");
     await writeTree(root, {
-        "eslint.config.mjs":
-            'import helper from "./helper.mjs";\nexport default helper;\n',
+        "eslint.config.mjs": 'import helper from "./helper.mjs";\nexport default helper;\n',
         ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
         "src/a.ts": "export const a = 1;\n",
     });
@@ -2337,10 +2274,7 @@ test("a crash anchors a heap line that sits outside the bounded tail", async () 
     const scratch = { dir: null };
     const stderr = [
         "FATAL ERROR: Reached heap limit Allocation failed",
-        ...Array.from(
-            { length: 400 },
-            (_value, index) => `stack line ${index}`,
-        ),
+        ...Array.from({ length: 400 }, (_value, index) => `stack line ${index}`),
     ].join("\n");
     const runner = crashRunner({ status: null, signal: "SIGKILL", stderr });
     try {
@@ -2383,10 +2317,7 @@ function migrationRunner({
         const findings = input.cwd === baseDir ? base : working;
         const byFile = new Map<string, FakeFinding[]>();
         for (const finding of findings) {
-            byFile.set(finding.file, [
-                ...(byFile.get(finding.file) ?? []),
-                finding,
-            ]);
+            byFile.set(finding.file, [...(byFile.get(finding.file) ?? []), finding]);
         }
         const report = [...byFile.entries()].map(([file, entries]) => ({
             filePath: join(input.cwd ?? "", file),
@@ -2437,8 +2368,7 @@ function migrationConfig({
 }
 
 /** A working file whose legacy finding is its third line. */
-const LEGACY_SOURCE =
-    "export const a = 1;\nexport const b = 2;\n    if (legacy) {\n";
+const LEGACY_SOURCE = "export const a = 1;\nexport const b = 2;\n    if (legacy) {\n";
 
 /** The same file with two lines inserted above the legacy finding (line 5). */
 const SHIFTED_SOURCE =
@@ -2448,10 +2378,7 @@ const SHIFTED_SOURCE =
 const TWO_FLAGS_SOURCE =
     "export const a = 1;\nexport const b = 2;\n    if (legacy) {\n\n\n\n\n\n    if (other) {\n";
 
-async function migrationRepo(
-    config: string,
-    source = "export const a = 1;\n",
-): Promise<string> {
+async function migrationRepo(config: string, source = "export const a = 1;\n"): Promise<string> {
     const root = await makeTempDir("quality-eslint-migration-");
     await writeTree(root, {
         ".defined.json": `${config}\n`,
@@ -2666,18 +2593,13 @@ test("a flag in a new file fails", async () => {
 
     // Assert
     assert.equal(result.status, "fail");
-    const newFileFinding = result.errors?.find(
-        (error) => error.file === "src/new.mts",
-    );
+    const newFileFinding = result.errors?.find((error) => error.file === "src/new.mts");
     assert.equal(newFileFinding?.rule, "house/no-boolean-flag");
 });
 
 test("a past-due migration grandfathers nothing", async () => {
     // Arrange
-    const root = await migrationRepo(
-        migrationConfig({ due: "2026-12-09" }),
-        LEGACY_SOURCE,
-    );
+    const root = await migrationRepo(migrationConfig({ due: "2026-12-09" }), LEGACY_SOURCE);
     const baseDir = await makeTempDir("quality-eslint-base-");
     await writeTree(baseDir, { "src/a.mts": LEGACY_SOURCE });
     const legacy = {
@@ -3016,9 +2938,7 @@ test("a finding for an unreadable file reports no source line", async () => {
     const report = JSON.stringify([
         {
             filePath: join(dir, "src/gone.ts"),
-            messages: [
-                { ruleId: "x/y", severity: 2, line: 3, message: "boom" },
-            ],
+            messages: [{ ruleId: "x/y", severity: 2, line: 3, message: "boom" }],
         },
     ]);
 

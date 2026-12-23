@@ -12,11 +12,7 @@ import { createRunContext } from "./ctx.mts";
 const tempDirs: string[] = [];
 
 afterEach(async () => {
-    await Promise.all(
-        tempDirs
-            .splice(0)
-            .map((dir) => rm(dir, { recursive: true, force: true })),
-    );
+    await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function tempGitTree(): Promise<string> {
@@ -63,9 +59,7 @@ test("createRunContext_resolvesNamedFilesAgainstTheRepo", async () => {
     });
 
     // Assert
-    assert.deepEqual(ctx.files, [
-        { path: "tests/a.test.ts", directory: false },
-    ]);
+    assert.deepEqual(ctx.files, [{ path: "tests/a.test.ts", directory: false }]);
 });
 
 test("createRunContext_resolvesANamedDirectoryAsADirectory", async () => {

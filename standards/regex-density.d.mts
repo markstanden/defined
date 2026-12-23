@@ -26,11 +26,7 @@ export interface RegexDensityRuleContext {
     /** The rule options; the house config may pass `{ max }`. */
     options: ReadonlyArray<{ max?: number }>;
     /** ESLint's reporter. */
-    report(descriptor: {
-        node: unknown;
-        messageId: string;
-        data: Record<string, string>;
-    }): void;
+    report(descriptor: { node: unknown; messageId: string; data: Record<string, string> }): void;
 }
 
 /** The visitor the rule builds; ESLint calls `Program` once per file. */

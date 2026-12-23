@@ -36,23 +36,16 @@ type Runner = typeof run;
 /** Tracked YAML files (`.yml`/`.yaml`); the yamllint/prettier scope. */
 export function filterYamlFiles({ files }: { files: string[] }): string[] {
     return files.filter((file) =>
-        (YAML_EXTENSIONS as readonly string[]).some((ext) =>
-            file.endsWith(ext),
-        ),
+        (YAML_EXTENSIONS as readonly string[]).some((ext) => file.endsWith(ext)),
     );
 }
 
 // yamllint's parsable format: `file:line:col: [level] message (rule)`. The
 // level brackets are present in some versions, absent in others.
-const YAMLLINT_LINE =
-    /^(.+?):(\d+):(\d+): \[?([a-z]+)\]? (.*?)(?: \(([^)]+)\))?$/u;
+const YAMLLINT_LINE = /^(.+?):(\d+):(\d+): \[?([a-z]+)\]? (.*?)(?: \(([^)]+)\))?$/u;
 
 /** Every yamllint finding as a structured diagnostic. */
-export function parseYamllint({
-    stdout,
-}: {
-    stdout: string;
-}): StepDiagnostic[] {
+export function parseYamllint({ stdout }: { stdout: string }): StepDiagnostic[] {
     const errors: StepDiagnostic[] = [];
     for (const raw of stdout.split("\n")) {
         const match = YAMLLINT_LINE.exec(raw.trim());
@@ -101,14 +94,7 @@ export async function runYamlStep({
     // the CWD — consumer repos have no runtime/ of their own.
     const result = await runner({
         cmd: "yamllint",
-        args: [
-            "-c",
-            gateConfigPath({ name: "yamllint.yml" }),
-            "-s",
-            "-f",
-            "parsable",
-            ...files,
-        ],
+        args: ["-c", gateConfigPath({ name: "yamllint.yml" }), "-s", "-f", "parsable", ...files],
     });
     if (result.status !== 0) {
         const errors = parseYamllint({ stdout: result.stdout });

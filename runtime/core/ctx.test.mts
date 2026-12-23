@@ -6,9 +6,7 @@ import { test } from "node:test";
 
 import { resolveScanPath, type ScanPathOperations } from "./ctx.mts";
 
-function scanOps(
-    overrides: Partial<ScanPathOperations> = {},
-): ScanPathOperations {
+function scanOps(overrides: Partial<ScanPathOperations> = {}): ScanPathOperations {
     return {
         resolve: (startDir, file) => `${startDir}/${file}`,
         relative: () => "tests/a.test.ts",
@@ -96,8 +94,7 @@ test("resolveScanPath rejects a Windows parent escape", () => {
                 }),
             }),
         {
-            message:
-                "--files: no such file in the repository: ..\\outside.test.ts",
+            message: "--files: no such file in the repository: ..\\outside.test.ts",
         },
     );
 });
@@ -127,8 +124,7 @@ test("resolveScanPath rejects a path outside the repository", () => {
                 ops: scanOps({ relative: () => "../outside.test.ts" }),
             }),
         {
-            message:
-                "--files: no such file in the repository: ../outside.test.ts",
+            message: "--files: no such file in the repository: ../outside.test.ts",
         },
     );
 });
@@ -147,8 +143,7 @@ test("resolveScanPath rejects an absolute path from a different root", () => {
                 }),
             }),
         {
-            message:
-                "--files: no such file in the repository: /elsewhere/a.test.ts",
+            message: "--files: no such file in the repository: /elsewhere/a.test.ts",
         },
     );
 });

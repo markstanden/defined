@@ -7,18 +7,11 @@ import { test } from "node:test";
 
 import { run } from "../../lib/proc.mts";
 import { scanCircumventions } from "../core/circumvention-scan.mts";
-import {
-    collectBoundaryFacts,
-    type BoundaryFacts,
-} from "../core/reflect-facts.mts";
+import { collectBoundaryFacts, type BoundaryFacts } from "../core/reflect-facts.mts";
 import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { BASE_REF_ENV } from "./base-tree.mts";
 import { loadWorkingConfig } from "./config.mts";
-import {
-    reflectReport,
-    resolveReflectDeps,
-    type ReflectDeps,
-} from "./reflect-wiring.mts";
+import { reflectReport, resolveReflectDeps, type ReflectDeps } from "./reflect-wiring.mts";
 import { readLatestRunRecord } from "./run-record.mts";
 
 const BASE = "a".repeat(40);
@@ -82,8 +75,7 @@ test("resolveReflectDeps_explicitOverrides_takePrecedence", () => {
     const runner = (() => {
         throw new Error("runner must not run");
     }) as unknown as typeof run;
-    const checkoutNameFn = ({ repoRoot }: { repoRoot: string }) =>
-        `name:${repoRoot}`;
+    const checkoutNameFn = ({ repoRoot }: { repoRoot: string }) => `name:${repoRoot}`;
     const collectFactsFn = async () => sampleFacts();
     const readLatestRecordFn = async () => null;
     const loadConfigFn = async () => ({ version: "abc12345def0" });

@@ -14,11 +14,7 @@ import { BASE_REF_ENV } from "./base-tree.mts";
 import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { nodeFs } from "./adapters/fs.mts";
 import { isKnownTopic } from "./explain-topics.mts";
-import {
-    auditReport,
-    resolveAuditDeps,
-    type AuditDeps,
-} from "./audit-wiring.mts";
+import { auditReport, resolveAuditDeps, type AuditDeps } from "./audit-wiring.mts";
 
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
@@ -65,9 +61,7 @@ function fakeReadText(files: Record<string, string | Error>) {
     const reads: string[] = [];
     const fn = async ({ path }: { path: string }): Promise<string> => {
         reads.push(path);
-        const relative = path.startsWith("/repo/")
-            ? path.slice("/repo/".length)
-            : path;
+        const relative = path.startsWith("/repo/") ? path.slice("/repo/".length) : path;
         const value = files[relative];
         if (value === undefined) {
             throw missingFile();
@@ -158,12 +152,7 @@ test("auditReport_repoMode_returnsConfigDeclarationAndMarkerFindings", async () 
         mode: "repo",
         presentation: "full",
         deps: {
-            trackedFilesFn: async () => [
-                "src/a.mts",
-                "src/b.test.mts",
-                "README.md",
-                "meta.json",
-            ],
+            trackedFilesFn: async () => ["src/a.mts", "src/b.test.mts", "README.md", "meta.json"],
             readTextFn,
             loadConfigFn: async () => ({
                 version: "",
@@ -239,11 +228,7 @@ test("auditReport_filesMode_scansOnlyTheNamedFiles", async () => {
     const parsed = parseOutput(outcome.line);
     assert.deepEqual(parsed.scope, { mode: "files", files: ["src/b.mts"] });
     assert.deepEqual(
-        (parsed.findings ?? []).map((finding) => [
-            finding.rule,
-            finding.file,
-            finding.line,
-        ]),
+        (parsed.findings ?? []).map((finding) => [finding.rule, finding.file, finding.line]),
         [["audit/skip-or-focus", "src/b.mts", 1]],
     );
     assert.deepEqual(
@@ -440,10 +425,7 @@ test("auditReport_diffMode_defaultsToOriginHead", async () => {
 
     // Assert
     assert.equal(outcome.kind, "ok");
-    assert.equal(
-        calls[0],
-        "git rev-parse --verify --quiet origin/HEAD^{commit}",
-    );
+    assert.equal(calls[0], "git rev-parse --verify --quiet origin/HEAD^{commit}");
 });
 
 test("auditReport_unresolvableBase_returnsUsageError", async () => {

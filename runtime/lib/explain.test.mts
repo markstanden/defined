@@ -10,11 +10,7 @@ import { cleanupTempDirs, makeTempDir } from "../test-helpers.mts";
 import { explainTopic } from "./explain.mts";
 import { isKnownTopic, STEP_IDS, unknownTopic } from "./explain-topics.mts";
 import { renderExplanation } from "../core/explain-render.mts";
-import {
-    DEFECT_RULES,
-    INTENT_LEAD_RULES,
-    SUPPRESSIBLE_RULES,
-} from "../core/test-review/rules.mts";
+import { DEFECT_RULES, INTENT_LEAD_RULES, SUPPRESSIBLE_RULES } from "../core/test-review/rules.mts";
 import type { DefinedConfig } from "./config.mts";
 
 afterEach(cleanupTempDirs);
@@ -461,9 +457,7 @@ test("explainTopic_everyStepIdResolves", async () => {
 
     // Act
     const explanations = await Promise.all(
-        topics.map((topic) =>
-            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
-        ),
+        topics.map((topic) => explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() })),
     );
 
     // Assert
@@ -605,10 +599,7 @@ test("explainTopic_runModeGuides_routeToTheRunModesDoc", async () => {
         topics.map(() => ["guide", "standards/run-modes.md"]),
     );
     assert.match(explanations[0]!.notice ?? "", /never chain comply/u);
-    assert.match(
-        explanations[1]!.notice ?? "",
-        /do not chain it after comply/u,
-    );
+    assert.match(explanations[1]!.notice ?? "", /do not chain it after comply/u);
     assert.match(explanations[2]!.notice ?? "", /static tier/u);
     assert.match(explanations[2]!.notice ?? "", /never after comply/u);
     assert.match(explanations[3]!.notice ?? "", /read-only/u);
@@ -715,9 +706,7 @@ test("explainTopic_purityRules_routeToThePurityDoc", async () => {
 
     // Act
     const explanations = await Promise.all(
-        topics.map((topic) =>
-            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
-        ),
+        topics.map((topic) => explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() })),
     );
 
     // Assert
@@ -744,9 +733,7 @@ test("explainTopic_auditRuleIds_routeToTheAuditDoc", async () => {
 
     // Act
     const explanations = await Promise.all(
-        topics.map((topic) =>
-            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
-        ),
+        topics.map((topic) => explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() })),
     );
 
     // Assert
@@ -777,10 +764,7 @@ test("unknownTopic_listsTheTestingGuideAliases", () => {
     const message = unknownTopic("no-such-topic").message;
 
     // Assert
-    assert.match(
-        message,
-        /house guides: [^;]*node-testing, unit-testing, property, testing/u,
-    );
+    assert.match(message, /house guides: [^;]*node-testing, unit-testing, property, testing/u);
 });
 
 /** Rule ids listed in the test-review standards tables, in document order. */
@@ -789,9 +773,7 @@ function documentedTestReviewRules(): string[] {
         new URL("../../standards/testing/test-review.md", import.meta.url),
         "utf8",
     );
-    return [...doc.matchAll(/^\| `([a-z][a-z-]+)` /gmu)].map(
-        (match) => match[1]!,
-    );
+    return [...doc.matchAll(/^\| `([a-z][a-z-]+)` /gmu)].map((match) => match[1]!);
 }
 
 test("explainTopic_everyDocumentedTestReviewRule_routesToTheTestReviewDoc", async () => {
@@ -800,9 +782,7 @@ test("explainTopic_everyDocumentedTestReviewRule_routesToTheTestReviewDoc", asyn
 
     // Act
     const explanations = await Promise.all(
-        topics.map((topic) =>
-            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
-        ),
+        topics.map((topic) => explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() })),
     );
 
     // Assert
@@ -815,17 +795,11 @@ test("explainTopic_everyDocumentedTestReviewRule_routesToTheTestReviewDoc", asyn
 
 test("explainTopic_everyEngineTestReviewRule_routesToTheTestReviewDoc", async () => {
     // Arrange
-    const topics = [
-        ...DEFECT_RULES,
-        ...SUPPRESSIBLE_RULES,
-        ...INTENT_LEAD_RULES,
-    ];
+    const topics = [...DEFECT_RULES, ...SUPPRESSIBLE_RULES, ...INTENT_LEAD_RULES];
 
     // Act
     const explanations = await Promise.all(
-        topics.map((topic) =>
-            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
-        ),
+        topics.map((topic) => explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() })),
     );
 
     // Assert
@@ -894,7 +868,7 @@ test("explainTopic_ownershipBranches_matchTheConfig", async () => {
         [
             "node",
             { version: "" },
-            { side: "house", detail: "runtime/config/prettier.config.mjs" },
+            { side: "house", detail: "runtime/steps/node.mts formatter defaults" },
         ],
         [
             "node-coverage",
@@ -919,11 +893,7 @@ test("explainTopic_ownershipBranches_matchTheConfig", async () => {
             { version: "", dotnet: { workspaces: ["a"] } },
             { side: "consumer", detail: ".defined.json dotnet.workspaces" },
         ],
-        [
-            "dotnet",
-            { version: "" },
-            { side: "house", detail: "auto-detected .NET projects" },
-        ],
+        ["dotnet", { version: "" }, { side: "house", detail: "auto-detected .NET projects" }],
         [
             "tofu",
             { version: "" },
@@ -932,11 +902,7 @@ test("explainTopic_ownershipBranches_matchTheConfig", async () => {
                 detail: "skips unless tracked .tf modules are present",
             },
         ],
-        [
-            "tofu",
-            { version: "", tofu: {} },
-            { side: "consumer", detail: ".defined.json tofu" },
-        ],
+        ["tofu", { version: "", tofu: {} }, { side: "consumer", detail: ".defined.json tofu" }],
         [
             "bootstrap",
             { version: "" },
@@ -1007,9 +973,7 @@ test("explainTopic_everyHouseCodeShapeRule_routesToNodeEslint", async () => {
 
     // Act
     const explanations = await Promise.all(
-        topics.map((topic) =>
-            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
-        ),
+        topics.map((topic) => explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() })),
     );
 
     // Assert
@@ -1017,9 +981,7 @@ test("explainTopic_everyHouseCodeShapeRule_routesToNodeEslint", async () => {
         explanations.map((explanation) => [explanation.kind, explanation.doc]),
         topics.map(() => ["rule", "standards/node-eslint.md"]),
     );
-    assert.ok(
-        explanations.every((explanation) => explanation.owner.side === "house"),
-    );
+    assert.ok(explanations.every((explanation) => explanation.owner.side === "house"));
 });
 
 test("explainTopic_defaultFsDeps_readsTheStandardsDoc", async () => {
@@ -1031,8 +993,7 @@ test("explainTopic_defaultFsDeps_readsTheStandardsDoc", async () => {
         topic: "shell",
         repoRoot,
         deps: {
-            standardsDirFn: () =>
-                resolve(import.meta.dirname, "../../standards"),
+            standardsDirFn: () => resolve(import.meta.dirname, "../../standards"),
             loadConfigFn: async () => ({ version: "" }),
         },
     });
@@ -1051,8 +1012,7 @@ test("explainTopic_auditRule_defaultFsDeps_readsTheAuditDoc", async () => {
         topic: "audit/suppression-marker",
         repoRoot,
         deps: {
-            standardsDirFn: () =>
-                resolve(import.meta.dirname, "../../standards"),
+            standardsDirFn: () => resolve(import.meta.dirname, "../../standards"),
             loadConfigFn: async () => ({ version: "" }),
         },
     });
@@ -1090,17 +1050,11 @@ test("explainTopic_unknownMessage names the known steps and rule families", asyn
 
 test("explainTopic_coverageRuleIds_routeToCoverage", async () => {
     // Arrange — the step's diagnostics and migration rules both carry these ids.
-    const topics = [
-        "coverage/line",
-        "coverage/source",
-        "coverage.fileMinimums.line",
-    ];
+    const topics = ["coverage/line", "coverage/source", "coverage.fileMinimums.line"];
 
     // Act
     const explanations = await Promise.all(
-        topics.map((topic) =>
-            explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() }),
-        ),
+        topics.map((topic) => explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() })),
     );
 
     // Assert
@@ -1133,9 +1087,7 @@ test("every literal rule id in the runtime resolves to guidance", async () => {
     const root = resolve(import.meta.dirname, "..");
     const ids = new Set<string>();
     for (const path of runtimeSources(root)) {
-        for (const match of readFileSync(path, "utf8").matchAll(
-            /rule:\s*"([^"]+)"/gu,
-        )) {
+        for (const match of readFileSync(path, "utf8").matchAll(/rule:\s*"([^"]+)"/gu)) {
             ids.add(match[1]!);
         }
     }
@@ -1151,10 +1103,7 @@ test("every literal rule id in the runtime resolves to guidance", async () => {
             });
         } catch (error) {
             // Only an unknown topic is evidence; any other failure is a bug.
-            if (
-                !(error instanceof Error) ||
-                !error.message.startsWith("unknown topic")
-            ) {
+            if (!(error instanceof Error) || !error.message.startsWith("unknown topic")) {
                 throw error;
             }
             unresolved.push(id);

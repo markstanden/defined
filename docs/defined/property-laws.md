@@ -40,7 +40,7 @@ Summary: Run `defined explain property-canary-missing` for the rule and its owne
   `<module>.property.test.<ext>`.
 - **Name the generator and the domain.** `fc.property(inlineGenerator, ...)`
   hides the domain in the law; build the viable set (`fc.integer({ min: 1, max:
-100 })`) instead of filtering a wider one. A filtered generator discards cases
+  100 })`) instead of filtering a wider one. A filtered generator discards cases
   and may never reach the boundary you documented.
 - **Prove the law can fail.** A canary table over mutants, with a control row
   whose `expected` is `true`; a clause the law calls is exercised by the canary
@@ -77,10 +77,7 @@ import { PROPERTY_SEED } from "../property-seed.mts";
 const anyString = fc.string();
 
 /** Reversing twice is the identity. */
-function isReversalIdentity(
-    reverse: (value: string) => string,
-    value: string,
-): boolean {
+function isReversalIdentity(reverse: (value: string) => string, value: string): boolean {
     return reverse(reverse(value)) === value;
 }
 
@@ -120,8 +117,7 @@ const MUTATIONS: MutationCase[] = [
         judge: () => isReversalIdentity(reverse, "abc"),
     },
     {
-        because:
-            "drop-last cannot restore the input, so the identity clause must reject it",
+        because: "drop-last cannot restore the input, so the identity clause must reject it",
         expected: false,
         judge: () => isReversalIdentity(dropLast, "abc"),
     },
@@ -130,9 +126,9 @@ const MUTATIONS: MutationCase[] = [
 /** The canary: every mutant is falsified and the control row passes. */
 test("reverse_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);

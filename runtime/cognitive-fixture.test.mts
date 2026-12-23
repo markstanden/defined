@@ -53,15 +53,10 @@ function reportedScores(errors: GateError[]): ReportedScore[] {
 
 function corpusRepo(): Record<string, string> {
     const files: Record<string, string> = {
-        ".defined.json": `${JSON.stringify(
-            { eslint: { cognitiveComplexityMax: 1 } },
-            null,
-            4,
-        )}\n`,
+        ".defined.json": `${JSON.stringify({ eslint: { cognitiveComplexityMax: 1 } }, null, 4)}\n`,
     };
     COGNITIVE_CORPUS.forEach((entry, index) => {
-        files[`lib/${String(index).padStart(3, "0")}-${entry.name}.mts`] =
-            `${entry.code}\n`;
+        files[`lib/${String(index).padStart(3, "0")}-${entry.name}.mts`] = `${entry.code}\n`;
     });
     return files;
 }
@@ -84,11 +79,7 @@ test(
             });
 
             // Assert — the snippets deliberately fail, so the gate is red.
-            assert.equal(
-                check.status,
-                1,
-                `the corpus fixture must fail, got:\n${check.stdout}`,
-            );
+            assert.equal(check.status, 1, `the corpus fixture must fail, got:\n${check.stdout}`);
             const gate = parseGate(check.stdout);
             assert.equal(gate.results.eslint, "fail");
             const scores = reportedScores(gate.errors ?? []);
@@ -101,9 +92,7 @@ test(
             COGNITIVE_CORPUS.forEach((entry, index) => {
                 const file = `lib/${String(index).padStart(3, "0")}-${entry.name}.mts`;
                 const inFile = scores.filter((score) => score.file === file);
-                const reported = inFile.find(
-                    (score) => score.name === entry.fn,
-                );
+                const reported = inFile.find((score) => score.name === entry.fn);
                 if (entry.expected <= 1) {
                     if (reported !== undefined) {
                         failures.push(
@@ -113,9 +102,7 @@ test(
                     return;
                 }
                 if (reported === undefined) {
-                    failures.push(
-                        `${entry.name}: no report for "${entry.fn}" (max 1)`,
-                    );
+                    failures.push(`${entry.name}: no report for "${entry.fn}" (max 1)`);
                     return;
                 }
                 if (reported.score !== entry.expected) {
@@ -204,11 +191,7 @@ test(
             });
 
             // Assert
-            assert.equal(
-                check.status,
-                1,
-                `the boundary fixture must fail, got:\n${check.stdout}`,
-            );
+            assert.equal(check.status, 1, `the boundary fixture must fail, got:\n${check.stdout}`);
             const gate = parseGate(check.stdout);
             assert.equal(gate.results.eslint, "fail");
             const scores = reportedScores(gate.errors ?? []).filter(
@@ -233,11 +216,7 @@ test(
  * door off, nothing in the house config has a finding to make.
  */
 const OFF_FILES: Record<string, string> = {
-    ".defined.json": `${JSON.stringify(
-        { eslint: { cognitiveComplexityMax: false } },
-        null,
-        4,
-    )}\n`,
+    ".defined.json": `${JSON.stringify({ eslint: { cognitiveComplexityMax: false } }, null, 4)}\n`,
     "lib/off.mts": [
         "/**",
         " * Count the nested levels.",
@@ -266,37 +245,33 @@ const OFF_FILES: Record<string, string> = {
     ].join("\n"),
 };
 
-test(
-    "the off door drops the rule entirely",
-    { skip: !hasContainerEngine() },
-    async () => {
-        // Arrange — a function at eleven under cognitiveComplexityMax: false.
-        const root = await makeGitRepo({
-            files: OFF_FILES,
-            prefix: "quality-cognitive-fixture-",
+test("the off door drops the rule entirely", { skip: !hasContainerEngine() }, async () => {
+    // Arrange — a function at eleven under cognitiveComplexityMax: false.
+    const root = await makeGitRepo({
+        files: OFF_FILES,
+        prefix: "quality-cognitive-fixture-",
+    });
+    try {
+        // Act
+        const check = await run({
+            cmd: gateShim(),
+            args: ["--check-only", "--full"],
+            cwd: root,
         });
-        try {
-            // Act
-            const check = await run({
-                cmd: gateShim(),
-                args: ["--check-only", "--full"],
-                cwd: root,
-            });
 
-            // Assert
-            const gate = parseGate(check.stdout);
-            assert.equal(
-                gate.results.eslint,
-                "pass",
-                "the only finding would have been the cognitive one",
-            );
-            assert.deepEqual(
-                reportedScores(gate.errors ?? []),
-                [],
-                "a door set to false reports nothing",
-            );
-        } finally {
-            await removeFixtureRepo(root);
-        }
-    },
-);
+        // Assert
+        const gate = parseGate(check.stdout);
+        assert.equal(
+            gate.results.eslint,
+            "pass",
+            "the only finding would have been the cognitive one",
+        );
+        assert.deepEqual(
+            reportedScores(gate.errors ?? []),
+            [],
+            "a door set to false reports nothing",
+        );
+    } finally {
+        await removeFixtureRepo(root);
+    }
+});

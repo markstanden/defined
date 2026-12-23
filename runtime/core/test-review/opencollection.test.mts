@@ -39,12 +39,7 @@ test("a non-request file reads as null", () => {
 
 test("a request without a name falls back to the file name", () => {
     // Arrange
-    const content = [
-        "info:",
-        "  type: http",
-        "http:",
-        "  url: {{baseUrl}}/x",
-    ].join("\n");
+    const content = ["info:", "  type: http", "http:", "  url: {{baseUrl}}/x"].join("\n");
 
     // Act
     const parsed = readCollectionRequest({
@@ -58,12 +53,7 @@ test("a request without a name falls back to the file name", () => {
 
 test("a request without a name strips trailing slashes from the path fallback", () => {
     // Arrange
-    const content = [
-        "info:",
-        "  type: http",
-        "http:",
-        "  url: {{baseUrl}}/x",
-    ].join("\n");
+    const content = ["info:", "  type: http", "http:", "  url: {{baseUrl}}/x"].join("\n");
 
     // Act
     const parsed = readCollectionRequest({
@@ -77,12 +67,7 @@ test("a request without a name strips trailing slashes from the path fallback", 
 
 test("a request without a name uses an empty fallback for a root-only path", () => {
     // Arrange
-    const content = [
-        "info:",
-        "  type: http",
-        "http:",
-        "  url: {{baseUrl}}/x",
-    ].join("\n");
+    const content = ["info:", "  type: http", "http:", "  url: {{baseUrl}}/x"].join("\n");
 
     // Act
     const parsed = readCollectionRequest({ path: "/", content });
@@ -93,12 +78,7 @@ test("a request without a name uses an empty fallback for a root-only path", () 
 
 test("a request without a name keeps a backslash in the path fallback", () => {
     // Arrange
-    const content = [
-        "info:",
-        "  type: http",
-        "http:",
-        "  url: {{baseUrl}}/x",
-    ].join("\n");
+    const content = ["info:", "  type: http", "http:", "  url: {{baseUrl}}/x"].join("\n");
 
     // Act
     const parsed = readCollectionRequest({
@@ -173,11 +153,7 @@ test("a templated authority is not a literal url", () => {
 
 test("a literal credential inside the auth block is recorded", () => {
     // Arrange
-    const content = request([
-        "  auth:",
-        "    bearer:",
-        '      token: "literal-secret"',
-    ]);
+    const content = request(["  auth:", "    bearer:", '      token: "literal-secret"']);
 
     // Act
     const parsed = readCollectionRequest({ path: "get.bru", content });
@@ -188,11 +164,7 @@ test("a literal credential inside the auth block is recorded", () => {
 
 test("a templated credential is ignored", () => {
     // Arrange
-    const content = request([
-        "  auth:",
-        "    bearer:",
-        "      token: {{token}}",
-    ]);
+    const content = request(["  auth:", "    bearer:", "      token: {{token}}"]);
 
     // Act
     const parsed = readCollectionRequest({
@@ -206,11 +178,7 @@ test("a templated credential is ignored", () => {
 
 test("a credential outside the auth block is ignored", () => {
     // Arrange
-    const content = request([
-        "  headers:",
-        "    - name: authorization",
-        "      value: token",
-    ]);
+    const content = request(["  headers:", "    - name: authorization", "      value: token"]);
 
     // Act
     const parsed = readCollectionRequest({
@@ -376,24 +344,18 @@ test("an environment entry without a value reads as empty", () => {
     const variables = readEnvironmentVariables(content);
 
     // Assert
-    assert.deepEqual(variables, [
-        { name: "empty", value: "", secret: false, line: 2 },
-    ]);
+    assert.deepEqual(variables, [{ name: "empty", value: "", secret: false, line: 2 }]);
 });
 
 test("an environment entry with an unknown field ignores the field", () => {
     // Arrange
-    const content = ["variables:", "  - name: baseUrl", "    type: text"].join(
-        "\n",
-    );
+    const content = ["variables:", "  - name: baseUrl", "    type: text"].join("\n");
 
     // Act
     const variables = readEnvironmentVariables(content);
 
     // Assert
-    assert.deepEqual(variables, [
-        { name: "baseUrl", value: "", secret: false, line: 2 },
-    ]);
+    assert.deepEqual(variables, [{ name: "baseUrl", value: "", secret: false, line: 2 }]);
 });
 
 test("an environment entry with no value on its item line reads as empty", () => {
@@ -404,9 +366,7 @@ test("an environment entry with no value on its item line reads as empty", () =>
     const variables = readEnvironmentVariables(content);
 
     // Assert
-    assert.deepEqual(variables, [
-        { name: "", value: "", secret: false, line: 2 },
-    ]);
+    assert.deepEqual(variables, [{ name: "", value: "", secret: false, line: 2 }]);
 });
 
 test("only environments yaml paths are environment files", () => {

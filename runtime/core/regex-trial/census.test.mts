@@ -334,9 +334,7 @@ for (const { pattern, scenario, alternationWidth } of [
 ] as const) {
     test(`alternation width is ${alternationWidth} for ${scenario}`, () => {
         // Act
-        const site = analyse(
-            `const r = new RegExp(${JSON.stringify(pattern)});\n`,
-        )[0];
+        const site = analyse(`const r = new RegExp(${JSON.stringify(pattern)});\n`)[0];
 
         // Assert
         assert.equal(site?.alternationWidth, alternationWidth);
@@ -376,9 +374,7 @@ test("records a constructor's static pattern", () => {
 
 test("records the interpolated fragments in source order", () => {
     // Act
-    const site = analyse(
-        "const r = new RegExp(String.raw`\\b${name}\\b${suffix}`);\n",
-    )[0];
+    const site = analyse("const r = new RegExp(String.raw`\\b${name}\\b${suffix}`);\n")[0];
 
     // Assert
     assert.deepEqual(site?.fragments, ["name", "suffix"]);
@@ -387,9 +383,7 @@ test("records the interpolated fragments in source order", () => {
 test("records a non-template argument as one fragment", () => {
     // Act — a concatenation has no template spans, so the whole argument is
     // the one fragment; [] would read as "no interpolation to judge".
-    const site = analyse(
-        'const r = new RegExp("\\\\b" + name + "\\\\b");\n',
-    )[0];
+    const site = analyse('const r = new RegExp("\\\\b" + name + "\\\\b");\n')[0];
 
     // Assert
     assert.equal(site?.interpolated, true);

@@ -52,18 +52,15 @@ const DISABLE_SWITCH_ROWS = [
 for (const row of DISABLE_SWITCH_ROWS) {
     test(`auditConfig_${row.name}Disabled_reportsConfigWeakening`, () => {
         // Act & Assert
-        assert.deepEqual(
-            auditConfig({ configText: json(row.config), sonarText: null }),
-            [
-                {
-                    check: "audit",
-                    kind: "finding",
-                    rule: "audit/config-weakening",
-                    message: row.message,
-                    file: CONFIG_FILE,
-                },
-            ],
-        );
+        assert.deepEqual(auditConfig({ configText: json(row.config), sonarText: null }), [
+            {
+                check: "audit",
+                kind: "finding",
+                rule: "audit/config-weakening",
+                message: row.message,
+                file: CONFIG_FILE,
+            },
+        ]);
     });
 }
 
@@ -77,8 +74,7 @@ const LINE_MINIMUM_ROWS = [
                 check: "audit",
                 kind: "finding",
                 rule: "audit/config-weakening",
-                message:
-                    "coverage.node.minimums.line: 79 is below the house minimum 80",
+                message: "coverage.node.minimums.line: 79 is below the house minimum 80",
                 file: CONFIG_FILE,
             },
         ],
@@ -100,10 +96,7 @@ for (const row of LINE_MINIMUM_ROWS) {
         });
 
         // Act & Assert
-        assert.deepEqual(
-            auditConfig({ configText, sonarText: null }),
-            row.findings,
-        );
+        assert.deepEqual(auditConfig({ configText, sonarText: null }), row.findings);
     });
 }
 
@@ -119,8 +112,7 @@ test("auditConfig_scopeInclude_reportsConfigWeakening", () => {
             check: "audit",
             kind: "finding",
             rule: "audit/config-weakening",
-            message:
-                "scope.include: narrows the content checks to 1 selector(s)",
+            message: "scope.include: narrows the content checks to 1 selector(s)",
             file: CONFIG_FILE,
         },
     ]);
@@ -227,8 +219,7 @@ test("auditConfig_sonarLines_reportsOnlyActiveEntries", () => {
             check: "audit",
             kind: "finding",
             rule: "audit/sonar-exclusion",
-            message:
-                "sonar exclusion: sonar.issue.ignore.multicriteria.e1.resourceKey=**/*.java",
+            message: "sonar exclusion: sonar.issue.ignore.multicriteria.e1.resourceKey=**/*.java",
             file: SONAR_FILE,
             line: 5,
             source: "sonar.issue.ignore.multicriteria.e1.resourceKey=**/*.java",

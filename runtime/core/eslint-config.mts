@@ -47,15 +47,10 @@ export const ESLINT_EXAMPLE_NAME = "eslint.config.defined.mjs";
  * the repo root. Data-driven (no filesystem reads) so callers can decide before
  * touching a scratch copy.
  */
-export function hasConsumerEslintConfig({
-    files,
-}: {
-    files: string[];
-}): boolean {
+export function hasConsumerEslintConfig({ files }: { files: string[] }): boolean {
     return files.some(
         (file) =>
-            !file.includes("/") &&
-            (CONSUMER_ESLINT_CONFIGS as readonly string[]).includes(file),
+            !file.includes("/") && (CONSUMER_ESLINT_CONFIGS as readonly string[]).includes(file),
     );
 }
 
@@ -72,7 +67,5 @@ export function conflictingEslintConfigs({
     files: string[];
     owned: string;
 }): string[] {
-    return CONSUMER_ESLINT_CONFIGS.filter(
-        (name) => name !== owned && files.includes(name),
-    );
+    return CONSUMER_ESLINT_CONFIGS.filter((name) => name !== owned && files.includes(name));
 }

@@ -6,11 +6,7 @@
 // without a repository.
 
 import type { CommandResult } from "../../lib/proc.mts";
-import {
-    resolveCommit,
-    runGit,
-    type BaseTreeRunner,
-} from "./base-tree-git.mts";
+import { resolveCommit, runGit, type BaseTreeRunner } from "./base-tree-git.mts";
 
 /** The base ref `reflect` falls back to when no `--base` is named. */
 export const REFLECT_BASE_FALLBACK = "origin/HEAD";
@@ -91,9 +87,7 @@ export async function resolveReflectBase({
     });
     const sha = result.stdout.trim();
     if (result.status !== 0 || sha === "") {
-        throw new BaseRefError(
-            `base ref "${ref}" does not resolve to a commit in ${repoRoot}`,
-        );
+        throw new BaseRefError(`base ref "${ref}" does not resolve to a commit in ${repoRoot}`);
     }
     return sha;
 }
@@ -203,14 +197,7 @@ async function commitRange({
 }): Promise<CommitFact[]> {
     const result = await runGit({
         repoRoot,
-        args: [
-            "log",
-            "--reverse",
-            "-z",
-            "--format=%h%x1f%s",
-            "--name-only",
-            `${base}..${head}`,
-        ],
+        args: ["log", "--reverse", "-z", "--format=%h%x1f%s", "--name-only", `${base}..${head}`],
         runner,
         what: `log ${base}..${head}`,
     });

@@ -24,9 +24,7 @@ test("reports a request with neither assertions nor a tests script", () => {
     const content = request();
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(
@@ -77,9 +75,7 @@ test("reports a blank tests script as no tests", () => {
     const content = request(["runtime:", "  scripts:", "    - type: tests"]);
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(
@@ -104,9 +100,7 @@ test("reports a literal scheme and host at the url line", () => {
     ].join("\n");
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(
@@ -129,9 +123,7 @@ test("stays silent when the url is a variable", () => {
     ]);
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(findings, []);
@@ -150,9 +142,7 @@ test("reports a literal credential in the auth block and withholds it", () => {
     ]);
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(
@@ -178,9 +168,7 @@ test("stays silent when the credential is a variable", () => {
     ]);
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(findings, []);
@@ -198,9 +186,7 @@ test("does not read a token outside the auth block", () => {
     ]);
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(findings, []);
@@ -216,9 +202,7 @@ test("reports a credential-named variable with a literal value", () => {
     ].join("\n");
 
     // Act
-    const findings = reviewTestSources([
-        { path: "environments/local.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "environments/local.yml", content }]);
 
     // Assert
     assert.deepEqual(
@@ -234,15 +218,8 @@ test("reports a credential-named variable with a literal value", () => {
 test("stays silent for a secret or a variable-reference value", () => {
     // Arrange
     const contents = [
-        [
-            "variables:",
-            "  - name: apiToken",
-            "    value: abc123",
-            "    secret: true",
-        ].join("\n"),
-        ["variables:", "  - name: apiToken", '    value: "{{apiToken}}"'].join(
-            "\n",
-        ),
+        ["variables:", "  - name: apiToken", "    value: abc123", "    secret: true"].join("\n"),
+        ["variables:", "  - name: apiToken", '    value: "{{apiToken}}"'].join("\n"),
         ["variables:", "  - name: apiToken", "    value: "].join("\n"),
     ];
 
@@ -260,16 +237,10 @@ test("stays silent for a secret or a variable-reference value", () => {
 
 test("does not apply the environment rule outside an environments path", () => {
     // Arrange
-    const content = [
-        "variables:",
-        "  - name: apiToken",
-        "    value: abc123",
-    ].join("\n");
+    const content = ["variables:", "  - name: apiToken", "    value: abc123"].join("\n");
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/local.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/local.yml", content }]);
 
     // Assert
     assert.deepEqual(findings, []);
@@ -277,9 +248,7 @@ test("does not apply the environment rule outside an environments path", () => {
 
 test("does not treat ordinary YAML as a request", () => {
     // Arrange
-    const content = ["info:", "  title: Workflow", "ports:", "  - 8080"].join(
-        "\n",
-    );
+    const content = ["info:", "  title: Workflow", "ports:", "  - 8080"].join("\n");
 
     // Act
     const findings = reviewTestSources([{ path: "workflow.yml", content }]);
@@ -293,11 +262,7 @@ test("does not treat an author name as a credential", () => {
     const contents = [
         ["variables:", "  - name: authorName", "    value: Mark"].join("\n"),
         ["variables:", "  - name: authToken", "    value: abc123"].join("\n"),
-        [
-            "variables:",
-            "  - name: authorization",
-            "    value: Bearer abc123",
-        ].join("\n"),
+        ["variables:", "  - name: authorization", "    value: Bearer abc123"].join("\n"),
     ];
 
     // Act
@@ -328,9 +293,7 @@ test("stays silent when only the scheme is literal", () => {
     ].join("\n");
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(findings, []);
@@ -347,9 +310,7 @@ test("names a request without an info name by its file", () => {
     ].join("\n");
 
     // Act
-    const [finding] = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const [finding] = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.equal(finding?.rule, "no-tests");
@@ -370,9 +331,7 @@ test("keeps an auth credential inside the block across a blank line", () => {
     ]);
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(
@@ -394,9 +353,7 @@ test("reads a tests code block across a blank line", () => {
     ]);
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(findings, []);
@@ -413,9 +370,7 @@ test("reports a tests script whose code block is empty", () => {
     ]);
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(
@@ -436,9 +391,7 @@ test("reports a tests script with no code before the next item", () => {
     ]);
 
     // Act
-    const findings = reviewTestSources([
-        { path: "requests/users.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "requests/users.yml", content }]);
 
     // Assert
     assert.deepEqual(
@@ -449,14 +402,10 @@ test("reports a tests script with no code before the next item", () => {
 
 test("ignores an environment field before the first variable", () => {
     // Arrange — a field outside any `- ` item declares no variable.
-    const content = ["variables:", "  name: apiToken", "  value: abc123"].join(
-        "\n",
-    );
+    const content = ["variables:", "  name: apiToken", "  value: abc123"].join("\n");
 
     // Act
-    const findings = reviewTestSources([
-        { path: "environments/local.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "environments/local.yml", content }]);
 
     // Assert
     assert.deepEqual(findings, []);
@@ -473,9 +422,7 @@ test("reads a second environment variable", () => {
     ].join("\n");
 
     // Act
-    const findings = reviewTestSources([
-        { path: "environments/local.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "environments/local.yml", content }]);
 
     // Assert
     assert.deepEqual(
@@ -489,9 +436,7 @@ test("reads a variable entry with no value", () => {
     const content = ["variables:", "  - name: apiToken"].join("\n");
 
     // Act
-    const findings = reviewTestSources([
-        { path: "environments/local.yml", content },
-    ]);
+    const findings = reviewTestSources([{ path: "environments/local.yml", content }]);
 
     // Assert
     assert.deepEqual(findings, []);

@@ -25,9 +25,7 @@ async function writeConfig(dir: string, content: string): Promise<void> {
 }
 
 /** Load a config declaring one `seed` allowlist, from a fresh temp repo. */
-async function loadSeed(
-    seed: unknown,
-): Promise<Awaited<ReturnType<typeof loadConfig>>> {
+async function loadSeed(seed: unknown): Promise<Awaited<ReturnType<typeof loadConfig>>> {
     const dir = await makeTempDir("quality-config-");
     await writeConfig(dir, JSON.stringify({ seed }));
     return loadConfig({ repoRoot: dir });
@@ -103,10 +101,7 @@ test("loadConfig parses full config with coverage minimums", async () => {
     assert.equal(config.coverage?.node?.minimums?.line, 80);
     assert.equal(config.coverage?.node?.minimums?.branch, 70);
     assert.equal(config.coverage?.node?.minimums?.function, 90);
-    assert.equal(
-        config.coverage?.dotnet?.command,
-        "dotnet test --collect:XPlat",
-    );
+    assert.equal(config.coverage?.dotnet?.command, "dotnet test --collect:XPlat");
     assert.equal(config.coverage?.dotnet?.minimums?.line, 85);
     assert.equal(config.coverage?.dotnet?.minimums?.branch, undefined);
 });
@@ -297,10 +292,7 @@ test("loadConfig rejects non-object root", async () => {
     await writeConfig(dir, JSON.stringify("just a string"));
 
     // Act & Assert
-    await assert.rejects(
-        () => loadConfig({ repoRoot: dir }),
-        /must be a JSON object/u,
-    );
+    await assert.rejects(() => loadConfig({ repoRoot: dir }), /must be a JSON object/u);
 });
 
 test("loadConfig rejects array root", async () => {
@@ -309,10 +301,7 @@ test("loadConfig rejects array root", async () => {
     await writeConfig(dir, JSON.stringify([1, 2, 3]));
 
     // Act & Assert
-    await assert.rejects(
-        () => loadConfig({ repoRoot: dir }),
-        /must be a JSON object/u,
-    );
+    await assert.rejects(() => loadConfig({ repoRoot: dir }), /must be a JSON object/u);
 });
 
 // Why use assertion-in-loop here: the loop covers one table of version shapes,
@@ -474,10 +463,7 @@ test("loadConfig rejects a malformed satisfies relationship", async () => {
     const dir = await makeTempDir("quality-config-");
     const bad: unknown[] = ["test", { check: "" }, { package: 1 }, {}];
     for (const satisfies of bad) {
-        await writeConfig(
-            dir,
-            JSON.stringify({ coverage: { node: { command: "c", satisfies } } }),
-        );
+        await writeConfig(dir, JSON.stringify({ coverage: { node: { command: "c", satisfies } } }));
 
         // Act & Assert
         await assert.rejects(
@@ -579,10 +565,7 @@ test("loadConfig rejects coverage with unknown ecosystem", async () => {
     await writeConfig(dir, JSON.stringify(cfg));
 
     // Act & Assert
-    await assert.rejects(
-        () => loadConfig({ repoRoot: dir }),
-        /unknown coverage ecosystem "rust"/u,
-    );
+    await assert.rejects(() => loadConfig({ repoRoot: dir }), /unknown coverage ecosystem "rust"/u);
 });
 
 test("loadConfig rejects coverage command that is not non-empty", async () => {
@@ -786,11 +769,7 @@ test("loadConfig accepts minimum at the boundary of 0 and 100", async () => {
         const config = await loadConfig({ repoRoot: dir });
 
         // Assert
-        assert.equal(
-            config.coverage?.node?.minimums?.line,
-            line,
-            `line minimum ${line}`,
-        );
+        assert.equal(config.coverage?.node?.minimums?.line, line, `line minimum ${line}`);
     }
 });
 
@@ -912,10 +891,7 @@ test("loadConfig parses the eslint cognitiveComplexityMax override", async () =>
     for (const cognitiveComplexityMax of [10, 1, false] as const) {
         // Arrange
         const dir = await makeTempDir("quality-config-");
-        await writeConfig(
-            dir,
-            JSON.stringify({ eslint: { cognitiveComplexityMax } }),
-        );
+        await writeConfig(dir, JSON.stringify({ eslint: { cognitiveComplexityMax } }));
 
         // Act
         const config = await loadConfig({ repoRoot: dir });
@@ -953,11 +929,7 @@ test("loadConfig parses the eslint recommended override", async () => {
         const config = await loadConfig({ repoRoot: dir });
 
         // Assert
-        assert.equal(
-            config.eslint?.recommended,
-            recommended,
-            `recommended ${String(recommended)}`,
-        );
+        assert.equal(config.eslint?.recommended, recommended, `recommended ${String(recommended)}`);
     }
 });
 
@@ -973,10 +945,7 @@ test("loadConfig rejects a non-boolean eslint recommended", async () => {
 test("loadConfig parses the seed allowlist", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
-    await writeConfig(
-        dir,
-        JSON.stringify({ seed: ["dotnetProps", "workflow"] }),
-    );
+    await writeConfig(dir, JSON.stringify({ seed: ["dotnetProps", "workflow"] }));
 
     // Act
     const config = await loadConfig({ repoRoot: dir });
@@ -1016,10 +985,7 @@ test("loadConfig treats an absent seed as nothing opted in", async () => {
 test("loadConfig dedupes repeated seed entries", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
-    await writeConfig(
-        dir,
-        JSON.stringify({ seed: ["workflow", "editorconfig", "workflow"] }),
-    );
+    await writeConfig(dir, JSON.stringify({ seed: ["workflow", "editorconfig", "workflow"] }));
 
     // Act
     const config = await loadConfig({ repoRoot: dir });
@@ -1142,8 +1108,7 @@ test("loadConfig rejects dotnet.disable combined with coverage.dotnet", async ()
     });
 });
 
-const PURITY_JS_TS =
-    "a repo-relative JS/TS file (.js, .mjs, .cjs, .jsx, .ts, .mts, .cts, .tsx)";
+const PURITY_JS_TS = "a repo-relative JS/TS file (.js, .mjs, .cjs, .jsx, .ts, .mts, .cts, .tsx)";
 
 test("loadConfig parses a purity policy with every list", async () => {
     // Arrange
@@ -1213,9 +1178,7 @@ test("loadConfig normalises a leading ./ on purity selectors and target files", 
 
     // Assert
     assert.deepEqual(config.purity?.pureModules, ["lib/a.ts"]);
-    assert.deepEqual(config.purity?.commands, [
-        { file: "lib/b.ts", name: "save" },
-    ]);
+    assert.deepEqual(config.purity?.commands, [{ file: "lib/b.ts", name: "save" }]);
 });
 
 test("loadConfig dedupes repeated purity targets and selectors", async () => {
@@ -1239,9 +1202,7 @@ test("loadConfig dedupes repeated purity targets and selectors", async () => {
 
     // Assert
     assert.deepEqual(config.purity?.pureModules, ["lib/a.ts"]);
-    assert.deepEqual(config.purity?.commands, [
-        { file: "lib/b.ts", name: "save" },
-    ]);
+    assert.deepEqual(config.purity?.commands, [{ file: "lib/b.ts", name: "save" }]);
 });
 
 test("loadConfig rejects unknown purity keys and non-object purity", async () => {
@@ -1311,10 +1272,7 @@ test("loadConfig rejects malformed purity targets", async () => {
             { file: "lib/b.ts", name: "save", role: "command" },
             /unknown purity\.commands\[0\] key "role"/u,
         ],
-        [
-            { file: "", name: "save" },
-            /"purity\.commands\[0\]\.file" must be a non-empty string/u,
-        ],
+        [{ file: "", name: "save" }, /"purity\.commands\[0\]\.file" must be a non-empty string/u],
         [
             { file: "/lib/b.ts", name: "save" },
             new RegExp(
@@ -1340,10 +1298,7 @@ test("loadConfig rejects malformed purity targets", async () => {
             { file: "lib/b.ts", name: "not a name" },
             /"purity\.commands\[0\]\.name" must be a JS identifier/u,
         ],
-        [
-            { file: "lib/b.ts", name: 42 },
-            /"purity\.commands\[0\]\.name" must be a JS identifier/u,
-        ],
+        [{ file: "lib/b.ts", name: 42 }, /"purity\.commands\[0\]\.name" must be a JS identifier/u],
     ];
     for (const [entry, re] of cases) {
         // Act & Assert
@@ -1423,10 +1378,7 @@ test("loadConfig rejects malformed effect policies", async () => {
     // Arrange
     const cases: Array<[unknown, RegExp]> = [
         [[], /"purity\.effects" must be an object/u],
-        [
-            { scope: ["lib/**"] },
-            /"purity\.effects\.allow" must be a non-empty object/u,
-        ],
+        [{ scope: ["lib/**"] }, /"purity\.effects\.allow" must be a non-empty object/u],
         [{ allow: {} }, /"purity\.effects\.scope" must be a non-empty array/u],
         [
             { scope: [], allow: { "lib/a.ts": ["clock"] } },
@@ -1548,10 +1500,7 @@ test("loadConfig rejects malformed import boundaries", async () => {
             [{ from: ["lib/**"], deny: ["cli/**"], allow: ["cli/**"] }],
             /"purity\.boundaries\[0\]" must declare exactly one of "deny" or "allow"/u,
         ],
-        [
-            [{ deny: ["cli/**"] }],
-            /"purity\.boundaries\[0\]\.from" must be a non-empty array/u,
-        ],
+        [[{ deny: ["cli/**"] }], /"purity\.boundaries\[0\]\.from" must be a non-empty array/u],
         [
             [{ from: [], deny: ["cli/**"] }],
             /"purity\.boundaries\[0\]\.from" must be a non-empty array/u,
@@ -1630,10 +1579,7 @@ test("loadConfig rejects malformed ranked layers", async () => {
             [{ rank: "0", selectors: ["lib/**"] }],
             /"purity\.layers\[0\]\.rank" must be a non-negative integer/u,
         ],
-        [
-            [{ rank: 0 }],
-            /"purity\.layers\[0\]\.selectors" must be a non-empty array/u,
-        ],
+        [[{ rank: 0 }], /"purity\.layers\[0\]\.selectors" must be a non-empty array/u],
         [
             [{ rank: 0, selectors: [] }],
             /"purity\.layers\[0\]\.selectors" must be a non-empty array/u,
@@ -1684,19 +1630,13 @@ test("loadConfig parses dotnet.workspaces in declared order", async () => {
     const config = await loadConfig({ repoRoot: dir });
 
     // Assert
-    assert.deepEqual(config.dotnet?.workspaces, [
-        "tests/App.Tests/App.Tests.csproj",
-        "App.sln",
-    ]);
+    assert.deepEqual(config.dotnet?.workspaces, ["tests/App.Tests/App.Tests.csproj", "App.sln"]);
 });
 
 test("loadConfig dedupes repeated dotnet.workspaces entries", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
-    await writeConfig(
-        dir,
-        JSON.stringify({ dotnet: { workspaces: ["app.sln", "app.sln"] } }),
-    );
+    await writeConfig(dir, JSON.stringify({ dotnet: { workspaces: ["app.sln", "app.sln"] } }));
 
     // Act
     const config = await loadConfig({ repoRoot: dir });
@@ -1709,19 +1649,10 @@ test("loadConfig rejects malformed dotnet.workspaces entries", async () => {
     // Arrange
     const cases: [unknown, RegExp][] = [
         [[], /"dotnet\.workspaces" must be a non-empty array/u],
-        [
-            ["../escape.sln"],
-            /"dotnet\.workspaces\[0\]" must be a repo-relative/u,
-        ],
-        [
-            ["/abs/app.sln"],
-            /"dotnet\.workspaces\[0\]" must be a repo-relative/u,
-        ],
+        [["../escape.sln"], /"dotnet\.workspaces\[0\]" must be a repo-relative/u],
+        [["/abs/app.sln"], /"dotnet\.workspaces\[0\]" must be a repo-relative/u],
         [["src/app.txt"], /"dotnet\.workspaces\[0\]" must be a repo-relative/u],
-        [
-            ["src/*.csproj"],
-            /"dotnet\.workspaces\[0\]" must be a repo-relative/u,
-        ],
+        [["src/*.csproj"], /"dotnet\.workspaces\[0\]" must be a repo-relative/u],
         [[42], /"dotnet\.workspaces\[0\]" must be a non-empty string/u],
         ["app.sln", /"dotnet\.workspaces" must be a non-empty array/u],
     ];
@@ -1782,18 +1713,9 @@ test("loadConfig rejects malformed dotnet.testProjects entries", async () => {
             ["/abs/app.csproj"],
             /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u,
         ],
-        [
-            ["src/app.txt"],
-            /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u,
-        ],
-        [
-            ["src/*.csproj"],
-            /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u,
-        ],
-        [
-            ["app.sln"],
-            /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u,
-        ],
+        [["src/app.txt"], /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u],
+        [["src/*.csproj"], /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u],
+        [["app.sln"], /"dotnet\.testProjects\[0\]" must be a repo-relative \*\.csproj path/u],
         [[42], /"dotnet\.testProjects\[0\]" must be a non-empty string/u],
         ["app.csproj", /"dotnet\.testProjects" must be a non-empty array/u],
     ];
@@ -1834,10 +1756,7 @@ test("loadConfig parses scope.include and normalises a trailing slash", async ()
     const config = await loadConfig({ repoRoot: dir });
 
     // Assert
-    assert.deepEqual(config.scope?.include, [
-        "src/App/**",
-        "tests/App.Tests/**",
-    ]);
+    assert.deepEqual(config.scope?.include, ["src/App/**", "tests/App.Tests/**"]);
 });
 
 test("loadConfig treats an empty scope key as the whole git scope", async () => {
@@ -1857,22 +1776,10 @@ test("loadConfig rejects a malformed scope declaration", async () => {
     const cases: [Record<string, unknown>, RegExp][] = [
         [{ include: [] }, /"scope\.include" must be a non-empty array/u],
         [{ include: "src/**" }, /"scope\.include" must be a non-empty array/u],
-        [
-            { include: ["../escape"] },
-            /"scope\.include\[0\]" must be a repo-relative/u,
-        ],
-        [
-            { include: ["/abs/path"] },
-            /"scope\.include\[0\]" must be a repo-relative/u,
-        ],
-        [
-            { include: ["src\\win"] },
-            /"scope\.include\[0\]" must be a repo-relative/u,
-        ],
-        [
-            { include: [""] },
-            /"scope\.include\[0\]" must be a non-empty string/u,
-        ],
+        [{ include: ["../escape"] }, /"scope\.include\[0\]" must be a repo-relative/u],
+        [{ include: ["/abs/path"] }, /"scope\.include\[0\]" must be a repo-relative/u],
+        [{ include: ["src\\win"] }, /"scope\.include\[0\]" must be a repo-relative/u],
+        [{ include: [""] }, /"scope\.include\[0\]" must be a non-empty string/u],
         [{ paths: ["src"] }, /unknown scope key "paths"/u],
     ];
     for (const [scope, re] of cases) {
@@ -1891,19 +1798,13 @@ test("loadConfig rejects a non-object scope", async () => {
     await writeConfig(dir, JSON.stringify({ scope: [] }));
 
     // Act & Assert
-    await assert.rejects(
-        () => loadConfig({ repoRoot: dir }),
-        /"scope" must be an object/u,
-    );
+    await assert.rejects(() => loadConfig({ repoRoot: dir }), /"scope" must be an object/u);
 });
 
 test("loadConfig dedupes repeated scope.include selectors", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
-    await writeConfig(
-        dir,
-        JSON.stringify({ scope: { include: ["src/**", "src/**"] } }),
-    );
+    await writeConfig(dir, JSON.stringify({ scope: { include: ["src/**", "src/**"] } }));
 
     // Act
     const config = await loadConfig({ repoRoot: dir });
@@ -1974,10 +1875,7 @@ test("loadConfig rejects a migration that lowers a ratchet", async () => {
     );
 
     // Act & Assert
-    await assert.rejects(
-        () => loadConfig({ repoRoot: dir }),
-        /must tighten the ratchet/u,
-    );
+    await assert.rejects(() => loadConfig({ repoRoot: dir }), /must tighten the ratchet/u);
 });
 
 test("loadConfig rejects a migration that raises a complexity ceiling", async () => {
@@ -2002,10 +1900,7 @@ test("loadConfig rejects a migration that raises a complexity ceiling", async ()
     );
 
     // Act & Assert
-    await assert.rejects(
-        () => loadConfig({ repoRoot: dir }),
-        /must tighten the ratchet/u,
-    );
+    await assert.rejects(() => loadConfig({ repoRoot: dir }), /must tighten the ratchet/u);
 });
 
 test("loadConfig rejects a migration without a promise", async () => {
@@ -2014,10 +1909,7 @@ test("loadConfig rejects a migration without a promise", async () => {
         [{ owner: "" }, /"legacyCodebase\.migrations\[0\]\.owner"/u],
         [{ ticket: "" }, /"legacyCodebase\.migrations\[0\]\.ticket"/u],
         [{ due: "next year" }, /"legacyCodebase\.migrations\[0\]\.due"/u],
-        [
-            { due: "2026-02-31" },
-            /"legacyCodebase\.migrations\[0\]\.due" is not a calendar date/u,
-        ],
+        [{ due: "2026-02-31" }, /"legacyCodebase\.migrations\[0\]\.due" is not a calendar date/u],
     ];
     for (const [overrides, re] of cases) {
         // Act & Assert
@@ -2065,10 +1957,7 @@ test("loadConfig rejects a gate toggle that is not off to on", async () => {
     );
 
     // Act & Assert
-    await assert.rejects(
-        () => loadConfig({ repoRoot: dir }),
-        /is a gate toggle/u,
-    );
+    await assert.rejects(() => loadConfig({ repoRoot: dir }), /is a gate toggle/u);
 });
 
 test("loadConfig rejects a repeated migration rule", async () => {
@@ -2082,25 +1971,16 @@ test("loadConfig rejects a repeated migration rule", async () => {
         ticket: "#123",
         due: "2026-12-31",
     };
-    await writeConfig(
-        dir,
-        JSON.stringify({ legacyCodebase: { migrations: [entry, entry] } }),
-    );
+    await writeConfig(dir, JSON.stringify({ legacyCodebase: { migrations: [entry, entry] } }));
 
     // Act & Assert
-    await assert.rejects(
-        () => loadConfig({ repoRoot: dir }),
-        /one migration per rule/u,
-    );
+    await assert.rejects(() => loadConfig({ repoRoot: dir }), /one migration per rule/u);
 });
 
 test("loadConfig rejects a migration without any migrations", async () => {
     // Arrange
     const dir = await makeTempDir("quality-config-");
-    await writeConfig(
-        dir,
-        JSON.stringify({ legacyCodebase: { migrations: [] } }),
-    );
+    await writeConfig(dir, JSON.stringify({ legacyCodebase: { migrations: [] } }));
 
     // Act & Assert
     await assert.rejects(
@@ -2282,9 +2162,7 @@ test("loadConfig ignores a new allow entry for a base-tracked path", async () =>
     const config = await loadConfig({ repoRoot: dir });
 
     // Assert
-    assert.deepEqual(Object.keys(config.purity?.effects?.allow ?? {}), [
-        "src/env.ts",
-    ]);
+    assert.deepEqual(Object.keys(config.purity?.effects?.allow ?? {}), ["src/env.ts"]);
 });
 
 test("loadConfig parses a coverage source population and exclusions", async () => {
@@ -2379,10 +2257,7 @@ test("loadConfig rejects a coverage root that escapes the repo", async () => {
     await writeConfig(dir, JSON.stringify(cfg));
 
     // Act & Assert
-    await assert.rejects(
-        loadConfig({ repoRoot: dir }),
-        /must be a repo-relative directory/u,
-    );
+    await assert.rejects(loadConfig({ repoRoot: dir }), /must be a repo-relative directory/u);
 });
 
 test("loadConfig rejects satisfies under coverage.dotnet", async () => {
@@ -2446,15 +2321,9 @@ test("loadConfig rejects malformed coverage.dotnet.reports selectors", async () 
             ["/abs/report.xml"],
             /"coverage\.dotnet\.reports\[0\]" must be a repo-relative path or glob/u,
         ],
-        [
-            ["reports/"],
-            /"coverage\.dotnet\.reports\[0\]" must be a repo-relative path or glob/u,
-        ],
+        [["reports/"], /"coverage\.dotnet\.reports\[0\]" must be a repo-relative path or glob/u],
         [[42], /"coverage\.dotnet\.reports\[0\]" must be a non-empty string/u],
-        [
-            "reports/unit.xml",
-            /"coverage\.dotnet\.reports" must be a non-empty array/u,
-        ],
+        ["reports/unit.xml", /"coverage\.dotnet\.reports" must be a non-empty array/u],
     ];
     for (const [reports, re] of cases) {
         // Act & Assert

@@ -36,8 +36,7 @@ export function sourcePopulation({
     const excluded = exclude.map(globMatcher);
     return trackedFiles.filter(
         (file) =>
-            included.some((matches) => matches(file)) &&
-            !excluded.some((matches) => matches(file)),
+            included.some((matches) => matches(file)) && !excluded.some((matches) => matches(file)),
     );
 }
 

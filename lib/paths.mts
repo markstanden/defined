@@ -22,11 +22,7 @@ export function resolveRealPath({ path }: { path: string }): Promise<string> {
  *
  * Throws when no marker exists up to the filesystem root.
  */
-export async function deriveRepoRoot({
-    startDir,
-}: {
-    startDir: string;
-}): Promise<string> {
+export async function deriveRepoRoot({ startDir }: { startDir: string }): Promise<string> {
     let current = await resolveRealPath({ path: resolve(startDir) });
 
     while (true) {
@@ -35,9 +31,7 @@ export async function deriveRepoRoot({
         }
         const parent = dirname(current);
         if (parent === current) {
-            throw new Error(
-                `no .git found above ${startDir} — not inside a git repository`,
-            );
+            throw new Error(`no .git found above ${startDir} — not inside a git repository`);
         }
         current = parent;
     }

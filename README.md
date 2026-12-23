@@ -355,13 +355,17 @@ changes the run's verdict or exit code.
 ### Content caches
 
 Repeated iterations over a large checkout mostly reconsider files that did not
-change. The `node` (prettier) and `eslint` steps key each file's verdict by its
-content hash plus a gate identity; selecting `formatter: "oxfmt"` bypasses the
-node cache for the trial and checks the whole scope each run. Otherwise the
-identity is the pinned tool and plugin versions, the
-effective config, ignore/`.editorconfig` policy, and the `.defined.json`
-overrides the config reads — and reuse it, re-running only changed or new files.
-A run where nothing changed spawns neither tool. A consumer Prettier config is
+change. The `node` (Oxfmt or Prettier) and `eslint` steps key each file's
+verdict by its content hash plus a gate identity; each formatter has its own
+manifest and identity, and both hash the two house formatter config shas
+(`prettier.config.mjs` and `prettierignore`). For Prettier the identity adds
+the effective config, ignore/`.editorconfig` policy, and the `.defined.json`
+overrides the config reads. For Oxfmt it adds the pinned tool, the ignore
+policy (including tracked `.gitignore` files), tracked `.editorconfig` files,
+and discovered `.oxfmtrc.json(c)` / `oxfmt.config.ts(mts)` config files (a
+TypeScript config with a relative import bypasses the cache). Reuse re-runs only
+changed or new files; a run where nothing changed spawns neither tool. A
+consumer Prettier config is
 cached from its own bytes plus the root `package.json` and lockfiles; a config
 with a relative import bypasses the cache. A seeded ESLint config is cached from
 the seeded gate-owned files, root `package.json` and lockfiles, and the
@@ -394,7 +398,7 @@ Dependency restores write to two machine-global named volumes, `defined-npm`
 and `defined-nuget`. npm's cache and NuGet's global package folder are
 concurrency-safe, content-addressed stores, so every checkout and worktree on
 the machine shares one warm store and a pin bump re-downloads nothing. The
-`node` (prettier/eslint) and content-cache volumes remain keyed by pin + repo,
+`node`/`eslint` and content-cache volumes remain keyed by pin + repo,
 because a dependency tree must match the gate image's ABI. The launcher labels
 those at creation (`defined.repo.path`), and `defined prune`
 removes any whose repo path or pin is gone; a versionless checkout (the source
@@ -498,7 +502,7 @@ the image.
 untracked-but-not-ignored files (`git ls-files -co --exclude-standard`).
 Gitignored paths are never analysed, locally or in CI, so local and CI agree by
 construction; committed content is always gated. Tools that would otherwise walk
-the filesystem (`prettier`, `gitleaks`) are pointed at the tracked list instead.
+the filesystem (`oxfmt`, `prettier`, `gitleaks`) are pointed at the tracked list instead.
 
 ## Guidance without the network: `defined explain`
 
@@ -626,7 +630,7 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     ```jsonc
     {
         "version": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-        "formatter": "prettier",
+        "formatter": "oxfmt",
         "coverage": {
             "node": {
                 "command": "npm run test:coverage",
@@ -645,7 +649,7 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     to 80% line coverage. Minimums are integers 0–100 — a fractional value is
     a config error, because the gate compares exactly in integer arithmetic.
     The optional top-level `formatter` key selects the node formatter
-    (`"prettier"` default, or `"oxfmt"` for the faster trial formatter); an
+    (`"oxfmt"` default, or `"prettier"` for the opt-in Prettier formatter); an
     unknown or non-string value fails the config read.
 
     `fileMinimums` applies the same shape per file: every instrumented file must
@@ -709,12 +713,12 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
 
     | token           | installs                                              | before you opt in                                                                                                                                                                                                                                                                                                                                                   |
     | --------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | `editorconfig`  | `.editorconfig`                                       | prettier and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                                                                                                                               |
+    | `editorconfig`  | `.editorconfig`                                       | formatter and shfmt indent, .NET analyser settings; replaced every run                                                                                                                                                                                                                                                                                              |
     | `gitattributes` | `.gitattributes`                                      | `* text=auto eol=lf` renormalises line endings at the next add                                                                                                                                                                                                                                                                                                      |
     | `eslintConfig`  | `eslint.config.mjs` + its sibling modules             | the house ESLint config at your root, gate-owned, with every sibling module it imports; its external imports must be in `package.json`, and no other root `eslint.config.*` may exist                                                                                                                                                                               |
     | `dotnetProps`   | `Directory.Build.props`                               | house props verbatim, targeting `net10.0` — your settings live elsewhere: set `TargetFramework` in each `.csproj` to change it, the rest in `Directory.Build.targets`; language version follows the target framework's default (an explicit `<LangVersion>` belongs in your targets); a multi-targeting project must also set `<TargetFramework></TargetFramework>` |
-    | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); pair it with `editorconfig` — the installed file is prettier-formatted, so a different effective indent drifts every run. The repo must declare `@types/node`; a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead           |
-    | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved                                                                                                                                                                                                                                                                                                                                |
+    | `tsconfig`      | `tsconfig.json`                                       | the tough-love strict project for the `typecheck` step ([standards/typecheck.md](standards/typecheck.md)); the repo must declare `@types/node`, and a repo needing `paths`, `jsx` or bundler resolution owns the whole file instead                                                                                                                                 |
+    | `agentsBlock`   | the `<!-- defined:start/end -->` block in `AGENTS.md` | prose outside the block is preserved; the whole file stays out of the formatter while seeded                                                                                                                                                                                                                                                                        |
     | `workflow`      | `.github/workflows/defined--verify.yml`               | the CI gate — not the `workflow` step, which lints your workflows                                                                                                                                                                                                                                                                                                   |
 
     ### SonarQube and gate-owned files
@@ -755,7 +759,7 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     for an explicit package, or `packages: [{ dir, install, checks }]` for a
     monorepo. A repo tracking more than one `package.json` must declare its
     targets: the flat form with no `dir` fails with `multiple package.json
- tracked (<paths>); set "dir" or "packages"` — the missing declaration is the
+    tracked (<paths>); set "dir" or "packages"` — the missing declaration is the
     finding, not the nested manifest. Restore auto-detects `npm`/`yarn`/`pnpm`
     from the lockfile (override with `install`, or `false` to skip); a check's
     `fix` command runs in `comply` only, then the check re-runs. Absent `node`
@@ -899,8 +903,8 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     even when `eslint.disable` is true, and a repo-owned config, its `ignores`,
     inline disable comments and restored dependencies cannot suppress it. A
     useful failure reads `lib/system-status.mts:14 imports "node:fs/promises".
- Move the Node built-in use to the caller and pass its contents or result
- into the calculation.` The remedy is the point: a pure module takes its
+    Move the Node built-in use to the caller and pass its contents or result
+    into the calculation.` The remedy is the point: a pure module takes its
     input as a parameter; a command writes and returns nothing; a query reads
     and returns without writing; an effect belongs to the adapter that declares
     it. Supported declarations are top-level functions and `const`
@@ -1110,8 +1114,8 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
       `--collect:"XPlat Code Coverage"` works too but writes under a GUID
       subfolder, so staging is still required. Under MTP mode, the Microsoft
       collector instead runs `dotnet test --project <test.csproj> --coverage
---coverage-output-format cobertura --coverage-output
-"$(pwd)/TestResults/coverage.cobertura.xml"` (add the
+      --coverage-output-format cobertura --coverage-output
+      "$(pwd)/TestResults/coverage.cobertura.xml"` (add the
       `Microsoft.Testing.Extensions.CodeCoverage` package, keep the output path
       absolute, and omit `--coverage-output` when several test projects share
       one run). Cobertura class filenames are resolved against the report's
@@ -1250,15 +1254,19 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     deltas are explicit and diffable. Raise changes to installed files
     upstream, never by hand.
 
-    Prettier runs to house defaults; a consumer-owned `prettier.config.mjs` (or
-    any `.prettierrc*` / `prettier.config.*` file) at the repo root is honoured
-    instead, so project preferences need no fork. Indentation stays owned by
-    `.editorconfig`, which prettier gives higher priority than any config.
-    Select the node formatter with top-level `"formatter": "prettier"` (the
-    default) or `"formatter": "oxfmt"` in `.defined.json`; an unknown or
-    non-string value is a config error. Oxfmt uses its own defaults (including
-    `printWidth: 100`) and does not load consumer Prettier configs, so a repo
-    that needs one keeps `"formatter": "prettier"`.
+    Oxfmt runs to its defaults (including `printWidth: 100`), discovers
+    `.oxfmtrc.json(c)` and `oxfmt.config.ts(mts)` config files (including nested
+    ones), and does not load consumer Prettier configs. Select the node formatter with top-level
+    `"formatter": "oxfmt"` (the default) or `"formatter": "prettier"` in
+    `.defined.json`; an unknown or non-string value is a config error. A
+    consumer-owned `prettier.config.mjs` (or any `.prettierrc*` /
+    `prettier.config.*` file) at the repo root is honoured by the Prettier
+    path; indentation stays owned by `.editorconfig`, which prettier gives
+    higher priority than any config. A repo that needs Prettier plugins keeps
+    `"formatter": "prettier"`; its house config is the baked
+    `prettier.config.mjs`. Seeded gate-owned artefacts are never handed to the
+    formatter — `comply` refreshes them from the gate copy before verification
+    — so a formatter change cannot drift them.
 
     ESLint is the correctness half of the loop. With no `eslint.config.*` at the
     repo root the gate lints the git-scoped JS/TS with its **baked house config**
@@ -1280,11 +1288,12 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     | tool            | the gate brings                                       | a repo's own copy                  |
     | --------------- | ----------------------------------------------------- | ---------------------------------- |
     | `.editorconfig` | installed when `seed` names `editorconfig`            | gate-owned; `comply` replaces it   |
-    | prettier        | baked `prettier.config.mjs`, selected with `--config` | wins by selection; nothing written |
+    | oxfmt           | default; house defaults including 100-column width    | `.oxfmtrc.json(c)` discovered      |
+    | prettier        | opt-in `"formatter": "prettier"`, baked config        | root Prettier config honoured      |
     | ESLint          | baked, and installed when `seed` names `eslintConfig` | runs theirs; house example written |
 
     Run the loop through the gate rather than against host tooling: `defined
- comply` applies what ESLint can auto-fix (`--fix`) and the re-check reports
+    comply` applies what ESLint can auto-fix (`--fix`) and the re-check reports
     the remainder. By default neither the house config nor its plugins live in
     your `package.json`; naming `eslintConfig` is the opt-in to carrying the
     config's imports yourself.
@@ -1404,7 +1413,7 @@ image tag and `defined update latest` always resolves to a pullable SHA.
 - [`standards/naming.md`](standards/naming.md) — naming doctrine index + workflow filename grammar
 - [`standards/naming/shell.md`](standards/naming/shell.md) — shell function tiers, word order, verb vocabulary, file names
 - [`standards/naming/typescript.md`](standards/naming/typescript.md) — TypeScript identifiers, CLI entry, module file names
-- [`standards/yaml.md`](standards/yaml.md) — YAML lint/format behaviour (`yamllint -s` + prettier)
+- [`standards/yaml.md`](standards/yaml.md) — YAML lint/format behaviour (`yamllint -s` + node formatter)
 - [`standards/shell.md`](standards/shell.md) — shell script rules (bash shebang, `[[ ]]`, explicit `return`)
 - [`standards/testing/unit-testing.md`](standards/testing/unit-testing.md) — C#/xUnit testing patterns (reviewer guidance)
 - [`standards/testing/property-testing-conventions.md`](standards/testing/property-testing-conventions.md) — the canonical PT1–PT17 conventions shared by both stacks, with the P1–P12 and TS1–TS14 aliases

@@ -16,10 +16,7 @@ interface Section {
     entries: Map<string, string>;
 }
 
-const TEST_RELAXATIONS = [
-    "dotnet_diagnostic.CA1707.severity",
-    "dotnet_diagnostic.CA1515.severity",
-];
+const TEST_RELAXATIONS = ["dotnet_diagnostic.CA1707.severity", "dotnet_diagnostic.CA1515.severity"];
 
 /** Parse an EditorConfig document into its ordered sections. */
 function parseSections({ text }: { text: string }): Section[] {
@@ -73,9 +70,7 @@ test("the seeded editorconfig scopes every house .NET setting to all C# files", 
         sections
             .filter((section) =>
                 [...section.entries.keys()].some(
-                    (key) =>
-                        /^(?:dotnet|csharp)_/u.test(key) &&
-                        !TEST_RELAXATIONS.includes(key),
+                    (key) => /^(?:dotnet|csharp)_/u.test(key) && !TEST_RELAXATIONS.includes(key),
                 ),
             )
             .map((section) => section.selector),
@@ -90,9 +85,7 @@ test("the seeded editorconfig scopes xUnit relaxations to test C# files", async 
     const sections = await readSections();
 
     // Act
-    const owners = new Set(
-        TEST_RELAXATIONS.map((key) => ownerOf({ sections, key })),
-    );
+    const owners = new Set(TEST_RELAXATIONS.map((key) => ownerOf({ sections, key })));
 
     // Assert
     assert.deepEqual(owners, new Set(["tests/**/*.cs"]));
@@ -121,23 +114,11 @@ test("the seeded editorconfig names field constants PascalCase and local constan
         actual,
         new Map([
             ["dotnet_naming_symbols.constants.applicable_kinds", "field"],
-            [
-                "dotnet_naming_rule.constants_should_be_pascal_case.severity",
-                "warning",
-            ],
+            ["dotnet_naming_rule.constants_should_be_pascal_case.severity", "warning"],
             ["dotnet_naming_symbols.local_constants.applicable_kinds", "local"],
-            [
-                "dotnet_naming_symbols.local_constants.required_modifiers",
-                "const",
-            ],
-            [
-                "dotnet_naming_rule.local_constants_should_be_camel_case.severity",
-                "warning",
-            ],
-            [
-                "dotnet_naming_style.local_constant_style.capitalization",
-                "camel_case",
-            ],
+            ["dotnet_naming_symbols.local_constants.required_modifiers", "const"],
+            ["dotnet_naming_rule.local_constants_should_be_camel_case.severity", "warning"],
+            ["dotnet_naming_style.local_constant_style.capitalization", "camel_case"],
         ]),
     );
 });

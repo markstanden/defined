@@ -164,10 +164,7 @@ test("hashFileOr returns the fallback for a missing file", async () => {
     const root = await makeTempDir();
 
     // Act & Assert
-    assert.equal(
-        hashFileOr({ path: join(root, "nope.md"), fallback: "missing" }),
-        "missing",
-    );
+    assert.equal(hashFileOr({ path: join(root, "nope.md"), fallback: "missing" }), "missing");
 });
 
 test("readTextFile reads UTF-8 content", async () => {
@@ -230,10 +227,7 @@ const RELATIVE_IMPORT_CASES = [
 for (const row of RELATIVE_IMPORT_CASES) {
     test(`relativeImportSpecifiers reads ${row.name}`, () => {
         // Act & Assert
-        assert.deepEqual(
-            relativeImportSpecifiers({ content: row.source }),
-            row.expected,
-        );
+        assert.deepEqual(relativeImportSpecifiers({ content: row.source }), row.expected);
     });
 }
 
@@ -570,10 +564,7 @@ test("flush creates the cache dir tree", async () => {
     cache.flush();
 
     // Assert — the manifest was written into the created tree.
-    assert.equal(
-        readFileSync(join(nested, "node.json"), "utf8").length > 0,
-        true,
-    );
+    assert.equal(readFileSync(join(nested, "node.json"), "utf8").length > 0, true);
 });
 
 test("flush never throws when it cannot write", async () => {
@@ -641,9 +632,7 @@ test("reportCacheMetric emits on the notify sink", () => {
 
 test("reportCacheMetric is silent without a notify sink", () => {
     // Act & Assert — no sink means nowhere to write, so it stays quiet.
-    assert.doesNotThrow(() =>
-        reportCacheMetric({ step: "node", cache: { hits: 0, misses: 0 } }),
-    );
+    assert.doesNotThrow(() => reportCacheMetric({ step: "node", cache: { hits: 0, misses: 0 } }));
 });
 
 test("sha256Hex matches node's crypto for strings", () => {

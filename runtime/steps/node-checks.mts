@@ -23,19 +23,10 @@
 import { join } from "node:path";
 
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
-import {
-    failed,
-    passed,
-    skipped,
-    type StepResult,
-} from "../core/step-result.mts";
+import { failed, passed, skipped, type StepResult } from "../core/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
-import {
-    loadConfig,
-    type NodeCheck,
-    type NodePackageConfig,
-} from "../lib/config.mts";
+import { loadConfig, type NodeCheck, type NodePackageConfig } from "../lib/config.mts";
 import { packageLabel, resolvePackageDir } from "../core/node-package-plan.mts";
 import { failureDetail } from "../../lib/proc-result.mts";
 import { runWithLocalBin } from "../lib/node-packages.mts";
@@ -158,8 +149,7 @@ async function runPackage({
         return { failures: [`no package.json at ${label}`], ran: 0 };
     }
 
-    const skipCheck =
-        satisfied?.dir === resolved.dir ? satisfied.check : undefined;
+    const skipCheck = satisfied?.dir === resolved.dir ? satisfied.check : undefined;
 
     const failures: string[] = [];
     let ran = 0;

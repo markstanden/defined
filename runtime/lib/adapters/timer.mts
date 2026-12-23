@@ -27,13 +27,7 @@ export interface Timer {
  * @param input.ms Period in milliseconds.
  * @returns A handle to observe, unreference and stop the interval.
  */
-export function interval({
-    callback,
-    ms,
-}: {
-    callback: () => void;
-    ms: number;
-}): TimerHandle {
+export function interval({ callback, ms }: { callback: () => void; ms: number }): TimerHandle {
     const timer = setInterval(callback, ms);
     return {
         unref: () => timer.unref(),

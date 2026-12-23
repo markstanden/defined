@@ -16,16 +16,8 @@ import {
     runWorkflowStep,
 } from "./workflow.mts";
 import { nodeFs } from "../lib/adapters/fs.mts";
-import {
-    filterFixableFiles,
-    filterWorkflowFiles,
-} from "../core/workflow-files.mts";
-import {
-    baseCtx,
-    cleanupTempDirs,
-    fakeRunner,
-    makeTempDir,
-} from "../test-helpers.mts";
+import { filterFixableFiles, filterWorkflowFiles } from "../core/workflow-files.mts";
+import { baseCtx, cleanupTempDirs, fakeRunner, makeTempDir } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -140,10 +132,7 @@ test("actionlint runs on workflow files, then zizmor, then gitleaks", async () =
     // actionlint gets the file as first arg
     assert.deepEqual(calls[0]!.slice(1, 2), [".github/workflows/ci.yml"]);
     // zizmor gets --no-progress and the file, with no severity cap
-    assert.deepEqual(calls[1]!.slice(1, -1), [
-        "--no-progress",
-        ".github/workflows/ci.yml",
-    ]);
+    assert.deepEqual(calls[1]!.slice(1, -1), ["--no-progress", ".github/workflows/ci.yml"]);
     // git status --ignored gets --porcelain
     assert.deepEqual(calls[2]!.slice(1, 3), ["status", "--porcelain"]);
     // gitleaks gets "dir --config <temp>" and "." last (cwd follows it)
@@ -212,10 +201,7 @@ test("no-fix mode never asks zizmor to fix", async () => {
 
 test("a failed autofix run does not fail repair; verification decides (#65)", async () => {
     // Arrange
-    const { runner } = fakeRunner(
-        { "zizmor --fix": { status: 1, stderr: "fixer blew up" } },
-        true,
-    );
+    const { runner } = fakeRunner({ "zizmor --fix": { status: 1, stderr: "fixer blew up" } }, true);
 
     // Act
     const result = await runWorkflowStep({
@@ -259,22 +245,13 @@ test("the fixer never rewrites the gate-managed workflow", async () => {
     // Act
     await runWorkflowStep({
         ctx: fixCtx,
-        trackedFiles: [
-            ".github/workflows/ci.yml",
-            ".github/workflows/defined--verify.yml",
-        ],
+        trackedFiles: [".github/workflows/ci.yml", ".github/workflows/defined--verify.yml"],
         runner,
     });
 
     // Assert
-    const fixer = calls.find(
-        (call) => call[0] === "zizmor" && call.includes("--fix"),
-    )!;
-    assert.deepEqual(fixer.slice(1, -1), [
-        "--fix",
-        "--no-progress",
-        ".github/workflows/ci.yml",
-    ]);
+    const fixer = calls.find((call) => call[0] === "zizmor" && call.includes("--fix"))!;
+    assert.deepEqual(fixer.slice(1, -1), ["--fix", "--no-progress", ".github/workflows/ci.yml"]);
 });
 
 test("a dependabot-only repo still runs the fixer in fix mode", async () => {
@@ -290,22 +267,13 @@ test("a dependabot-only repo still runs the fixer in fix mode", async () => {
 
     // Assert
     assert.equal(result.status, "pass");
-    const fixer = calls.find(
-        (call) => call[0] === "zizmor" && call.includes("--fix"),
-    )!;
-    assert.deepEqual(fixer.slice(1, -1), [
-        "--fix",
-        "--no-progress",
-        ".github/dependabot.yml",
-    ]);
+    const fixer = calls.find((call) => call[0] === "zizmor" && call.includes("--fix"))!;
+    assert.deepEqual(fixer.slice(1, -1), ["--fix", "--no-progress", ".github/dependabot.yml"]);
 });
 
 test("actionlint failure fails the step", async () => {
     // Arrange
-    const { runner } = fakeRunner(
-        { actionlint: { status: 1, stderr: "actionlint error" } },
-        true,
-    );
+    const { runner } = fakeRunner({ actionlint: { status: 1, stderr: "actionlint error" } }, true);
 
     // Act
     const result = await runWorkflowStep({
@@ -321,10 +289,7 @@ test("actionlint failure fails the step", async () => {
 
 test("zizmor failure fails the step", async () => {
     // Arrange
-    const { runner } = fakeRunner(
-        { zizmor: { status: 1, stderr: "zizmor error" } },
-        true,
-    );
+    const { runner } = fakeRunner({ zizmor: { status: 1, stderr: "zizmor error" } }, true);
 
     // Act
     const result = await runWorkflowStep({
@@ -390,10 +355,7 @@ test("actionlint findings survive stderr chatter", async () => {
 
 test("gitleaks failure fails the step", async () => {
     // Arrange
-    const { runner } = fakeRunner(
-        { gitleaks: { status: 1, stdout: "leaks found" } },
-        true,
-    );
+    const { runner } = fakeRunner({ gitleaks: { status: 1, stdout: "leaks found" } }, true);
 
     // Act
     const result = await runWorkflowStep({
@@ -422,11 +384,7 @@ function reportRunner(
         },
         true,
     );
-    const runner = (async (input: {
-        cmd: string;
-        args?: string[];
-        cwd?: string;
-    }) => {
+    const runner = (async (input: { cmd: string; args?: string[]; cwd?: string }) => {
         const reportFlag = input.args?.indexOf("--report-path") ?? -1;
         if (input.cmd === "gitleaks" && reportFlag >= 0) {
             await writeFile(
@@ -462,10 +420,7 @@ test("gitleaks findings name the file, line and rule without the banner", async 
     // Assert
     const notice = result.notice ?? "";
     assert.equal(result.status, "fail");
-    assert.match(
-        notice,
-        /AkeneoProductDurableFunction\/local\.settings\.json:7/u,
-    );
+    assert.match(notice, /AkeneoProductDurableFunction\/local\.settings\.json:7/u);
     assert.match(notice, /generic-api-key/u);
     assert.equal(notice.includes("\u001b"), false);
     assert.doesNotMatch(notice, /░/u);
@@ -553,10 +508,7 @@ test("gitleaks runs with a quiet JSON report and the scan target last", async ()
     const gitleaksCall = calls.find((c) => c[0] === "gitleaks")!;
     assert.ok(gitleaksCall.includes("--no-banner"));
     const formatFlag = gitleaksCall.indexOf("--report-format");
-    assert.deepEqual(gitleaksCall.slice(formatFlag, formatFlag + 2), [
-        "--report-format",
-        "json",
-    ]);
+    assert.deepEqual(gitleaksCall.slice(formatFlag, formatFlag + 2), ["--report-format", "json"]);
     assert.ok(gitleaksCall.includes("--report-path"));
     // fakeRunner appends cwd last; the scan target still precedes it.
     assert.equal(gitleaksCall.at(-2), ".");
@@ -599,10 +551,7 @@ test("parseGitleaksFindings keeps only locatable findings", () => {
     const findings = parseGitleaksFindings({ text: JSON.stringify(report) });
 
     // Assert
-    assert.deepEqual(findings, [
-        "a.env:0 generic-api-key",
-        "b.key:3 private-key",
-    ]);
+    assert.deepEqual(findings, ["a.env:0 generic-api-key", "b.key:3 private-key"]);
 });
 
 test("parseGitleaksFindings ignores a report that is not an array", () => {
@@ -680,12 +629,7 @@ test("parseIgnoredPaths keeps ignored dirs and files, drops other entries", () =
     ].join("\n");
 
     // Act & Assert
-    assert.deepEqual(parseIgnoredPaths({ status }), [
-        ".env",
-        "bin/",
-        "src/App/obj/",
-        ".dotnet/",
-    ]);
+    assert.deepEqual(parseIgnoredPaths({ status }), [".env", "bin/", "src/App/obj/", ".dotnet/"]);
 });
 
 test("escapeRegexPath escapes regex metacharacters", () => {

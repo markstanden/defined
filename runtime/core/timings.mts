@@ -4,6 +4,8 @@
 // clock read; these decisions take both as injected ports, so formatting and
 // duration arithmetic are tested without ambient effects.
 
+import { DEFAULT_NODE_FORMATTER } from "./config-parse.mts";
+
 /** Destination for timing lines; the gate reports to stderr. */
 export interface Timings {
     /** Record one labelled phase/step duration in milliseconds. */
@@ -34,7 +36,7 @@ const DOTNET_FORMAT_ID = "dotnet-format";
 
 /** Formatters resolved by default: the house node and dotnet formatters. */
 export const RESOLVED_FORMATTERS: ResolvedFormatters = {
-    node: PRETTIER_ID,
+    node: DEFAULT_NODE_FORMATTER,
     dotnet: DOTNET_FORMAT_ID,
 };
 
@@ -76,8 +78,7 @@ export function formatterId({
 }): string | undefined {
     const row = FORMATTERS.find(
         (candidate) =>
-            candidate.cmd === cmd &&
-            (candidate.arg0 === undefined || candidate.arg0 === args[0]),
+            candidate.cmd === cmd && (candidate.arg0 === undefined || candidate.arg0 === args[0]),
     );
     return row?.id;
 }
@@ -112,14 +113,10 @@ export function createTimings({
         if (identity.dirty !== undefined) {
             dirty = identity.dirty ? " dirty=yes" : " dirty=no";
         }
-        sink(
-            `defined: identity sha=${identity.sha} host=${identity.host}${dirty}`,
-        );
+        sink(`defined: identity sha=${identity.sha} host=${identity.host}${dirty}`);
     }
     if (formatters !== undefined) {
-        sink(
-            `defined: formatters node=${formatters.node} dotnet=${formatters.dotnet}`,
-        );
+        sink(`defined: formatters node=${formatters.node} dotnet=${formatters.dotnet}`);
     }
     return {
         record(label, ms) {
@@ -181,11 +178,7 @@ export interface FormatterTally {
  * @param input.clock Monotonic clock; never read when no invocation is timed.
  * @returns A tally that records per-formatter totals on `flush`.
  */
-export function createFormatterTally({
-    clock,
-}: {
-    clock: MonotonicClock;
-}): FormatterTally {
+export function createFormatterTally({ clock }: { clock: MonotonicClock }): FormatterTally {
     const totals = new Map<string, number>();
     const collector: Timings = {
         record(label, ms) {
@@ -200,10 +193,7 @@ export function createFormatterTally({
             for (const row of FORMATTERS) {
                 const ms = totals.get(row.id);
                 if (ms !== undefined) {
-                    timings.record(
-                        `${FORMATTER_TIMING_PREFIX}${mode}/${row.id}`,
-                        ms,
-                    );
+                    timings.record(`${FORMATTER_TIMING_PREFIX}${mode}/${row.id}`, ms);
                 }
             }
         },

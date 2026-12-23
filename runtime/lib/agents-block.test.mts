@@ -48,10 +48,7 @@ test("readMarkedBlock throws when a marker is missing", async () => {
         await writeFile(tpl, `only ${BLOCK_START} here\n`);
 
         // Act & Assert
-        await assert.rejects(
-            () => readMarkedBlock({ templatePath: tpl }),
-            /must contain/u,
-        );
+        await assert.rejects(() => readMarkedBlock({ templatePath: tpl }), /must contain/u);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -102,10 +99,7 @@ test("writeMarkedBlock inserts a newline before the block when content lacks one
         await writeMarkedBlock({ filePath: target, block: BLOCK });
 
         // Assert
-        assert.equal(
-            await readFile(target, "utf8"),
-            `no trailing newline\n${BLOCK}`,
-        );
+        assert.equal(await readFile(target, "utf8"), `no trailing newline\n${BLOCK}`);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -119,20 +113,13 @@ test("writeMarkedBlock replaces only marked lines on re-run, preserving neighbou
         const before = "# Project\n\nI own this bit.\n";
         const after = "\nCopyright: me.\n";
         await writeFile(target, `${before}${BLOCK}${after}`);
-        const replacement = [
-            BLOCK_START,
-            "Newer standards pointer.",
-            BLOCK_END,
-        ].join("\n");
+        const replacement = [BLOCK_START, "Newer standards pointer.", BLOCK_END].join("\n");
 
         // Act
         await writeMarkedBlock({ filePath: target, block: replacement });
 
         // Assert
-        assert.equal(
-            await readFile(target, "utf8"),
-            `${before}${replacement}${after}`,
-        );
+        assert.equal(await readFile(target, "utf8"), `${before}${replacement}${after}`);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -179,10 +166,7 @@ test("readContentsOrEmpty returns empty string for a missing file", async () => 
     const root = await makeTempTree();
     try {
         // Act & Assert
-        assert.equal(
-            await readContentsOrEmpty({ filePath: join(root, "nope") }),
-            "",
-        );
+        assert.equal(await readContentsOrEmpty({ filePath: join(root, "nope") }), "");
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -194,17 +178,16 @@ test("checkMarkedBlock reports absent, present, drift or corrupt", async () => {
     // Arrange — one row per state: no file, the block verbatim, a body that has
     // moved on, and an end marker with no start. The absent row must run first.
     const drifted = [BLOCK_START, "Out-of-date pointer.", BLOCK_END].join("\n");
-    const cases: Array<{ state: string; content?: string; expected: string }> =
-        [
-            { state: "absent", expected: "absent" },
-            { state: "present", content: BLOCK, expected: "present" },
-            { state: "drift", content: drifted, expected: "drift" },
-            {
-                state: "corrupt",
-                content: `${BLOCK_END} without its start\n`,
-                expected: "corrupt",
-            },
-        ];
+    const cases: Array<{ state: string; content?: string; expected: string }> = [
+        { state: "absent", expected: "absent" },
+        { state: "present", content: BLOCK, expected: "present" },
+        { state: "drift", content: drifted, expected: "drift" },
+        {
+            state: "corrupt",
+            content: `${BLOCK_END} without its start\n`,
+            expected: "corrupt",
+        },
+    ];
     const root = await makeTempTree();
     try {
         const target = join(root, "AGENTS.md");

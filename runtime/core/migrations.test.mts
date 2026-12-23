@@ -92,10 +92,7 @@ test("coverageMigration finds only the matching per-file metric", () => {
         "coverage.fileMinimums.line",
     );
     assert.equal(coverageMigration({ migrations, metric: "branch" })?.to, 90);
-    assert.equal(
-        coverageMigration({ migrations, metric: "function" }),
-        undefined,
-    );
+    assert.equal(coverageMigration({ migrations, metric: "function" }), undefined);
 });
 
 test("retainedMigrations drops a migration the working config omits", () => {
@@ -224,14 +221,8 @@ test("coverageGap is undefined when no migration covers the metric", () => {
 // the two sides of the boundary named by their dates.
 test("isMigrationDue treats the due date as the last valid day", () => {
     // Act & Assert
-    assert.equal(
-        isMigrationDue({ due: "2026-12-31", today: "2026-12-31" }),
-        false,
-    );
-    assert.equal(
-        isMigrationDue({ due: "2026-12-31", today: "2027-01-01" }),
-        true,
-    );
+    assert.equal(isMigrationDue({ due: "2026-12-31", today: "2026-12-31" }), false);
+    assert.equal(isMigrationDue({ due: "2026-12-31", today: "2027-01-01" }), true);
 });
 
 test("fileFloorsForFile leaves an unmigrated floor untouched", () => {

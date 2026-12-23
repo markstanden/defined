@@ -51,11 +51,7 @@ export interface CommandResult {
  * @param input.env The environment to clean (e.g. an env adapter snapshot).
  * @returns A copy with the three lent variables removed.
  */
-export function fixtureGitEnv({
-    env,
-}: {
-    env: NodeJS.ProcessEnv;
-}): NodeJS.ProcessEnv {
+export function fixtureGitEnv({ env }: { env: NodeJS.ProcessEnv }): NodeJS.ProcessEnv {
     const cleaned = { ...env };
     delete cleaned.GIT_DIR;
     delete cleaned.GIT_WORK_TREE;

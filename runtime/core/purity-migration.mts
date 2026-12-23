@@ -26,9 +26,7 @@ const PURITY_MIGRATION_RULES: ReadonlySet<string> = new Set([
 export function purityMigrations(
     migrations: readonly LegacyMigration[] | undefined,
 ): LegacyMigration[] {
-    return (migrations ?? []).filter((migration) =>
-        PURITY_MIGRATION_RULES.has(migration.rule),
-    );
+    return (migrations ?? []).filter((migration) => PURITY_MIGRATION_RULES.has(migration.rule));
 }
 
 /** Whether a migration rule belongs to the purity step. */

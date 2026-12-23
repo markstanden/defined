@@ -189,11 +189,7 @@ test("renderAudit_mixedMarkersAcrossLines_keepCallerFileAndLineOrder", () => {
 
     // Assert
     assert.deepEqual(
-        parsed.findings.map((finding) => [
-            finding.rule,
-            finding.file,
-            finding.line,
-        ]),
+        parsed.findings.map((finding) => [finding.rule, finding.file, finding.line]),
         [
             ["audit/config-invalid", ".defined.json", undefined],
             ["audit/skip-or-focus", "lib/a.mts", 2],
@@ -219,18 +215,12 @@ test("renderAudit_knownRule_getsAHint", () => {
     ) as { findings: Diagnostic[] };
 
     // Assert
-    assert.equal(
-        parsed.findings[0]!.hint,
-        "defined explain audit/config-weakening",
-    );
+    assert.equal(parsed.findings[0]!.hint, "defined explain audit/config-weakening");
 });
 
 test("renderAudit_unknownRule_getsNoHint", () => {
     // Arrange — include a ranked finding so ordering compares the unknown rank.
-    const findings = [
-        rawFinding("audit/config-weakening"),
-        rawFinding("custom/unknown"),
-    ];
+    const findings = [rawFinding("audit/config-weakening"), rawFinding("custom/unknown")];
 
     // Act
     const parsed = JSON.parse(
@@ -244,9 +234,7 @@ test("renderAudit_unknownRule_getsNoHint", () => {
     ) as { findings: Diagnostic[] };
 
     // Assert
-    const unknown = parsed.findings.find(
-        (finding) => finding.rule === "custom/unknown",
-    )!;
+    const unknown = parsed.findings.find((finding) => finding.rule === "custom/unknown")!;
     assert.equal(Object.hasOwn(unknown, "hint"), false);
 });
 
@@ -485,8 +473,7 @@ const JSX_APOSTROPHE_CASES = [
 for (const row of JSX_APOSTROPHE_CASES) {
     test(`markerFindings_${row.name}TextWithApostrophe_reportsFollowingMarker`, () => {
         // Arrange
-        const text =
-            "export const View = () => <p>don't panic</p>;\n// @ts-ignore\n";
+        const text = "export const View = () => <p>don't panic</p>;\n// @ts-ignore\n";
 
         // Act & Assert
         assert.deepEqual(markerFindings({ file: row.file, text }), [

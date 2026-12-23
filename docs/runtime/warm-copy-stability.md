@@ -52,7 +52,7 @@ Summary: A read-only verify/scan warm copy of live repo state could race a concu
   torn copy — three attempts in total (`SCRATCH_ATTEMPTS`,
   `runtime/lib/scratch.mts:38`) — then throws
   `scratch copy could not be stabilised: a concurrent writer (comply or a
-repair) is mutating <repo>` (`:164`). `runStep` turns that into an errored
+  repair) is mutating <repo>` (`:164`). `runStep` turns that into an errored
   pass (`runtime/comply.mts:469-479`), never a compliance finding.
 - Diagnostics: the shared renderer names empty output honestly as `no output`
   (`lib/proc.mts:302`); only the coverage-scoped renderer adds the likelier

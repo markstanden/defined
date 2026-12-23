@@ -177,10 +177,7 @@ test("a project-file why-note suppresses a deliberate exclusion", () => {
 
     // Act
     const result = reviewDotnetDiscovery({
-        trackedFiles: [
-            "tests/Integration/Integration.csproj",
-            "tests/Unit/Unit.csproj",
-        ],
+        trackedFiles: ["tests/Integration/Integration.csproj", "tests/Unit/Unit.csproj"],
         command: "dotnet test tests/Unit/Unit.csproj",
         fileContents: new Map([
             ["tests/Integration/Integration.csproj", noted],
@@ -222,10 +219,7 @@ test("a vacuous project-file why-note does not suppress an unreached project", (
 
     // Act
     const result = reviewDotnetDiscovery({
-        trackedFiles: [
-            "tests/Integration/Integration.csproj",
-            "tests/Unit/Unit.csproj",
-        ],
+        trackedFiles: ["tests/Integration/Integration.csproj", "tests/Unit/Unit.csproj"],
         command: "dotnet test tests/Unit/Unit.csproj",
         fileContents: new Map([
             ["tests/Integration/Integration.csproj", noted],
@@ -332,19 +326,18 @@ test("a target naming no tracked project reports at the config", () => {
 test("project names are recognised by their suffix", () => {
     // Act & Assert
     assert.deepEqual(
-        ["src/App/App.csproj", "src/App/App.fsproj", "App.csproj"].map(
-            isProjectFile,
-        ),
+        ["src/App/App.csproj", "src/App/App.fsproj", "App.csproj"].map(isProjectFile),
         [true, false, true],
     );
 });
 
 test("solution names are recognised by either suffix", () => {
     // Act & Assert
-    assert.deepEqual(
-        ["App.sln", "App.slnx", "App.sln.bak"].map(isSolutionFile),
-        [true, true, false],
-    );
+    assert.deepEqual(["App.sln", "App.slnx", "App.sln.bak"].map(isSolutionFile), [
+        true,
+        true,
+        false,
+    ]);
 });
 
 test("the test-project markers are matched case-insensitively", () => {
@@ -466,8 +459,7 @@ test("a target preceded by value-taking flags is read, not the flag value", () =
     // Act
     const result = reviewDotnetDiscovery({
         trackedFiles: ["App.sln", "tests/Unit/Unit.csproj"],
-        command:
-            "dotnet test -c Release --filter FullyQualifiedName~Unit App.sln",
+        command: "dotnet test -c Release --filter FullyQualifiedName~Unit App.sln",
         fileContents: new Map([
             [
                 "App.sln",
@@ -635,9 +627,7 @@ test("a --project target reaches its project", () => {
 
 test("a --solution option without a value is unproven", () => {
     // Act
-    const result = reviewDotnetDiscovery(
-        subdirSolutionInput("dotnet test --solution"),
-    );
+    const result = reviewDotnetDiscovery(subdirSolutionInput("dotnet test --solution"));
 
     // Assert
     assert.deepEqual(result.findings, []);
@@ -659,9 +649,7 @@ test("a --project option value with shell expansion is unproven", () => {
 
 test("an attached --solution= option with no value is unproven", () => {
     // Act
-    const result = reviewDotnetDiscovery(
-        subdirSolutionInput("dotnet test --solution="),
-    );
+    const result = reviewDotnetDiscovery(subdirSolutionInput("dotnet test --solution="));
 
     // Assert
     assert.deepEqual(result.findings, []);

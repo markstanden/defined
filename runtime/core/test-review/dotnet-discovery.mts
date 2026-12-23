@@ -125,8 +125,7 @@ function relativeToFile(solution: string, path: string): string {
 export function isTestProject(content: string): boolean {
     const lower = content.toLowerCase();
     return (
-        IS_TEST_PROJECT_RE.test(content) ||
-        TEST_MARKERS.some((marker) => lower.includes(marker))
+        IS_TEST_PROJECT_RE.test(content) || TEST_MARKERS.some((marker) => lower.includes(marker))
     );
 }
 
@@ -161,13 +160,8 @@ function solutionProjects(solution: string, content: string): string[] {
 }
 
 /** True when any tracked file sits under the directory target. */
-function isDirectoryTarget(
-    target: string,
-    trackedFiles: readonly string[],
-): boolean {
-    return trackedFiles.some((file) =>
-        file.startsWith(directoryPrefix(target)),
-    );
+function isDirectoryTarget(target: string, trackedFiles: readonly string[]): boolean {
+    return trackedFiles.some((file) => file.startsWith(directoryPrefix(target)));
 }
 
 /** The prefix a directory target adds to a repo-relative path. */
@@ -176,16 +170,9 @@ function directoryPrefix(target: string): string {
 }
 
 /** The projects a directory target reaches. */
-function directoryProjects(
-    target: string,
-    trackedFiles: readonly string[],
-): Set<string> {
+function directoryProjects(target: string, trackedFiles: readonly string[]): Set<string> {
     const prefix = directoryPrefix(target);
-    return new Set(
-        trackedFiles.filter(
-            (file) => isProjectFile(file) && file.startsWith(prefix),
-        ),
-    );
+    return new Set(trackedFiles.filter((file) => isProjectFile(file) && file.startsWith(prefix)));
 }
 
 /** The projects a solution target reaches, or the reason it cannot be read. */
@@ -267,8 +254,7 @@ const TARGET_EXPANSION_REASON =
 function dotnetTestPosition(words: readonly string[]): number {
     return words.findIndex(
         (word, position) =>
-            (word === "dotnet" || word.endsWith("/dotnet")) &&
-            words[position + 1] === "test",
+            (word === "dotnet" || word.endsWith("/dotnet")) && words[position + 1] === "test",
     );
 }
 
@@ -362,18 +348,14 @@ function commandTarget(words: readonly string[]): {
     if ("unproven" in found) {
         return { unproven: found.unproven };
     }
-    return found.word === undefined
-        ? { unproven: null }
-        : { target: found.word, unproven: null };
+    return found.word === undefined ? { unproven: null } : { target: found.word, unproven: null };
 }
 
 /** The root solution or project a target-less command would run, or a reason. */
 function rootTargets(
     trackedFiles: readonly string[],
 ): { targets: Set<string> } | { unproven: string } {
-    const solutions = trackedFiles.filter(
-        (file) => parentOf(file) === "" && isSolutionFile(file),
-    );
+    const solutions = trackedFiles.filter((file) => parentOf(file) === "" && isSolutionFile(file));
     if (solutions.length === 1) {
         return { targets: new Set([solutions[0] as string]) };
     }
@@ -383,9 +365,7 @@ function rootTargets(
                 "coverage.dotnet.command names no target and the root holds several solutions; .NET test discovery is unproven",
         };
     }
-    const projects = trackedFiles.filter(
-        (file) => parentOf(file) === "" && isProjectFile(file),
-    );
+    const projects = trackedFiles.filter((file) => parentOf(file) === "" && isProjectFile(file));
     if (projects.length === 1) {
         return { targets: new Set([projects[0] as string]) };
     }
@@ -519,9 +499,7 @@ function orphanFindings({
  * @returns Findings for an unreached test project or a target naming nothing,
  *   plus the unproven reason when the command cannot be read.
  */
-export function reviewDotnetDiscovery(
-    input: DotnetDiscoveryInput,
-): DotnetDiscoveryReport {
+export function reviewDotnetDiscovery(input: DotnetDiscoveryInput): DotnetDiscoveryReport {
     const unread = input.trackedFiles.find(
         (file) => isProjectFile(file) && !input.fileContents.has(file),
     );
@@ -555,13 +533,8 @@ export function reviewDotnetDiscovery(
     const allowlist = input.testProjects;
     const allowed = allowlist === undefined ? undefined : new Set(allowlist);
     const judged =
-        allowed === undefined
-            ? trackedTests
-            : trackedTests.filter((file) => allowed.has(file));
-    const omitted =
-        allowed === undefined
-            ? []
-            : trackedTests.filter((file) => !allowed.has(file));
+        allowed === undefined ? trackedTests : trackedTests.filter((file) => allowed.has(file));
+    const omitted = allowed === undefined ? [] : trackedTests.filter((file) => !allowed.has(file));
     return {
         findings: [
             ...(allowlist === undefined

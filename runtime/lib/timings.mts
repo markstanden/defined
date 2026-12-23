@@ -25,11 +25,7 @@ export {
     type RunRecord,
     type TimingEntry,
 } from "../core/timing-grammar.mts";
-export {
-    createFormatterTally,
-    formatterId,
-    RESOLVED_FORMATTERS,
-} from "../core/timings.mts";
+export { createFormatterTally, formatterId, RESOLVED_FORMATTERS } from "../core/timings.mts";
 export type {
     FormatterMode,
     FormatterRow,

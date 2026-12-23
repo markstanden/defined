@@ -45,9 +45,7 @@ function addedAt({ line, text }: { line: number; text: string }): string {
 
 interface FakeGitOptions {
     readonly diff: string;
-    readonly show?: Readonly<
-        Record<string, { readonly status?: number; readonly stdout: string }>
-    >;
+    readonly show?: Readonly<Record<string, { readonly status?: number; readonly stdout: string }>>;
 }
 
 /** A git runner scripted by command key, recording each command it receives. */
@@ -56,13 +54,7 @@ function fakeGit({ diff, show = {} }: FakeGitOptions): {
     readonly runner: typeof run;
 } {
     const calls: string[] = [];
-    const runner = (async ({
-        cmd,
-        args = [],
-    }: {
-        cmd: string;
-        args?: string[];
-    }) => {
+    const runner = (async ({ cmd, args = [] }: { cmd: string; args?: string[] }) => {
         const key = args.join(" ");
         calls.push(`${cmd} ${key}`);
         const matched = show[key];
@@ -92,13 +84,7 @@ function fakeGit({ diff, show = {} }: FakeGitOptions): {
 test("scanCircumventions_runsTheDocumentedDiffCommand", async () => {
     // Arrange
     const calls: string[] = [];
-    const runner = (async ({
-        cmd,
-        args = [],
-    }: {
-        cmd: string;
-        args?: string[];
-    }) => {
+    const runner = (async ({ cmd, args = [] }: { cmd: string; args?: string[] }) => {
         calls.push(`${cmd} ${args.join(" ")}`);
         return {
             status: 0,
@@ -120,9 +106,7 @@ test("scanCircumventions_runsTheDocumentedDiffCommand", async () => {
     });
 
     // Assert
-    assert.deepEqual(calls, [
-        `git diff --unified=0 --no-color --no-ext-diff ${BASE}...${HEAD}`,
-    ]);
+    assert.deepEqual(calls, [`git diff --unified=0 --no-color --no-ext-diff ${BASE}...${HEAD}`]);
     assert.deepEqual(candidates, []);
 });
 
@@ -655,9 +639,7 @@ test("scanCircumventions_removalOnlyTsconfigChange_keepsCandidateWithoutBlobRead
             detail: "tsconfig.json (+0/-1 lines)",
         },
     ]);
-    assert.deepEqual(calls, [
-        `git diff --unified=0 --no-color --no-ext-diff ${BASE}...${HEAD}`,
-    ]);
+    assert.deepEqual(calls, [`git diff --unified=0 --no-color --no-ext-diff ${BASE}...${HEAD}`]);
 });
 
 // Why not use property here: the rows pin distinct config shapes and both
@@ -1103,11 +1085,7 @@ test("analyseDiff_assertionWordInAddedString_doesNotMaskARemovedAssertion", () =
     // Arrange — a string mentioning an assertion is not an added assertion.
     const diff = fileDiff({
         path: "runtime/a.test.mts",
-        hunks: [
-            "@@ -4,1 +4,1 @@",
-            "-assert.equal(a, 1);",
-            '+const note = "should assert.equal";',
-        ],
+        hunks: ["@@ -4,1 +4,1 @@", "-assert.equal(a, 1);", '+const note = "should assert.equal";'],
     });
 
     // Act
@@ -1422,10 +1400,7 @@ test("analyseDiff_whyNoteInDifferentHunk_doesNotSuppressEnvMarkers", () => {
                 "+const previous = process.env.X;",
                 "+process.env.X = previous;",
             ].join("\n"),
-            [
-                "@@ -0,0 +9,1 @@",
-                "+// Why use property here: elsewhere in the file",
-            ].join("\n"),
+            ["@@ -0,0 +9,1 @@", "+// Why use property here: elsewhere in the file"].join("\n"),
         ],
     });
 
@@ -1585,12 +1560,7 @@ test("analyseDiff_noNewlineMarkerInsideHunk_isConsumed", () => {
     // Arrange
     const diff = fileDiff({
         path: "runtime/a.ts",
-        hunks: [
-            "@@ -1,1 +1,1 @@",
-            "-old",
-            "\\ No newline at end of file",
-            "+// @ts-ignore",
-        ],
+        hunks: ["@@ -1,1 +1,1 @@", "-old", "\\ No newline at end of file", "+// @ts-ignore"],
     });
 
     // Act

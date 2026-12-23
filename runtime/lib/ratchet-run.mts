@@ -12,11 +12,7 @@
 
 import { trackedFiles } from "../../lib/git.mts";
 import { run } from "../../lib/proc.mts";
-import {
-    BASE_REF_ENV,
-    materialiseBaseTree,
-    resolveBaseRef,
-} from "./base-tree.mts";
+import { BASE_REF_ENV, materialiseBaseTree, resolveBaseRef } from "./base-tree.mts";
 import type { BaseTreeRunner } from "../core/base-tree-git.mts";
 import { loadWorkingConfig, type DefinedConfig } from "./config.mts";
 import { parseConfigText } from "../core/config-parse.mts";
@@ -147,10 +143,7 @@ export async function openRatchet({
     }
     const tree = await materialiseBaseTree({ repoRoot, commit: ref, runner });
     try {
-        const base =
-            tree.configText === null
-                ? undefined
-                : parseBaseConfig(tree.configText);
+        const base = tree.configText === null ? undefined : parseBaseConfig(tree.configText);
         let notices: DriftNotice[];
         if (base === undefined) {
             notices = [adoptionNotice()];

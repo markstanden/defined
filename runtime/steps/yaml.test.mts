@@ -5,12 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-    filterYamlFiles,
-    parseYamllint,
-    runYamlStep,
-    YAML_EXTENSIONS,
-} from "./yaml.mts";
+import { filterYamlFiles, parseYamllint, runYamlStep, YAML_EXTENSIONS } from "./yaml.mts";
 import { baseCtx, fakeRunner } from "../test-helpers.mts";
 
 test("filterYamlFiles keeps only .yml and .yaml files", () => {
@@ -146,13 +141,7 @@ test("config travels with the gate and -s makes warnings fail", async () => {
     const call = calls.find((c) => c[0] === "yamllint")!;
     assert.equal(call[1], "-c");
     assert.match(call[2]!, /runtime\/config\/yamllint\.yml$/u);
-    assert.deepEqual(call.slice(3), [
-        "-s",
-        "-f",
-        "parsable",
-        "ci.yml",
-        "compose.yaml",
-    ]);
+    assert.deepEqual(call.slice(3), ["-s", "-f", "parsable", "ci.yml", "compose.yaml"]);
 });
 
 test("repair skips yamllint entirely (check-only, #65)", async () => {

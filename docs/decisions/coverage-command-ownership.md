@@ -17,7 +17,7 @@ reads as a test-layout error rather than a ratchet decision.
   `command: base.command`, and its header documented that a branch's changed
   command is ignored rather than trusted.
 - The command is now `base.source === undefined ? base.command :
-working.command` (`runtime/lib/ratchet.mts:348`). A coverage command cannot be
+  working.command` (`runtime/lib/ratchet.mts:348`). A coverage command cannot be
   ordered by strictness, but a declared `source` population can: once the base
   pins the checked set, a branch may widen what its command runs without
   shrinking the set the gate verifies.

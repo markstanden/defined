@@ -26,12 +26,7 @@
 // The runner and filesystem port are injected so tests need no host binaries.
 
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
-import {
-    failed,
-    passed,
-    skipped,
-    type StepResult,
-} from "../core/step-result.mts";
+import { failed, passed, skipped, type StepResult } from "../core/step-result.mts";
 import { resolveWorkingRoot, type Scratch } from "../lib/scratch.mts";
 import { run } from "../../lib/proc.mts";
 import { loadConfig, type DefinedConfig } from "../lib/config.mts";
@@ -123,11 +118,7 @@ type RestoreSummary = {
  * Present a restore summary: failures name every package; a pass distinguishes
  * warm reuse from fresh installs so cache hits are visible in the report (#67).
  */
-function toStepResult({
-    failures,
-    restored,
-    reused,
-}: RestoreSummary): StepResult {
+function toStepResult({ failures, restored, reused }: RestoreSummary): StepResult {
     if (failures.length > 0) {
         return failed({ notice: `node-deps: ${failures.join("; ")}` });
     }

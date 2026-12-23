@@ -25,13 +25,7 @@ function rankOf({ severity }: { severity: Severity }): number {
 }
 
 /** True when a finding's severity meets or exceeds the floor. */
-export function isAtLeastFloor({
-    value,
-    floor,
-}: {
-    value: Severity;
-    floor: Severity;
-}): boolean {
+export function isAtLeastFloor({ value, floor }: { value: Severity; floor: Severity }): boolean {
     return rankOf({ severity: value }) >= rankOf({ severity: floor });
 }
 
@@ -46,7 +40,5 @@ export function raiseFloor({
     current: Severity;
     requested: Severity;
 }): Severity {
-    return rankOf({ severity: requested }) > rankOf({ severity: current })
-        ? requested
-        : current;
+    return rankOf({ severity: requested }) > rankOf({ severity: current }) ? requested : current;
 }

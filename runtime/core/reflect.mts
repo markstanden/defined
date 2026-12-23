@@ -9,11 +9,7 @@
 
 import type { ResultVerb } from "./argv.mts";
 import type { scanCircumventions } from "./circumvention-scan.mts";
-import {
-    BaseRefError,
-    type BoundaryFacts,
-    type collectBoundaryFacts,
-} from "./reflect-facts.mts";
+import { BaseRefError, type BoundaryFacts, type collectBoundaryFacts } from "./reflect-facts.mts";
 import {
     recordedSha,
     renderReflectGuide,
@@ -133,19 +129,11 @@ function collectInput({
     baseRef: string | undefined;
     runner: typeof run;
 }): Parameters<typeof collectBoundaryFacts>[0] {
-    return baseRef === undefined
-        ? { repoRoot, runner }
-        : { repoRoot, baseRef, runner };
+    return baseRef === undefined ? { repoRoot, runner } : { repoRoot, baseRef, runner };
 }
 
 /** True when the record's identity SHA names a commit other than HEAD. */
-function isStale({
-    record,
-    head,
-}: {
-    record: RunRecord;
-    head: string;
-}): boolean {
+function isStale({ record, head }: { record: RunRecord; head: string }): boolean {
     const sha = recordedSha({ record });
     return sha !== "unknown" && sha !== head;
 }
@@ -199,9 +187,7 @@ function repoNameFor({
     checkoutNameFn: (input: { repoRoot: string }) => string;
 }): string {
     const fromEnv = env.read({ name: REPO_NAME_ENV })?.trim();
-    return fromEnv === undefined || fromEnv === ""
-        ? checkoutNameFn({ repoRoot })
-        : fromEnv;
+    return fromEnv === undefined || fromEnv === "" ? checkoutNameFn({ repoRoot }) : fromEnv;
 }
 
 /** Host facts from the environment port. */

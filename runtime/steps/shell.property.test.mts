@@ -10,10 +10,9 @@ import { PROPERTY_SEED } from "../lib/property-seed.mts";
 import { splitShellcheckChunks } from "./shell.mts";
 
 /** The documented script domain: up to 20 repo-relative script paths. */
-const scriptsArbitrary = fc.array(
-    fc.constantFrom("a.sh", "b.sh", "deep/c.sh", "nested/d.sh"),
-    { maxLength: 20 },
-);
+const scriptsArbitrary = fc.array(fc.constantFrom("a.sh", "b.sh", "deep/c.sh", "nested/d.sh"), {
+    maxLength: 20,
+});
 
 /** The documented chunk-bound domain: any integer, clamped by the splitter. */
 const chunksArbitrary = fc.integer({ min: -2, max: 20 });
@@ -42,8 +41,7 @@ function isCoveragePreserved({
 }
 
 /** A plausible mutant that reverses the chunk order. */
-const reversingSplitter: Splitter = (input) =>
-    splitShellcheckChunks(input).slice().reverse();
+const reversingSplitter: Splitter = (input) => splitShellcheckChunks(input).slice().reverse();
 
 /** One row of the canary matrix. */
 interface MutationCase {
@@ -110,10 +108,7 @@ test("scriptsArbitrary_reachesEmptyAndRepeatedPaths", () => {
         "the empty list is generated",
     );
     assert.equal(
-        samples.some(
-            (scripts) =>
-                scripts.length > 1 && new Set(scripts).size < scripts.length,
-        ),
+        samples.some((scripts) => scripts.length > 1 && new Set(scripts).size < scripts.length),
         true,
         "repeated paths are generated",
     );
@@ -121,9 +116,9 @@ test("scriptsArbitrary_reachesEmptyAndRepeatedPaths", () => {
 
 test("splitShellcheckChunks_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = SPLIT_MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = SPLIT_MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);

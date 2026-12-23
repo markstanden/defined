@@ -28,11 +28,7 @@ test("sourcePopulation keeps tracked files matching a source selector", () => {
     });
 
     // Assert
-    assert.deepEqual(population, [
-        "src/a.mts",
-        "src/nested/b.mts",
-        "src/generated/c.mts",
-    ]);
+    assert.deepEqual(population, ["src/a.mts", "src/nested/b.mts", "src/generated/c.mts"]);
 });
 
 test("sourcePopulation drops a file matching an exclusion", () => {
@@ -116,10 +112,7 @@ test("populationFailure names one absent file in the singular", () => {
     const failure = populationFailure(input);
 
     // Assert
-    assert.equal(
-        failure?.notice,
-        "node-coverage: 1 source file is absent from the report",
-    );
+    assert.equal(failure?.notice, "node-coverage: 1 source file is absent from the report");
 });
 
 test("populationFailure names several absent files in the plural", () => {
@@ -136,8 +129,5 @@ test("populationFailure names several absent files in the plural", () => {
     const failure = populationFailure(input);
 
     // Assert
-    assert.equal(
-        failure?.notice,
-        "node-coverage: 2 source files are absent from the report",
-    );
+    assert.equal(failure?.notice, "node-coverage: 2 source files are absent from the report");
 });

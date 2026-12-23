@@ -102,9 +102,7 @@ test("editing the finding's own line un-grandfathers it", () => {
     });
 
     // Assert
-    assert.deepEqual(outcome.findings, [
-        finding({ text: "if (flag || other) {" }),
-    ]);
+    assert.deepEqual(outcome.findings, [finding({ text: "if (flag || other) {" })]);
 });
 
 test("the same source line in another file fails", () => {
@@ -130,15 +128,11 @@ test("two rules on one line are two keys", () => {
     // Arrange
     const flag = migration();
     const shape = migration("house/duplicate-conditionals");
-    const both = (rule: string) =>
-        finding({ rule, text: "if (flag) { if (flag) {" });
+    const both = (rule: string) => finding({ rule, text: "if (flag) { if (flag) {" });
 
     // Act
     const outcome = applyEslintMigrations({
-        findings: [
-            both("house/no-boolean-flag"),
-            both("house/duplicate-conditionals"),
-        ],
+        findings: [both("house/no-boolean-flag"), both("house/duplicate-conditionals")],
         baseFindings: [
             { ...both("house/no-boolean-flag") },
             { ...both("house/duplicate-conditionals") },
@@ -161,11 +155,7 @@ test("an identical second copy fails once the base count is used up", () => {
 
     // Act
     const outcome = applyEslintMigrations({
-        findings: [
-            finding({ line: 3 }),
-            finding({ line: 4 }),
-            finding({ line: 5 }),
-        ],
+        findings: [finding({ line: 3 }), finding({ line: 4 }), finding({ line: 5 })],
         baseFindings: base,
         migrations: [migration()],
         today: TODAY,
@@ -303,11 +293,7 @@ test("a narrowed run leaves a remaining gap to a whole-scope run", () => {
     });
 
     // Assert
-    assert.deepEqual(
-        outcome.stale,
-        [],
-        "a scoped run cannot prove the remaining debt is gone",
-    );
+    assert.deepEqual(outcome.stale, [], "a scoped run cannot prove the remaining debt is gone");
 });
 
 test("a migration with no base finding is stale on a narrowed run", () => {
@@ -353,10 +339,7 @@ test("two house migrations are judged independently", () => {
     // Act
     const outcome = applyEslintMigrations({
         findings: [{ ...finding(), rule: "house/optional-spread-duplication" }],
-        baseFindings: [
-            finding(),
-            { ...finding(), rule: "house/optional-spread-duplication" },
-        ],
+        baseFindings: [finding(), { ...finding(), rule: "house/optional-spread-duplication" }],
         migrations: [flag, spread],
         today: TODAY,
     });

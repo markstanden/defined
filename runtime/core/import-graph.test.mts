@@ -19,9 +19,7 @@ const RESOLUTION: ImportResolution = {
 };
 
 /** Build the module list from path → source. */
-function modules(
-    sources: Record<string, string>,
-): Array<{ file: string; text: string }> {
+function modules(sources: Record<string, string>): Array<{ file: string; text: string }> {
     return Object.entries(sources).map(([file, text]) => ({ file, text }));
 }
 
@@ -334,8 +332,7 @@ test("counts default, namespace and mixed type/value bindings", () => {
     const files = modules({
         "a.mts": 'import b from "./b.mts";\nexport const a = b;\n',
         "b.mts": 'import * as a from "./a.mts";\nexport const b = a;\n',
-        "c.mts":
-            'import { type T, d } from "./d.mts";\nexport type C = T;\nexport const c = d;\n',
+        "c.mts": 'import { type T, d } from "./d.mts";\nexport type C = T;\nexport const c = d;\n',
         "d.mts": 'import { c } from "./c.mts";\nexport const d = c;\n',
     });
 
@@ -531,8 +528,7 @@ test("reports the cycle when other judged files stay outside it", () => {
 test("reports an import from a lower rank to a higher rank", () => {
     // Arrange
     const files = modules({
-        "lib/core.mts":
-            'import { app } from "./app.mts";\nexport const core = app;\n',
+        "lib/core.mts": 'import { app } from "./app.mts";\nexport const core = app;\n',
         "lib/app.mts": "export const app = 1;\n",
     });
     const layers = [
@@ -564,8 +560,7 @@ test("reports an import from a lower rank to a higher rank", () => {
 test("allows an import from a higher rank to a lower rank", () => {
     // Arrange
     const files = modules({
-        "lib/app.mts":
-            'import { core } from "./core.mts";\nexport const app = core;\n',
+        "lib/app.mts": 'import { core } from "./core.mts";\nexport const app = core;\n',
         "lib/core.mts": "export const core = 1;\n",
     });
     const layers = [
@@ -608,8 +603,7 @@ test("allows an import within one rank", () => {
 test("ignores an import whose target carries no rank", () => {
     // Arrange
     const files = modules({
-        "lib/core.mts":
-            'import { loose } from "./loose.mts";\nexport const core = loose;\n',
+        "lib/core.mts": 'import { loose } from "./loose.mts";\nexport const core = loose;\n',
         "lib/loose.mts": "export const loose = 1;\n",
     });
     const layers = [{ rank: 0, files: ["lib/core.mts"] }];
@@ -657,8 +651,7 @@ test("marks a rank inversion whose import carries the why-note", () => {
 test("ignores a type-only import across ranks", () => {
     // Arrange
     const files = modules({
-        "lib/core.mts":
-            'import type { App } from "./app.mts";\nexport type Core = App;\n',
+        "lib/core.mts": 'import type { App } from "./app.mts";\nexport type Core = App;\n',
         "lib/app.mts": "export type App = { id: string };\n",
     });
     const layers = [
@@ -713,10 +706,8 @@ test("reports every inversion in source order", () => {
 test("reports a pure module that reaches an adapter through a pure helper", () => {
     // Arrange
     const files = modules({
-        "lib/pure.mts":
-            'import { mid } from "./mid.mts";\nexport const pure = mid;\n',
-        "lib/mid.mts":
-            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/pure.mts": 'import { mid } from "./mid.mts";\nexport const pure = mid;\n',
+        "lib/mid.mts": 'import { read } from "./adapter.mts";\nexport const mid = read;\n',
         "lib/adapter.mts": "export const read = 1;\n",
     });
 
@@ -743,8 +734,7 @@ test("reports a pure module that reaches an adapter through a pure helper", () =
 test("reports a direct pure module to adapter import", () => {
     // Arrange
     const files = modules({
-        "lib/pure.mts":
-            'import { read } from "./adapter.mts";\nexport const pure = read;\n',
+        "lib/pure.mts": 'import { read } from "./adapter.mts";\nexport const pure = read;\n',
         "lib/adapter.mts": "export const read = 1;\n",
     });
 
@@ -771,10 +761,8 @@ test("reports a direct pure module to adapter import", () => {
 test("keeps a type-only import out of the chain", () => {
     // Arrange
     const files = modules({
-        "lib/pure.mts":
-            'import type { Mid } from "./mid.mts";\nexport type Pure = Mid;\n',
-        "lib/mid.mts":
-            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/pure.mts": 'import type { Mid } from "./mid.mts";\nexport type Pure = Mid;\n',
+        "lib/mid.mts": 'import { read } from "./adapter.mts";\nexport const mid = read;\n',
         "lib/adapter.mts": "export const read = 1;\n",
     });
 
@@ -795,8 +783,7 @@ test("ignores an adapter reached only by a file outside pureModules", () => {
     // Arrange — the orchestrator imports the adapter; the pure module is clean.
     const files = modules({
         "lib/pure.mts": "export const pure = 1;\n",
-        "lib/orchestrator.mts":
-            'import { read } from "./adapter.mts";\nexport const run = read;\n',
+        "lib/orchestrator.mts": 'import { read } from "./adapter.mts";\nexport const run = read;\n',
         "lib/adapter.mts": "export const read = 1;\n",
     });
 
@@ -822,8 +809,7 @@ test("reports the shortest chain and its import line", () => {
             "export const pure = mid + read;",
             "",
         ].join("\n"),
-        "lib/mid.mts":
-            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/mid.mts": 'import { read } from "./adapter.mts";\nexport const mid = read;\n',
         "lib/adapter.mts": "export const read = 1;\n",
     });
 

@@ -94,9 +94,7 @@ export async function explainTopic({
         existsFn = (path: string) => nodeFs.existsSync({ path }),
     } = deps;
     const { entry } = resolved;
-    const owner = entry.owner(
-        await buildOwnerContext({ repoRoot, loadConfigFn, existsFn }),
-    );
+    const owner = entry.owner(await buildOwnerContext({ repoRoot, loadConfigFn, existsFn }));
     let doc: string | null = null;
     let guidance: string | null = null;
     if (entry.docRel !== null) {

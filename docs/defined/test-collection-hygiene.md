@@ -33,7 +33,7 @@ Summary: Run `defined explain no-tests` for the rule and its owner; this doc is 
   secret variable; a literal credential in an auth block is a leak, not a
   fixture.
 - **Write a real why-note.** `// Why use <exact-rule-id> here: <how it is
-controlled or why it does not apply>`, in the contiguous comment block above
+  controlled or why it does not apply>`, in the contiguous comment block above
   the declaration. The id is case-sensitive; the reason must say something. A
   note naming a defect, an unknown id, or a vacuous reason (`legitimate`,
   `intentional`) suppresses nothing and is itself a finding.

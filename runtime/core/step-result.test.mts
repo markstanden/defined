@@ -30,9 +30,7 @@ test("failed_carriesFailAndAnyDiagnostics", () => {
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.deepEqual(result.errors, [
-        { kind: "finding", message: "complexity" },
-    ]);
+    assert.deepEqual(result.errors, [{ kind: "finding", message: "complexity" }]);
 });
 
 test("skipped_requiresANotice", () => {
@@ -54,21 +52,18 @@ test("errored_isAnExecutionDiagnosticNotAFinding", () => {
 
 test("errored_forwardsLocationFields", () => {
     // Act & Assert
-    assert.deepEqual(
-        errored({ message: "bad config", file: ".eslintrc", line: 3 }),
-        {
-            status: "error",
-            notice: "bad config",
-            errors: [
-                {
-                    kind: "execution",
-                    message: "bad config",
-                    file: ".eslintrc",
-                    line: 3,
-                },
-            ],
-        },
-    );
+    assert.deepEqual(errored({ message: "bad config", file: ".eslintrc", line: 3 }), {
+        status: "error",
+        notice: "bad config",
+        errors: [
+            {
+                kind: "execution",
+                message: "bad config",
+                file: ".eslintrc",
+                line: 3,
+            },
+        ],
+    });
 });
 
 test("blocked_isABlockedDiagnostic", () => {

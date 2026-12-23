@@ -9,7 +9,8 @@ conventions.
 ## What the gate enforces
 
 The `node` step activates on a tracked `package.json` or `*.md` file and formats
-the repo with prettier (house config + `.editorconfig` for indentation).
+the repo with Oxfmt by default (or Prettier when `.defined.json` sets
+`"formatter": "prettier"`; `.editorconfig` governs indentation).
 `node-deps` restores the consumer's dependencies first, and `node-checks` then
 runs the consumer's declared ESLint/`tsc`/tests from the package's own
 `node_modules/.bin` — never the gate's global tools. Nested and monorepo

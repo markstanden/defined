@@ -23,8 +23,7 @@ export const DISCOVERY_RULE = "test-discovery-parity";
 const TEST_FILE_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 /** A selector that names a test path or a test directory. */
-const TEST_SELECTOR_RE =
-    /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|\.(?:test|spec)\./u;
+const TEST_SELECTOR_RE = /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|\.(?:test|spec)\./u;
 
 /** A token carrying shell expansion or brace syntax the matcher cannot read. */
 const SHELL_EXPANSION_RE = /[$`{}~]/u;
@@ -189,9 +188,7 @@ function selectorsFromScript({
     path: string;
 }): Selector[] | string {
     const selectors: Selector[] = [];
-    for (const [index, line] of withoutShellComments(script)
-        .split("\n")
-        .entries()) {
+    for (const [index, line] of withoutShellComments(script).split("\n").entries()) {
         const found = selectorsFromTokens({
             tokens: commandWords(line),
             dir: command.dir,

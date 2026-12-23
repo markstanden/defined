@@ -97,10 +97,7 @@ test("deriveRepoRoot throws when no .git marker exists above the start", async (
         await mkdir(nested);
 
         // Act & Assert
-        await assert.rejects(
-            deriveRepoRoot({ startDir: nested }),
-            /no \.git found above/u,
-        );
+        await assert.rejects(deriveRepoRoot({ startDir: nested }), /no \.git found above/u);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -118,10 +115,7 @@ test("deriveRepoRoot resolves symlinks in the start path first", async () => {
         await symlink(real, viaLink);
 
         // Act & Assert
-        assert.equal(
-            await deriveRepoRoot({ startDir: viaLink }),
-            join(root, "project"),
-        );
+        assert.equal(await deriveRepoRoot({ startDir: viaLink }), join(root, "project"));
     } finally {
         await rm(root, { recursive: true, force: true });
     }

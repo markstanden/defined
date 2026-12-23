@@ -60,11 +60,12 @@ const ternary = (test: Node, consequent: Node, alternate: Node): Node => ({
     consequent,
     alternate,
 });
-const ifStmt = (
-    test: Node,
-    consequent: Node,
-    alternate: Node | null = null,
-): Node => ({ type: "IfStatement", test, consequent, alternate });
+const ifStmt = (test: Node, consequent: Node, alternate: Node | null = null): Node => ({
+    type: "IfStatement",
+    test,
+    consequent,
+    alternate,
+});
 const unary = (operator: string, argument: Node): Node => ({
     type: "UnaryExpression",
     operator,
@@ -101,12 +102,7 @@ const fnExpr = (params: Node[], body: Node): Node => ({
     generator: false,
     async: false,
 });
-const method = (
-    keyName: string,
-    kind: string,
-    params: Node[],
-    body: Node,
-): Node => ({
+const method = (keyName: string, kind: string, params: Node[], body: Node): Node => ({
     type: "MethodDefinition",
     key: ident(keyName),
     kind,
@@ -134,12 +130,7 @@ test("an exported function's boolean parameter used in an if reports", () => {
     const fn = fnDecl(
         "parse",
         [ident("input"), booleanParam("strict")],
-        block(
-            ifStmt(
-                ident("strict"),
-                block(ret(call(ident("strictParse"), [ident("input")]))),
-            ),
-        ),
+        block(ifStmt(ident("strict"), block(ret(call(ident("strictParse"), [ident("input")]))))),
     );
 
     // Act
@@ -154,11 +145,7 @@ test("an exported function's boolean parameter used in an if reports", () => {
 
 test("an unexported helper flag reports", () => {
     // Arrange
-    const fn = fnDecl(
-        "read",
-        [booleanParam("quiet")],
-        block(ifStmt(ident("quiet"), block())),
-    );
+    const fn = fnDecl("read", [booleanParam("quiet")], block(ifStmt(ident("quiet"), block())));
 
     // Act
     const flags = flagsIn(program(fn));
@@ -171,23 +158,10 @@ test("an unexported helper flag reports", () => {
 test("a boolean only stored as data is silent", () => {
     // Arrange
     const body = block(
-        expr(
-            assign(
-                member({ type: "ThisExpression" }, ident("visible")),
-                ident("flag"),
-            ),
-        ),
+        expr(assign(member({ type: "ThisExpression" }, ident("visible")), ident("flag"))),
     );
-    const methodNode = method(
-        "setVisible",
-        "method",
-        [booleanParam("flag")],
-        body,
-    );
-    const root = program(
-        fnDecl("set", [booleanParam("flag")], body),
-        klass("View", methodNode),
-    );
+    const methodNode = method("setVisible", "method", [booleanParam("flag")], body);
+    const root = program(fnDecl("set", [booleanParam("flag")], body), klass("View", methodNode));
 
     // Act
     const flags = flagsIn(root);
@@ -376,16 +350,11 @@ test("a destructured object boolean used in a condition reports", () => {
 
 test("the rule reports the parameter with the house message", () => {
     // Arrange
-    const fn = fnDecl(
-        "parse",
-        [booleanParam("strict")],
-        block(ifStmt(ident("strict"), block())),
-    );
+    const fn = fnDecl("parse", [booleanParam("strict")], block(ifStmt(ident("strict"), block())));
     const reports: Array<{ node: unknown; data: unknown }> = [];
     const context = {
         options: [],
-        report: (descriptor: { node: unknown; data: unknown }) =>
-            reports.push(descriptor),
+        report: (descriptor: { node: unknown; data: unknown }) => reports.push(descriptor),
     };
 
     const rule = noBooleanFlagRule.create(context) as {
@@ -498,19 +467,11 @@ test("a computed member read and a computed property key both select", () => {
 
 test("a nested callback inside a condition selects behaviour", () => {
     // Arrange
-    const callback = arrow(
-        [],
-        block(ret(ternary(ident("flag"), literal(true), literal(false)))),
-    );
+    const callback = arrow([], block(ret(ternary(ident("flag"), literal(true), literal(false)))));
     const fn = fnDecl(
         "scan",
         [booleanParam("flag")],
-        block(
-            ifStmt(
-                call(member(ident("items"), ident("some")), [callback]),
-                block(),
-            ),
-        ),
+        block(ifStmt(call(member(ident("items"), ident("some")), [callback]), block())),
     );
 
     // Act
@@ -862,18 +823,12 @@ test("a call condition with no direct reference is silent", () => {
 
 test("an IIFE callee is judged and an argument callback is exempt", () => {
     // Arrange
-    const iife = fnExpr(
-        [booleanParam("flag")],
-        block(ifStmt(ident("flag"), block())),
-    );
+    const iife = fnExpr([booleanParam("flag")], block(ifStmt(ident("flag"), block())));
     const callback = fnExpr(
         [booleanParam("immediate")],
         block(ifStmt(ident("immediate"), block())),
     );
-    const root = program(
-        expr(call(iife, [])),
-        expr(call(ident("invoke"), [callback])),
-    );
+    const root = program(expr(call(iife, [])), expr(call(ident("invoke"), [callback])));
 
     // Act
     const flags = flagsIn(root);
@@ -893,10 +848,7 @@ test("numeric and computed method keys name their functions", () => {
         kind: "method",
         computed: false,
         static: false,
-        value: fnExpr(
-            [booleanParam("flag")],
-            block(ifStmt(ident("flag"), block())),
-        ),
+        value: fnExpr([booleanParam("flag")], block(ifStmt(ident("flag"), block()))),
     };
     const computed: Node = {
         type: "MethodDefinition",
@@ -904,10 +856,7 @@ test("numeric and computed method keys name their functions", () => {
         kind: "method",
         computed: true,
         static: false,
-        value: fnExpr(
-            [booleanParam("other")],
-            block(ifStmt(ident("other"), block())),
-        ),
+        value: fnExpr([booleanParam("other")], block(ifStmt(ident("other"), block()))),
     };
 
     // Act
@@ -922,18 +871,12 @@ test("numeric and computed method keys name their functions", () => {
 
 test("an anonymous function and an assignment-bound function are judged", () => {
     // Arrange
-    const anonymous = fnExpr(
-        [booleanParam("flag")],
-        block(ifStmt(ident("flag"), block())),
-    );
+    const anonymous = fnExpr([booleanParam("flag")], block(ifStmt(ident("flag"), block())));
     const assigned: Node = {
         type: "AssignmentExpression",
         operator: "=",
         left: member(ident("obj"), ident("pick")),
-        right: fnExpr(
-            [booleanParam("chosen")],
-            block(ifStmt(ident("chosen"), block())),
-        ),
+        right: fnExpr([booleanParam("chosen")], block(ifStmt(ident("chosen"), block()))),
     };
     const root = program(expr(anonymous), expr(assigned));
 
@@ -967,8 +910,7 @@ test("a boolean parameter with no function body is safe", () => {
 
 const thisExpr = (): Node => ({ type: "ThisExpression" });
 const thisMember = (name: string): Node => member(thisExpr(), ident(name));
-const thisAssignment = (name: string, right: Node): Node =>
-    expr(assign(thisMember(name), right));
+const thisAssignment = (name: string, right: Node): Node => expr(assign(thisMember(name), right));
 
 test("a parameter stored on this and read in another method's condition reports", () => {
     // Arrange — the constructor stores the flag, a later method branches on it.
@@ -1010,10 +952,7 @@ test("the assignment and its condition in one method report", () => {
         "configure",
         "method",
         [booleanParam("strict")],
-        block(
-            thisAssignment("strict", ident("strict")),
-            ifStmt(thisMember("strict"), block()),
-        ),
+        block(thisAssignment("strict", ident("strict")), ifStmt(thisMember("strict"), block())),
     );
 
     // Act
@@ -1034,12 +973,7 @@ test("a literal lifecycle property stays silent", () => {
         [booleanParam("force")],
         block(thisAssignment("stopped", literal(true))),
     );
-    const tick = method(
-        "tick",
-        "method",
-        [],
-        block(ifStmt(thisMember("stopped"), block())),
-    );
+    const tick = method("tick", "method", [], block(ifStmt(thisMember("stopped"), block())));
 
     // Act
     const flags = flagsIn(program(klass("Walker", stop, tick)));
@@ -1050,12 +984,7 @@ test("a literal lifecycle property stays silent", () => {
 
 test("a property read with no parameter assignment stays silent", () => {
     // Arrange
-    const walk = method(
-        "walk",
-        "method",
-        [],
-        block(ifStmt(thisMember("recursive"), block())),
-    );
+    const walk = method("walk", "method", [], block(ifStmt(thisMember("recursive"), block())));
 
     // Act
     const flags = flagsIn(program(klass("Walker", walk)));
@@ -1080,12 +1009,7 @@ test("a non-boolean parameter stored on this stays silent", () => {
         ],
         block(thisAssignment("count", ident("count"))),
     );
-    const read = method(
-        "read",
-        "method",
-        [],
-        block(ifStmt(thisMember("count"), block())),
-    );
+    const read = method("read", "method", [], block(ifStmt(thisMember("count"), block())));
 
     // Act
     const flags = flagsIn(program(klass("Counter", constructor, read)));
@@ -1102,21 +1026,12 @@ test("the rule names the property in the house message", () => {
         [booleanParam("recursive")],
         block(thisAssignment("recursive", ident("recursive"))),
     );
-    const walk = method(
-        "walk",
-        "method",
-        [],
-        block(ifStmt(thisMember("recursive"), block())),
-    );
-    const reports: Array<{ node: unknown; messageId: string; data: unknown }> =
-        [];
+    const walk = method("walk", "method", [], block(ifStmt(thisMember("recursive"), block())));
+    const reports: Array<{ node: unknown; messageId: string; data: unknown }> = [];
     const context = {
         options: [],
-        report: (descriptor: {
-            node: unknown;
-            messageId: string;
-            data: unknown;
-        }) => reports.push(descriptor),
+        report: (descriptor: { node: unknown; messageId: string; data: unknown }) =>
+            reports.push(descriptor),
     };
     const rule = noBooleanFlagRule.create(context) as {
         // eslint-disable-next-line @typescript-eslint/naming-convention -- visitor API key
@@ -1173,14 +1088,7 @@ test("a read from a nested class is unread", () => {
         superClass: null,
         body: {
             type: "ClassBody",
-            body: [
-                method(
-                    "check",
-                    "method",
-                    [],
-                    block(ifStmt(thisMember("recursive"), block())),
-                ),
-            ],
+            body: [method("check", "method", [], block(ifStmt(thisMember("recursive"), block())))],
         },
     };
     const constructor = method(
@@ -1211,12 +1119,7 @@ test("a property read in a sibling class stays silent", () => {
     );
     const reading = klass(
         "Reading",
-        method(
-            "walk",
-            "method",
-            [],
-            block(ifStmt(thisMember("recursive"), block())),
-        ),
+        method("walk", "method", [], block(ifStmt(thisMember("recursive"), block()))),
     );
 
     // Act
@@ -1238,12 +1141,7 @@ test("a computed property read stays silent", () => {
         "walk",
         "method",
         [],
-        block(
-            ifStmt(
-                { ...member(thisExpr(), literal("recursive")), computed: true },
-                block(),
-            ),
-        ),
+        block(ifStmt({ ...member(thisExpr(), literal("recursive")), computed: true }, block())),
     );
 
     // Act

@@ -41,7 +41,7 @@ Summary: The defined test workflow authenticates to SonarQube Cloud with GitHub 
 
 - A missing project binding fails the auth step with
   `SonarQube Cloud rejected the GitHub OIDC token: Repository not bound to a
-SonarCloud project`, so the first PR run is the OIDC proof once bound.
+  SonarCloud project`, so the first PR run is the OIDC proof once bound.
 
 ## Tested
 

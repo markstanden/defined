@@ -6,11 +6,7 @@
 // the promise, not an allowance: the gate reports the remaining base files and
 // treats a migration with no gap left as stale.
 
-import type {
-    CoverageMinimums,
-    DefinedConfig,
-    LegacyMigration,
-} from "../lib/config.mts";
+import type { CoverageMinimums, DefinedConfig, LegacyMigration } from "../lib/config.mts";
 import { failed, type StepNotice, type StepResult } from "./step-result.mts";
 
 /** The per-file coverage metrics a migration can stage. */
@@ -34,9 +30,7 @@ export function coverageMigration({
     migrations: readonly LegacyMigration[] | undefined;
     metric: CoverageMetric;
 }): LegacyMigration | undefined {
-    return migrations?.find(
-        (migration) => migration.rule === `coverage.fileMinimums.${metric}`,
-    );
+    return migrations?.find((migration) => migration.rule === `coverage.fileMinimums.${metric}`);
 }
 
 /**
@@ -157,13 +151,7 @@ export function isCoverageMigration(rule: string): boolean {
  * @param input.today `YYYY-MM-DD` the gate is running.
  * @returns True when `today` is after `due`.
  */
-export function isMigrationDue({
-    due,
-    today,
-}: {
-    due: string;
-    today: string;
-}): boolean {
+export function isMigrationDue({ due, today }: { due: string; today: string }): boolean {
     return today > due;
 }
 
@@ -325,13 +313,7 @@ export function migrationGaps({
  * @param root0.today The run's ISO date.
  * @returns A compact notice fragment.
  */
-export function migrationNotice({
-    gap,
-    today,
-}: {
-    gap: MigrationGap;
-    today: string;
-}): string {
+export function migrationNotice({ gap, today }: { gap: MigrationGap; today: string }): string {
     const due = isMigrationDue({ due: gap.migration.due, today });
     return `migration ${gap.migration.rule}: ${gap.remaining} base file(s) below the ${gap.target}% target, due ${gap.migration.due}${
         due ? " (past due: the target applies to every file)" : ""
@@ -372,9 +354,7 @@ export function staleMigrationFailure({
         : failed({
               notice: `${prefix}: stale migration: ${stale
                   .map((gap) => gap.migration.rule)
-                  .join(
-                      ", ",
-                  )} — the working report has no base file below the target`,
+                  .join(", ")} — the working report has no base file below the target`,
               errors: stale.map((gap) => ({
                   kind: "finding" as const,
                   file: ".defined.json",

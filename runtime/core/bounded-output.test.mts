@@ -74,9 +74,7 @@ test("boundedTail keeps the last six lines, stderr first", () => {
 
 test("boundedTail drops the oldest line above the six-line limit", () => {
     // Arrange — seven lines, so the earliest must not survive the slice.
-    const stdout = ["one", "two", "three", "four", "five", "six", "seven"].join(
-        "\n",
-    );
+    const stdout = ["one", "two", "three", "four", "five", "six", "seven"].join("\n");
 
     // Act
     const tail = boundedTail({ result: resultWith({ stdout }) });

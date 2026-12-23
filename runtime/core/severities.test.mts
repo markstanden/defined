@@ -31,10 +31,7 @@ test("raiseFloor keeps the stricter of two floors", () => {
     // Assert
     assert.equal(raised, "error");
     assert.equal(raiseFloor({ current: "error", requested: "info" }), "error");
-    assert.equal(
-        raiseFloor({ current: "warning", requested: "warning" }),
-        "warning",
-    );
+    assert.equal(raiseFloor({ current: "warning", requested: "warning" }), "warning");
 });
 
 test("unknown-severity message names the valid severities", () => {

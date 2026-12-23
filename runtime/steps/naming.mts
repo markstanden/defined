@@ -22,12 +22,7 @@
 
 import { basename } from "node:path";
 
-import {
-    failed,
-    passed,
-    skipped,
-    type StepResult,
-} from "../core/step-result.mts";
+import { failed, passed, skipped, type StepResult } from "../core/step-result.mts";
 import { runScopedCommand } from "../lib/scoped-command.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import { nodeProcess, type ProcessHost } from "../lib/adapters/process.mts";
@@ -68,11 +63,7 @@ export function isValidWorkflowName({ name }: { name: string }): boolean {
 }
 
 /** Tracked workflow files whose names break the grammar, in input order. */
-export function workflowNameViolations({
-    files,
-}: {
-    files: string[];
-}): string[] {
+export function workflowNameViolations({ files }: { files: string[] }): string[] {
     return filterWorkflowFiles({ files }).filter(
         (file) => !isValidWorkflowName({ name: basename(file) }),
     );
@@ -214,21 +205,15 @@ async function runNamingStepWithPorts({
 
     const violations = workflowNameViolations({ files: trackedFiles });
     const checked = filterWorkflowFiles({ files: trackedFiles }).length;
-    const consumerCommand =
-        ctx.staticTier === true ? undefined : naming?.command;
-    if (
-        violations.length === 0 &&
-        checked === 0 &&
-        consumerCommand === undefined
-    ) {
+    const consumerCommand = ctx.staticTier === true ? undefined : naming?.command;
+    if (violations.length === 0 && checked === 0 && consumerCommand === undefined) {
         return skipped({
             notice: "naming: no workflow files and no rules declared",
         });
     }
 
     const failures = violations.map(
-        (file) =>
-            `${file}: filename must match <namespace>--<verb>[--<target>].yml`,
+        (file) => `${file}: filename must match <namespace>--<verb>[--<target>].yml`,
     );
     if (consumerCommand !== undefined) {
         await runConsumerRules({

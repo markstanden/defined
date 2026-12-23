@@ -20,13 +20,8 @@ export function sha256Hex({ data }: { data: string | Buffer }): string {
  * @param input.content full config source
  * @returns the relative specifiers found
  */
-export function relativeImportSpecifiers({
-    content,
-}: {
-    content: string;
-}): string[] {
-    const pattern =
-        /\b(?:from|import|require)\b\s*(?:\(\s*)?["'](\.\.?\/[^"']*)["']/gu;
+export function relativeImportSpecifiers({ content }: { content: string }): string[] {
+    const pattern = /\b(?:from|import|require)\b\s*(?:\(\s*)?["'](\.\.?\/[^"']*)["']/gu;
     const specifiers = new Set<string>();
     for (const match of content.matchAll(pattern)) {
         specifiers.add(match[1]!);
@@ -39,11 +34,7 @@ export function relativeImportSpecifiers({
  * never changes the digest; the values must carry every input that can change a
  * result (tool/plugin versions, effective config, ignore policy, env).
  */
-export function identityHash({
-    parts,
-}: {
-    parts: Record<string, string>;
-}): string {
+export function identityHash({ parts }: { parts: Record<string, string> }): string {
     const canonical = Object.keys(parts)
         // Explicit code-unit comparator (not localeCompare, which is
         // locale-dependent): the sort only needs to be deterministic and
