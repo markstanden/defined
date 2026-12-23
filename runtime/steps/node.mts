@@ -1,9 +1,10 @@
 // steps/node.mts — Node/JS projects: repo-wide formatting via prettier.
 //
 // Tools:    prettier (default) or oxfmt when `.defined.json` `formatter` is
-//           "oxfmt"; the oxfmt trial uses its own defaults, ignores consumer
-//           Prettier configs, bypasses the content cache and checks the whole
-//           scope on every pass.
+//           "oxfmt"; each formatter has its own per-file content cache, keyed
+//           by its tool/version, effective ignore/config discovery and
+//           `.editorconfig` inputs. Oxfmt uses its own defaults, ignores
+//           consumer Prettier configs, and discovers `.oxfmtrc.json(c)` files.
 // Config:   runtime/config/prettier.config.mjs (pure defaults) + prettierignore,
 //           passed explicitly (--config/--ignore-path) so they travel with the
 //           gate. A consumer-owned prettier config at the repo root wins when
@@ -327,6 +328,7 @@ export async function runNodeStep({
             files: prettierFiles,
             ignoreArgs,
             workingRoot,
+            trackedFiles: scratchFiles,
             runner,
             summary,
         });
@@ -371,6 +373,7 @@ function runOxfmtStep({
     files,
     ignoreArgs,
     workingRoot,
+    trackedFiles,
     runner,
     summary,
 }: {
@@ -378,36 +381,56 @@ function runOxfmtStep({
     files: string[];
     ignoreArgs: string[];
     workingRoot: string;
+    trackedFiles: string[];
     runner: Runner;
     summary: string;
 }): Promise<StepResult> {
     if (ctx.mode === "fix") {
-        return repairOxfmt({ files, ignoreArgs, workingRoot, runner });
+        return repairOxfmt({ ctx, files, ignoreArgs, workingRoot, trackedFiles, runner });
     }
     return verifyOxfmt({
+        ctx,
         files,
         ignoreArgs,
         workingRoot,
+        trackedFiles,
         runner,
         summary,
     });
 }
 
-/** Repair the whole scope with oxfmt; the trial formatter bypasses the cache. */
+/** Repair with oxfmt, skipping files with a cached clean oxfmt verdict. */
 async function repairOxfmt({
+    ctx,
     files,
     ignoreArgs,
     workingRoot,
+    trackedFiles,
     runner,
 }: {
+    ctx: NodeRunContext;
     files: string[];
     ignoreArgs: string[];
     workingRoot: string;
+    trackedFiles: string[];
     runner: Runner;
 }): Promise<StepResult> {
+    const cache = oxfmtFileCache({ ctx, trackedFiles, workingRoot });
+    let repairFiles = files;
+    if (cache !== undefined) {
+        const { cached } = partitionByHash<boolean>({
+            paths: files,
+            workingRoot,
+            cache,
+        });
+        repairFiles = files.filter((file) => cached.get(file) !== true);
+    }
+    if (repairFiles.length === 0) {
+        return passed({ notice: "node: oxfmt formatted 0 file(s)" });
+    }
     const write = await runner({
         cmd: "oxfmt",
-        args: ["--write", ...ignoreArgs, ...files],
+        args: ["--write", ...ignoreArgs, ...repairFiles],
         cwd: workingRoot,
     });
     if (write.status !== 0) {
@@ -418,12 +441,118 @@ async function repairOxfmt({
         });
     }
     return passed({
-        notice: `node: oxfmt formatted ${files.length} file(s)`,
+        notice: `node: oxfmt formatted ${repairFiles.length} file(s)`,
     });
 }
 
-/** The authoritative no-fix oxfmt check, uncached for the trial. */
+/** The authoritative no-fix oxfmt check, via the per-file oxfmt cache. */
 async function verifyOxfmt({
+    ctx,
+    files,
+    ignoreArgs,
+    workingRoot,
+    trackedFiles,
+    runner,
+    summary,
+}: {
+    ctx: NodeRunContext;
+    files: string[];
+    ignoreArgs: string[];
+    workingRoot: string;
+    trackedFiles: string[];
+    runner: Runner;
+    summary: string;
+}): Promise<StepResult> {
+    const cache = oxfmtFileCache({ ctx, trackedFiles, workingRoot });
+    if (cache === undefined) {
+        return runOxfmtCheck({ files, ignoreArgs, workingRoot, runner, summary });
+    }
+    const { cached, missing, hashes } = partitionByHash<boolean>({
+        paths: files,
+        workingRoot,
+        cache,
+    });
+    const dirty = cachedDirtyFiles({ cached });
+    const outcome =
+        missing.length > 0
+            ? await checkOxfmt({ files: missing, ignoreArgs, workingRoot, runner })
+            : { findings: [] };
+    if ("error" in outcome) {
+        return errored({ message: outcome.error });
+    }
+    for (const finding of outcome.findings) {
+        dirty.add(finding.file ?? "");
+    }
+    recordMissingVerdicts({ cache, missing, hashes, dirty });
+    cache.flush();
+    reportCacheMetric({ notify: ctx.notify, step: "node", cache });
+    return oxfmtCacheResult({ files, dirty, cache, missing, summary });
+}
+
+/** The files a prior oxfmt check found unformatted, from cached verdicts. */
+function cachedDirtyFiles({ cached }: { cached: Map<string, boolean> }): Set<string> {
+    const dirty = new Set<string>();
+    for (const [file, clean] of cached) {
+        if (!clean) {
+            dirty.add(file);
+        }
+    }
+    return dirty;
+}
+
+/** Record this run's oxfmt verdicts for every file it checked. */
+function recordMissingVerdicts({
+    cache,
+    missing,
+    hashes,
+    dirty,
+}: {
+    cache: FileCache<boolean>;
+    missing: string[];
+    hashes: Map<string, string>;
+    dirty: Set<string>;
+}): void {
+    for (const file of missing) {
+        const hash = hashes.get(file);
+        if (hash !== undefined) {
+            cache.record({ path: file, hash }, !dirty.has(file));
+        }
+    }
+}
+
+/** Turn the merged cached/fresh oxfmt verdicts into a step result. */
+function oxfmtCacheResult({
+    files,
+    dirty,
+    cache,
+    missing,
+    summary,
+}: {
+    files: string[];
+    dirty: Set<string>;
+    cache: FileCache<boolean>;
+    missing: string[];
+    summary: string;
+}): StepResult {
+    const errors = files
+        .filter((file) => dirty.has(file))
+        .map((file) => ({
+            kind: "finding" as const,
+            file,
+            message: "unformatted (run oxfmt --write)",
+        }));
+    const counts = `${cache.hits} cached, ${missing.length} checked`;
+    if (errors.length > 0) {
+        return failed({
+            notice: `node: oxfmt found ${errors.length} unformatted file(s) (${counts})`,
+            errors,
+        });
+    }
+    return passed({ notice: `node: tree formatted (${summary}; oxfmt; ${counts})` });
+}
+
+/** A whole-scope (uncached) oxfmt --list-different and its result. */
+async function runOxfmtCheck({
     files,
     ignoreArgs,
     workingRoot,
@@ -436,26 +565,120 @@ async function verifyOxfmt({
     runner: Runner;
     summary: string;
 }): Promise<StepResult> {
+    const outcome = await checkOxfmt({ files, ignoreArgs, workingRoot, runner });
+    if ("error" in outcome) {
+        return errored({ message: outcome.error });
+    }
+    if (outcome.findings.length > 0) {
+        return failed({
+            notice: `node: oxfmt found ${outcome.findings.length} unformatted file(s)`,
+            errors: outcome.findings,
+        });
+    }
+    return passed({ notice: `node: tree formatted (${summary}; oxfmt)` });
+}
+
+/** Run oxfmt --list-different over `files` and parse its findings. */
+async function checkOxfmt({
+    files,
+    ignoreArgs,
+    workingRoot,
+    runner,
+}: {
+    files: string[];
+    ignoreArgs: string[];
+    workingRoot: string;
+    runner: Runner;
+}): Promise<{ findings: StepDiagnostic[] } | { error: string }> {
     const check = await runner({
         cmd: "oxfmt",
         args: ["--list-different", ...ignoreArgs, ...files],
         cwd: workingRoot,
     });
     if (check.status === 0) {
-        return passed({ notice: `node: tree formatted (${summary}; oxfmt)` });
+        return { findings: [] };
     }
     const findings = parseOxfmtFindings({ stdout: check.stdout });
     if (findings.length === 0) {
-        return errored({
-            message: `node: oxfmt --list-different failed: ${failureDetail({
+        return {
+            error: `node: oxfmt --list-different failed: ${failureDetail({
                 result: check,
             })}`,
-        });
+        };
     }
-    return failed({
-        notice: `node: oxfmt found ${findings.length} unformatted file(s)`,
-        errors: findings,
+    return { findings };
+}
+
+/** The oxfmt content cache: own manifest and identity, never Prettier's. */
+function oxfmtFileCache({
+    ctx,
+    trackedFiles,
+    workingRoot,
+}: {
+    ctx: NodeRunContext;
+    trackedFiles: string[];
+    workingRoot: string;
+}): FileCache<boolean> | undefined {
+    if (ctx.cacheDir === undefined) {
+        return undefined;
+    }
+    return createFileCache<boolean>({
+        dir: ctx.cacheDir,
+        step: "oxfmt",
+        identity: identityHash({
+            parts: oxfmtIdentityParts({ trackedFiles, workingRoot }),
+        }),
+        inventory: trackedFiles,
     });
+}
+
+/**
+ * Oxfmt's per-file verdict inputs: the pinned tool, the travelling and repo
+ * ignore files, tracked `.editorconfig` files, tracked `.gitignore` files
+ * (Oxfmt honours VCS ignore), and discovered `.oxfmtrc.json(c)` configs.
+ */
+function oxfmtIdentityParts({
+    trackedFiles,
+    workingRoot,
+}: {
+    trackedFiles: string[];
+    workingRoot: string;
+}): Record<string, string> {
+    const parts: Record<string, string> = {
+        step: "oxfmt",
+        tool: hashFileOr({
+            path: toolVersionsPath(),
+            fallback: "unknown",
+        }),
+        ignore: hashFileOr({
+            path: gateConfigPath({ name: "prettierignore" }),
+            fallback: "unknown",
+        }),
+        "ignore-repo": hashFileOr({
+            path: join(workingRoot, ".prettierignore"),
+            fallback: "missing",
+        }),
+    };
+    for (const file of trackedFiles) {
+        const name = file.split("/").pop();
+        if (name === ".editorconfig") {
+            parts[`editorconfig:${file}`] = hashFileOr({
+                path: join(workingRoot, file),
+                fallback: "missing",
+            });
+        } else if (name === ".gitignore") {
+            parts[`gitignore:${file}`] = hashFileOr({
+                path: join(workingRoot, file),
+                fallback: "missing",
+            });
+        } else if (name === ".oxfmtrc.json" || name === ".oxfmtrc.jsonc") {
+            parts[`oxfmt-config:${file}`] = hashFileOr({
+                path: join(workingRoot, file),
+                fallback: "missing",
+            });
+        }
+    }
+    return parts;
 }
 
 /** Every non-empty stdout line from oxfmt --list-different is an unformatted file. */

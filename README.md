@@ -355,13 +355,15 @@ changes the run's verdict or exit code.
 ### Content caches
 
 Repeated iterations over a large checkout mostly reconsider files that did not
-change. The `node` (prettier) and `eslint` steps key each file's verdict by its
-content hash plus a gate identity; selecting `formatter: "oxfmt"` bypasses the
-node cache for the trial and checks the whole scope each run. Otherwise the
-identity is the pinned tool and plugin versions, the
-effective config, ignore/`.editorconfig` policy, and the `.defined.json`
-overrides the config reads — and reuse it, re-running only changed or new files.
-A run where nothing changed spawns neither tool. A consumer Prettier config is
+change. The `node` (Prettier or Oxfmt) and `eslint` steps key each file's
+verdict by its content hash plus a gate identity; each formatter has its own
+manifest and identity. For Prettier the identity is the pinned tool and plugin
+versions, the effective config, ignore/`.editorconfig` policy, and the
+`.defined.json` overrides the config reads. For Oxfmt it is the pinned tool, the
+ignore policy (including tracked `.gitignore` files), tracked `.editorconfig`
+files, and discovered `.oxfmtrc.json(c)` config files. Reuse re-runs only
+changed or new files; a run where nothing changed spawns neither tool. A
+consumer Prettier config is
 cached from its own bytes plus the root `package.json` and lockfiles; a config
 with a relative import bypasses the cache. A seeded ESLint config is cached from
 the seeded gate-owned files, root `package.json` and lockfiles, and the
@@ -1257,10 +1259,12 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     Select the node formatter with top-level `"formatter": "prettier"` (the
     default) or `"formatter": "oxfmt"` in `.defined.json`; an unknown or
     non-string value is a config error. Oxfmt uses its own defaults (including
-    `printWidth: 100`) and does not load consumer Prettier configs, so a repo
-    that needs one keeps `"formatter": "prettier"`. Seeded gate-owned artefacts
-    are never handed to the formatter — `comply` refreshes them from the gate
-    copy before verification — so a formatter change cannot drift them.
+    `printWidth: 100`), discovers `.oxfmtrc.json(c)` config files (including
+    nested ones) and does not load consumer Prettier configs, so a repo that
+    needs Prettier plugins keeps `"formatter": "prettier"`. Seeded gate-owned
+    artefacts are never handed to the formatter — `comply` refreshes them from
+    the gate copy before verification — so a formatter change cannot drift
+    them.
 
     ESLint is the correctness half of the loop. With no `eslint.config.*` at the
     repo root the gate lints the git-scoped JS/TS with its **baked house config**

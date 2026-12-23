@@ -466,6 +466,33 @@ test("oxfmt no-fix errors when it fails without listed files", async () => {
     assert.match(result.notice ?? "", /oxfmt --list-different failed/u);
 });
 
+test("cached oxfmt no-fix errors when it fails without listed files", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-cache-error-");
+    await writeTree(root, { "a.md": "# a\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-cache-error-dir-");
+    const { runner } = recordingRunner({
+        oxfmt: { status: 1, stderr: "config barfed" },
+    });
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            cacheDir,
+            formatter: "oxfmt",
+        },
+        trackedFiles: ["a.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "error");
+    assert.match(result.notice ?? "", /oxfmt --list-different failed/u);
+});
+
 test("oxfmt fix mode errors when oxfmt fails", async () => {
     // Arrange
     const root = await makeTempDir("quality-node-oxfmt-write-error-");
@@ -491,43 +518,75 @@ test("oxfmt fix mode errors when oxfmt fails", async () => {
     assert.match(result.notice ?? "", /oxfmt --write failed/u);
 });
 
-test("oxfmt fix mode ignores a prettier clean cache verdict", async () => {
+test("oxfmt fix mode skips files with a cached clean oxfmt verdict", async () => {
     // Arrange
-    const root = await makeTempDir("quality-node-oxfmt-cache-bypass-");
-    await writeTree(root, { "a.md": "# a\n" });
-    const cacheDir = await makeTempDir("quality-node-oxfmt-cache-");
+    const root = await makeTempDir("quality-node-oxfmt-fix-cache-clean-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-fix-cache-");
     const ctx = {
         ...baseCtx,
         repoRoot: root,
         scratch: { dir: root },
         cacheDir,
+        formatter: "oxfmt" as const,
     };
     await runNodeStep({
         ctx,
-        trackedFiles: ["a.md"],
-        runner: checkedRunner(new Set()).runner,
+        trackedFiles: ["a.md", "b.md"],
+        runner: checkedOxfmtRunner(new Set()).runner,
     });
     const { runner, calls } = recordingRunner();
 
     // Act
     const result = await runNodeStep({
-        ctx: { ...ctx, mode: "fix", formatter: "oxfmt" },
-        trackedFiles: ["a.md"],
+        ctx: { ...ctx, mode: "fix" },
+        trackedFiles: ["a.md", "b.md"],
         runner,
     });
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]!.cmd, "oxfmt");
-    assert.equal(calls[0]!.args[0], "--write");
+    assert.equal(result.notice, "node: oxfmt formatted 0 file(s)");
+    assert.deepEqual(calls, []);
 });
 
-test("oxfmt no-fix bypasses the prettier cache without writing the node manifest", async () => {
+test("oxfmt fix mode repairs only files without a cached clean oxfmt verdict", async () => {
     // Arrange
-    const root = await makeTempDir("quality-node-oxfmt-no-cache-");
+    const root = await makeTempDir("quality-node-oxfmt-fix-cache-dirty-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-fix-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+        formatter: "oxfmt" as const,
+    };
+    await runNodeStep({
+        ctx,
+        trackedFiles: ["a.md", "b.md"],
+        runner: checkedOxfmtRunner(new Set(["b.md"])).runner,
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: { ...ctx, mode: "fix" },
+        trackedFiles: ["a.md", "b.md"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(result.notice, "node: oxfmt formatted 1 file(s)");
+    assert.deepEqual(calls[0]!.args.slice(3), ["b.md"]);
+});
+
+test("oxfmt no-fix caches in its own manifest without touching the prettier manifest", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-manifest-");
     await writeTree(root, { "a.md": "# a\n" });
-    const cacheDir = await makeTempDir("quality-node-oxfmt-no-cache-dir-");
+    const cacheDir = await makeTempDir("quality-node-oxfmt-manifest-cache-");
     const prettierCtx = {
         ...baseCtx,
         repoRoot: root,
@@ -539,25 +598,122 @@ test("oxfmt no-fix bypasses the prettier cache without writing the node manifest
         trackedFiles: ["a.md"],
         runner: checkedRunner(new Set()).runner,
     });
-    const manifest = join(cacheDir, "node.json");
-    const beforeText = await readFile(manifest, "utf8");
-    const beforeMtime = (await stat(manifest, { bigint: true })).mtimeNs;
-    const { runner, calls } = recordingRunner();
+    const nodeManifest = join(cacheDir, "node.json");
+    const beforeText = await readFile(nodeManifest, "utf8");
+    const beforeMtime = (await stat(nodeManifest, { bigint: true })).mtimeNs;
+    const oxfmt = checkedOxfmtRunner(new Set());
 
     // Act
     const result = await runNodeStep({
         ctx: { ...prettierCtx, formatter: "oxfmt" },
         trackedFiles: ["a.md"],
-        runner,
+        runner: oxfmt.runner,
     });
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]!.cmd, "oxfmt");
-    assert.equal(await readFile(manifest, "utf8"), beforeText);
-    assert.equal((await stat(manifest, { bigint: true })).mtimeNs, beforeMtime);
+    assert.deepEqual(oxfmt.calls, [["a.md"]]);
+    assert.equal(await readFile(nodeManifest, "utf8"), beforeText);
+    assert.equal((await stat(nodeManifest, { bigint: true })).mtimeNs, beforeMtime);
+    assert.match(await readFile(join(cacheDir, "oxfmt.json"), "utf8"), /"format":3/u);
 });
+
+test("an unchanged oxfmt scope is served from its cache with no process", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-oxfmt-cache-hit-");
+    await writeTree(root, { "a.md": "# a\n", "b.md": "# b\n" });
+    const cacheDir = await makeTempDir("quality-node-oxfmt-cache-");
+    const ctx = {
+        ...baseCtx,
+        repoRoot: root,
+        scratch: { dir: root },
+        cacheDir,
+        formatter: "oxfmt" as const,
+    };
+    const notes: string[] = [];
+    const first = checkedOxfmtRunner(new Set(["a.md", "b.md"]));
+
+    // Act
+    const r1 = await runNodeStep({
+        ctx,
+        trackedFiles: ["a.md", "b.md"],
+        runner: first.runner,
+    });
+
+    // Assert
+    assert.equal(r1.status, "fail");
+    assert.deepEqual(first.calls, [["a.md", "b.md"]]);
+
+    // Arrange
+    const second = checkedOxfmtRunner(new Set(["a.md", "b.md"]));
+
+    // Act
+    const r2 = await runNodeStep({
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["a.md", "b.md"],
+        runner: second.runner,
+    });
+
+    // Assert
+    assert.equal(r2.status, "fail");
+    assert.deepEqual(second.calls, [], "all files cached: no process");
+    assert.deepEqual(
+        r2.errors?.map((error) => error.file),
+        ["a.md", "b.md"],
+    );
+    assert.deepEqual(notes, ["defined: cache node hit=2 miss=0"]);
+});
+
+// Why not use property here: fixed identity-input cases for Oxfmt's config discovery, not a law
+const OXFMT_IDENTITY_INPUT_CASES = [
+    { file: ".oxfmtrc.json", before: "{}\n", after: '{"printWidth":20}\n' },
+    {
+        file: "nested/.oxfmtrc.jsonc",
+        before: "{}\n",
+        after: '{"printWidth":20}\n',
+    },
+    { file: ".gitignore", before: "dist/\n", after: "dist/\ncache/\n" },
+    {
+        file: ".editorconfig",
+        before: "root = true\n",
+        after: "root = true\n[*.md]\nindent_size = 3\n",
+    },
+];
+
+for (const row of OXFMT_IDENTITY_INPUT_CASES) {
+    test(`editing ${row.file} invalidates cached oxfmt verdicts`, async () => {
+        // Arrange
+        const root = await makeTempDir("quality-node-oxfmt-cache-input-");
+        await writeTree(root, { "a.md": "# a\n", [row.file]: row.before });
+        const cacheDir = await makeTempDir("quality-node-oxfmt-cache-input-dir-");
+        const ctx = {
+            ...baseCtx,
+            repoRoot: root,
+            scratch: { dir: root },
+            cacheDir,
+            formatter: "oxfmt" as const,
+        };
+        await runNodeStep({
+            ctx,
+            trackedFiles: ["a.md"],
+            scratchFiles: ["a.md", row.file],
+            runner: checkedOxfmtRunner(new Set()).runner,
+        });
+        await writeTree(root, { [row.file]: row.after });
+        const second = checkedOxfmtRunner(new Set());
+
+        // Act
+        await runNodeStep({
+            ctx,
+            trackedFiles: ["a.md"],
+            scratchFiles: ["a.md", row.file],
+            runner: second.runner,
+        });
+
+        // Assert
+        assert.deepEqual(second.calls, [["a.md"]]);
+    });
+}
 
 test("no-fix with repoWritable runs prettier in the repo, not a scratch copy", async () => {
     // Arrange — comply is write-capable, so prettier runs in the checkout.
@@ -915,6 +1071,37 @@ function checkedRunner(dirty: Set<string>): {
             status: flagged.length > 0 ? 1 : 0,
             stdout: "",
             stderr: flagged.map((file) => `[warn] ${file}`).join("\n"),
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof import("../../lib/proc.mts").run;
+    return { runner, calls };
+}
+
+/**
+ * A fake oxfmt that reports exactly the files in `dirty` as unformatted and
+ * records the file list it was handed each call.
+ */
+function checkedOxfmtRunner(dirty: Set<string>): {
+    runner: typeof import("../../lib/proc.mts").run;
+    calls: string[][];
+} {
+    const calls: string[][] = [];
+    const runner = (async ({ args }: { args: string[] }) => {
+        // args: --list-different --ignore-path <ig> [--ignore-path <ig>] <files...>
+        let start = 1;
+        while (start < args.length && args[start]!.startsWith("--")) {
+            start += 2;
+        }
+        const files = args.slice(start);
+        calls.push(files);
+        const flagged = files.filter((file) => dirty.has(file));
+        return {
+            status: flagged.length > 0 ? 1 : 0,
+            stdout: flagged.map((file) => `${file}\n`).join(""),
+            stderr: "",
             signal: null,
             timedOut: false,
             cancelled: false,
