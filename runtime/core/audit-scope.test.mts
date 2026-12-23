@@ -38,8 +38,7 @@ function result({
 
 test("parseNameStatus_addedModifiedDeletedTypechange_returnsEntriesInOrder", () => {
     // Arrange
-    const text =
-        "A\0added.ts\0M\0modified.ts\0D\0deleted.ts\0T\0typechanged.ts\0";
+    const text = "A\0added.ts\0M\0modified.ts\0D\0deleted.ts\0T\0typechanged.ts\0";
 
     // Act & Assert
     assert.deepEqual(parseNameStatus({ text }), [
@@ -79,13 +78,7 @@ test("parseUntrackedFiles_emptyOutput_returnsEmpty", () => {
 test("collectDiffScope_runsDocumentedGitCommandsAndMergesUntrackedFiles", async () => {
     // Arrange
     const calls: string[] = [];
-    const runner = (async ({
-        cmd,
-        args = [],
-    }: {
-        cmd: string;
-        args?: string[];
-    }) => {
+    const runner = (async ({ cmd, args = [] }: { cmd: string; args?: string[] }) => {
         calls.push(`${cmd} ${args.join(" ")}`);
         if (args[0] === "rev-parse") {
             return result({
@@ -150,10 +143,12 @@ test("collectDiffScope_emptyDiff_returnsNoEntries", async () => {
     }) as typeof run;
 
     // Act & Assert
-    assert.deepEqual(
-        await collectDiffScope({ repoRoot: "/repo", baseRef: "main", runner }),
-        { base: BASE, mergeBase: MERGE_BASE, head: HEAD, entries: [] },
-    );
+    assert.deepEqual(await collectDiffScope({ repoRoot: "/repo", baseRef: "main", runner }), {
+        base: BASE,
+        mergeBase: MERGE_BASE,
+        head: HEAD,
+        entries: [],
+    });
 });
 
 test("collectDiffScope_gitFailure_throwsWithTheCommandInTheMessage", async () => {

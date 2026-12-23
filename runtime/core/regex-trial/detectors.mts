@@ -33,7 +33,9 @@ import type { RegexSite } from "./census.mts";
 
 /** The candidate rule ids this module reports. */
 export type DetectorRule =
-    "unescaped-interpolation" | "word-alternation" | "multi-capture-extraction";
+    | "unescaped-interpolation"
+    | "word-alternation"
+    | "multi-capture-extraction";
 
 /** One report-only candidate finding. */
 export interface DetectorFinding {
@@ -62,9 +64,7 @@ const WORD = /^[A-Za-z_]\w*$/u;
 const GROUP_PREFIX = /^\?(?:[:=!]|<[^>]*>)/u;
 
 /** Judge every census site; findings keep site order. */
-export function analyseDetectors(
-    sites: readonly RegexSite[],
-): DetectorFinding[] {
+export function analyseDetectors(sites: readonly RegexSite[]): DetectorFinding[] {
     return sites.flatMap((site) => findingsFor(site));
 }
 
@@ -72,13 +72,9 @@ export function analyseDetectors(
 function findingsFor(site: RegexSite): DetectorFinding[] {
     const findings: DetectorFinding[] = [];
     if (site.form === "constructor" && site.interpolated) {
-        const unescaped = site.fragments.filter(
-            (fragment) => !ESCAPE_CALL.test(fragment),
-        );
+        const unescaped = site.fragments.filter((fragment) => !ESCAPE_CALL.test(fragment));
         if (unescaped.length > 0) {
-            findings.push(
-                finding(site, "unescaped-interpolation", unescaped.join(", ")),
-            );
+            findings.push(finding(site, "unescaped-interpolation", unescaped.join(", ")));
         }
     }
     if (site.form === "literal" && site.usage === "test") {
@@ -87,28 +83,14 @@ function findingsFor(site: RegexSite): DetectorFinding[] {
             findings.push(finding(site, "word-alternation", words.join("|")));
         }
     }
-    if (
-        site.form === "literal" &&
-        site.usage === "extract" &&
-        site.captures >= 2
-    ) {
-        findings.push(
-            finding(
-                site,
-                "multi-capture-extraction",
-                `${site.captures} captures`,
-            ),
-        );
+    if (site.form === "literal" && site.usage === "extract" && site.captures >= 2) {
+        findings.push(finding(site, "multi-capture-extraction", `${site.captures} captures`));
     }
     return findings;
 }
 
 /** Build one finding from the site's location and the rule's evidence. */
-function finding(
-    site: RegexSite,
-    rule: DetectorRule,
-    evidence: string,
-): DetectorFinding {
+function finding(site: RegexSite, rule: DetectorRule, evidence: string): DetectorFinding {
     return { rule, path: site.path, line: site.line, evidence };
 }
 
@@ -118,8 +100,7 @@ function wordAlternatives(pattern: string): string[] | null {
     for (const body of groupBodies(pattern)) {
         const branches = splitAlternatives(body.replace(GROUP_PREFIX, ""));
         const isList =
-            branches.length >= WORD_LIST_MIN &&
-            branches.every((branch) => WORD.test(branch));
+            branches.length >= WORD_LIST_MIN && branches.every((branch) => WORD.test(branch));
         if (isList && (best === null || branches.length > best.length)) {
             best = branches;
         }
@@ -134,11 +115,7 @@ interface ScanCursor {
 }
 
 /** The cursor after skipping one character, or null when it is not skipped. */
-function skippedCursor(
-    pattern: string,
-    index: number,
-    cursor: ScanCursor,
-): ScanCursor | null {
+function skippedCursor(pattern: string, index: number, cursor: ScanCursor): ScanCursor | null {
     if (cursor.escaped) {
         return { inClass: cursor.inClass, escaped: false };
     }

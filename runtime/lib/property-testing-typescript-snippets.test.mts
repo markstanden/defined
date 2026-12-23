@@ -11,12 +11,7 @@ import { test } from "node:test";
 import { snippetDrift, snippetsFrom } from "../core/snippet-guard.mts";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..");
-const PAGE = join(
-    REPO_ROOT,
-    "standards",
-    "testing",
-    "property-testing-typescript.md",
-);
+const PAGE = join(REPO_ROOT, "standards", "testing", "property-testing-typescript.md");
 
 /** The shipping file that carries each marked snippet, repo-relative. */
 const SOURCE_BY_SNIPPET: Readonly<Record<string, string>> = {
@@ -89,8 +84,7 @@ test("propertyTestingTypescriptSnippets_mutatedBlock_isReportedAsDrift", () => {
         'test("maskTestSource_ForAnySource_PreservesOffsets", () => {',
         "```",
     ].join("\n");
-    const changedSource = () =>
-        'test("maskTestSource_ForAnySource_PreservesChanged", () => {';
+    const changedSource = () => 'test("maskTestSource_ForAnySource_PreservesChanged", () => {';
 
     // Act
     const drift = findDrift({ doc, sourceContent: changedSource });
@@ -103,12 +97,7 @@ test("propertyTestingTypescriptSnippets_mutatedBlock_isReportedAsDrift", () => {
 
 test("propertyTestingTypescriptSnippets_unknownMarker_isReported", () => {
     // Arrange
-    const doc = [
-        "<!-- snippet: unknown -->",
-        "```typescript",
-        "one();",
-        "```",
-    ].join("\n");
+    const doc = ["<!-- snippet: unknown -->", "```typescript", "one();", "```"].join("\n");
 
     // Act
     const drift = findDrift({ doc, sourceContent: () => "one();" });
@@ -132,10 +121,7 @@ test("propertyTestingTypescriptSnippets_duplicateMarker_isReported", () => {
     ].join("\n");
 
     // Act / Assert
-    assert.throws(
-        () => extractSnippets(doc),
-        /"law" is declared more than once/u,
-    );
+    assert.throws(() => extractSnippets(doc), /"law" is declared more than once/u);
 });
 
 test("propertyTestingTypescriptSnippets_markerWithoutTypeScriptFence_doesNotBorrowTheNextBlock", () => {

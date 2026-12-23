@@ -28,7 +28,7 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   by mtime across the three verbs. The identity line is
   `defined: identity sha=<sha> host=<host> [dirty=<yes|no>]`: timed runs record
   the working tree's dirty state at run time (`git --no-optional-locks status
---porcelain=v1 -z`), omitted on older records or when status fails, so a
+  --porcelain=v1 -z`), omitted on older records or when status fails, so a
   report can distinguish a clean tested SHA from an unrecorded one instead of
   printing the historical `dirty: not recorded` for every run. The formatters
   line `defined: formatters node=<id> dotnet=<id>` records the resolved
@@ -51,7 +51,7 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   their changed files, three-dot `base...HEAD` scope counts, upstream/ahead
   publish state (`local only`, `local only (N unpushed)`, `pushed`; PR state is
   not knowable offline because the image carries no `gh`), and `--porcelain=v1
--z` dirty state. Base resolves from `--base`, then `DEFINED_BASE_REF`, then
+  -z` dirty state. Base resolves from `--base`, then `DEFINED_BASE_REF`, then
   `origin/HEAD`; an unresolvable base is a usage error (exit 2), a git failure
   exits 1.
 - Scripted from the record: command (`defined <verb> --timings`), tested SHA
@@ -136,7 +136,7 @@ Summary: A read-only `reflect` verb renders the defined lake reflection report f
   ratchet/lock/gate; launcher and shim `:ro`/cache-only/env forwarding and
   checksum pair; `env` adapter CPU facts.
 - Gate: `defined comply` compliant; `defined reflect --effort smoke-test --base
-98b60ca` via the checkout launcher rendered the report and guide and left the
+  98b60ca` via the checkout launcher rendered the report and guide and left the
   tree untouched.
 
 ## Open questions

@@ -20,12 +20,7 @@
 // /tmp (lib/scratch.mts, finding #10); the repo mount stays untouched. Fix
 // mode runs in the repo as before.
 
-import {
-    failed,
-    passed,
-    skipped,
-    type StepResult,
-} from "../core/step-result.mts";
+import { failed, passed, skipped, type StepResult } from "../core/step-result.mts";
 import { changedPaths } from "../core/tree-snapshot.mts";
 import { ensureScratch, snapshotFiles, type Scratch } from "../lib/scratch.mts";
 import { run, type CommandResult } from "../../lib/proc.mts";
@@ -63,15 +58,8 @@ export interface TestPlatformChoice {
 }
 
 /** The platform a recognised `DOTNET_TEST_RUNNER` value selects, or null. */
-function runnerOverride({
-    env,
-}: {
-    env: Pick<Environment, "read">;
-}): TestPlatform | null {
-    const override = env
-        .read({ name: "DOTNET_TEST_RUNNER" })
-        ?.trim()
-        .toLowerCase();
+function runnerOverride({ env }: { env: Pick<Environment, "read"> }): TestPlatform | null {
+    const override = env.read({ name: "DOTNET_TEST_RUNNER" })?.trim().toLowerCase();
     if (override === "microsoft.testing.platform") {
         return "mtp";
     }
@@ -136,8 +124,7 @@ function globalJsonPlatform({ document }: { document: unknown }): TestPlatform {
     if (test === null || typeof test !== "object") {
         return "vstest";
     }
-    return (test as { runner?: unknown }).runner ===
-        "Microsoft.Testing.Platform"
+    return (test as { runner?: unknown }).runner === "Microsoft.Testing.Platform"
         ? "mtp"
         : "vstest";
 }
@@ -218,9 +205,7 @@ export function testArgs({
     }
     const option = mtpTargetOption(workspace);
     if (option === null) {
-        throw new Error(
-            `MTP requires a .sln, .slnx or .csproj workspace, got ${workspace}`,
-        );
+        throw new Error(`MTP requires a .sln, .slnx or .csproj workspace, got ${workspace}`);
     }
     return ["test", option, workspace, "--no-build", "--no-restore"];
 }
@@ -305,11 +290,7 @@ export function discoverWorkspace({
     return repoRoot;
 }
 
-function runDotNetCommand(
-    runner: Runner,
-    args: string[],
-    cwd: string,
-): Promise<CommandResult> {
+function runDotNetCommand(runner: Runner, args: string[], cwd: string): Promise<CommandResult> {
     return runner({ cmd: "dotnet", args, cwd });
 }
 
@@ -347,11 +328,7 @@ async function runRestoreAndFormat({
 }): Promise<{ failure: StepResult | null; changed: readonly string[] }> {
     // Restore inside the container into the shadowed NuGet cache; later
     // --no-restore phases assume this succeeded.
-    const restore = await runDotNetCommand(
-        runner,
-        ["restore", workspace],
-        workspaceRoot,
-    );
+    const restore = await runDotNetCommand(runner, ["restore", workspace], workspaceRoot);
     if (restore.status !== 0) {
         return {
             failure: failed({
@@ -411,13 +388,7 @@ async function runVerifyPhase({
 }): Promise<StepResult | null> {
     const formatCheck = await runDotNetCommand(
         runner,
-        [
-            "format",
-            "--verify-no-changes",
-            workspace,
-            ...FORMAT_SEVERITY,
-            "--no-restore",
-        ],
+        ["format", "--verify-no-changes", workspace, ...FORMAT_SEVERITY, "--no-restore"],
         workspaceRoot,
     );
     if (formatCheck.status !== 0) {
@@ -437,11 +408,7 @@ async function runVerifyPhase({
         });
     }
 
-    const test = await runDotNetCommand(
-        runner,
-        testArgs({ workspace, platform }),
-        workspaceRoot,
-    );
+    const test = await runDotNetCommand(runner, testArgs({ workspace, platform }), workspaceRoot);
     if (test.status !== 0) {
         return failed({
             notice: `dotnet: test failed${label}: ${failureDetail({ result: test })}`,
@@ -478,9 +445,7 @@ function resolveWorkspaces({
         };
     }
     return {
-        workspaces: configured.map((workspace) =>
-            join(workspaceRoot, workspace),
-        ),
+        workspaces: configured.map((workspace) => join(workspaceRoot, workspace)),
     };
 }
 
@@ -662,12 +627,8 @@ function unsupportedMtpWorkspace({
     source: TestPlatformSource;
     workspaces: string[];
 }): StepResult | null {
-    if (
-        platform === "mtp" &&
-        workspaces.some((workspace) => mtpTargetOption(workspace) === null)
-    ) {
-        const selector =
-            source === "env" ? "DOTNET_TEST_RUNNER" : "global.json";
+    if (platform === "mtp" && workspaces.some((workspace) => mtpTargetOption(workspace) === null)) {
+        const selector = source === "env" ? "DOTNET_TEST_RUNNER" : "global.json";
         return failed({
             notice: `dotnet: TOOL_WORKSPACE names a directory and ${selector} selects Microsoft.Testing.Platform — name the .sln, .slnx or .csproj file, or declare dotnet.workspaces`,
         });
@@ -705,9 +666,7 @@ function resolveGateWorkspaces({
         source: platformSource,
         workspaces: resolved.workspaces,
     });
-    return unsupported === null
-        ? { workspaces: resolved.workspaces }
-        : { failure: unsupported };
+    return unsupported === null ? { workspaces: resolved.workspaces } : { failure: unsupported };
 }
 
 /** Changed files listed in the repair notice before the count suffix. */

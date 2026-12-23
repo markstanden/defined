@@ -22,11 +22,7 @@ export { BLOCK_START, BLOCK_END } from "../core/agents-block.mts";
 export type { MarkedBlockStatus } from "../core/agents-block.mts";
 
 /** Read a file's text, returning "" when it does not exist. */
-export async function readContentsOrEmpty({
-    filePath,
-}: {
-    filePath: string;
-}): Promise<string> {
+export async function readContentsOrEmpty({ filePath }: { filePath: string }): Promise<string> {
     try {
         return await nodeFs.readText({ path: filePath });
     } catch (err) {
@@ -40,11 +36,7 @@ export async function readContentsOrEmpty({
  * BLOCK_END inclusive. Throws when either marker is missing or out of order,
  * so a malformed template fails in setup, never mid-install.
  */
-export async function readMarkedBlock({
-    templatePath,
-}: {
-    templatePath: string;
-}): Promise<string> {
+export async function readMarkedBlock({ templatePath }: { templatePath: string }): Promise<string> {
     const text = await nodeFs.readText({ path: templatePath });
     return extractMarkedBlock({ text, templatePath });
 }

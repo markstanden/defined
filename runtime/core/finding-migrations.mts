@@ -149,10 +149,7 @@ export function applyMigrations({
             const budget: RuleBudget = {
                 migration,
                 remaining,
-                base: [...remaining.values()].reduce(
-                    (total, count) => total + count,
-                    0,
-                ),
+                base: [...remaining.values()].reduce((total, count) => total + count, 0),
                 grandfathered: 0,
                 files: new Map(),
             };
@@ -168,16 +165,10 @@ export function applyMigrations({
         }
         const key = findingKey(finding);
         const allowance = budget.remaining.get(key) ?? 0;
-        if (
-            !isMigrationDue({ due: budget.migration.due, today }) &&
-            allowance > 0
-        ) {
+        if (!isMigrationDue({ due: budget.migration.due, today }) && allowance > 0) {
             budget.remaining.set(key, allowance - 1);
             budget.grandfathered += 1;
-            budget.files.set(
-                finding.file,
-                (budget.files.get(finding.file) ?? 0) + 1,
-            );
+            budget.files.set(finding.file, (budget.files.get(finding.file) ?? 0) + 1);
             continue;
         }
         kept.push(finding);
@@ -197,9 +188,7 @@ export function applyMigrations({
         statuses,
         stale: statuses
             .filter(
-                (status) =>
-                    status.base === 0 ||
-                    (scope === "whole" && status.grandfathered === 0),
+                (status) => status.base === 0 || (scope === "whole" && status.grandfathered === 0),
             )
             .map((status) => status.migration),
     };
@@ -214,15 +203,11 @@ export function applyMigrations({
  * @param statuses The run's per-migration statuses.
  * @returns The notices to lift into the report, empty when none is needed.
  */
-export function migrationNotices(
-    statuses: readonly MigrationStatus[],
-): StepNotice[] {
+export function migrationNotices(statuses: readonly MigrationStatus[]): StepNotice[] {
     return statuses
         .filter((status) => status.grandfathered > 0)
         .map((status) => {
-            const files = status.files
-                .map((entry) => `${entry.count} in ${entry.file}`)
-                .join(", ");
+            const files = status.files.map((entry) => `${entry.count} in ${entry.file}`).join(", ");
             return {
                 kind: "migration" as const,
                 file: ".defined.json",
@@ -237,9 +222,7 @@ export function migrationNotices(
  * @param statuses The run's per-migration statuses.
  * @returns A `; `-joined fragment, empty when no migration is declared.
  */
-export function migrationStatusSuffix(
-    statuses: readonly MigrationStatus[],
-): string {
+export function migrationStatusSuffix(statuses: readonly MigrationStatus[]): string {
     return statuses
         .map((status) => {
             return `migration ${status.migration.rule}: ${status.grandfathered} base finding(s) grandfathered, due ${status.migration.due}${

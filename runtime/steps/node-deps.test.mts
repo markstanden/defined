@@ -12,28 +12,18 @@ import { runNodeDepsStep } from "./node-deps.mts";
 import { runNodeStep } from "./node.mts";
 import { nodeFs } from "../lib/adapters/fs.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
-import {
-    cleanupTempDirs,
-    makeTempDir,
-    recordingRunner,
-} from "../test-helpers.mts";
+import { cleanupTempDirs, makeTempDir, recordingRunner } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
-async function writeTree(
-    root: string,
-    files: Record<string, string>,
-): Promise<void> {
+async function writeTree(root: string, files: Record<string, string>): Promise<void> {
     for (const [rel, content] of Object.entries(files)) {
         await mkdir(dirname(join(root, rel)), { recursive: true });
         await writeFile(join(root, rel), content);
     }
 }
 
-async function writeConfig(
-    root: string,
-    config: Record<string, unknown>,
-): Promise<void> {
+async function writeConfig(root: string, config: Record<string, unknown>): Promise<void> {
     await writeFile(`${root}/.defined.json`, `${JSON.stringify(config)}\n`);
 }
 
@@ -62,19 +52,14 @@ test("runNodeDepsStep restores the root package for a consumer Prettier config w
     await writeTree(root, {
         "package.json": '{ "name": "consumer" }\n',
         "package-lock.json": "{}\n",
-        "prettier.config.mjs":
-            'export default { plugins: ["prettier-plugin-x"] };\n',
+        "prettier.config.mjs": 'export default { plugins: ["prettier-plugin-x"] };\n',
     });
     const { runner, calls } = recordingRunner();
 
     // Act
     const result = await runNodeDepsStep({
         ctx: { mode: "fix", repoRoot: root },
-        trackedFiles: [
-            "package.json",
-            "package-lock.json",
-            "prettier.config.mjs",
-        ],
+        trackedFiles: ["package.json", "package-lock.json", "prettier.config.mjs"],
         runner,
     });
 
@@ -112,9 +97,7 @@ test("runNodeDepsStep restores a declared package with local binaries first", as
         ["npm install"],
     );
     assert.equal(calls[0]!.cwd, `${root}/lib`);
-    assert.ok(
-        calls[0]!.env!.PATH!.startsWith(`${root}/lib/node_modules/.bin:`),
-    );
+    assert.ok(calls[0]!.env!.PATH!.startsWith(`${root}/lib/node_modules/.bin:`));
     assert.ok(calls[0]!.env!.PATH!.includes(`${root}/node_modules/.bin`));
 });
 
@@ -255,16 +238,10 @@ test("no-fix restore and formatting share one scratch working root, so a config 
     await writeTree(root, {
         "package.json": '{ "devDependencies": { "prettier-plugin-x": "*" } }\n',
         "package-lock.json": "{}\n",
-        "prettier.config.mjs":
-            'export default { plugins: ["prettier-plugin-x"] };\n',
+        "prettier.config.mjs": 'export default { plugins: ["prettier-plugin-x"] };\n',
         "index.ts": "const a = 1;\n",
     });
-    const trackedFiles = [
-        "package.json",
-        "package-lock.json",
-        "prettier.config.mjs",
-        "index.ts",
-    ];
+    const trackedFiles = ["package.json", "package-lock.json", "prettier.config.mjs", "index.ts"];
     const scratch = { dir: null };
     const { runner, calls } = recordingRunner();
     try {
@@ -286,9 +263,7 @@ test("no-fix restore and formatting share one scratch working root, so a config 
         assert.equal(node.status, "pass");
         assert.ok(scratch.dir !== null);
 
-        const install = calls.find(
-            (c) => c.args[1] === "npm ci --no-audit --no-fund",
-        );
+        const install = calls.find((c) => c.args[1] === "npm ci --no-audit --no-fund");
         const prettier = calls.find((c) => c.cmd === "prettier");
         assert.ok(install, "dependencies must be restored");
         assert.ok(prettier, "prettier must run");
@@ -301,10 +276,7 @@ test("no-fix restore and formatting share one scratch working root, so a config 
         // The config is the scratch copy, so its plugins resolve from the
         // node_modules the restore created beside it.
         const configIndex = prettier.args.indexOf("--config");
-        assert.equal(
-            prettier.args[configIndex + 1],
-            join(scratch.dir, "prettier.config.mjs"),
-        );
+        assert.equal(prettier.args[configIndex + 1], join(scratch.dir, "prettier.config.mjs"));
     } finally {
         cleanupScratch(scratch);
     }
@@ -323,9 +295,7 @@ test("runNodeDepsStep reuses the repo's warm tree in no-fix instead of reinstall
     });
     await writeConfig(root, {
         node: {
-            packages: [
-                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
-            ],
+            packages: [{ dir: "", checks: [{ name: "lint", command: "eslint ." }] }],
         },
     });
     const { runner, calls } = recordingRunner();
@@ -342,10 +312,7 @@ test("runNodeDepsStep reuses the repo's warm tree in no-fix instead of reinstall
         // The tree is copied from the repo, not installed: no package manager.
         assert.equal(calls.length, 0);
         assert.equal(result.notice, "node-deps: reused 1 warm tree(s)");
-        assert.equal(
-            existsSync(join(scratch.dir!, "node_modules/.warm")),
-            true,
-        );
+        assert.equal(existsSync(join(scratch.dir!, "node_modules/.warm")), true);
     } finally {
         cleanupScratch(scratch);
     }
@@ -364,9 +331,7 @@ test("fix mode reuses a current warm tree instead of reinstalling", async () => 
     });
     await writeConfig(root, {
         node: {
-            packages: [
-                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
-            ],
+            packages: [{ dir: "", checks: [{ name: "lint", command: "eslint ." }] }],
         },
     });
     const { runner, calls } = recordingRunner();
@@ -397,14 +362,11 @@ test("fix mode reinstalls when the warm tree is stale against the lockfile", asy
                 },
             },
         }),
-        "node_modules/.package-lock.json":
-            '{"lockfileVersion":3,"packages":{}}\n',
+        "node_modules/.package-lock.json": '{"lockfileVersion":3,"packages":{}}\n',
     });
     await writeConfig(root, {
         node: {
-            packages: [
-                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
-            ],
+            packages: [{ dir: "", checks: [{ name: "lint", command: "eslint ." }] }],
         },
     });
     const { runner, calls } = recordingRunner();
@@ -435,9 +397,7 @@ test("runNodeDepsStep reinstalls when the warm copy changes mid-copy", async () 
     });
     await writeConfig(root, {
         node: {
-            packages: [
-                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
-            ],
+            packages: [{ dir: "", checks: [{ name: "lint", command: "eslint ." }] }],
         },
     });
     const { runner, calls } = recordingRunner();
@@ -649,11 +609,7 @@ test("staticTier honours a declared root install:false instead of restoring the 
         // Act
         const result = await runNodeDepsStep({
             ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
-            trackedFiles: [
-                "package.json",
-                "package-lock.json",
-                "prettier.config.mjs",
-            ],
+            trackedFiles: ["package.json", "package-lock.json", "prettier.config.mjs"],
             runner,
         });
 
@@ -691,11 +647,7 @@ test("staticTier honours a declared root custom install command", async () => {
         // Act
         const result = await runNodeDepsStep({
             ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
-            trackedFiles: [
-                "package.json",
-                "package-lock.json",
-                "eslint.config.mjs",
-            ],
+            trackedFiles: ["package.json", "package-lock.json", "eslint.config.mjs"],
             runner,
         });
 
@@ -733,11 +685,7 @@ test("staticTier treats a dirless sole root package as the declared root and hon
         // Act
         const result = await runNodeDepsStep({
             ctx: { mode: "no-fix", repoRoot: root, scratch, staticTier: true },
-            trackedFiles: [
-                "package.json",
-                "package-lock.json",
-                "prettier.config.mjs",
-            ],
+            trackedFiles: ["package.json", "package-lock.json", "prettier.config.mjs"],
             runner,
         });
 

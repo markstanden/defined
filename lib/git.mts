@@ -22,11 +22,7 @@ import { run } from "./proc.mts";
  * working tree are excluded; symlinks appear as themselves. Throws when the
  * git inventory command itself fails.
  */
-export async function trackedFiles({
-    repoRoot,
-}: {
-    repoRoot: string;
-}): Promise<string[]> {
+export async function trackedFiles({ repoRoot }: { repoRoot: string }): Promise<string[]> {
     const result = await run({
         cmd: "git",
         args: ["ls-files", "-co", "--exclude-standard", "--deduplicate", "-z"],
@@ -34,9 +30,7 @@ export async function trackedFiles({
     });
     if (result.status !== 0) {
         const detail = (result.stderr || result.stdout).trim() || "no output";
-        throw new Error(
-            `git ls-files failed (exit ${result.status}): ${detail}`,
-        );
+        throw new Error(`git ls-files failed (exit ${result.status}): ${detail}`);
     }
     return result.stdout
         .split("\0")
@@ -50,11 +44,7 @@ export async function trackedFiles({
  * independent. Throws when git itself fails, so a missing git dir is never
  * mistaken for a valid path.
  */
-export async function absoluteGitDir({
-    repoRoot,
-}: {
-    repoRoot: string;
-}): Promise<string> {
+export async function absoluteGitDir({ repoRoot }: { repoRoot: string }): Promise<string> {
     const result = await run({
         cmd: "git",
         args: ["rev-parse", "--absolute-git-dir"],

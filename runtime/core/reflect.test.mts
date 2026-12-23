@@ -147,50 +147,30 @@ test("reflectReport_success_rendersScriptedMeasurements", async () => {
     if (outcome.kind !== "ok") {
         throw new Error("expected ok");
     }
-    assert.ok(
-        outcome.document.includes(
-            "# Reflection: reflect-verb — <one-line outcome>",
-        ),
-    );
+    assert.ok(outcome.document.includes("# Reflection: reflect-verb — <one-line outcome>"));
     assert.ok(
         outcome.document.includes(
             `- **Effort boundary:** \`defined · branch main · base ${BASE} · head ${HEAD}\`; \`1 commit, 1 file in scope\`; \`<explicitly out of scope>\``,
         ),
     );
     assert.ok(
-        outcome.document.includes(
-            "- **Host:** `stormtrooper` · `Test CPU` · `8` logical cores",
-        ),
+        outcome.document.includes("- **Host:** `stormtrooper` · `Test CPU` · `8` logical cores"),
     );
     assert.ok(
         outcome.document.includes(
             "- **Gate pin / image:** `defined 3a434ce / ghcr.io/markstanden/defined:abc12345def0`",
         ),
     );
-    assert.ok(
-        outcome.document.includes("- **Command:** `defined comply --timings`"),
-    );
+    assert.ok(outcome.document.includes("- **Command:** `defined comply --timings`"));
     assert.ok(
         outcome.document.includes(
             `- **Tested SHA:** \`${HEAD}\` (dirty: not recorded; tree now: clean)`,
         ),
     );
-    assert.ok(
-        outcome.document.includes('- **Verdict:** `{"status":"compliant"}`'),
-    );
-    assert.ok(
-        outcome.document.includes(
-            "- **Formatters:** node=prettier; dotnet=dotnet-format",
-        ),
-    );
-    assert.ok(
-        outcome.document.includes(
-            "- **Formatter timings:** `fix/prettier 312ms`",
-        ),
-    );
-    assert.ok(
-        outcome.document.includes(`- **Gate:** \`${VERDICT}\` on \`${HEAD}\``),
-    );
+    assert.ok(outcome.document.includes('- **Verdict:** `{"status":"compliant"}`'));
+    assert.ok(outcome.document.includes("- **Formatters:** node=prettier; dotnet=dotnet-format"));
+    assert.ok(outcome.document.includes("- **Formatter timings:** `fix/prettier 312ms`"));
+    assert.ok(outcome.document.includes(`- **Gate:** \`${VERDICT}\` on \`${HEAD}\``));
 });
 
 test("reflectReport_recordedDirtyState_marksTheTestedShaAndMetadata", async () => {
@@ -198,10 +178,7 @@ test("reflectReport_recordedDirtyState_marksTheTestedShaAndMetadata", async () =
     const h = harness({
         readLatestRecordFn: async () => ({
             verb: "comply",
-            text: recordText().replace(
-                `host=stormtrooper`,
-                "host=stormtrooper dirty=yes",
-            ),
+            text: recordText().replace(`host=stormtrooper`, "host=stormtrooper dirty=yes"),
         }),
     });
 
@@ -209,11 +186,7 @@ test("reflectReport_recordedDirtyState_marksTheTestedShaAndMetadata", async () =
     const document = await documentFor(h.deps);
 
     // Assert
-    assert.ok(
-        document.includes(
-            `- **Tested SHA:** \`${HEAD}\` (dirty: yes; tree now: clean)`,
-        ),
-    );
+    assert.ok(document.includes(`- **Tested SHA:** \`${HEAD}\` (dirty: yes; tree now: clean)`));
     const metadata = /```json\n([\s\S]*?)\n```/u.exec(document);
     assert.ok(metadata !== null);
     const parsed = JSON.parse(metadata[1]!) as {
@@ -345,9 +318,7 @@ test("reflectReport_baseRefError_returnsUsageError", async () => {
     // Arrange
     const h = harness({
         collectFactsFn: async () => {
-            throw new BaseRefError(
-                'base ref "nope" does not resolve to a commit in /work/defined',
-            );
+            throw new BaseRefError('base ref "nope" does not resolve to a commit in /work/defined');
         },
     });
 
@@ -361,8 +332,7 @@ test("reflectReport_baseRefError_returnsUsageError", async () => {
     // Assert
     assert.deepEqual(outcome, {
         kind: "usage-error",
-        message:
-            'base ref "nope" does not resolve to a commit in /work/defined',
+        message: 'base ref "nope" does not resolve to a commit in /work/defined',
     });
 });
 
@@ -437,9 +407,7 @@ test("reflectReport_noRecord_rendersNotMeasured", async () => {
 
     // Assert
     assert.ok(
-        document.includes(
-            "- **Command:** not measured: no timed run record in the cache volume",
-        ),
+        document.includes("- **Command:** not measured: no timed run record in the cache volume"),
     );
     assert.ok(document.includes("- **Gate:** not measured"));
 });
@@ -462,9 +430,7 @@ test("reflectReport_staleRecord_marksTheTestedShaStaleWithBothShas", async () =>
             `- **Tested SHA:** \`${OTHER_SHA}\` (stale — current HEAD is \`${HEAD}\`; dirty: not recorded; tree now: clean)`,
         ),
     );
-    assert.ok(
-        document.includes(`- **Gate:** \`${VERDICT}\` on \`${OTHER_SHA}\``),
-    );
+    assert.ok(document.includes(`- **Gate:** \`${VERDICT}\` on \`${OTHER_SHA}\``));
 });
 
 test("reflectReport_unknownRecordSha_isNotStale", async () => {
@@ -481,9 +447,7 @@ test("reflectReport_unknownRecordSha_isNotStale", async () => {
 
     // Assert
     assert.ok(
-        document.includes(
-            "- **Tested SHA:** `unknown` (dirty: not recorded; tree now: clean)",
-        ),
+        document.includes("- **Tested SHA:** `unknown` (dirty: not recorded; tree now: clean)"),
     );
 });
 
@@ -501,11 +465,7 @@ test("reflectReport_recordHost_overridesTheForwardedHost", async () => {
     const document = await documentFor(h.deps);
 
     // Assert
-    assert.ok(
-        document.includes(
-            "- **Host:** `recorded-host` · `Test CPU` · `8` logical cores",
-        ),
-    );
+    assert.ok(document.includes("- **Host:** `recorded-host` · `Test CPU` · `8` logical cores"));
 });
 
 const HOST_CASES = [
@@ -577,9 +537,7 @@ for (const row of GATE_CASES) {
         const document = await documentFor(h.deps);
 
         // Assert
-        assert.ok(
-            document.includes(`- **Gate pin / image:** \`${row.expected}\``),
-        );
+        assert.ok(document.includes(`- **Gate pin / image:** \`${row.expected}\``));
     });
 }
 
@@ -604,13 +562,9 @@ test("reflectReport_scansTheBoundaryAndRendersCandidates", async () => {
     const document = await documentFor(h.deps);
 
     // Assert
-    assert.deepEqual(scanned, [
-        { repoRoot: "/work/defined", base: BASE, head: HEAD },
-    ]);
+    assert.deepEqual(scanned, [{ repoRoot: "/work/defined", base: BASE, head: HEAD }]);
     assert.ok(
-        document.includes(
-            "- `environment-detection` `runtime/a.ts:3` — `if (process.env.CI)`",
-        ),
+        document.includes("- `environment-detection` `runtime/a.ts:3` — `if (process.env.CI)`"),
     );
 });
 
@@ -633,9 +587,7 @@ test("reflectReport_repoNameEnv_overridesTheCheckoutDirectoryName", async () => 
     // Assert
     assert.equal(outcome.kind, "ok");
     const document = outcome.kind === "ok" ? outcome.document : "";
-    assert.ok(
-        document.includes("- **Effort boundary:** `defined · branch main"),
-    );
+    assert.ok(document.includes("- **Effort boundary:** `defined · branch main"));
 });
 
 test("reflectReport_blankRepoNameEnv_fallsBackToTheCheckoutName", async () => {
@@ -657,9 +609,7 @@ test("reflectReport_blankRepoNameEnv_fallsBackToTheCheckoutName", async () => {
     // Assert
     assert.equal(outcome.kind, "ok");
     const document = outcome.kind === "ok" ? outcome.document : "";
-    assert.ok(
-        document.includes("- **Effort boundary:** `defined · branch main"),
-    );
+    assert.ok(document.includes("- **Effort boundary:** `defined · branch main"));
 });
 
 test("reflectReport_checkoutNameFn_suppliesTheRepoName", async () => {
@@ -679,11 +629,7 @@ test("reflectReport_checkoutNameFn_suppliesTheRepoName", async () => {
     // Assert
     assert.equal(outcome.kind, "ok");
     const document = outcome.kind === "ok" ? outcome.document : "";
-    assert.ok(
-        document.includes(
-            "- **Effort boundary:** `injected-name · branch main",
-        ),
-    );
+    assert.ok(document.includes("- **Effort boundary:** `injected-name · branch main"));
 });
 
 test("reflectReport_repoName_usesTheCheckoutDirectoryName", async () => {
@@ -700,9 +646,5 @@ test("reflectReport_repoName_usesTheCheckoutDirectoryName", async () => {
     // Assert
     assert.equal(outcome.kind, "ok");
     const document = outcome.kind === "ok" ? outcome.document : "";
-    assert.ok(
-        document.includes(
-            "- **Effort boundary:** `repo-under-test · branch main",
-        ),
-    );
+    assert.ok(document.includes("- **Effort boundary:** `repo-under-test · branch main"));
 });

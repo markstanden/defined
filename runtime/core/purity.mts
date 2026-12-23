@@ -71,13 +71,7 @@ export function compareStrings(left: string, right: string): number {
  * more whole segments, and `?` matches one non-separator character. The dialect
  * itself lives in core/glob.mts, shared with `scope.include`.
  */
-export function selectorMatches({
-    selector,
-    file,
-}: {
-    selector: string;
-    file: string;
-}): boolean {
+export function selectorMatches({ selector, file }: { selector: string; file: string }): boolean {
     return matchesGlob({ selector, file });
 }
 
@@ -278,9 +272,9 @@ function selectBoundaries({
             if (isTestFile({ file })) {
                 continue;
             }
-            boundaries[file] = [
-                ...new Set([...(boundaries[file] ?? []), ...deny]),
-            ].sort(compareStrings);
+            boundaries[file] = [...new Set([...(boundaries[file] ?? []), ...deny])].sort(
+                compareStrings,
+            );
         }
     });
     return boundaries;
@@ -392,10 +386,7 @@ function selectEffects({
     // A frontier that names only the adapters guards no pure code: the repo has
     // opted into the policy but exempted everything it touches. The fix is a
     // wider scope (for example the `coverage.node.source` selectors).
-    if (
-        Object.keys(allow).length > 0 &&
-        scope.every((file) => Object.hasOwn(allow, file))
-    ) {
+    if (Object.keys(allow).length > 0 && scope.every((file) => Object.hasOwn(allow, file))) {
         throw new Error(
             "purity: effects.scope matches only declared adapters — widen it to cover the code you own (for example your coverage.node.source selectors)",
         );
@@ -460,17 +451,13 @@ function requireSelectorInScope({
     if (supported.some((file) => selectorMatches({ selector, file }))) {
         return;
     }
-    const testFile = testFiles.find((file) =>
-        selectorMatches({ selector, file }),
-    );
+    const testFile = testFiles.find((file) => selectorMatches({ selector, file }));
     if (testFile !== undefined) {
         throw new Error(
             `purity: ${label} selector "${selector}" matches only test files (e.g. "${testFile}") — test files are never selected; remove the selector`,
         );
     }
-    const outside = supportedAll.find((file) =>
-        selectorMatches({ selector, file }),
-    );
+    const outside = supportedAll.find((file) => selectorMatches({ selector, file }));
     if (outside !== undefined) {
         throw new Error(
             `purity: ${label} selector "${selector}" matches only files outside the content scope declared by scope.include (e.g. "${outside}") — widen the scope or remove the selector`,
@@ -493,10 +480,7 @@ function requireInScope({
     allFiles: string[];
     role: "command" | "query";
 }): void {
-    if (
-        files.includes(target.file) &&
-        hasJsTsExtension({ file: target.file })
-    ) {
+    if (files.includes(target.file) && hasJsTsExtension({ file: target.file })) {
         return;
     }
     if (!allFiles.includes(target.file)) {
@@ -525,13 +509,8 @@ function requireInScope({
  * @param purity The consumer's purity policy, or undefined.
  * @returns True when at least one purity-step rule is declared.
  */
-export function hasPurityPolicy(
-    purity: PurityConfig | undefined,
-): purity is PurityConfig {
-    return (
-        purity !== undefined &&
-        Object.keys(purity).some((key) => key !== "layers")
-    );
+export function hasPurityPolicy(purity: PurityConfig | undefined): purity is PurityConfig {
+    return purity !== undefined && Object.keys(purity).some((key) => key !== "layers");
 }
 
 /**

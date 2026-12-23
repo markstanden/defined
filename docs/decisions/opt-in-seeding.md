@@ -35,7 +35,7 @@ Claim sections follow [`standards/documentation.md`](../../standards/documentati
   already carries, naming only what it wants gate-owned.
 - The retired `workflow` key fails the config parse with a message naming both
   fixes: `.defined.json: "workflow" is retired — remove the key to install
-nothing, or add "workflow" to "seed" to install the gate workflow`. On
+  nothing, or add "workflow" to "seed" to install the gate workflow`. On
   `comply`/`verify` that parse error is an unhandled
   rejection (pre-existing for every config error); `scan` reports it through
   the JSON contract.
@@ -95,7 +95,7 @@ nothing, or add "workflow" to "seed" to install the gate workflow`. On
 - `node --test runtime/lib/managed-files.test.mts` — 10 pass, 0 fail: a
   differing file is overwritten and reported `updated`, and the pass continues.
 - `node --test runtime/setup.test.mts runtime/core/report.test.mts
-runtime/lib/explain.test.mts` — 68 pass, 0 fail: installs nothing without
+  runtime/lib/explain.test.mts` — 68 pass, 0 fail: installs nothing without
   `seed`, installs exactly what each token names, replaces a differing opted-in
   file and names it on the advisory sink (quiet on install/unchanged), leaves
   un-opted files untouched, and checks nothing when nothing is opted in.

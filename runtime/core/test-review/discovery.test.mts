@@ -4,11 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-    isTestFilePath,
-    reviewDiscovery,
-    type SuiteCommand,
-} from "./discovery.mts";
+import { isTestFilePath, reviewDiscovery, type SuiteCommand } from "./discovery.mts";
 
 /** One declared suite command, rooted at the repo. */
 function suite(command: string, dir?: string): SuiteCommand {
@@ -51,8 +47,7 @@ test("reviewDiscovery reports an orphan test file no selector reaches", () => {
             rule: "test-discovery-parity",
             file: "src/foo.test.ts",
             line: 1,
-            message:
-                'test file "src/foo.test.ts" is not reached by any declared suite command',
+            message: 'test file "src/foo.test.ts" is not reached by any declared suite command',
         },
     ]);
 });
@@ -89,8 +84,7 @@ test("reviewDiscovery reports a selector that reaches no tracked file", () => {
             rule: "test-discovery-parity",
             file: ".defined.json",
             line: 1,
-            message:
-                'suite selector "tests/*.test.ts" reaches no tracked file (stale or mistyped)',
+            message: 'suite selector "tests/*.test.ts" reaches no tracked file (stale or mistyped)',
         },
     ]);
 });
@@ -131,10 +125,7 @@ test("reviewDiscovery reads selectors from a declared script", () => {
         trackedFiles: ["src/a.test.ts", "quality/tests.sh"],
         commands: [suite("quality/tests.sh")],
         scripts: new Map([
-            [
-                "quality/tests.sh",
-                "#!/usr/bin/env bash\nnode --test 'src/**/*.test.ts'\n",
-            ],
+            ["quality/tests.sh", "#!/usr/bin/env bash\nnode --test 'src/**/*.test.ts'\n"],
         ]),
         fileContents: sources(),
     };
@@ -263,9 +254,7 @@ test("reviewDiscovery reports a script's shell-expanded selector as unproven", (
     const input = {
         trackedFiles: ["unit/a.test.ts", "quality/tests.sh"],
         commands: [suite("quality/tests.sh")],
-        scripts: new Map([
-            ["quality/tests.sh", 'node --test "$DIR/*.test.ts"\n'],
-        ]),
+        scripts: new Map([["quality/tests.sh", 'node --test "$DIR/*.test.ts"\n']]),
         fileContents: sources(),
     };
 
@@ -306,8 +295,6 @@ test("reviewDiscovery treats a selector outside the inventory as stale", () => {
     // Assert
     assert.deepEqual(
         report.findings.map((finding) => finding.message),
-        [
-            'suite selector "missing/**/*.test.ts" reaches no tracked file (stale or mistyped)',
-        ],
+        ['suite selector "missing/**/*.test.ts" reaches no tracked file (stale or mistyped)'],
     );
 });

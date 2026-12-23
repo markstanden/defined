@@ -61,9 +61,6 @@ const CHECK_CASES = [
 for (const row of CHECK_CASES) {
     test(`classifyCheck reports ${row.expected} for ${row.label}`, () => {
         // Act & Assert
-        assert.equal(
-            classifyCheck({ existing: row.existing, desired: row.desired }),
-            row.expected,
-        );
+        assert.equal(classifyCheck({ existing: row.existing, desired: row.desired }), row.expected);
     });
 }

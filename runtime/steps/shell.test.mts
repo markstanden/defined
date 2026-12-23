@@ -102,19 +102,16 @@ test("parseShfmtFiles ignores blank lines", () => {
 
 test("parseShellcheck reads gcc format", () => {
     // Act & Assert
-    assert.deepEqual(
-        parseShellcheck({ text: "a.sh:2:5: warning: quote it [SC2086]\n" }),
-        [
-            {
-                kind: "finding",
-                file: "a.sh",
-                line: 2,
-                column: 5,
-                rule: "SC2086",
-                message: "quote it",
-            },
-        ],
-    );
+    assert.deepEqual(parseShellcheck({ text: "a.sh:2:5: warning: quote it [SC2086]\n" }), [
+        {
+            kind: "finding",
+            file: "a.sh",
+            line: 2,
+            column: 5,
+            rule: "SC2086",
+            message: "quote it",
+        },
+    ]);
 });
 
 test("fix mode runs shfmt -w only, never the check (repair-only, #65)", async () => {
@@ -293,9 +290,7 @@ test("shellcheck runs in parallel chunks and merges findings in file-list order"
     // Assert
     assert.equal(result.status, "fail");
     assert.deepEqual(
-        calls
-            .filter((call) => call[0] === "shellcheck")
-            .map((call) => call.slice(6)),
+        calls.filter((call) => call[0] === "shellcheck").map((call) => call.slice(6)),
         [
             ["a.sh", "b.sh"],
             ["c.sh", "d.sh"],
@@ -305,10 +300,7 @@ test("shellcheck runs in parallel chunks and merges findings in file-list order"
         result.errors?.map((error) => error.file),
         ["a.sh", "b.sh", "c.sh", "d.sh", "extra.sh"],
     );
-    assert.equal(
-        result.notice,
-        "shell: 5 shellcheck finding(s) at or above 'style'",
-    );
+    assert.equal(result.notice, "shell: 5 shellcheck finding(s) at or above 'style'");
 });
 
 test("a failing shellcheck chunk with no parsable findings fails without diagnostics", async () => {
@@ -327,9 +319,6 @@ test("a failing shellcheck chunk with no parsable findings fails without diagnos
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.equal(
-        result.notice,
-        "shell: shellcheck violations at or above 'style'",
-    );
+    assert.equal(result.notice, "shell: shellcheck violations at or above 'style'");
     assert.equal(result.errors, undefined);
 });

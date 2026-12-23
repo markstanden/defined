@@ -180,9 +180,7 @@ test("buildResult_failingStepWithoutNotice_stillEmitsADiagnostic", () => {
     });
 
     // Assert
-    assert.deepEqual(result.errors, [
-        { check: "tofu", kind: "finding", message: "" },
-    ]);
+    assert.deepEqual(result.errors, [{ check: "tofu", kind: "finding", message: "" }]);
 });
 
 test("buildResult_errorAndBlockedStatuses_useExecutionAndBlockedKinds", () => {
@@ -326,18 +324,13 @@ test("renderResult_min_successIsJustTheStatus", () => {
     const result = buildResult({ steps: [{ id: "node", result: passed({}) }] });
 
     // Act & Assert
-    assert.equal(
-        renderResult({ result, presentation: "min" }),
-        '{"status":"compliant"}',
-    );
+    assert.equal(renderResult({ result, presentation: "min" }), '{"status":"compliant"}');
 });
 
 test("renderResult_min_failureKeepsEveryDiagnosticAndDropsResults", () => {
     // Arrange
     const result = buildResult({
-        steps: [
-            { id: "eslint", result: failed({ notice: "eslint: 1 finding" }) },
-        ],
+        steps: [{ id: "eslint", result: failed({ notice: "eslint: 1 finding" }) }],
     });
 
     // Act & Assert
@@ -372,9 +365,9 @@ test("renderResult_clampsALongSourceLineForDisplayOnly", () => {
     });
 
     // Act
-    const rendered = JSON.parse(
-        renderResult({ result, presentation: "min" }),
-    ) as { errors: Array<{ source: string }> };
+    const rendered = JSON.parse(renderResult({ result, presentation: "min" })) as {
+        errors: Array<{ source: string }>;
+    };
 
     // Assert
     assert.equal(rendered.errors[0]?.source.length, 160);
@@ -406,9 +399,9 @@ test("renderResult_keepsAShortSourceLineWhole", () => {
     });
 
     // Act
-    const rendered = JSON.parse(
-        renderResult({ result, presentation: "min" }),
-    ) as { errors: Array<{ source: string }> };
+    const rendered = JSON.parse(renderResult({ result, presentation: "min" })) as {
+        errors: Array<{ source: string }>;
+    };
 
     // Assert
     assert.equal(rendered.errors[0]?.source, source);
@@ -439,9 +432,9 @@ test("renderResult_keepsALineOfWideCharactersWhole", () => {
     });
 
     // Act
-    const rendered = JSON.parse(
-        renderResult({ result, presentation: "min" }),
-    ) as { errors: Array<{ source: string }> };
+    const rendered = JSON.parse(renderResult({ result, presentation: "min" })) as {
+        errors: Array<{ source: string }>;
+    };
 
     // Assert
     assert.equal(rendered.errors[0]?.source, source);
@@ -486,9 +479,7 @@ test("renderResult_output_isOneLineWithNoTrailingWhitespace", () => {
 
 test("mergeRepairErrors_preservesARepairErrorVerifyReadsClean", () => {
     // Arrange
-    const repair = new Map([
-        ["node", errored({ message: "prettier --write failed" })],
-    ]);
+    const repair = new Map([["node", errored({ message: "prettier --write failed" })]]);
     const verify = new Map([
         ["node", passed({ notice: "formatted" })],
         ["shell", passed({})],
@@ -502,10 +493,7 @@ test("mergeRepairErrors_preservesARepairErrorVerifyReadsClean", () => {
     assert.equal(node.result.status, "error");
     assert.equal(node.result.notice, "prettier --write failed");
     // Verification's other steps are untouched.
-    assert.equal(
-        steps.find((step) => step.id === "shell")!.result.status,
-        "pass",
-    );
+    assert.equal(steps.find((step) => step.id === "shell")!.result.status, "pass");
 });
 
 test("mergeRepairErrors_keepsTheAuthoritativeVerifyResultWhenItAlsoFailed", () => {
@@ -550,9 +538,7 @@ test("mergeRepairErrors_ignoresPassingAndSkippedRepairSteps", () => {
 
 test("mergeRepairErrors_addsARepairStepVerifyDidNotRun", () => {
     // Arrange
-    const repair = new Map([
-        ["shell", errored({ message: "shfmt -w failed" })],
-    ]);
+    const repair = new Map([["shell", errored({ message: "shfmt -w failed" })]]);
     const verify = new Map([["node", passed({})]]);
 
     // Act

@@ -4,10 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-    DEFAULT_REGEX_DENSITY_MAX,
-    regexDensity,
-} from "../../../standards/regex-density.mjs";
+import { DEFAULT_REGEX_DENSITY_MAX, regexDensity } from "../../../standards/regex-density.mjs";
 import { main } from "./report.mts";
 
 /** Score one pattern with the house density rule. */
@@ -45,9 +42,7 @@ test("prints one tab-separated line per regex site", () => {
 
     // Assert
     assert.equal(count, 1);
-    assert.deepEqual(lines, [
-        "sample.mts:1\tliteral\tstatic\tnamed\t0\t0\t1\t/ab+c/gu",
-    ]);
+    assert.deepEqual(lines, ["sample.mts:1\tliteral\tstatic\tnamed\t0\t0\t1\t/ab+c/gu"]);
 });
 
 test("a multi-line constructor site stays one output line", () => {
@@ -86,9 +81,7 @@ test("--detectors prints one line per candidate finding", () => {
     const { lines } = run(["--detectors", "sample.mts"], sources);
 
     // Assert
-    assert.deepEqual(lines, [
-        "word-alternation\tsample.mts:1\tfoo|bar|baz|qux",
-    ]);
+    assert.deepEqual(lines, ["word-alternation\tsample.mts:1\tfoo|bar|baz|qux"]);
 });
 
 test("reads every named path once", () => {
@@ -155,19 +148,12 @@ test("--summary counts test files apart from shipping files", () => {
 
     // Act
     const { lines } = run(
-        [
-            "--summary",
-            "lib/thing.mts",
-            "lib/thing.spec.ts",
-            "runtime/lib/thing.test.mts",
-        ],
+        ["--summary", "lib/thing.mts", "lib/thing.spec.ts", "runtime/lib/thing.test.mts"],
         sources,
     );
 
     // Assert
-    assert.ok(
-        lines.includes("shipping sites: 1 (constructors: 0, interpolated: 0)"),
-    );
+    assert.ok(lines.includes("shipping sites: 1 (constructors: 0, interpolated: 0)"));
 });
 
 test("siteLine prints an interpolated constructor as inline", () => {
@@ -257,9 +243,7 @@ for (const { pattern, density, dense } of [
             "named: 1",
             "shipping sites: 1 (constructors: 0, interpolated: 0)",
             `dense over 6: ${dense ? 1 : 0} (inline: 0)`,
-            ...(dense
-                ? [`sample.mts:1\tnamed\t${density}\t/${pattern}/u`]
-                : []),
+            ...(dense ? [`sample.mts:1\tnamed\t${density}\t/${pattern}/u`] : []),
         ]);
     });
 }

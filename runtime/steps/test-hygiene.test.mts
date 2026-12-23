@@ -250,10 +250,7 @@ test("an unreadable orphan source is an execution error", async () => {
 
     // Assert
     assert.equal(result.status, "error");
-    assert.match(
-        result.notice ?? "",
-        /could not read "src\/orphan\.test\.ts"/u,
-    );
+    assert.match(result.notice ?? "", /could not read "src\/orphan\.test\.ts"/u);
 });
 
 test("reports a collection finding through the step", async () => {
@@ -344,10 +341,7 @@ test("reports a lead with no file selection", async () => {
         });
 
     // Act
-    const [tracked, reviewed] = await Promise.all([
-        run(),
-        run(["lead.test.ts"]),
-    ]);
+    const [tracked, reviewed] = await Promise.all([run(), run(["lead.test.ts"])]);
 
     // Assert — both surfaces report the same findings.
     assert.equal(tracked.status, "fail");
@@ -487,8 +481,7 @@ test("passes .NET discovery with omitted projects disclosed as a selection notic
         {
             kind: "selection",
             file: ".defined.json",
-            message:
-                "dotnet.testProjects: 1 tracked test project(s) omitted from discovery parity",
+            message: "dotnet.testProjects: 1 tracked test project(s) omitted from discovery parity",
         },
     ]);
 });
@@ -533,8 +526,7 @@ test("a failing .NET discovery still carries the selection notice", async () => 
         {
             kind: "selection",
             file: ".defined.json",
-            message:
-                "dotnet.testProjects: 1 tracked test project(s) omitted from discovery parity",
+            message: "dotnet.testProjects: 1 tracked test project(s) omitted from discovery parity",
         },
     ]);
 });

@@ -6,10 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-    regexDensity,
-    regexDensityRule,
-} from "../../standards/regex-density.mjs";
+import { regexDensity, regexDensityRule } from "../../standards/regex-density.mjs";
 
 test("a plain literal has zero density", () => {
     // Act
@@ -89,8 +86,7 @@ test("a literal at the boundary passes and one above reports", () => {
     const reports: Array<{ data: Record<string, string> }> = [];
     const context = {
         options: [{ max: 6 }],
-        report: (descriptor: { data: Record<string, string> }) =>
-            reports.push(descriptor),
+        report: (descriptor: { data: Record<string, string> }) => reports.push(descriptor),
     };
 
     // Act

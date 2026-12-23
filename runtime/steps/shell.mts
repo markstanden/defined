@@ -45,11 +45,7 @@ export function filterShellScripts({ files }: { files: string[] }): string[] {
 }
 
 /** `shfmt -l` lists one differing file per line. */
-export function parseShfmtFiles({
-    stdout,
-}: {
-    stdout: string;
-}): StepDiagnostic[] {
+export function parseShfmtFiles({ stdout }: { stdout: string }): StepDiagnostic[] {
     return stdout
         .split("\n")
         .map((line) => line.trim())
@@ -122,13 +118,9 @@ function shellcheckFailure({
     if (failedResults.length === 0) {
         return null;
     }
-    const position = new Map(
-        scripts.map((file, index) => [file, index] as const),
-    );
+    const position = new Map(scripts.map((file, index) => [file, index] as const));
     const errors = parseShellcheck({
-        text: failedResults
-            .map((result) => `${result.stdout}\n${result.stderr}`)
-            .join("\n"),
+        text: failedResults.map((result) => `${result.stdout}\n${result.stderr}`).join("\n"),
     }).sort(
         (left, right) =>
             (position.get(left.file) ?? scripts.length) -

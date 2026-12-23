@@ -26,10 +26,7 @@ async function makeFixture(): Promise<Fixture> {
 }
 
 /** Write files inside the fixture's source dir, creating parents. */
-async function seedSource(
-    src: string,
-    files: Record<string, string>,
-): Promise<void> {
+async function seedSource(src: string, files: Record<string, string>): Promise<void> {
     for (const [name, contents] of Object.entries(files)) {
         await mkdir(dirname(join(src, name)), { recursive: true });
         await writeFile(join(src, name), contents);
@@ -37,9 +34,7 @@ async function seedSource(
 }
 
 /** Run a test body against a fresh fixture, always cleaning up. */
-async function withFixture<T>(
-    fn: (fixture: Fixture) => Promise<T>,
-): Promise<T> {
+async function withFixture<T>(fn: (fixture: Fixture) => Promise<T>): Promise<T> {
     const fixture = await makeFixture();
     try {
         return await fn(fixture);
@@ -87,14 +82,8 @@ test("installs the named absent files into the repo root", async () => {
             { name: ".editorconfig", status: "installed" },
             { name: "Directory.Build.props", status: "installed" },
         ]);
-        assert.equal(
-            await readFile(join(repo, ".editorconfig"), "utf8"),
-            "root = true\n",
-        );
-        assert.equal(
-            await readFile(join(repo, "Directory.Build.props"), "utf8"),
-            "<Project />\n",
-        );
+        assert.equal(await readFile(join(repo, ".editorconfig"), "utf8"), "root = true\n");
+        assert.equal(await readFile(join(repo, "Directory.Build.props"), "utf8"), "<Project />\n");
     });
 });
 
@@ -125,10 +114,7 @@ test("installs a file whose source and target paths differ, creating parents", a
             },
         ]);
         assert.equal(
-            await readFile(
-                join(repo, ".github/workflows/defined--verify.yml"),
-                "utf8",
-            ),
+            await readFile(join(repo, ".github/workflows/defined--verify.yml"), "utf8"),
             "name: Gate\n",
             "the source path is not where the file lands",
         );
@@ -154,13 +140,8 @@ test("leaves an identical existing file untouched and reports unchanged", async 
         });
 
         // Assert
-        assert.deepEqual(result, [
-            { name: ".editorconfig", status: "unchanged" },
-        ]);
-        assert.equal(
-            await readFile(join(repo, ".editorconfig"), "utf8"),
-            "root = true\n",
-        );
+        assert.deepEqual(result, [{ name: ".editorconfig", status: "unchanged" }]);
+        assert.equal(await readFile(join(repo, ".editorconfig"), "utf8"), "root = true\n");
     });
 });
 
@@ -255,13 +236,8 @@ test("installs only the named files, ignoring others in the source dir", async (
         });
 
         // Assert
-        assert.deepEqual(result, [
-            { name: ".editorconfig", status: "installed" },
-        ]);
-        assert.equal(
-            await readFile(join(repo, ".editorconfig"), "utf8"),
-            "root = true\n",
-        );
+        assert.deepEqual(result, [{ name: ".editorconfig", status: "installed" }]);
+        assert.equal(await readFile(join(repo, ".editorconfig"), "utf8"), "root = true\n");
         assert.equal(
             await exists(join(repo, "unrelated.sh")),
             false,
@@ -291,9 +267,7 @@ test("re-running after a clean install is a no-op (unchanged)", async () => {
         const second = await installManagedFiles(opts);
 
         // Assert
-        assert.deepEqual(second, [
-            { name: ".editorconfig", status: "unchanged" },
-        ]);
+        assert.deepEqual(second, [{ name: ".editorconfig", status: "unchanged" }]);
     });
 });
 
@@ -327,10 +301,7 @@ test("check reports present, absent and drift without writing", async () => {
             { name: ".editorconfig", status: "absent" },
             { name: "Directory.Build.props", status: "drift" },
         ]);
-        assert.equal(
-            await readFile(join(repo, "Directory.Build.props"), "utf8"),
-            "changed\n",
-        );
+        assert.equal(await readFile(join(repo, "Directory.Build.props"), "utf8"), "changed\n");
     });
 });
 
@@ -353,9 +324,7 @@ test("check reports present for an identical existing file", async () => {
         });
 
         // Assert
-        assert.deepEqual(result, [
-            { name: ".editorconfig", status: "present" },
-        ]);
+        assert.deepEqual(result, [{ name: ".editorconfig", status: "present" }]);
     });
 });
 
@@ -367,10 +336,7 @@ test("check reports a mapped target absent when only the source path exists", as
         });
         // The consumer has the source-shaped path, not the installed target.
         await mkdir(join(repo, "workflows"), { recursive: true });
-        await writeFile(
-            join(repo, "workflows/defined--verify.yml"),
-            "name: Gate\n",
-        );
+        await writeFile(join(repo, "workflows/defined--verify.yml"), "name: Gate\n");
 
         // Act
         const result = await checkManagedFiles({

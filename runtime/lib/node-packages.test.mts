@@ -26,12 +26,7 @@ import {
     runWithLocalBin,
     warmTreeIsCurrent,
 } from "./node-packages.mts";
-import {
-    cleanupTempDirs,
-    fakeRunner,
-    makeTempDir,
-    recordingRunner,
-} from "../test-helpers.mts";
+import { cleanupTempDirs, fakeRunner, makeTempDir, recordingRunner } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
@@ -41,10 +36,7 @@ function fakeFs(overrides: Partial<RestoreFsTest>): RestoreFsTest {
     return { ...nodeFs, ...overrides };
 }
 
-async function writeTree(
-    root: string,
-    files: Record<string, string>,
-): Promise<void> {
+async function writeTree(root: string, files: Record<string, string>): Promise<void> {
     for (const [rel, content] of Object.entries(files)) {
         await mkdir(dirname(join(root, rel)), { recursive: true });
         await writeFile(join(root, rel), content);
@@ -97,11 +89,7 @@ test("runWithLocalBin treats an unset PATH as empty", async () => {
     // Assert
     assert.equal(
         calls[0]!.env?.PATH,
-        [
-            join(pkg, "node_modules", ".bin"),
-            join(pkg, "node_modules", ".bin"),
-            "",
-        ].join(":"),
+        [join(pkg, "node_modules", ".bin"), join(pkg, "node_modules", ".bin"), ""].join(":"),
     );
 });
 
@@ -128,8 +116,7 @@ test("defaultInstall picks the lockfile's package manager, npm as fallback", () 
         defaultInstall({
             packageDir: "/pkg",
             fs: fakeFs({
-                existsSync: ({ path }) =>
-                    present.some((entry) => path.endsWith(entry)),
+                existsSync: ({ path }) => present.some((entry) => path.endsWith(entry)),
             }),
         }),
     );
@@ -383,14 +370,8 @@ test("restoreNodePackages warms an empty warm volume after a scratch install", a
 
     // Assert — the next read-only run can reuse the warmed volume.
     assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
-    assert.equal(
-        readFileSync(join(repo, "node_modules/.warm"), "utf8"),
-        "fresh install\n",
-    );
-    assert.equal(
-        readFileSync(join(repo, "node_modules/.package-lock.json"), "utf8"),
-        LOCKFILE,
-    );
+    assert.equal(readFileSync(join(repo, "node_modules/.warm"), "utf8"), "fresh install\n");
+    assert.equal(readFileSync(join(repo, "node_modules/.package-lock.json"), "utf8"), LOCKFILE);
 });
 
 test("restoreNodePackages preserves relative symlinks when warming an empty volume", async () => {
@@ -418,10 +399,7 @@ test("restoreNodePackages preserves relative symlinks when warming an empty volu
     });
 
     // Assert
-    assert.equal(
-        readlinkSync(join(repo, "node_modules/.bin/tool")),
-        "../tool/bin.js",
-    );
+    assert.equal(readlinkSync(join(repo, "node_modules/.bin/tool")), "../tool/bin.js");
 });
 
 test("restoreNodePackages preserves relative symlinks when reusing a warm tree", async () => {
@@ -444,10 +422,7 @@ test("restoreNodePackages preserves relative symlinks when reusing a warm tree",
     });
 
     // Assert
-    assert.equal(
-        readlinkSync(join(scratch, "node_modules/.bin/tool")),
-        "../tool/bin.js",
-    );
+    assert.equal(readlinkSync(join(scratch, "node_modules/.bin/tool")), "../tool/bin.js");
 });
 
 test("restoreNodePackages removes a partial warm copy after a scratch install fails mid-copy", async () => {
@@ -627,10 +602,7 @@ test("restoreNodePackages leaves a non-empty warm volume untouched after a scrat
 
     // Assert
     assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
-    assert.equal(
-        readFileSync(join(repo, "node_modules/.warm"), "utf8"),
-        "warm tree\n",
-    );
+    assert.equal(readFileSync(join(repo, "node_modules/.warm"), "utf8"), "warm tree\n");
 });
 
 test("restoreNodePackages leaves a nested package's install out of the warm volume", async () => {
@@ -699,10 +671,7 @@ test("restoreNodePackages tolerates a failed warm copy after a scratch install",
     // Assert — a warming failure is never a restore failure.
     assert.deepEqual(result, { failures: [], restored: 1, reused: 0 });
     assert.equal(attempts.length, 1);
-    assert.equal(
-        attempts[0]!.from.startsWith(join(scratch, "node_modules")),
-        true,
-    );
+    assert.equal(attempts[0]!.from.startsWith(join(scratch, "node_modules")), true);
     assert.equal(attempts[0]!.to.startsWith(join(repo, "node_modules")), true);
 });
 
@@ -956,10 +925,7 @@ test("warmTreeIsCurrent accepts an npm tree with matching versions and integriti
     });
 
     // Act & Assert
-    assert.equal(
-        warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }),
-        true,
-    );
+    assert.equal(warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }), true);
 });
 
 test("warmTreeIsCurrent accepts an npm tree that omits a skipped optional package", async () => {
@@ -994,10 +960,7 @@ test("warmTreeIsCurrent accepts an npm tree that omits a skipped optional packag
     });
 
     // Act & Assert
-    assert.equal(
-        warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }),
-        true,
-    );
+    assert.equal(warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }), true);
 });
 
 // Why not use property here: fixed lockfile-mismatch cases, not a generated domain
@@ -1057,10 +1020,7 @@ for (const row of NPM_MISMATCHES) {
         });
 
         // Act & Assert
-        assert.equal(
-            warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }),
-            false,
-        );
+        assert.equal(warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }), false);
     });
 }
 
@@ -1115,10 +1075,7 @@ for (const row of INVALID_NPM_TREES) {
         await writeTree(root, row.files);
 
         // Act & Assert
-        assert.equal(
-            warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }),
-            false,
-        );
+        assert.equal(warmTreeIsCurrent({ warmDir: root, lockfile: "package-lock.json" }), false);
     });
 }
 
@@ -1132,10 +1089,7 @@ test("warmTreeIsCurrent accepts a pnpm tree whose installed lock matches", async
     });
 
     // Act & Assert
-    assert.equal(
-        warmTreeIsCurrent({ warmDir: root, lockfile: "pnpm-lock.yaml" }),
-        true,
-    );
+    assert.equal(warmTreeIsCurrent({ warmDir: root, lockfile: "pnpm-lock.yaml" }), true);
 });
 
 test("warmTreeIsCurrent rejects a pnpm tree whose installed lock differs", async () => {
@@ -1147,10 +1101,7 @@ test("warmTreeIsCurrent rejects a pnpm tree whose installed lock differs", async
     });
 
     // Act & Assert
-    assert.equal(
-        warmTreeIsCurrent({ warmDir: root, lockfile: "pnpm-lock.yaml" }),
-        false,
-    );
+    assert.equal(warmTreeIsCurrent({ warmDir: root, lockfile: "pnpm-lock.yaml" }), false);
 });
 
 test("warmTreeIsCurrent rejects a pnpm tree with no installed lock", async () => {
@@ -1159,10 +1110,7 @@ test("warmTreeIsCurrent rejects a pnpm tree with no installed lock", async () =>
     await writeTree(root, { "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" });
 
     // Act & Assert
-    assert.equal(
-        warmTreeIsCurrent({ warmDir: root, lockfile: "pnpm-lock.yaml" }),
-        false,
-    );
+    assert.equal(warmTreeIsCurrent({ warmDir: root, lockfile: "pnpm-lock.yaml" }), false);
 });
 
 test("warmTreeIsCurrent rejects a yarn tree as unverifiable", async () => {
@@ -1171,8 +1119,5 @@ test("warmTreeIsCurrent rejects a yarn tree as unverifiable", async () => {
     await writeTree(root, { "yarn.lock": "yarn lockfile v1\n" });
 
     // Act & Assert
-    assert.equal(
-        warmTreeIsCurrent({ warmDir: root, lockfile: "yarn.lock" }),
-        false,
-    );
+    assert.equal(warmTreeIsCurrent({ warmDir: root, lockfile: "yarn.lock" }), false);
 });

@@ -17,19 +17,11 @@ import {
 } from "./node.mts";
 import { filterPackageJsons } from "../core/node-package-plan.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
-import {
-    baseCtx,
-    cleanupTempDirs,
-    makeTempDir,
-    recordingRunner,
-} from "../test-helpers.mts";
+import { baseCtx, cleanupTempDirs, makeTempDir, recordingRunner } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
-async function writeTree(
-    root: string,
-    files: Record<string, string>,
-): Promise<void> {
+async function writeTree(root: string, files: Record<string, string>): Promise<void> {
     for (const [rel, content] of Object.entries(files)) {
         await mkdir(dirname(join(root, rel)), { recursive: true });
         await writeFile(join(root, rel), content);
@@ -40,12 +32,7 @@ test("filterPackageJsons finds package.json files at any depth", () => {
     // Act & Assert
     assert.deepEqual(
         filterPackageJsons({
-            files: [
-                "package.json",
-                "lib/package.json",
-                "a.sh",
-                "packages/x/package.json",
-            ],
+            files: ["package.json", "lib/package.json", "a.sh", "packages/x/package.json"],
         }),
         ["package.json", "lib/package.json", "packages/x/package.json"],
     );
@@ -63,10 +50,7 @@ test("filterMarkdownFiles finds .md files at any depth", () => {
 
 test("filterPrettierFiles drops a tracked file with no extension", () => {
     // Act & Assert
-    assert.deepEqual(
-        filterPrettierFiles({ files: ["Makefile", "LICENSE", "a.md"] }),
-        ["a.md"],
-    );
+    assert.deepEqual(filterPrettierFiles({ files: ["Makefile", "LICENSE", "a.md"] }), ["a.md"]);
 });
 
 test("filterPrettierFiles keeps parseable extensions and drops the rest", () => {
@@ -263,6 +247,93 @@ test("oxfmt fix mode writes files using the travelling ignore", async () => {
     assert.match(call.args[2]!, /runtime\/config\/prettierignore$/u);
     assert.deepEqual(call.args.slice(3), ["package.json", "src/app.ts"]);
     assert.equal(call.cwd, root);
+});
+
+test("runNodeStep excludes gate-owned files from the prettier scope", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-owned-prettier-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "src/app.ts": "const a = 1;\n",
+        "eslint.config.mjs": "export default [];\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            mode: "fix",
+            repoRoot: root,
+            gateOwnedFiles: ["eslint.config.mjs"],
+        },
+        trackedFiles: ["package.json", "src/app.ts", "eslint.config.mjs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.cmd, "prettier");
+    assert.deepEqual(calls[0]!.args.slice(5), ["package.json", "src/app.ts"]);
+});
+
+test("runNodeStep excludes gate-owned files from the oxfmt scope", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-owned-oxfmt-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "src/app.ts": "const a = 1;\n",
+        "eslint.config.mjs": "export default [];\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            mode: "fix",
+            repoRoot: root,
+            formatter: "oxfmt",
+            gateOwnedFiles: ["eslint.config.mjs"],
+        },
+        trackedFiles: ["package.json", "src/app.ts", "eslint.config.mjs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "pass");
+    assert.equal(result.notice, "node: oxfmt formatted 2 file(s)");
+    assert.deepEqual(calls[0]!.args.slice(3), ["package.json", "src/app.ts"]);
+});
+
+test("runNodeStep skips when every parseable tracked file is gate-owned", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-node-owned-only-");
+    await writeTree(root, {
+        "package.json": "{}\n",
+        "README.md": "# title\n",
+        "eslint.config.mjs": "export default [];\n",
+    });
+    const { runner, calls } = recordingRunner();
+
+    // Act
+    const result = await runNodeStep({
+        ctx: {
+            ...baseCtx,
+            mode: "fix",
+            repoRoot: root,
+            formatter: "oxfmt",
+            gateOwnedFiles: ["README.md", "eslint.config.mjs"],
+        },
+        trackedFiles: ["README.md", "eslint.config.mjs"],
+        scratchFiles: ["package.json", "README.md", "eslint.config.mjs"],
+        runner,
+    });
+
+    // Assert
+    assert.equal(result.status, "skip");
+    assert.equal(calls.length, 0);
 });
 
 test("oxfmt no-fix checks in the scratch working root and names oxfmt", async () => {
@@ -970,11 +1041,7 @@ test("editing one file re-checks only that file", async () => {
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.deepEqual(
-        edited.calls,
-        [["a.md"]],
-        "only the edited file is re-run",
-    );
+    assert.deepEqual(edited.calls, [["a.md"]], "only the edited file is re-run");
     assert.deepEqual(
         result.errors?.map((error) => error.file),
         ["a.md"],
@@ -1056,10 +1123,7 @@ test("an editorconfig outside the scope still invalidates the cached verdicts", 
 
     // The root .editorconfig governs the in-scope file, so editing it must
     // change the cache identity even though the file itself is out of scope.
-    await writeFile(
-        join(root, ".editorconfig"),
-        "root = true\n[*]\nindent_style = tab\n",
-    );
+    await writeFile(join(root, ".editorconfig"), "root = true\n[*]\nindent_style = tab\n");
     const second = checkedRunner(new Set());
 
     // Act
@@ -1177,10 +1241,7 @@ test("editing a consumer prettier config invalidates the cached verdicts", async
         trackedFiles,
         runner: checkedRunner(new Set()).runner,
     });
-    await writeFile(
-        join(root, "prettier.config.mjs"),
-        "export default {};\n\n",
-    );
+    await writeFile(join(root, "prettier.config.mjs"), "export default {};\n\n");
     const second = checkedRunner(new Set());
 
     // Act
@@ -1250,8 +1311,7 @@ test("a consumer prettier config with a relative import bypasses the cache", asy
     // Arrange
     const root = await makeTempDir("quality-node-cache-bypass-");
     await writeTree(root, {
-        "prettier.config.mjs":
-            'import shared from "./shared.mjs";\nexport default shared;\n',
+        "prettier.config.mjs": 'import shared from "./shared.mjs";\nexport default shared;\n',
         "a.md": "# a\n",
     });
     const cacheDir = await makeTempDir("quality-node-cache-");

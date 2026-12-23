@@ -34,14 +34,7 @@ async function rewriteTwice({
 const FRESH_BLOCK_LINES = [BLOCK_START, "fresh block", BLOCK_END];
 const FRESH_BLOCK = FRESH_BLOCK_LINES.join("\n");
 
-const neighbourLine = fc.constantFrom(
-    "text",
-    "## heading",
-    "",
-    "- item",
-    "```",
-    "trailing  ",
-);
+const neighbourLine = fc.constantFrom("text", "## heading", "", "- item", "```", "trailing  ");
 /** The documented neighbour domain: text, a heading, blank, a list item, a fence and trailing spaces, up to six lines. */
 const neighbourLines = fc.array(neighbourLine, { maxLength: 6 });
 
@@ -56,10 +49,7 @@ async function rewriteWithNeighbours({
     const root = await makeTempTree();
     try {
         const target = join(root, "AGENTS.md");
-        await writeFile(
-            target,
-            [...before, BLOCK_START, "stale", BLOCK_END, ...after].join("\n"),
-        );
+        await writeFile(target, [...before, BLOCK_START, "stale", BLOCK_END, ...after].join("\n"));
         const [first, second] = await rewriteTwice({
             target,
             block: FRESH_BLOCK,
@@ -71,13 +61,7 @@ async function rewriteWithNeighbours({
 }
 
 /** Whether a second write leaves the file byte-identical. */
-function isIdempotent({
-    first,
-    second,
-}: {
-    first: string;
-    second: string;
-}): boolean {
+function isIdempotent({ first, second }: { first: string; second: string }): boolean {
     return second === first;
 }
 
@@ -108,9 +92,8 @@ function hasOnlyTheMarkedSpanReplaced({
 }): boolean {
     const lines = first.split("\n");
     return (
-        lines
-            .slice(before.length, before.length + FRESH_BLOCK_LINES.length)
-            .join("\n") === FRESH_BLOCK
+        lines.slice(before.length, before.length + FRESH_BLOCK_LINES.length).join("\n") ===
+        FRESH_BLOCK
     );
 }
 
@@ -119,20 +102,16 @@ function hasOnlyTheMarkedSpanReplaced({
 test("writeMarkedBlock_WhenInstalledTwice_IsIdempotent", async () => {
     // Act & Assert
     await fc.assert(
-        fc.asyncProperty(
-            neighbourLines,
-            neighbourLines,
-            async (before, after) => {
-                // Act
-                const { first, second } = await rewriteWithNeighbours({
-                    before,
-                    after,
-                });
+        fc.asyncProperty(neighbourLines, neighbourLines, async (before, after) => {
+            // Act
+            const { first, second } = await rewriteWithNeighbours({
+                before,
+                after,
+            });
 
-                // Assert
-                return isIdempotent({ first, second });
-            },
-        ),
+            // Assert
+            return isIdempotent({ first, second });
+        }),
         { seed: PROPERTY_SEED },
     );
 });
@@ -141,20 +120,16 @@ test("writeMarkedBlock_WhenInstalledTwice_IsIdempotent", async () => {
 test("writeMarkedBlock_OnEveryRewrite_PreservesNeighbours", async () => {
     // Act & Assert
     await fc.assert(
-        fc.asyncProperty(
-            neighbourLines,
-            neighbourLines,
-            async (before, after) => {
-                // Act
-                const { first } = await rewriteWithNeighbours({
-                    before,
-                    after,
-                });
+        fc.asyncProperty(neighbourLines, neighbourLines, async (before, after) => {
+            // Act
+            const { first } = await rewriteWithNeighbours({
+                before,
+                after,
+            });
 
-                // Assert
-                return hasPreservedNeighbours({ before, after, first });
-            },
-        ),
+            // Assert
+            return hasPreservedNeighbours({ before, after, first });
+        }),
         { seed: PROPERTY_SEED },
     );
 });
@@ -163,20 +138,16 @@ test("writeMarkedBlock_OnEveryRewrite_PreservesNeighbours", async () => {
 test("writeMarkedBlock_ForAnyStaleSpan_ReplacesOnlyTheMarkedSpan", async () => {
     // Act & Assert
     await fc.assert(
-        fc.asyncProperty(
-            neighbourLines,
-            neighbourLines,
-            async (before, after) => {
-                // Act
-                const { first } = await rewriteWithNeighbours({
-                    before,
-                    after,
-                });
+        fc.asyncProperty(neighbourLines, neighbourLines, async (before, after) => {
+            // Act
+            const { first } = await rewriteWithNeighbours({
+                before,
+                after,
+            });
 
-                // Assert
-                return hasOnlyTheMarkedSpanReplaced({ before, first });
-            },
-        ),
+            // Assert
+            return hasOnlyTheMarkedSpanReplaced({ before, first });
+        }),
         { seed: PROPERTY_SEED },
     );
 });
@@ -195,14 +166,7 @@ test("neighbourLines_reachesTheDocumentedEdges", () => {
         "the empty neighbour list is reached",
     );
     const values = [...new Set(samples.flat())].sort();
-    assert.deepEqual(values, [
-        "",
-        "## heading",
-        "- item",
-        "```",
-        "text",
-        "trailing  ",
-    ]);
+    assert.deepEqual(values, ["", "## heading", "- item", "```", "text", "trailing  "]);
 });
 
 /** One row of the canary matrix. */
@@ -223,8 +187,7 @@ test("writeMarkedBlock_WhenTheImplementationIsMutated_IsFalsified", async () => 
     });
     const mutations: MutationCase[] = [
         {
-            because:
-                "control: the real rewrite is idempotent and keeps its neighbours",
+            because: "control: the real rewrite is idempotent and keeps its neighbours",
             expected: true,
             judge: () =>
                 isIdempotent({ first, second }) &&

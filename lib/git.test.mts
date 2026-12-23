@@ -2,14 +2,7 @@
 // Run: node --test lib/git.test.mts
 
 import assert from "node:assert/strict";
-import {
-    chmod,
-    mkdir,
-    mkdtemp,
-    rm,
-    symlink,
-    writeFile,
-} from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -27,11 +20,7 @@ for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_OPTIONAL_LOCKS"]) {
 const tempDirs: string[] = [];
 
 afterEach(async () => {
-    await Promise.all(
-        tempDirs
-            .splice(0)
-            .map((dir) => rm(dir, { recursive: true, force: true })),
-    );
+    await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 /** Create an isolated git repo with committed/untracked/ignored files. */
@@ -112,10 +101,7 @@ test("trackedFiles excludes ignored and untracked-but-ignored files", async () =
     });
 
     // Act & Assert
-    assert.deepEqual((await trackedFiles({ repoRoot: root })).sort(), [
-        ".gitignore",
-        "a.sh",
-    ]);
+    assert.deepEqual((await trackedFiles({ repoRoot: root })).sort(), [".gitignore", "a.sh"]);
 });
 
 test("trackedFiles drops deleted files and lists symlinks as themselves", async () => {
@@ -160,10 +146,7 @@ test("trackedFiles preserves spaces, quotes, tabs, unicode and newlines", async 
 
     // Assert
     for (const rel of tricky) {
-        assert.ok(
-            files.includes(rel),
-            `${JSON.stringify(rel)} must survive the inventory`,
-        );
+        assert.ok(files.includes(rel), `${JSON.stringify(rel)} must survive the inventory`);
     }
     assert.ok(files.includes("with space.sh"));
 });
@@ -176,10 +159,7 @@ test("trackedFiles throws when the git inventory command fails", async () => {
     tempDirs.push(dir);
 
     // Act & Assert
-    await assert.rejects(
-        trackedFiles({ repoRoot: dir }),
-        /git ls-files failed/u,
-    );
+    await assert.rejects(trackedFiles({ repoRoot: dir }), /git ls-files failed/u);
 });
 
 test("absoluteGitDir returns the checkout's git dir", async () => {

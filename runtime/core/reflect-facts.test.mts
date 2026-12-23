@@ -30,13 +30,7 @@ function scriptedRunner(outcomes: Record<string, Outcome>): {
     calls: string[];
 } {
     const calls: string[] = [];
-    const runner = (async ({
-        cmd,
-        args = [],
-    }: {
-        cmd: string;
-        args?: string[];
-    }) => {
+    const runner = (async ({ cmd, args = [] }: { cmd: string; args?: string[] }) => {
         const key = `${cmd} ${args.join(" ")}`;
         calls.push(key);
         const outcome = outcomes[key];
@@ -67,9 +61,7 @@ const AHEAD_CMD = "git rev-list --left-right --count @{u}...HEAD";
 const STATUS_CMD = "git --no-optional-locks status --porcelain=v1 -z";
 
 /** The minimal well-formed repo answers, overridable per scenario. */
-function repoOutcomes(
-    overrides: Record<string, Outcome> = {},
-): Record<string, Outcome> {
+function repoOutcomes(overrides: Record<string, Outcome> = {}): Record<string, Outcome> {
     return {
         [BASE_CMD]: { stdout: `${BASE}\n` },
         [HEAD_CMD]: { stdout: `${HEAD}\n` },
@@ -141,9 +133,9 @@ test("collectBoundaryFacts_usesAnExplicitBaseRefOverTheFallback", async () => {
     delete outcomes[BASE_CMD];
     delete outcomes[LOG_CMD];
     delete outcomes[DIFF_CMD];
-    outcomes[
-        `git log --reverse -z --format=%h%x1f%s --name-only ${mainSha}..${HEAD}`
-    ] = { stdout: "" };
+    outcomes[`git log --reverse -z --format=%h%x1f%s --name-only ${mainSha}..${HEAD}`] = {
+        stdout: "",
+    };
     outcomes[`git diff --name-only -z ${mainSha}...${HEAD}`] = { stdout: "" };
     const { runner, calls } = scriptedRunner(outcomes);
 
@@ -178,8 +170,7 @@ test("resolveReflectBase_whenTheRefDoesNotResolve_rejectsNamingIt", async () => 
             }),
         (err: unknown) =>
             err instanceof BaseRefError &&
-            err.message ===
-                'base ref "nope" does not resolve to a commit in /repo',
+            err.message === 'base ref "nope" does not resolve to a commit in /repo',
     );
 });
 
@@ -236,9 +227,7 @@ test("collectBoundaryFacts_parsesEmptyCommitsAndOddNamesInOrder", async () => {
         "quo'te.txt\0\ttab\tname.txt\0",
         "ccc3333\x1fthird commit\0",
     ].join("");
-    const { runner } = scriptedRunner(
-        repoOutcomes({ [LOG_CMD]: { stdout: log } }),
-    );
+    const { runner } = scriptedRunner(repoOutcomes({ [LOG_CMD]: { stdout: log } }));
 
     // Act
     const facts = await collectBoundaryFacts({ repoRoot: "/repo", runner });
@@ -262,9 +251,7 @@ test("parseCommitLog_ignoresAPathTokenBeforeTheFirstHeader", () => {
     });
 
     // Assert
-    assert.deepEqual(commits, [
-        { sha: "abc1234", subject: "adds the verb", files: ["kept.txt"] },
-    ]);
+    assert.deepEqual(commits, [{ sha: "abc1234", subject: "adds the verb", files: ["kept.txt"] }]);
 });
 
 test("collectBoundaryFacts_withAnEmptyRange_reportsNoCommitsOrScope", async () => {
@@ -300,18 +287,12 @@ test("collectBoundaryFacts_withoutAnUpstream_reportsLocalOnly", async () => {
 
     // Assert
     assert.deepEqual(facts.publish, { upstream: null, ahead: 0 });
-    assert.equal(
-        calls.includes(AHEAD_CMD),
-        false,
-        "no rev-list without an upstream",
-    );
+    assert.equal(calls.includes(AHEAD_CMD), false, "no rev-list without an upstream");
 });
 
 test("collectBoundaryFacts_whenTheBranchIsPushed_reportsZeroAhead", async () => {
     // Arrange
-    const { runner } = scriptedRunner(
-        repoOutcomes({ [AHEAD_CMD]: { stdout: "2\t0\n" } }),
-    );
+    const { runner } = scriptedRunner(repoOutcomes({ [AHEAD_CMD]: { stdout: "2\t0\n" } }));
 
     // Act
     const facts = await collectBoundaryFacts({ repoRoot: "/repo", runner });
@@ -322,9 +303,7 @@ test("collectBoundaryFacts_whenTheBranchIsPushed_reportsZeroAhead", async () => 
 
 test("collectBoundaryFacts_whenRevListOutputIsMalformed_rejects", async () => {
     // Arrange
-    const { runner } = scriptedRunner(
-        repoOutcomes({ [AHEAD_CMD]: { stdout: "unexpected\n" } }),
-    );
+    const { runner } = scriptedRunner(repoOutcomes({ [AHEAD_CMD]: { stdout: "unexpected\n" } }));
 
     // Act & Assert
     await assert.rejects(
@@ -341,9 +320,7 @@ test("collectBoundaryFacts_parsesDirtyStatusEntriesAndStagedRename", async () =>
         "new file.txt",
         "?? untracked.txt",
     ].join("\0");
-    const { runner } = scriptedRunner(
-        repoOutcomes({ [STATUS_CMD]: { stdout: `${status}\0` } }),
-    );
+    const { runner } = scriptedRunner(repoOutcomes({ [STATUS_CMD]: { stdout: `${status}\0` } }));
 
     // Act
     const facts = await collectBoundaryFacts({ repoRoot: "/repo", runner });

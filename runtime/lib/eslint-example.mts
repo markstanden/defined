@@ -20,11 +20,7 @@ import { nodeFs } from "./adapters/fs.mts";
  * Add the sidecar to `.git/info/exclude`; false when git or the entry is
  * absent, true when a new line was written.
  */
-export async function excludeExample({
-    repoRoot,
-}: {
-    repoRoot: string;
-}): Promise<boolean> {
+export async function excludeExample({ repoRoot }: { repoRoot: string }): Promise<boolean> {
     const excludePath = join(repoRoot, ".git", "info", "exclude");
     if (!nodeFs.existsSync({ path: dirname(excludePath) })) {
         return false;
@@ -41,11 +37,7 @@ export async function excludeExample({
 }
 
 /** Drop the sidecar's exclusion line from `.git/info/exclude`, if present. */
-export async function pruneExampleExclusion({
-    repoRoot,
-}: {
-    repoRoot: string;
-}): Promise<void> {
+export async function pruneExampleExclusion({ repoRoot }: { repoRoot: string }): Promise<void> {
     const excludePath = join(repoRoot, ".git", "info", "exclude");
     if (!nodeFs.existsSync({ path: excludePath })) {
         return;
@@ -62,11 +54,7 @@ export async function pruneExampleExclusion({
  * repo has no config of its own for the example to sit beside. Idempotent — a
  * missing file is a no-op.
  */
-export async function removeExample({
-    workingRoot,
-}: {
-    workingRoot: string;
-}): Promise<void> {
+export async function removeExample({ workingRoot }: { workingRoot: string }): Promise<void> {
     const path = join(workingRoot, ESLINT_EXAMPLE_NAME);
     if (nodeFs.existsSync({ path })) {
         await nodeFs.removeFile({ path });
@@ -86,9 +74,7 @@ export async function writeExample({
     notify: (line: string) => void;
 }): Promise<void> {
     const path = join(workingRoot, ESLINT_EXAMPLE_NAME);
-    const current = nodeFs.existsSync({ path })
-        ? await nodeFs.readText({ path })
-        : "";
+    const current = nodeFs.existsSync({ path }) ? await nodeFs.readText({ path }) : "";
     if (current !== desired) {
         await nodeFs.writeText({ path, text: desired });
     }

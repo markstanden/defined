@@ -89,11 +89,7 @@ function legacyMigrationFindings(config: DefinedConfig): Diagnostic[] {
 }
 
 /** Config findings for the raw `.defined.json` text, never throwing. */
-function configDiagnostics({
-    configText,
-}: {
-    configText: string | null;
-}): Diagnostic[] {
+function configDiagnostics({ configText }: { configText: string | null }): Diagnostic[] {
     if (configText === null) {
         return [];
     }
@@ -123,11 +119,7 @@ function configDiagnostics({
  * @param input.text Raw properties text, or null.
  * @returns Trimmed active lines with their 1-based numbers.
  */
-export function parseSonarExclusions({
-    text,
-}: {
-    text: string | null;
-}): SonarExclusion[] {
+export function parseSonarExclusions({ text }: { text: string | null }): SonarExclusion[] {
     if (text === null) {
         return [];
     }
@@ -138,11 +130,7 @@ export function parseSonarExclusions({
         if (line === "" || line.startsWith("#")) {
             continue;
         }
-        if (
-            /^sonar\.(?:exclusions|coverage\.exclusions|issue\.ignore\.[^=]+)=.+/u.test(
-                line,
-            )
-        ) {
+        if (/^sonar\.(?:exclusions|coverage\.exclusions|issue\.ignore\.[^=]+)=.+/u.test(line)) {
             active.push({ line: index + 1, text: line });
         }
     }
@@ -165,15 +153,14 @@ export function auditConfig({
     configText: string | null;
     sonarText: string | null;
 }): Diagnostic[] {
-    const sonarFindings = parseSonarExclusions({ text: sonarText }).map(
-        (exclusion) =>
-            finding({
-                rule: "audit/sonar-exclusion",
-                message: `sonar exclusion: ${exclusion.text}`,
-                file: SONAR_FILE,
-                line: exclusion.line,
-                source: exclusion.text,
-            }),
+    const sonarFindings = parseSonarExclusions({ text: sonarText }).map((exclusion) =>
+        finding({
+            rule: "audit/sonar-exclusion",
+            message: `sonar exclusion: ${exclusion.text}`,
+            file: SONAR_FILE,
+            line: exclusion.line,
+            source: exclusion.text,
+        }),
     );
     return [...configDiagnostics({ configText }), ...sonarFindings];
 }

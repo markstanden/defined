@@ -12,11 +12,7 @@
 //   summaryLines({ paths, rows, densityMax }) — the `--summary` block, dense
 //   rows included.
 
-import {
-    analyseRegexSites,
-    type RegexDensityScorer,
-    type RegexSite,
-} from "./census.mts";
+import { analyseRegexSites, type RegexDensityScorer, type RegexSite } from "./census.mts";
 import { analyseDetectors, type DetectorFinding } from "./detectors.mts";
 
 /** The effects and the density rule the runner needs, injected. */
@@ -32,10 +28,7 @@ export interface ReportDependencies {
 }
 
 /** Census the named paths and write the report; returns the site count. */
-export function main(
-    args: readonly string[],
-    deps: ReportDependencies,
-): number {
+export function main(args: readonly string[], deps: ReportDependencies): number {
     const summary = args.includes("--summary");
     const detectors = args.includes("--detectors");
     const paths = args.filter((argument) => !argument.startsWith("--"));
@@ -66,11 +59,7 @@ export function main(
 
 /** The tab-separated record for one candidate finding. */
 export function findingLine(finding: DetectorFinding): string {
-    return [
-        finding.rule,
-        `${finding.path}:${finding.line}`,
-        finding.evidence,
-    ].join("\t");
+    return [finding.rule, `${finding.path}:${finding.line}`, finding.evidence].join("\t");
 }
 
 /** The tab-separated record for one site. */

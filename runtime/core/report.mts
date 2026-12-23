@@ -15,12 +15,7 @@
 import type { SetupCheck } from "../setup.mts";
 import type { LockInfo } from "../lib/lock.mts";
 import type { DriftNotice } from "./ownership-drift.mts";
-import type {
-    DiagnosticKind,
-    StepDiagnostic,
-    StepResult,
-    StepStatus,
-} from "./step-result.mts";
+import type { DiagnosticKind, StepDiagnostic, StepResult, StepStatus } from "./step-result.mts";
 
 /** How much of the canonical result to render. */
 export type Presentation = "min" | "full";
@@ -101,11 +96,7 @@ export interface GateResult {
     errors: Diagnostic[];
 }
 
-const UNSUCCESSFUL: ReadonlySet<StepStatus> = new Set([
-    "fail",
-    "error",
-    "blocked",
-]);
+const UNSUCCESSFUL: ReadonlySet<StepStatus> = new Set(["fail", "error", "blocked"]);
 
 /** The synthetic check id for gate-owned bootstrap artefacts. */
 export const BOOTSTRAP_CHECK = "bootstrap";
@@ -163,8 +154,7 @@ function stepErrors(
     if (!UNSUCCESSFUL.has(result.status)) {
         return [];
     }
-    const fallbackKind: DiagnosticKind =
-        result.status === "blocked" ? "blocked" : "finding";
+    const fallbackKind: DiagnosticKind = result.status === "blocked" ? "blocked" : "finding";
     const own: StepDiagnostic[] =
         result.errors && result.errors.length > 0
             ? result.errors
@@ -278,9 +268,7 @@ export function renderResult({
 }): string {
     const { status, results, notices } = result;
     const errors = result.errors.map((error) =>
-        error.source === undefined
-            ? error
-            : { ...error, source: displaySource(error.source) },
+        error.source === undefined ? error : { ...error, source: displaySource(error.source) },
     );
     const withErrors = errors.length > 0 ? { errors } : {};
     const withNotices = notices && notices.length > 0 ? { notices } : {};

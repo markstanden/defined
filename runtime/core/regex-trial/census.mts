@@ -79,11 +79,7 @@ interface PatternFacts {
 }
 
 /** Census every regex site in a source file, in source order. */
-export function analyseRegexSites({
-    path,
-    text,
-    density,
-}: CensusInput): RegexSite[] {
+export function analyseRegexSites({ path, text, density }: CensusInput): RegexSite[] {
     const sourceFile = ts.createSourceFile(
         path,
         text,
@@ -124,9 +120,7 @@ export function analyseRegexSites({
     }
 
     /** A `RegExp(...)` call: static when the pattern argument is known. */
-    function constructorSite(
-        node: ts.NewExpression | ts.CallExpression,
-    ): RegexSite {
+    function constructorSite(node: ts.NewExpression | ts.CallExpression): RegexSite {
         const argument = node.arguments?.[0];
         const pattern = staticPattern(argument);
         return {
@@ -144,17 +138,13 @@ export function analyseRegexSites({
     }
 
     /** The expression texts inside an interpolated pattern argument. */
-    function templateFragments(
-        argument: ts.Expression | undefined,
-    ): readonly string[] {
+    function templateFragments(argument: ts.Expression | undefined): readonly string[] {
         const template =
             argument !== undefined && ts.isTaggedTemplateExpression(argument)
                 ? argument.template
                 : argument;
         if (template !== undefined && ts.isTemplateExpression(template)) {
-            return template.templateSpans.map((span) =>
-                span.expression.getText(sourceFile),
-            );
+            return template.templateSpans.map((span) => span.expression.getText(sourceFile));
         }
         // A concatenation or a whole-pattern variable has no spans: the
         // argument is the one expression to judge, never an empty list.
@@ -163,9 +153,7 @@ export function analyseRegexSites({
 
     /** 1-based line of a node's first character. */
     function lineOf(node: ts.Node): number {
-        const { line } = sourceFile.getLineAndCharacterOfPosition(
-            node.getStart(sourceFile),
-        );
+        const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
         return line + 1;
     }
 }
@@ -185,11 +173,7 @@ function scriptKind(path: string): ts.ScriptKind {
     if (path.endsWith(".jsx")) {
         return ts.ScriptKind.JSX;
     }
-    if (
-        path.endsWith(".mts") ||
-        path.endsWith(".ts") ||
-        path.endsWith(".cts")
-    ) {
+    if (path.endsWith(".mts") || path.endsWith(".ts") || path.endsWith(".cts")) {
         return ts.ScriptKind.TS;
     }
     return ts.ScriptKind.JS;
@@ -226,18 +210,12 @@ function callUsage(name: string): RegexUsage {
 }
 
 /** Whether a node is `RegExp(...)` or `new RegExp(...)`. */
-function isRegExpConstructor(
-    node: ts.Node,
-): node is ts.NewExpression | ts.CallExpression {
+function isRegExpConstructor(node: ts.Node): node is ts.NewExpression | ts.CallExpression {
     let callee: ts.Expression | undefined;
     if (ts.isNewExpression(node) || ts.isCallExpression(node)) {
         callee = node.expression;
     }
-    return (
-        callee !== undefined &&
-        ts.isIdentifier(callee) &&
-        callee.text === "RegExp"
-    );
+    return callee !== undefined && ts.isIdentifier(callee) && callee.text === "RegExp";
 }
 
 /** The pattern of a `/pattern/flags` literal, without the delimiters. */
@@ -259,9 +237,7 @@ function staticPattern(node: ts.Expression | undefined): string | null {
         ts.isPropertyAccessExpression(node.tag) &&
         node.tag.getText() === "String.raw"
     ) {
-        return ts.isNoSubstitutionTemplateLiteral(node.template)
-            ? node.template.text
-            : null;
+        return ts.isNoSubstitutionTemplateLiteral(node.template) ? node.template.text : null;
     }
     return null;
 }
@@ -318,9 +294,7 @@ function scanPattern(pattern: string): {
         if (character === "\\") {
             return index + 1;
         }
-        return inClass
-            ? stepClass(character, index)
-            : stepOutside(character, index);
+        return inClass ? stepClass(character, index) : stepOutside(character, index);
     }
 
     /** Consume one character inside a class: `]` closes it. */

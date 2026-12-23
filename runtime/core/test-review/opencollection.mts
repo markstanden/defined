@@ -66,8 +66,7 @@ interface RequestDraft {
 const TOP_SECTION = /^([A-Za-z]\w*):[ \t]*$/u;
 
 /** The credential keys an auth block can hold. */
-const CREDENTIAL_KEY =
-    /^[ \t]+(token|password|apiKey|api_key|clientSecret):[ \t]*(\S.*)$/u;
+const CREDENTIAL_KEY = /^[ \t]+(token|password|apiKey|api_key|clientSecret):[ \t]*(\S.*)$/u;
 
 /** The unquoted value of a YAML scalar. */
 function yamlValue(raw: string): string {
@@ -89,11 +88,7 @@ function indentOf(line: string): number {
 }
 
 /** Whether the `code:` block below its header line holds any text. */
-function codeBlockHasText(
-    lines: readonly string[],
-    header: number,
-    indent: number,
-): boolean {
+function codeBlockHasText(lines: readonly string[], header: number, indent: number): boolean {
     for (let index = header + 1; index < lines.length; index++) {
         const line = lines[index]!;
         if (line.trim() === "") {
@@ -126,10 +121,7 @@ function readInfoName(line: string): string | null {
 }
 
 /** The next `auth` block indent after one `http` line. */
-function nextAuthIndent(
-    line: string,
-    authIndent: number | null,
-): number | null {
+function nextAuthIndent(line: string, authIndent: number | null): number | null {
     const indent = indentOf(line);
     if (authIndent !== null && line.trim() !== "" && indent <= authIndent) {
         return null;
@@ -172,15 +164,10 @@ function literalCredential(
 }
 
 /** Apply one line of the `http` section: url and auth credential. */
-function readHttpLine(
-    line: string,
-    index: number,
-    draft: RequestDraft,
-): RequestDraft {
+function readHttpLine(line: string, index: number, draft: RequestDraft): RequestDraft {
     const authIndent = nextAuthIndent(line, draft.authIndent);
     const url = literalUrl(line, index) ?? draft.url;
-    const credential =
-        literalCredential(line, index, authIndent) ?? draft.credential;
+    const credential = literalCredential(line, index, authIndent) ?? draft.credential;
     return { ...draft, authIndent, url, credential };
 }
 
@@ -191,14 +178,11 @@ function readRuntimeLine(
     index: number,
     draft: RequestDraft,
 ): RequestDraft {
-    const hasAssertions =
-        draft.hasAssertions || /^[ \t]+-[ \t]+expression:/u.test(line);
+    const hasAssertions = draft.hasAssertions || /^[ \t]+-[ \t]+expression:/u.test(line);
     const script = /^[ \t]+-[ \t]+type:[ \t]*(\S.*)$/u.exec(line);
     const hasTestsScript =
         draft.hasTestsScript ||
-        (script !== null &&
-            yamlValue(script[1]!) === "tests" &&
-            scriptHasCode(lines, index));
+        (script !== null && yamlValue(script[1]!) === "tests" && scriptHasCode(lines, index));
     return { ...draft, hasAssertions, hasTestsScript };
 }
 
@@ -311,9 +295,7 @@ function applyEnvironmentField({
 }
 
 /** The variables declared in an OpenCollection environment file. */
-export function readEnvironmentVariables(
-    content: string,
-): EnvironmentVariable[] {
+export function readEnvironmentVariables(content: string): EnvironmentVariable[] {
     const entries: EnvironmentVariable[] = [];
     let current: EnvironmentVariable | null = null;
 

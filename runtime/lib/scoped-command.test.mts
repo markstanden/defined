@@ -59,8 +59,7 @@ function scriptedRunner(outcomes: CommandResult[]): {
     const calls: RecordedRunnerCall[] = [];
     const runner = (async (input: RecordedRunnerCall) => {
         calls.push(input);
-        const outcome =
-            outcomes[Math.min(calls.length - 1, outcomes.length - 1)];
+        const outcome = outcomes[Math.min(calls.length - 1, outcomes.length - 1)];
         assert.ok(outcome, "a scripted runner needs at least one outcome");
         return outcome;
     }) as typeof import("../../lib/proc.mts").run;
@@ -185,10 +184,7 @@ test("runScopedCommand writes non-empty failure output to stderr as a bounded ta
 test("runScopedCommand filters a failing-tests block out of a long report message", async () => {
     // Arrange
     const root = await makeTempDir("coverage-failing-block-");
-    const passing = Array.from(
-        { length: 100 },
-        (_, index) => `✔ passes ${index + 1}`,
-    );
+    const passing = Array.from({ length: 100 }, (_, index) => `✔ passes ${index + 1}`);
     const stdout = [
         ...passing,
         "✖ failing tests:",
@@ -318,9 +314,7 @@ test("runScopedCommand writes an empty diagnostic rerun as no output", async () 
 test("runScopedCommand leaves a failure with output unblamed", async () => {
     // Arrange — real diagnostics, not a swallowed stream.
     const root = await makeTempDir("coverage-output-");
-    const { runner, calls } = scriptedRunner([
-        failureResult({ stdout: "boom" }),
-    ]);
+    const { runner, calls } = scriptedRunner([failureResult({ stdout: "boom" })]);
     const { process, lines } = recordingProcess();
 
     // Act
@@ -349,9 +343,7 @@ test("runScopedCommand leaves a failure with output unblamed", async () => {
 test("runScopedCommand keeps the truncation label on a failure summary", async () => {
     // Arrange
     const root = await makeTempDir("coverage-truncated-");
-    const { runner } = scriptedRunner([
-        failureResult({ stdout: "boom", truncated: true }),
-    ]);
+    const { runner } = scriptedRunner([failureResult({ stdout: "boom", truncated: true })]);
     const { process, lines } = recordingProcess();
 
     // Act
@@ -376,9 +368,7 @@ test("runScopedCommand keeps the truncation label on a failure summary", async (
 test("runScopedCommand does not rerun a non-node empty failure", async () => {
     // Arrange — a reporter that emitted only spacing.
     const root = await makeTempDir("coverage-space-");
-    const { runner, calls } = scriptedRunner([
-        failureResult({ stdout: "\n", stderr: " \t" }),
-    ]);
+    const { runner, calls } = scriptedRunner([failureResult({ stdout: "\n", stderr: " \t" })]);
     const { process, lines } = recordingProcess();
 
     // Act

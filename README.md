@@ -755,7 +755,7 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     for an explicit package, or `packages: [{ dir, install, checks }]` for a
     monorepo. A repo tracking more than one `package.json` must declare its
     targets: the flat form with no `dir` fails with `multiple package.json
- tracked (<paths>); set "dir" or "packages"` — the missing declaration is the
+    tracked (<paths>); set "dir" or "packages"` — the missing declaration is the
     finding, not the nested manifest. Restore auto-detects `npm`/`yarn`/`pnpm`
     from the lockfile (override with `install`, or `false` to skip); a check's
     `fix` command runs in `comply` only, then the check re-runs. Absent `node`
@@ -899,8 +899,8 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     even when `eslint.disable` is true, and a repo-owned config, its `ignores`,
     inline disable comments and restored dependencies cannot suppress it. A
     useful failure reads `lib/system-status.mts:14 imports "node:fs/promises".
- Move the Node built-in use to the caller and pass its contents or result
- into the calculation.` The remedy is the point: a pure module takes its
+    Move the Node built-in use to the caller and pass its contents or result
+    into the calculation.` The remedy is the point: a pure module takes its
     input as a parameter; a command writes and returns nothing; a query reads
     and returns without writing; an effect belongs to the adapter that declares
     it. Supported declarations are top-level functions and `const`
@@ -1110,8 +1110,8 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
       `--collect:"XPlat Code Coverage"` works too but writes under a GUID
       subfolder, so staging is still required. Under MTP mode, the Microsoft
       collector instead runs `dotnet test --project <test.csproj> --coverage
---coverage-output-format cobertura --coverage-output
-"$(pwd)/TestResults/coverage.cobertura.xml"` (add the
+      --coverage-output-format cobertura --coverage-output
+      "$(pwd)/TestResults/coverage.cobertura.xml"` (add the
       `Microsoft.Testing.Extensions.CodeCoverage` package, keep the output path
       absolute, and omit `--coverage-output` when several test projects share
       one run). Cobertura class filenames are resolved against the report's
@@ -1258,7 +1258,9 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     default) or `"formatter": "oxfmt"` in `.defined.json`; an unknown or
     non-string value is a config error. Oxfmt uses its own defaults (including
     `printWidth: 100`) and does not load consumer Prettier configs, so a repo
-    that needs one keeps `"formatter": "prettier"`.
+    that needs one keeps `"formatter": "prettier"`. Seeded gate-owned artefacts
+    are never handed to the formatter — `comply` refreshes them from the gate
+    copy before verification — so a formatter change cannot drift them.
 
     ESLint is the correctness half of the loop. With no `eslint.config.*` at the
     repo root the gate lints the git-scoped JS/TS with its **baked house config**
@@ -1284,7 +1286,7 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     | ESLint          | baked, and installed when `seed` names `eslintConfig` | runs theirs; house example written |
 
     Run the loop through the gate rather than against host tooling: `defined
- comply` applies what ESLint can auto-fix (`--fix`) and the re-check reports
+    comply` applies what ESLint can auto-fix (`--fix`) and the re-check reports
     the remainder. By default neither the house config nor its plugins live in
     your `package.json`; naming `eslintConfig` is the opt-in to carrying the
     config's imports yourself.

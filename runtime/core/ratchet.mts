@@ -94,8 +94,7 @@ import type {
 export type MigrationDirection = "higher" | "lower" | "toggle";
 
 /** A migration over a numeric ratchet that higher values make stricter. */
-const COVERAGE_MIGRATION_RE =
-    /^coverage\.(minimums|fileMinimums)\.(line|branch|function)$/u;
+const COVERAGE_MIGRATION_RE = /^coverage\.(minimums|fileMinimums)\.(line|branch|function)$/u;
 
 /** Migration rules whose numeric ratchet is a ceiling (lower is stricter). */
 const ESLINT_CEILING_MIGRATIONS: ReadonlySet<string> = new Set([
@@ -149,19 +148,12 @@ function unionLists<T>(left: T[] | undefined, right: T[] | undefined): T[] {
 }
 
 /** The stricter of two coverage values; an absent metric falls back. */
-function maxCoverage(
-    left: number | undefined,
-    right: number | undefined,
-    absent: number,
-): number {
+function maxCoverage(left: number | undefined, right: number | undefined, absent: number): number {
     return Math.max(left ?? absent, right ?? absent);
 }
 
 /** The higher of two optional values; absent on both stays absent. */
-function maxDefined(
-    left: number | undefined,
-    right: number | undefined,
-): number | undefined {
+function maxDefined(left: number | undefined, right: number | undefined): number | undefined {
     if (left === undefined && right === undefined) {
         return undefined;
     }
@@ -194,16 +186,9 @@ export function defaultFileMinimums(): FileFloor {
  * @param input.minimums The entry's whole-report minimums, if declared.
  * @returns A line-only floor, never above the aggregate line.
  */
-export function cappedLineFileMinimums({
-    minimums,
-}: {
-    minimums?: CoverageMinimums;
-}): FileFloor {
+export function cappedLineFileMinimums({ minimums }: { minimums?: CoverageMinimums }): FileFloor {
     return {
-        line: Math.min(
-            HOUSE_COVERAGE_LINE,
-            minimums?.line ?? HOUSE_COVERAGE_LINE,
-        ),
+        line: Math.min(HOUSE_COVERAGE_LINE, minimums?.line ?? HOUSE_COVERAGE_LINE),
     };
 }
 
@@ -226,18 +211,12 @@ function mergeFileMinimums({
     if (base.fileMinimums === undefined && working.fileMinimums === undefined) {
         return defaultFloor;
     }
-    const declaredLine = maxDefined(
-        base.fileMinimums?.line,
-        working.fileMinimums?.line,
-    );
+    const declaredLine = maxDefined(base.fileMinimums?.line, working.fileMinimums?.line);
     const merged: CoverageMinimums = {
         line: declaredLine ?? defaultFloor.line,
     };
     for (const metric of ["branch", "function"] as const) {
-        const value = maxDefined(
-            base.fileMinimums?.[metric],
-            working.fileMinimums?.[metric],
-        );
+        const value = maxDefined(base.fileMinimums?.[metric], working.fileMinimums?.[metric]);
         if (value !== undefined) {
             merged[metric] = value;
         }
@@ -254,17 +233,10 @@ function mergeMinimums({
     working: CoverageConfig;
 }): CoverageMinimums {
     const merged: CoverageMinimums = {
-        line: maxCoverage(
-            base.minimums?.line,
-            working.minimums?.line,
-            HOUSE_COVERAGE_LINE,
-        ),
+        line: maxCoverage(base.minimums?.line, working.minimums?.line, HOUSE_COVERAGE_LINE),
     };
     for (const metric of ["branch", "function"] as const) {
-        const value = maxDefined(
-            base.minimums?.[metric],
-            working.minimums?.[metric],
-        );
+        const value = maxDefined(base.minimums?.[metric], working.minimums?.[metric]);
         if (value !== undefined) {
             merged[metric] = value;
         }
@@ -284,18 +256,12 @@ function mergeAdapterMinimums({
     base: CoverageConfig;
     working: CoverageConfig;
 }): CoverageMinimums | undefined {
-    if (
-        base.adapterMinimums === undefined &&
-        working.adapterMinimums === undefined
-    ) {
+    if (base.adapterMinimums === undefined && working.adapterMinimums === undefined) {
         return undefined;
     }
     const merged: CoverageMinimums = {};
     for (const metric of ["line", "branch", "function"] as const) {
-        const value = maxDefined(
-            base.adapterMinimums?.[metric],
-            working.adapterMinimums?.[metric],
-        );
+        const value = maxDefined(base.adapterMinimums?.[metric], working.adapterMinimums?.[metric]);
         if (value !== undefined) {
             merged[metric] = value;
         }
@@ -325,12 +291,8 @@ function normaliseCoverageEntry(
             working: entry,
             defaultFloor: defaultFloorFor(minimums),
         }),
-        ...(entry.adapterMinimums === undefined
-            ? {}
-            : { adapterMinimums: entry.adapterMinimums }),
-        ...(entry.satisfies === undefined
-            ? {}
-            : { satisfies: entry.satisfies }),
+        ...(entry.adapterMinimums === undefined ? {} : { adapterMinimums: entry.adapterMinimums }),
+        ...(entry.satisfies === undefined ? {} : { satisfies: entry.satisfies }),
         ...(entry.source === undefined ? {} : { source: entry.source }),
         ...(entry.exclude === undefined ? {} : { exclude: entry.exclude }),
         ...(entry.root === undefined ? {} : { root: entry.root }),
@@ -432,9 +394,7 @@ function mergeCoverageEntry(
     defaultFloorFor: (aggregate: CoverageMinimums) => FileFloor,
 ): CoverageConfig | undefined {
     if (base === undefined) {
-        return working === undefined
-            ? undefined
-            : normaliseCoverageEntry(working, defaultFloorFor);
+        return working === undefined ? undefined : normaliseCoverageEntry(working, defaultFloorFor);
     }
     if (working === undefined) {
         return normaliseCoverageEntry(base, defaultFloorFor);
@@ -469,13 +429,9 @@ function mergeCoverage(
     base: DefinedConfig["coverage"],
     working: DefinedConfig["coverage"],
 ): DefinedConfig["coverage"] {
-    const node = mergeCoverageEntry(base?.node, working?.node, () =>
-        defaultFileMinimums(),
-    );
-    const dotnet = mergeCoverageEntry(
-        base?.dotnet,
-        working?.dotnet,
-        (aggregate) => cappedLineFileMinimums({ minimums: aggregate }),
+    const node = mergeCoverageEntry(base?.node, working?.node, () => defaultFileMinimums());
+    const dotnet = mergeCoverageEntry(base?.dotnet, working?.dotnet, (aggregate) =>
+        cappedLineFileMinimums({ minimums: aggregate }),
     );
     if (node === undefined && dotnet === undefined) {
         return undefined;
@@ -498,10 +454,9 @@ function mergeCeiling(
     if (left === undefined && right === undefined) {
         return undefined;
     }
-    const values = [
-        left ?? HOUSE_COMPLEXITY_MAX,
-        right ?? HOUSE_COMPLEXITY_MAX,
-    ].filter((value): value is number => value !== false);
+    const values = [left ?? HOUSE_COMPLEXITY_MAX, right ?? HOUSE_COMPLEXITY_MAX].filter(
+        (value): value is number => value !== false,
+    );
     return values.length === 0 ? false : Math.min(...values);
 }
 
@@ -579,9 +534,7 @@ function mergeDotnet(
     const workspaces = unionLists(left.workspaces, right.workspaces);
     const testProjects = unionLists(left.testProjects, right.testProjects);
     const merged: DotnetConfig = {
-        ...(left.disable === true && right.disable === true
-            ? { disable: true }
-            : {}),
+        ...(left.disable === true && right.disable === true ? { disable: true } : {}),
         ...(workspaces.length > 0 ? { workspaces } : {}),
         ...(testProjects.length > 0 ? { testProjects } : {}),
     };
@@ -637,10 +590,7 @@ function unionLayers(
 ): PurityLayerRule[] {
     const byRank = new Map<number, string[]>();
     for (const layer of [...(left ?? []), ...(right ?? [])]) {
-        byRank.set(
-            layer.rank,
-            unionLists(byRank.get(layer.rank) ?? [], layer.selectors),
-        );
+        byRank.set(layer.rank, unionLists(byRank.get(layer.rank) ?? [], layer.selectors));
     }
     return [...byRank].map(([rank, selectors]) => ({ rank, selectors }));
 }
@@ -704,9 +654,7 @@ export function mergeAllow({
         if (workingEffects === undefined) {
             continue;
         }
-        const kept = effects.filter((effect) =>
-            workingEffects.includes(effect),
-        );
+        const kept = effects.filter((effect) => workingEffects.includes(effect));
         if (kept.length > 0) {
             merged[file] = kept;
         }
@@ -792,9 +740,7 @@ function selectorHasWorkingFile({
 }): boolean {
     return workingFiles.some(
         (file) =>
-            hasJsTsExtension({ file }) &&
-            !isTestFile({ file }) &&
-            matchesGlob({ selector, file }),
+            hasJsTsExtension({ file }) && !isTestFile({ file }) && matchesGlob({ selector, file }),
     );
 }
 
@@ -887,10 +833,7 @@ function packageKey(pkg: NodePackageConfig): string {
 }
 
 /** Merge one package's checks by name; the base's definition governs. */
-function mergePackage(
-    base: NodePackageConfig,
-    working: NodePackageConfig,
-): NodePackageConfig {
+function mergePackage(base: NodePackageConfig, working: NodePackageConfig): NodePackageConfig {
     return {
         ...(base.dir === undefined ? {} : { dir: base.dir }),
         install: base.install,
@@ -905,9 +848,7 @@ function mergeNode(
     if (base === undefined || working === undefined) {
         return base ?? working;
     }
-    const workingByKey = new Map(
-        working.packages.map((pkg) => [packageKey(pkg), pkg]),
-    );
+    const workingByKey = new Map(working.packages.map((pkg) => [packageKey(pkg), pkg]));
     const packages: NodePackageConfig[] = [];
     const seen = new Set<string>();
     for (const pkg of base.packages) {
@@ -927,10 +868,7 @@ function mergeNode(
 }
 
 /** True when `candidate` sets a stricter target than `incumbent`. */
-function tighterMigration(
-    candidate: LegacyMigration,
-    incumbent: LegacyMigration,
-): boolean {
+function tighterMigration(candidate: LegacyMigration, incumbent: LegacyMigration): boolean {
     if (migrationDirection(candidate.rule) === "higher") {
         return Number(candidate.to) > Number(incumbent.to);
     }
@@ -953,10 +891,7 @@ function assertMigrationSupported({
     if (!entry.rule.startsWith("coverage.")) {
         return;
     }
-    if (
-        base.coverage?.node === undefined &&
-        base.coverage?.dotnet === undefined
-    ) {
+    if (base.coverage?.node === undefined && base.coverage?.dotnet === undefined) {
         throw new Error(
             `.defined.json: legacyCodebase migration "${entry.rule}" needs a base coverage entry — a migration stages existing code, so the base must declare the check`,
         );
@@ -1075,9 +1010,7 @@ function removedNodeChecksFor({
     const workingPackages = new Map(
         (working.node?.packages ?? []).map((pkg) => [packageKey(pkg), pkg]),
     );
-    return base.node.packages.flatMap((pkg) =>
-        removedChecksForPackage({ pkg, workingPackages }),
-    );
+    return base.node.packages.flatMap((pkg) => removedChecksForPackage({ pkg, workingPackages }));
 }
 
 const IGNORED_SECTIONS = [
@@ -1097,28 +1030,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
 }
 
-function arraysEqual(
-    left: readonly unknown[],
-    right: readonly unknown[],
-): boolean {
+function arraysEqual(left: readonly unknown[], right: readonly unknown[]): boolean {
     return (
         left.length === right.length &&
         left.every((value, index) => configValuesEqual(value, right[index]))
     );
 }
 
-function recordsEqual(
-    left: Record<string, unknown>,
-    right: Record<string, unknown>,
-): boolean {
+function recordsEqual(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
     const leftKeys = Object.keys(left);
     const rightKeys = Object.keys(right);
     return (
         leftKeys.length === rightKeys.length &&
         leftKeys.every(
-            (key) =>
-                Object.hasOwn(right, key) &&
-                configValuesEqual(left[key], right[key]),
+            (key) => Object.hasOwn(right, key) && configValuesEqual(left[key], right[key]),
         )
     );
 }
@@ -1140,11 +1065,7 @@ export function configValuesEqual(left: unknown, right: unknown): boolean {
         return false;
     }
     if (Array.isArray(left) || Array.isArray(right)) {
-        return (
-            Array.isArray(left) &&
-            Array.isArray(right) &&
-            arraysEqual(left, right)
-        );
+        return Array.isArray(left) && Array.isArray(right) && arraysEqual(left, right);
     }
     return recordsEqual(left, right);
 }
@@ -1270,12 +1191,7 @@ export function ratchetConfig({
         typecheck: mergeTypecheck(base.typecheck, working.typecheck),
         seed: mergeSeed(base.seed, working.seed),
         dotnet: mergeDotnet(base.dotnet, working.dotnet),
-        purity: mergePurity(
-            base.purity,
-            working.purity,
-            baseFiles,
-            workingFiles,
-        ),
+        purity: mergePurity(base.purity, working.purity, baseFiles, workingFiles),
         scope: mergeScope(base.scope, working.scope),
         legacyCodebase: mergeLegacyCodebase({
             base: base.legacyCodebase,

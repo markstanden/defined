@@ -54,11 +54,12 @@ const ternary = (test: Node, consequent: Node, alternate: Node): Node => ({
     consequent,
     alternate,
 });
-const ifStmt = (
-    test: Node,
-    consequent: Node,
-    alternate: Node | null = null,
-): Node => ({ type: "IfStatement", test, consequent, alternate });
+const ifStmt = (test: Node, consequent: Node, alternate: Node | null = null): Node => ({
+    type: "IfStatement",
+    test,
+    consequent,
+    alternate,
+});
 const fnDecl = (name: string, body: Node): Node => ({
     type: "FunctionDeclaration",
     id: ident(name),
@@ -88,9 +89,7 @@ const declare = (name: string, init: Node): Node => ({
 
 /** The score attributed to the named function in a one-function program. */
 function scoreOf(fn: Node, name: string): number | undefined {
-    return cognitiveComplexities(program(fn)).find(
-        (entry) => entry.name === name,
-    )?.score;
+    return cognitiveComplexities(program(fn)).find((entry) => entry.name === name)?.score;
 }
 
 test("a function with linear flow scores zero", () => {
@@ -110,21 +109,11 @@ test("each structural, hybrid and fundamental increment follows the paper", () =
     // Arrange — one function per row, all at top level unless the label nests.
     const rows: Array<[string, Node, number]> = [
         ["if", block(ifStmt(ident("a"), block(ret()))), 1],
-        [
-            "if nested in if",
-            block(ifStmt(ident("a"), block(ifStmt(ident("b"), block())))),
-            3,
-        ],
+        ["if nested in if", block(ifStmt(ident("a"), block(ifStmt(ident("b"), block())))), 3],
         ["if with else", block(ifStmt(ident("a"), block(), block())), 2],
         [
             "if / else if / else",
-            block(
-                ifStmt(
-                    ident("a"),
-                    block(),
-                    ifStmt(ident("b"), block(), block()),
-                ),
-            ),
+            block(ifStmt(ident("a"), block(), ifStmt(ident("b"), block(), block()))),
             3,
         ],
         [
@@ -135,33 +124,18 @@ test("each structural, hybrid and fundamental increment follows the paper", () =
                     block(
                         ifStmt(
                             ident("b"),
-                            block(
-                                ifStmt(
-                                    ident("c"),
-                                    block(ifStmt(ident("d"), block())),
-                                ),
-                            ),
+                            block(ifStmt(ident("c"), block(ifStmt(ident("d"), block())))),
                         ),
                     ),
                 ),
             ),
             10,
         ],
-        [
-            "ternary",
-            block(expr(ternary(ident("a"), literal(1), literal(2)))),
-            1,
-        ],
+        ["ternary", block(expr(ternary(ident("a"), literal(1), literal(2)))), 1],
         [
             "nested ternary",
             block(
-                expr(
-                    ternary(
-                        ident("a"),
-                        ternary(ident("b"), literal(1), literal(2)),
-                        literal(3),
-                    ),
-                ),
+                expr(ternary(ident("a"), ternary(ident("b"), literal(1), literal(2)), literal(3))),
             ),
             3,
         ],
@@ -264,42 +238,21 @@ test("each structural, hybrid and fundamental increment follows the paper", () =
         [
             "same-operator logical run",
             block(
-                ifStmt(
-                    logical(
-                        "&&",
-                        logical("&&", ident("a"), ident("b")),
-                        ident("c"),
-                    ),
-                    block(),
-                ),
+                ifStmt(logical("&&", logical("&&", ident("a"), ident("b")), ident("c")), block()),
             ),
             2,
         ],
         [
             "mixed logical operators",
             block(
-                ifStmt(
-                    logical(
-                        "||",
-                        logical("&&", ident("a"), ident("b")),
-                        ident("c"),
-                    ),
-                    block(),
-                ),
+                ifStmt(logical("||", logical("&&", ident("a"), ident("b")), ident("c")), block()),
             ),
             3,
         ],
         [
             "parenthesised logical run is its own sequence",
             block(
-                ifStmt(
-                    logical(
-                        "&&",
-                        ident("a"),
-                        logical("||", ident("b"), ident("c")),
-                    ),
-                    block(),
-                ),
+                ifStmt(logical("&&", ident("a"), logical("||", ident("b"), ident("c"))), block()),
             ),
             3,
         ],
@@ -310,19 +263,12 @@ test("each structural, hybrid and fundamental increment follows the paper", () =
         ],
         [
             "optional chaining is ignored",
-            block(
-                ifStmt(
-                    { ...member(ident("a"), ident("b")), optional: true },
-                    block(),
-                ),
-            ),
+            block(ifStmt({ ...member(ident("a"), ident("b")), optional: true }, block())),
             1,
         ],
         [
             "if inside else block",
-            block(
-                ifStmt(ident("a"), block(), block(ifStmt(ident("b"), block()))),
-            ),
+            block(ifStmt(ident("a"), block(), block(ifStmt(ident("b"), block())))),
             4,
         ],
         [
@@ -370,10 +316,7 @@ test("a logical run counts in a return and in an ordinary expression", () => {
 
 test("direct recursion is one fundamental increment", () => {
     // Arrange
-    const fn = fnDecl(
-        "walk",
-        block(ifStmt(ident("a"), block(ret(call(ident("walk")))))),
-    );
+    const fn = fnDecl("walk", block(ifStmt(ident("a"), block(ret(call(ident("walk")))))));
 
     // Act
     const actual = scoreOf(fn, "walk");
@@ -524,9 +467,7 @@ test("a method calling itself through this is recursion", () => {
             type: "FunctionExpression",
             id: null,
             params: [],
-            body: block(
-                ret(call(member({ type: "ThisExpression" }, ident("walk")))),
-            ),
+            body: block(ret(call(member({ type: "ThisExpression" }, ident("walk"))))),
             generator: false,
             async: false,
         },
@@ -602,12 +543,7 @@ test("flow nesting and lambda nesting compound", () => {
     const outer = fnDecl(
         "outer",
         block(
-            ifStmt(
-                ident("a"),
-                block(
-                    declare("inner", arrow(block(ifStmt(ident("b"), block())))),
-                ),
-            ),
+            ifStmt(ident("a"), block(declare("inner", arrow(block(ifStmt(ident("b"), block())))))),
         ),
     );
 
@@ -645,16 +581,10 @@ function ruleReports(programNode: Node): CognitiveReportDescriptor[] {
 test("the rule's default maximum is ten, inclusive", () => {
     // Arrange — ten is four nested ifs; eleven adds an else to the outermost.
     const ten = fnDecl("subject", nestedIfs(4));
-    const eleven = fnDecl(
-        "subject",
-        block(ifStmt(ident("a"), nestedIfs(3), block())),
-    );
+    const eleven = fnDecl("subject", block(ifStmt(ident("a"), nestedIfs(3), block())));
 
     // Act
-    const [atTen, atEleven] = [
-        ruleReports(program(ten)),
-        ruleReports(program(eleven)),
-    ];
+    const [atTen, atEleven] = [ruleReports(program(ten)), ruleReports(program(eleven))];
 
     // Assert
     assert.deepEqual(atTen, [], "ten sits on the documented default");
@@ -663,10 +593,7 @@ test("the rule's default maximum is ten, inclusive", () => {
 
 test("the rule reports on the function node, named and scored", () => {
     // Arrange — the report drives the editor annotation, so its node matters.
-    const fn = fnDecl(
-        "subject",
-        block(ifStmt(ident("a"), nestedIfs(3), block())),
-    );
+    const fn = fnDecl("subject", block(ifStmt(ident("a"), nestedIfs(3), block())));
 
     // Act
     const [report] = ruleReports(program(fn));

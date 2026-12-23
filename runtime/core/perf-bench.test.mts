@@ -116,10 +116,7 @@ for (const verb of ["comply", "verify", "scan"] as const) {
         });
 
         // Assert
-        assert.equal(
-            parsed.kind === "run" ? parsed.options.verb : "help",
-            verb,
-        );
+        assert.equal(parsed.kind === "run" ? parsed.options.verb : "help", verb);
     });
 }
 
@@ -204,9 +201,7 @@ function parseState(overrides: Partial<BenchParseState> = {}): BenchParseState {
     };
 }
 
-function populatedParseState(
-    overrides: Partial<BenchParseState> = {},
-): BenchParseState {
+function populatedParseState(overrides: Partial<BenchParseState> = {}): BenchParseState {
     return parseState({
         repos: ["/first"],
         runs: 5,
@@ -693,16 +688,12 @@ test("renderBenchmark_withCompareAndMultipleCheckouts_rendersAbsentLabelsAsDashe
             {
                 index: 1,
                 status: 0,
-                entries: [
-                    { kind: "timing" as const, label: "onlyFirst", ms: 10 },
-                ],
+                entries: [{ kind: "timing" as const, label: "onlyFirst", ms: 10 }],
             },
             {
                 index: 2,
                 status: 0,
-                entries: [
-                    { kind: "timing" as const, label: "onlyFirst", ms: 10 },
-                ],
+                entries: [{ kind: "timing" as const, label: "onlyFirst", ms: 10 }],
             },
         ],
     };
@@ -712,16 +703,12 @@ test("renderBenchmark_withCompareAndMultipleCheckouts_rendersAbsentLabelsAsDashe
             {
                 index: 1,
                 status: 0,
-                entries: [
-                    { kind: "timing" as const, label: "onlySecond", ms: 20 },
-                ],
+                entries: [{ kind: "timing" as const, label: "onlySecond", ms: 20 }],
             },
             {
                 index: 2,
                 status: 0,
-                entries: [
-                    { kind: "timing" as const, label: "onlySecond", ms: 20 },
-                ],
+                entries: [{ kind: "timing" as const, label: "onlySecond", ms: 20 }],
             },
         ],
     };
@@ -731,14 +718,8 @@ test("renderBenchmark_withCompareAndMultipleCheckouts_rendersAbsentLabelsAsDashe
     const rendered = renderBenchmark({ document, baseline: document });
 
     // Assert
-    assert.match(
-        rendered,
-        /^\| onlyFirst \| 10ms \| 10ms \| 0ms \| — \| — \| — \|$/mu,
-    );
-    assert.match(
-        rendered,
-        /^\| onlySecond \| — \| — \| — \| 20ms \| 20ms \| 0ms \|$/mu,
-    );
+    assert.match(rendered, /^\| onlyFirst \| 10ms \| 10ms \| 0ms \| — \| — \| — \|$/mu);
+    assert.match(rendered, /^\| onlySecond \| — \| — \| — \| 20ms \| 20ms \| 0ms \|$/mu);
 });
 
 test("renderBenchmark_withColdTrue_rendersColdYes", () => {
@@ -759,10 +740,7 @@ test("renderBenchmark_withColdTrue_rendersColdYes", () => {
     const rendered = renderBenchmark({ document });
 
     // Assert
-    assert.match(
-        rendered,
-        /^Verb: verify; runs per checkout: 2; cold volumes: yes\.$/mu,
-    );
+    assert.match(rendered, /^Verb: verify; runs per checkout: 2; cold volumes: yes\.$/mu);
 });
 
 test("renderBenchmark_withCompareAndMissingCheckout_rendersMissingDeltas", () => {

@@ -77,9 +77,7 @@ function sampleMeasurements(): Measurements {
     };
 }
 
-function sampleInput(
-    overrides: Partial<ReflectReportInput> = {},
-): ReflectReportInput {
+function sampleInput(overrides: Partial<ReflectReportInput> = {}): ReflectReportInput {
     return {
         effort: "reflect-verb",
         repo: "defined",
@@ -102,19 +100,14 @@ function sampleInput(
 
 /** The line of a rendered document that starts with `prefix`. */
 function lineStarting(document: string, prefix: string): string {
-    const line = document
-        .split("\n")
-        .find((candidate) => candidate.startsWith(prefix));
+    const line = document.split("\n").find((candidate) => candidate.startsWith(prefix));
     assert.ok(line !== undefined, `no line starting with ${prefix}`);
     return line;
 }
 
 /** The parsed Reflection metadata JSON block from a rendered document. */
 function metadataFrom(document: string): Record<string, unknown> {
-    const match =
-        /## Reflection metadata\n\n(`{3,})json\n([\s\S]*?)\n\1\n/u.exec(
-            document,
-        );
+    const match = /## Reflection metadata\n\n(`{3,})json\n([\s\S]*?)\n\1\n/u.exec(document);
     assert.ok(match !== null, "missing reflection metadata block");
     return JSON.parse(match[2]!) as Record<string, unknown>;
 }
@@ -352,8 +345,7 @@ for (const row of RECORDED_DIRTY_CASES) {
             `- **Tested SHA:** \`${HEAD}\` (${row.tested}; tree now: clean)`,
         );
         assert.equal(
-            (metadataFrom(document).run as { tested_dirty: unknown })
-                .tested_dirty,
+            (metadataFrom(document).run as { tested_dirty: unknown }).tested_dirty,
             row.metadata,
         );
     });
@@ -456,10 +448,7 @@ test("renderReflection_noCommits_reportsNone", () => {
     const document = renderReflection(input);
 
     // Assert
-    assert.equal(
-        lineStarting(document, "- **Commits:**"),
-        "- **Commits:** `0` — none",
-    );
+    assert.equal(lineStarting(document, "- **Commits:**"), "- **Commits:** `0` — none");
 });
 
 test("renderReflection_commitFileLists_capTheSummary", () => {
@@ -564,8 +553,7 @@ const GATE_CASES = [
     {
         name: "localRuntimeUnknownRev",
         gate: { launcherRev: null, pin: null, localRuntime: true },
-        expectedImage:
-            "defined unknown / local source runtime (runtime/comply.sh)",
+        expectedImage: "defined unknown / local source runtime (runtime/comply.sh)",
         expectedPin: "defined unknown",
     },
     {
@@ -608,30 +596,15 @@ test("renderReflection_noRecord_reportsNotMeasuredForMeasurements", () => {
         lineStarting(document, "- **Command:**"),
         "- **Command:** not measured: no timed run record in the cache volume",
     );
-    assert.equal(
-        lineStarting(document, "- **Tested SHA:**"),
-        "- **Tested SHA:** not measured",
-    );
+    assert.equal(lineStarting(document, "- **Tested SHA:**"), "- **Tested SHA:** not measured");
     assert.equal(
         lineStarting(document, "- **Host:**"),
         "- **Host:** `stormtrooper` · `AMD Ryzen 7 5700G with Radeon Graphics` · `16` logical cores",
     );
-    assert.equal(
-        lineStarting(document, "- **Verdict:**"),
-        "- **Verdict:** not measured",
-    );
-    assert.equal(
-        lineStarting(document, "- **Timings:**"),
-        "- **Timings:** not measured",
-    );
-    assert.equal(
-        lineStarting(document, "- **No-fix steps:**"),
-        "- **No-fix steps:** not measured",
-    );
-    assert.equal(
-        lineStarting(document, "- **Formatters:**"),
-        "- **Formatters:** not measured",
-    );
+    assert.equal(lineStarting(document, "- **Verdict:**"), "- **Verdict:** not measured");
+    assert.equal(lineStarting(document, "- **Timings:**"), "- **Timings:** not measured");
+    assert.equal(lineStarting(document, "- **No-fix steps:**"), "- **No-fix steps:** not measured");
+    assert.equal(lineStarting(document, "- **Formatters:**"), "- **Formatters:** not measured");
     assert.equal(
         lineStarting(document, "- **Formatter timings:**"),
         "- **Formatter timings:** not measured",
@@ -640,10 +613,7 @@ test("renderReflection_noRecord_reportsNotMeasuredForMeasurements", () => {
         lineStarting(document, "- **Cache counters:**"),
         "- **Cache counters:** not measured",
     );
-    assert.equal(
-        lineStarting(document, "- **Gate:**"),
-        "- **Gate:** not measured",
-    );
+    assert.equal(lineStarting(document, "- **Gate:**"), "- **Gate:** not measured");
 });
 
 test("renderReflection_staleRecord_namesBothShasOnTheTestedLine", () => {
@@ -705,9 +675,7 @@ test("renderReflection_recordHost_overridesTheCurrentHost", () => {
             verb: "comply",
             stale: false,
             record: {
-                entries: [
-                    { kind: "identity", sha: HEAD, host: "recorded-host" },
-                ],
+                entries: [{ kind: "identity", sha: HEAD, host: "recorded-host" }],
                 verdict: '{"status":"compliant"}',
             },
         },
@@ -773,14 +741,8 @@ test("renderReflection_nullVerdict_reportsNotMeasuredVerdictAndGate", () => {
     const document = renderReflection(input);
 
     // Assert
-    assert.equal(
-        lineStarting(document, "- **Verdict:**"),
-        "- **Verdict:** not measured",
-    );
-    assert.equal(
-        lineStarting(document, "- **Gate:**"),
-        "- **Gate:** not measured",
-    );
+    assert.equal(lineStarting(document, "- **Verdict:**"), "- **Verdict:** not measured");
+    assert.equal(lineStarting(document, "- **Gate:**"), "- **Gate:** not measured");
 });
 
 test("renderReflection_verifyRecord_marksMissingPassesNotMeasured", () => {
@@ -820,10 +782,7 @@ test("renderReflection_verifyRecord_marksMissingPassesNotMeasured", () => {
         lineStarting(document, "- **No-fix steps:**"),
         "- **No-fix steps:** `setup check 7ms`, `node 30ms`",
     );
-    assert.equal(
-        lineStarting(document, "- **Formatters:**"),
-        "- **Formatters:** not recorded",
-    );
+    assert.equal(lineStarting(document, "- **Formatters:**"), "- **Formatters:** not recorded");
     assert.equal(
         lineStarting(document, "- **Formatter timings:**"),
         "- **Formatter timings:** not measured",
@@ -924,9 +883,8 @@ test("renderReflection_formatterTimingsLine_followsRecordOrderNotTableOrder", ()
 
 test("renderReflection_formatterTimingsMetadata_keepsRecordKeyOrder", () => {
     // Act
-    const run = metadataFrom(
-        renderReflection(sampleInput({ measurements: DOTNET_FIRST_RECORD })),
-    ).run as {
+    const run = metadataFrom(renderReflection(sampleInput({ measurements: DOTNET_FIRST_RECORD })))
+        .run as {
         formatter_timings_ms: Record<string, number>;
     };
 
@@ -1028,10 +986,7 @@ test("renderReflection_recordWithOnlyPassTimings_reportsNoFixStepsNotMeasured", 
     const document = renderReflection(input);
 
     // Assert
-    assert.equal(
-        lineStarting(document, "- **No-fix steps:**"),
-        "- **No-fix steps:** not measured",
-    );
+    assert.equal(lineStarting(document, "- **No-fix steps:**"), "- **No-fix steps:** not measured");
 });
 
 test("renderReflection_circumventionCandidates_listsEachWithItsLocation", () => {
@@ -1061,11 +1016,7 @@ test("renderReflection_circumventionCandidates_listsEachWithItsLocation", () => 
         lineStarting(document, "Scanned added lines in"),
         `Scanned added lines in \`${BASE}...${HEAD}\`: 2 mechanical candidates to triage (the verdict is yours). The diff cannot show retry-until-green or a check not run; confirm those in the thread.`,
     );
-    assert.ok(
-        document.includes(
-            "- `disabled-rule` `runtime/a.ts:12` — `// @ts-ignore`",
-        ),
-    );
+    assert.ok(document.includes("- `disabled-rule` `runtime/a.ts:12` — `// @ts-ignore`"));
     assert.ok(
         document.includes(
             "- `net-removed-assertions` `runtime/a.test.mts` — `net -2 assertions (removed 3, added 1)`",
@@ -1138,11 +1089,7 @@ test("renderReflection_candidateStartingAndEndingWithBacktick_padsTheCodeSpan", 
     const document = renderReflection(input);
 
     // Assert
-    assert.ok(
-        document.includes(
-            "- `why-note` `runtime/a.test.mts:3` — `` `quoted` ``",
-        ),
-    );
+    assert.ok(document.includes("- `why-note` `runtime/a.test.mts:3` — `` `quoted` ``"));
 });
 
 test("renderReflection_commitSubjectWithBackticks_usesALongerCodeFence", () => {

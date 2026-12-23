@@ -5,14 +5,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import {
-    chmodSync,
-    mkdtempSync,
-    readFileSync,
-    realpathSync,
-    rmSync,
-    writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -20,9 +13,7 @@ import { test } from "node:test";
 import { gateVolumeNames, removeGateVolumes } from "./test-helpers.mts";
 
 /** Run a test body against a fresh temp root, always removing it. */
-async function withTempRoot(
-    fn: (root: string) => Promise<void>,
-): Promise<void> {
+async function withTempRoot(fn: (root: string) => Promise<void>): Promise<void> {
     const root = mkdtempSync(join(tmpdir(), "defined-volume-"));
     try {
         await fn(root);
@@ -37,10 +28,7 @@ function expectedNames(root: string): string[] {
         .update(readFileSync(resolve(import.meta.dirname, "tool-versions.env")))
         .digest("hex")
         .slice(0, 12);
-    const repo = createHash("sha256")
-        .update(realpathSync(root))
-        .digest("hex")
-        .slice(0, 12);
+    const repo = createHash("sha256").update(realpathSync(root)).digest("hex").slice(0, 12);
     return [`defined-node-${pin}-${repo}`, `defined-cache-${pin}-${repo}`];
 }
 
@@ -48,10 +36,7 @@ function expectedNames(root: string): string[] {
 function fakeEngine(root: string): { engine: string; log: string } {
     const engine = join(root, "engine");
     const log = join(root, "engine.log");
-    writeFileSync(
-        engine,
-        `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${log}"\n`,
-    );
+    writeFileSync(engine, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${log}"\n`);
     chmodSync(engine, 0o755);
     return { engine, log };
 }
@@ -81,9 +66,6 @@ test("removeGateVolumes removes both volumes through the engine", async () => {
         removeGateVolumes(root, engine);
 
         // Assert
-        assert.equal(
-            logged(log),
-            `volume rm -f ${expectedNames(root).join(" ")}\n`,
-        );
+        assert.equal(logged(log), `volume rm -f ${expectedNames(root).join(" ")}\n`);
     });
 });

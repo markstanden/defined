@@ -31,17 +31,8 @@
 // (#70) — results stay deterministic in step order, and a signal cancels
 // pending and running work.
 
-import {
-    createRunContext,
-    type RunContext,
-    type ScanPath,
-    type StepMode,
-} from "./lib/ctx.mts";
-import {
-    parseCommand,
-    type ParsedCommand,
-    type ResultVerb,
-} from "./core/argv.mts";
+import { createRunContext, type RunContext, type ScanPath, type StepMode } from "./lib/ctx.mts";
+import { parseCommand, type ParsedCommand, type ResultVerb } from "./core/argv.mts";
 import { nodeClock } from "./lib/adapters/clock.mts";
 import { nodeEnv, type Environment } from "./lib/adapters/env.mts";
 import { nodeProcess, type ProcessHost } from "./lib/adapters/process.mts";
@@ -84,11 +75,7 @@ import {
     type StepResult,
     type StepStatus,
 } from "./core/step-result.mts";
-import {
-    cleanupScratch,
-    scratchGitRunner,
-    type Scratch,
-} from "./lib/scratch.mts";
+import { cleanupScratch, scratchGitRunner, type Scratch } from "./lib/scratch.mts";
 import { loadConfig, type NodeFormatter } from "./lib/config.mts";
 import { openRatchet, type RatchetSession } from "./lib/ratchet-run.mts";
 import { resolveScope } from "./core/scope.mts";
@@ -111,11 +98,8 @@ import { saveRunRecord } from "./lib/run-record.mts";
 import { explainTopic } from "./lib/explain.mts";
 import { isKnownTopic } from "./lib/explain-topics.mts";
 import { reflectReport } from "./lib/reflect-wiring.mts";
-import {
-    auditReport,
-    type AuditOutcome,
-    type AuditRequest,
-} from "./lib/audit-wiring.mts";
+import { gateOwnedTargets } from "./core/seeded-files.mts";
+import { auditReport, type AuditOutcome, type AuditRequest } from "./lib/audit-wiring.mts";
 import type { AuditMode } from "./core/audit.mts";
 import { renderExplanation } from "./core/explain-render.mts";
 
@@ -215,6 +199,8 @@ interface StepInput {
     staticTier?: boolean;
     /** Resolved node formatter from `.defined.json`; omitted means prettier. */
     formatter?: NodeFormatter;
+    /** Opted-in gate-owned target paths; omitted means none. */
+    gateOwnedFiles?: readonly string[];
 }
 
 /** Static steps run under `scan`; dynamic steps are skipped there. */
@@ -252,10 +238,7 @@ interface Step {
  * Debian slim), so no PATH lookup is involved and the probe is deterministic.
  * Verification-only: repair skips it (#65).
  */
-export async function runSmoke({
-    mode,
-    runner = run,
-}: StepInput): Promise<StepResult> {
+export async function runSmoke({ mode, runner = run }: StepInput): Promise<StepResult> {
     if (mode === "fix") {
         return skipped({ notice: "smoke: deferred to verification" });
     }
@@ -288,15 +271,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         // whatever `scope.include` says (a config-declared plugin must resolve).
         id: "node-deps",
         tier: "static",
-        run: ({
-            mode,
-            repoRoot,
-            files,
-            scratch,
-            runner,
-            staticTier,
-            repoWritable,
-        }) =>
+        run: ({ mode, repoRoot, files, scratch, runner, staticTier, repoWritable }) =>
             runNodeDepsStep({
                 ctx: { mode, repoRoot, scratch, staticTier, repoWritable },
                 trackedFiles: files,
@@ -319,6 +294,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
             notify,
             repoWritable,
             formatter,
+            gateOwnedFiles,
         }) =>
             runNodeStep({
                 ctx: {
@@ -329,6 +305,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
                     notify,
                     repoWritable,
                     ...(formatter === undefined ? {} : { formatter }),
+                    ...(gateOwnedFiles === undefined ? {} : { gateOwnedFiles }),
                 },
                 trackedFiles: checkFiles,
                 scratchFiles: files,
@@ -374,16 +351,7 @@ const STEPS: readonly (Step & { tier: StepTier })[] = [
         id: "purity",
         tier: "static",
         scoped: true,
-        run: ({
-            mode,
-            repoRoot,
-            files,
-            checkFiles,
-            reviewFiles,
-            runner,
-            cacheDir,
-            notify,
-        }) =>
+        run: ({ mode, repoRoot, files, checkFiles, reviewFiles, runner, cacheDir, notify }) =>
             runPurityStep({
                 ctx: { mode, repoRoot, cacheDir, notify },
                 trackedFiles: checkFiles,
@@ -631,19 +599,11 @@ function intersectInventory({
     return files.filter((file) => named.has(file));
 }
 
-function directorySelection({
-    files,
-    path,
-}: {
-    files: string[];
-    path: string;
-}): string[] {
+function directorySelection({ files, path }: { files: string[]; path: string }): string[] {
     const prefix = path === "." ? "" : `${path}/`;
     const matches = files.filter((file) => file.startsWith(prefix));
     if (matches.length === 0) {
-        throw new Error(
-            `--files: directory matches no file in the git scope: ${path}`,
-        );
+        throw new Error(`--files: directory matches no file in the git scope: ${path}`);
     }
     return matches;
 }
@@ -744,15 +704,10 @@ function resolveContentSelection({
 }
 
 /** Whole-repository steps that still run in the static tier. */
-const STATIC_WHOLE_REPO_STEP_IDS = WHOLE_REPO_STEP_IDS.filter((id) =>
-    STATIC_STEP_IDS.includes(id),
-);
+const STATIC_WHOLE_REPO_STEP_IDS = WHOLE_REPO_STEP_IDS.filter((id) => STATIC_STEP_IDS.includes(id));
 
 /** Dynamic phases inside otherwise-static steps that `scan` leaves out. */
-const STATIC_TIER_SKIPPED_PHASES = [
-    "naming.command",
-    "tofu init/validate",
-] as const;
+const STATIC_TIER_SKIPPED_PHASES = ["naming.command", "tofu init/validate"] as const;
 
 /**
  * The `scan` disclosure: which dynamic steps the static tier skipped, and on
@@ -796,9 +751,7 @@ export function resolveConcurrency({
         return DEFAULT_CONCURRENCY;
     }
     const parsed = Number(raw);
-    return Number.isInteger(parsed) && parsed > 0
-        ? parsed
-        : DEFAULT_CONCURRENCY;
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_CONCURRENCY;
 }
 
 /**
@@ -979,10 +932,7 @@ async function runSequential({
     const durations = new Map<string, number>();
     for (const step of steps) {
         if (signal?.aborted === true) {
-            results.set(
-                step.id,
-                errored({ message: `${step.id}: cancelled before start` }),
-            );
+            results.set(step.id, errored({ message: `${step.id}: cancelled before start` }));
             continue;
         }
         const started = timings ? now() : 0;
@@ -1059,13 +1009,7 @@ interface ScheduleInput {
  * prerequisite did not pass. Returns true when it changed any state, so the
  * caller can tell progress from a stuck schedule.
  */
-function launchReady({
-    steps,
-    running,
-    bound,
-    signal,
-    ...hooks
-}: ScheduleInput): boolean {
+function launchReady({ steps, running, bound, signal, ...hooks }: ScheduleInput): boolean {
     let progressed = false;
     for (const step of steps) {
         if (running.size >= bound || signal?.aborted === true) {
@@ -1121,9 +1065,7 @@ function releaseResources(held: Map<string, number>, step: Step): void {
 
 /** True when none of a step's declared resources is taken. */
 function hasFreeResources(held: Map<string, number>, step: Step): boolean {
-    return (step.uses ?? []).every(
-        (resource) => (held.get(resource) ?? 0) === 0,
-    );
+    return (step.uses ?? []).every((resource) => (held.get(resource) ?? 0) === 0);
 }
 
 /**
@@ -1142,8 +1084,7 @@ async function advanceSchedule(input: ScheduleInput): Promise<boolean> {
             steps: input.steps,
             pending: input.pending,
             finish: input.finish,
-            makeResult: (step) =>
-                errored({ message: `${step.id}: cancelled before start` }),
+            makeResult: (step) => errored({ message: `${step.id}: cancelled before start` }),
         });
         return false;
     }
@@ -1245,6 +1186,7 @@ async function runScheduled({
 async function configContext({ repoRoot }: { repoRoot: string }): Promise<{
     scope?: string[];
     formatter?: NodeFormatter;
+    gateOwnedFiles?: readonly string[];
     notices: DriftNotice[];
 }> {
     try {
@@ -1252,6 +1194,7 @@ async function configContext({ repoRoot }: { repoRoot: string }): Promise<{
         return {
             scope: config.scope?.include,
             formatter: config.formatter ?? DEFAULT_NODE_FORMATTER,
+            gateOwnedFiles: gateOwnedTargets({ seed: config.seed }),
             notices: configDrift(config),
         };
     } catch {
@@ -1313,6 +1256,7 @@ export async function runPass({
     cacheDir,
     notify,
     eslintSeedDriftFiles = [],
+    gateOwnedFiles = [],
     staticTier,
     runner,
 }: {
@@ -1350,6 +1294,8 @@ export async function runPass({
      * copy, so the ESLint step previews with the baked house config.
      */
     eslintSeedDriftFiles?: readonly string[];
+    /** Opted-in gate-owned target paths the consumer formatter leaves alone. */
+    gateOwnedFiles?: readonly string[];
     /** True for `scan`: replace every dynamic step with a clean skip. */
     staticTier?: boolean;
     /**
@@ -1372,8 +1318,7 @@ export async function runPass({
                   step.scoped === true
                       ? {
                             ...step,
-                            run: () =>
-                                Promise.resolve(errored({ message: failure })),
+                            run: () => Promise.resolve(errored({ message: failure })),
                         }
                       : step,
               );
@@ -1396,6 +1341,7 @@ export async function runPass({
         cacheDir,
         notify,
         eslintSeedDriftFiles,
+        gateOwnedFiles,
         ...(formatter === undefined ? {} : { formatter }),
         ...(staticTier === true ? { staticTier: true } : {}),
     };
@@ -1500,6 +1446,7 @@ async function runComply({
     const context = await configContext({ repoRoot });
     const scope = context.scope;
     const formatter = context.formatter;
+    const gateOwnedFiles = context.gateOwnedFiles ?? [];
     const filesAfterSetup = await trackedFilesFn({ repoRoot });
     const repair = await measure(timings, "fix pass", () =>
         runPassFn({
@@ -1508,12 +1455,17 @@ async function runComply({
             files: filesAfterSetup,
             scope,
             ...(formatter === undefined ? {} : { formatter }),
+            gateOwnedFiles,
             timings,
             repoWritable: true,
             signal,
             cacheDir,
         }),
     );
+    // Formatters and repairs must not rewrite gate-owned artefacts: re-sync
+    // them to the gate copy (or the formatted source when this checkout holds
+    // standards/) before verification judges the tree.
+    await runSetupFn({ startDir: repoRoot });
     // Repairs mutate the tree: a fixer or a consumer command can create,
     // delete or rename files. Re-fetch so verification judges what is actually
     // on disk — a new file is checked, and a deleted path never reaches the
@@ -1526,6 +1478,7 @@ async function runComply({
             files: filesAfterRepair,
             scope,
             ...(formatter === undefined ? {} : { formatter }),
+            gateOwnedFiles,
             timings,
             repoWritable: true,
             signal,
@@ -1569,9 +1522,7 @@ function verifyNotices({
     return [
         ...ratchetNotices,
         ...contextNotices,
-        scanSelectionNotice(
-            reviewFiles === undefined ? {} : { files: reviewFiles },
-        ),
+        scanSelectionNotice(reviewFiles === undefined ? {} : { files: reviewFiles }),
     ];
 }
 
@@ -1610,25 +1561,22 @@ async function runVerify({
     const setup =
         setupCheck === undefined
             ? undefined
-            : await measure(timings, "setup check", () =>
-                  setupCheck({ startDir: repoRoot }),
-              );
+            : await measure(timings, "setup check", () => setupCheck({ startDir: repoRoot }));
     // Read the consumer config once for both jobs: the content scope (used by
     // every verb) and the advisory drift `scan` must still surface.
     const context = await configContext({ repoRoot });
     const eslintSeedDriftFiles =
-        setup === undefined
-            ? []
-            : driftedEslintSeedFiles({ files: setup.files });
+        setup === undefined ? [] : driftedEslintSeedFiles({ files: setup.files });
     const results = await measure(timings, "no-fix pass", () =>
         runPassFn({
             mode: "no-fix",
             repoRoot,
             files,
             scope: context.scope,
-            ...(context.formatter === undefined
+            ...(context.formatter === undefined ? {} : { formatter: context.formatter }),
+            ...(context.gateOwnedFiles === undefined
                 ? {}
-                : { formatter: context.formatter }),
+                : { gateOwnedFiles: context.gateOwnedFiles }),
             ...reviewFilesInput(reviewFiles),
             timings,
             signal,
@@ -1953,11 +1901,7 @@ export async function runReflect({
     });
     if (outcome.kind === "ok") {
         // writeStdoutLine appends the line terminator, so strip the document's own.
-        printFn(
-            outcome.document.endsWith("\n")
-                ? outcome.document.slice(0, -1)
-                : outcome.document,
-        );
+        printFn(outcome.document.endsWith("\n") ? outcome.document.slice(0, -1) : outcome.document);
         errorFn(outcome.guide);
         return;
     }
@@ -1992,10 +1936,8 @@ export function resolveRunAuditDeps(deps: RunAuditDeps): ResolvedRunAuditDeps {
     return {
         auditFn: deps.auditFn ?? auditReport,
         trackedFilesFn: deps.trackedFilesFn ?? trackedFiles,
-        printFn:
-            deps.printFn ?? ((line) => nodeProcess.writeStdoutLine({ line })),
-        errorFn:
-            deps.errorFn ?? ((line) => nodeProcess.writeStderrLine({ line })),
+        printFn: deps.printFn ?? ((line) => nodeProcess.writeStdoutLine({ line })),
+        errorFn: deps.errorFn ?? ((line) => nodeProcess.writeStderrLine({ line })),
         exitFn: deps.exitFn ?? ((code) => nodeProcess.setExitCode({ code })),
     };
 }
@@ -2062,9 +2004,7 @@ async function selectAuditFiles({
     exitFn: (code: number) => void;
 }): Promise<{ proceed: false } | { proceed: true; files?: readonly string[] }> {
     if (selection === undefined) {
-        return files === undefined
-            ? { proceed: true }
-            : { proceed: true, files };
+        return files === undefined ? { proceed: true } : { proceed: true, files };
     }
     let inventory: string[];
     try {
@@ -2157,10 +2097,7 @@ export async function runAudit({
  */
 export async function createContextOrExit(
     parsed: ParsedCommand,
-    process: Pick<
-        ProcessHost,
-        "cwd" | "writeStderrLine" | "setExitCode"
-    > = nodeProcess,
+    process: Pick<ProcessHost, "cwd" | "writeStderrLine" | "setExitCode"> = nodeProcess,
 ): Promise<RunContext | undefined> {
     try {
         return await createRunContext({
@@ -2368,9 +2305,7 @@ export async function prepareRun({
     const { openRatchetFn = openRatchet, trackedFilesFn = trackedFiles } = deps;
     let session: RatchetSession;
     try {
-        session = await measure(timings, "ratchet", () =>
-            openRatchetFn({ repoRoot, env }),
-        );
+        session = await measure(timings, "ratchet", () => openRatchetFn({ repoRoot, env }));
     } catch (error) {
         return { kind: "ratchet-failed", error };
     }
@@ -2480,10 +2415,7 @@ interface ResolvedRunParsedDeps {
     cacheDir: string;
 }
 
-function defaultCacheDir(
-    env: Environment,
-    cacheDir: string | undefined,
-): string {
+function defaultCacheDir(env: Environment, cacheDir: string | undefined): string {
     return cacheDir ?? resolveCacheDir({ env: env.all(), home: env.homedir() });
 }
 
@@ -2560,15 +2492,9 @@ async function runAuditCommand({
 }
 
 /** Resolve the node formatter for the timing line, defaulting when config is unreadable. */
-async function resolvedNodeFormatter({
-    repoRoot,
-}: {
-    repoRoot: string;
-}): Promise<NodeFormatter> {
+async function resolvedNodeFormatter({ repoRoot }: { repoRoot: string }): Promise<NodeFormatter> {
     try {
-        return (
-            (await loadConfig({ repoRoot })).formatter ?? DEFAULT_NODE_FORMATTER
-        );
+        return (await loadConfig({ repoRoot })).formatter ?? DEFAULT_NODE_FORMATTER;
     } catch {
         return DEFAULT_NODE_FORMATTER;
     }
@@ -2651,14 +2577,11 @@ function timedRunCapture({
             io.print(line);
         },
         async save() {
-            const text = [...timingLines, ...printedLines]
-                .map((line) => `${line}\n`)
-                .join("");
+            const text = [...timingLines, ...printedLines].map((line) => `${line}\n`).join("");
             try {
                 await saveRunRecordFn({ dir: cacheDir, verb, text });
             } catch (err) {
-                const message =
-                    err instanceof Error ? err.message : String(err);
+                const message = err instanceof Error ? err.message : String(err);
                 io.error(`defined: could not write run record: ${message}`);
             }
         },

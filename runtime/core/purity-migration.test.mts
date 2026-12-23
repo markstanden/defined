@@ -20,10 +20,7 @@ function migration(rule: string): LegacyMigration {
 
 test("purityMigrations keeps the gated purity rules in declared order", () => {
     // Arrange
-    const migrations = [
-        migration("defined/adapter-surface"),
-        migration("defined/effect-adapter"),
-    ];
+    const migrations = [migration("defined/adapter-surface"), migration("defined/effect-adapter")];
 
     // Act
     const selected = purityMigrations(migrations);

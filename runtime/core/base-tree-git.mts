@@ -35,9 +35,7 @@ export async function runGit({
     const result = await runner({ cmd: "git", args, cwd: repoRoot });
     if (result.status !== 0) {
         const detail = (result.stderr || result.stdout).trim() || "no output";
-        throw new Error(
-            `git ${what} failed (exit ${result.status}): ${detail}`,
-        );
+        throw new Error(`git ${what} failed (exit ${result.status}): ${detail}`);
     }
     return result;
 }

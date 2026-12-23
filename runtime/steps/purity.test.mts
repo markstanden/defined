@@ -25,11 +25,7 @@ import {
 import type { DefinedConfig, LegacyMigration } from "../lib/config.mts";
 import type { CommandResult } from "../../lib/proc.mts";
 import { purityVerdict, runPurityStep } from "./purity.mts";
-import {
-    cleanupTempDirs,
-    makeTempDir,
-    recordingRunner,
-} from "../test-helpers.mts";
+import { cleanupTempDirs, makeTempDir, recordingRunner } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 afterEach(resetBaseCommit);
@@ -77,9 +73,7 @@ function eslintResult({
  * captures the parsed policy and the path, so a test can prove both what the
  * step sent and that the file was removed afterwards.
  */
-function capturingPolicyRunner(
-    outcomes: Parameters<typeof recordingRunner>[0] = {},
-): {
+function capturingPolicyRunner(outcomes: Parameters<typeof recordingRunner>[0] = {}): {
     runner: typeof import("../../lib/proc.mts").run;
     calls: ReturnType<typeof recordingRunner>["calls"];
     policies: unknown[];
@@ -245,9 +239,7 @@ test("purity drops a stale base pureModules selector after the file moves", asyn
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.deepEqual((policies[0] as { pure: string[] }).pure, [
-        "runtime/core/severities.mts",
-    ]);
+    assert.deepEqual((policies[0] as { pure: string[] }).pure, ["runtime/core/severities.mts"]);
 });
 
 test("purity names a selector pointing outside the content scope", async () => {
@@ -405,11 +397,7 @@ test("purity reports a target outside the gated files before invoking ESLint", a
 });
 
 /** Write one repo-relative file for the purity cache tests. */
-async function writePurityFile(
-    root: string,
-    rel: string,
-    content: string,
-): Promise<void> {
+async function writePurityFile(root: string, rel: string, content: string): Promise<void> {
     const parent = rel.split("/").slice(0, -1).join("/");
     if (parent !== "") {
         await mkdir(join(root, parent), { recursive: true });
@@ -488,11 +476,7 @@ test("purity runs one ESLint batch over the baked config with the policy in a st
         "--no-inline-config",
     ]);
     assert.match(call.args[2]!, /purity\.config\.mjs$/u);
-    assert.deepEqual(call.args.slice(6), [
-        "lib/a.ts",
-        "lib/nested/b.ts",
-        "lib/receipts.mts",
-    ]);
+    assert.deepEqual(call.args.slice(6), ["lib/a.ts", "lib/nested/b.ts", "lib/receipts.mts"]);
     assert.equal(call.env?.DEFINED_PURITY_POLICY, undefined);
     assert.equal(policies.length, 1);
     const policy = policies[0] as {
@@ -686,8 +670,7 @@ test("purity fails with stable diagnostics for each baked-rule finding", async (
         line: 14,
         column: 1,
         rule: "defined/pure-module",
-        message:
-            'imports "node:fs/promises". Move the Node built-in use to the caller.',
+        message: 'imports "node:fs/promises". Move the Node built-in use to the caller.',
     });
 });
 
@@ -702,9 +685,7 @@ test("purity reports a finding that omits its location and message", async () =>
                 status: 1,
                 files: ["lib/a.ts"],
                 messages: {
-                    "lib/a.ts": [
-                        { ruleId: "defined/pure-module", severity: 2 },
-                    ],
+                    "lib/a.ts": [{ ruleId: "defined/pure-module", severity: 2 }],
                 },
             }).stdout,
         },
@@ -846,8 +827,7 @@ test("purity treats an ignored-file warning as an execution error", async () => 
                         {
                             ruleId: null,
                             severity: 1,
-                            message:
-                                "File ignored because of a matching ignore pattern.",
+                            message: "File ignored because of a matching ignore pattern.",
                         },
                     ],
                 },
@@ -1004,10 +984,7 @@ test("purity reports a missing eslint binary as an execution error", async () =>
 
     // Assert
     assert.equal(result.status, "error");
-    assert.match(
-        result.notice ?? "",
-        /purity: eslint could not run: spawn eslint ENOENT/u,
-    );
+    assert.match(result.notice ?? "", /purity: eslint could not run: spawn eslint ENOENT/u);
 });
 
 // Why use ambient-environment here: the test sets TMPDIR itself and restores
@@ -1171,12 +1148,7 @@ test("purity widens a whole-repository run to the declared effect frontier", asy
     // Act
     const result = await runPurityStep({
         ctx: { mode: "no-fix", repoRoot: dir },
-        trackedFiles: [
-            "lib/a.mts",
-            "lib/proc.mts",
-            "docs/readme.md",
-            "src/x.mts",
-        ],
+        trackedFiles: ["lib/a.mts", "lib/proc.mts", "docs/readme.md", "src/x.mts"],
         runner,
     });
 
@@ -1336,8 +1308,7 @@ test("purity names the content scope when an adapter sits outside it", async () 
 
 const BASE_EFFECTS: Record<string, string> = {
     "lib/io.mts": "/** The declared adapter. */\nexport const io = 1;\n",
-    "lib/a.mts":
-        'import { readFileSync } from "node:fs";\nexport const value = readFileSync;\n',
+    "lib/a.mts": 'import { readFileSync } from "node:fs";\nexport const value = readFileSync;\n',
 };
 
 const STAGED_MIGRATION: LegacyMigration = {
@@ -1376,9 +1347,7 @@ function effectFinding({
 }
 
 /** Register a materialised base tree and its inventory for this test. */
-async function registerBaseTree(
-    files: Record<string, string>,
-): Promise<string> {
+async function registerBaseTree(files: Record<string, string>): Promise<string> {
     const dir = await makeTempDir("quality-purity-base-");
     for (const [path, text] of Object.entries(files)) {
         await mkdir(dirname(join(dir, path)), { recursive: true });
@@ -1405,9 +1374,7 @@ function stagingRunner({
         const atBase = input.cwd === baseRoot;
         const root = atBase ? baseRoot : repoRoot;
         const messages = atBase ? base : working;
-        const files = (input.args ?? []).filter((argument) =>
-            argument.endsWith(".mts"),
-        );
+        const files = (input.args ?? []).filter((argument) => argument.endsWith(".mts"));
         const failing = files.some((file) => (messages[file] ?? []).length > 0);
         return {
             status: failing ? 1 : 0,
@@ -1791,10 +1758,7 @@ test("purity reports a runner that cannot start ESLint", async () => {
 
     // Assert
     assert.equal(result.status, "error");
-    assert.match(
-        result.notice ?? "",
-        /eslint could not run: spawn eslint ENOENT/u,
-    );
+    assert.match(result.notice ?? "", /eslint could not run: spawn eslint ENOENT/u);
 });
 
 test("purity skips a selection with no JS/TS file", async () => {

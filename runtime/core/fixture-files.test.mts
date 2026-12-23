@@ -7,11 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-    brokenFixtureFiles,
-    cleanFixtureFiles,
-    FIXTURE_TSCONFIG,
-} from "./fixture-files.mts";
+import { brokenFixtureFiles, cleanFixtureFiles, FIXTURE_TSCONFIG } from "./fixture-files.mts";
 
 test("brokenFixtureFiles_carriesAnOffenceForEveryJudgedEcosystem", () => {
     // Act

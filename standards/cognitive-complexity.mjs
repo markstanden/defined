@@ -27,11 +27,7 @@
 // enclosing unit is a unit of its own.
 
 /** Function nodes that can hold flow. */
-const FUNCTIONS = new Set([
-    "FunctionDeclaration",
-    "FunctionExpression",
-    "ArrowFunctionExpression",
-]);
+const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
 /** Parents whose function value is a named, method-like unit. */
 const METHOD_PARENTS = new Set([
@@ -48,11 +44,7 @@ const ANONYMOUS = "<anonymous>";
 
 /** True for an AST node, false for a token, array, null or primitive. */
 function isNode(value) {
-    return (
-        value !== null &&
-        typeof value === "object" &&
-        typeof value.type === "string"
-    );
+    return value !== null && typeof value === "object" && typeof value.type === "string";
 }
 
 /** The node children carried by one field, whether the field is a list or not. */
@@ -76,9 +68,7 @@ function childNodes(node) {
 
 /** The static literal key of a method-like parent's key, or undefined. */
 function literalKey(key) {
-    return key?.type === "Literal" && typeof key.value === "string"
-        ? key.value
-        : undefined;
+    return key?.type === "Literal" && typeof key.value === "string" ? key.value : undefined;
 }
 
 /** The static method/property key of a method-like parent, or undefined. */
@@ -102,16 +92,10 @@ function bindingName(parent) {
     if (key !== undefined) {
         return key;
     }
-    if (
-        parent?.type === "VariableDeclarator" &&
-        parent.id?.type === "Identifier"
-    ) {
+    if (parent?.type === "VariableDeclarator" && parent.id?.type === "Identifier") {
         return parent.id.name;
     }
-    if (
-        parent?.type === "AssignmentExpression" &&
-        parent.left?.type === "Identifier"
-    ) {
+    if (parent?.type === "AssignmentExpression" && parent.left?.type === "Identifier") {
         return parent.left.name;
     }
     return undefined;
@@ -127,9 +111,7 @@ function functionName(node, parent) {
 
 /** A member key as written: `walk`, or `#walk` for a private member. */
 function memberName(property) {
-    return property?.type === "PrivateIdentifier"
-        ? `#${property.name}`
-        : property?.name;
+    return property?.type === "PrivateIdentifier" ? `#${property.name}` : property?.name;
 }
 
 /** True when a call target names the function itself (`walk()` or `this.walk()`). */
@@ -166,10 +148,7 @@ function isRecursive({ node, name }) {
     }
     let found = false;
     walkUnit(node.body, (child) => {
-        if (
-            child.type === "CallExpression" &&
-            isSelfCall({ callee: child.callee, name })
-        ) {
+        if (child.type === "CallExpression" && isSelfCall({ callee: child.callee, name })) {
             found = true;
         }
     });
@@ -282,8 +261,7 @@ export function cognitiveComplexities(root) {
     }
 
     function walkLogical(node, parent) {
-        const parentOperator =
-            parent?.type === "LogicalExpression" ? parent.operator : undefined;
+        const parentOperator = parent?.type === "LogicalExpression" ? parent.operator : undefined;
         if (
             (node.operator === "&&" || node.operator === "||") &&
             parentOperator !== node.operator
@@ -364,9 +342,7 @@ export const cognitiveComplexityRule = {
             // ESLint's visitor contract spells this key `Program`; a computed
             // API-name key keeps it out of the naming floor's identifier styles.
             ["Program"](program) {
-                for (const { node, name, score } of cognitiveComplexities(
-                    program,
-                )) {
+                for (const { node, name, score } of cognitiveComplexities(program)) {
                     if (score > max) {
                         context.report({
                             node,

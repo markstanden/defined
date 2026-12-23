@@ -44,8 +44,7 @@ const IDENTITY_MUTATIONS: MutationCase[] = [
     {
         because: "control: the real hash ignores insertion order",
         expected: true,
-        judge: () =>
-            isOrderIndependent({ hash: hashParts, parts: ORDERED_PARTS }),
+        judge: () => isOrderIndependent({ hash: hashParts, parts: ORDERED_PARTS }),
     },
     {
         because: "a hash that joins insertion order must be caught",
@@ -91,17 +90,8 @@ test("partsArbitrary_reachesTheDocumentedEdges", () => {
     });
 
     // Assert
-    const keys = [
-        ...new Set(samples.flatMap((record) => Object.keys(record))),
-    ].sort();
-    assert.deepEqual(keys, [
-        "config",
-        "engine",
-        "env",
-        "ignore",
-        "plugin",
-        "tool",
-    ]);
+    const keys = [...new Set(samples.flatMap((record) => Object.keys(record)))].sort();
+    assert.deepEqual(keys, ["config", "engine", "env", "ignore", "plugin", "tool"]);
     assert.equal(
         samples.some((record) => Object.keys(record).length === 0),
         true,
@@ -111,9 +101,9 @@ test("partsArbitrary_reachesTheDocumentedEdges", () => {
 
 test("identityHash_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = IDENTITY_MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = IDENTITY_MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);

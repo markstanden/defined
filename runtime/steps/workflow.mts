@@ -83,11 +83,7 @@ export function parseIgnoredPaths({ status }: { status: string }): string[] {
  * `.env.example`. A directory (trailing `/`) is anchored as a prefix; a file
  * is anchored end-to-end.
  */
-export function buildGitleaksConfig({
-    ignoredPaths,
-}: {
-    ignoredPaths: string[];
-}): string {
+export function buildGitleaksConfig({ ignoredPaths }: { ignoredPaths: string[] }): string {
     if (ignoredPaths.length === 0) {
         // No [allowlist] section: an empty `paths = []` is rejected by gitleaks
         // ("[[allowlists]] must contain at least one check"). Just the default
@@ -335,9 +331,7 @@ async function gitleaksNotice({
     const more = findings.length - shown.length;
     const suffix = more > 0 ? ` (+${more} more)` : "";
     return capNotice({
-        text: `workflow: gitleaks found ${findings.length} secret(s): ${shown.join(
-            "; ",
-        )}${suffix}`,
+        text: `workflow: gitleaks found ${findings.length} secret(s): ${shown.join("; ")}${suffix}`,
     });
 }
 
@@ -360,10 +354,7 @@ async function runGitleaks({
 }: {
     ctx: WorkflowRunContext;
     runner: Runner;
-    fs: Pick<
-        FileSystem,
-        "existsSync" | "writeText" | "readText" | "makeTempDir" | "removeTree"
-    >;
+    fs: Pick<FileSystem, "existsSync" | "writeText" | "readText" | "makeTempDir" | "removeTree">;
     env: Pick<Environment, "tmpdir">;
 }): Promise<StepResult | null> {
     const ignoredStatus = await runner({
@@ -462,10 +453,7 @@ export async function runWorkflowStep({
     ctx: WorkflowRunContext;
     trackedFiles: string[];
     runner?: Runner;
-    fs?: Pick<
-        FileSystem,
-        "existsSync" | "writeText" | "readText" | "makeTempDir" | "removeTree"
-    >;
+    fs?: Pick<FileSystem, "existsSync" | "writeText" | "readText" | "makeTempDir" | "removeTree">;
     env?: Pick<Environment, "tmpdir">;
 }): Promise<StepResult> {
     const auditFiles = filterWorkflowAuditFiles({ files: trackedFiles });

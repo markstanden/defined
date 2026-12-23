@@ -89,12 +89,8 @@ const FORMATTER_RATCHET_CASES: readonly {
 for (const row of FORMATTER_RATCHET_CASES) {
     test(`ratchetConfig ${row.name}`, () => {
         // Arrange
-        const base = config(
-            row.base === undefined ? {} : { formatter: row.base },
-        );
-        const working = config(
-            row.working === undefined ? {} : { formatter: row.working },
-        );
+        const base = config(row.base === undefined ? {} : { formatter: row.base });
+        const working = config(row.working === undefined ? {} : { formatter: row.working });
 
         // Act
         const effective = ratchetConfig({ base, working });
@@ -805,10 +801,7 @@ test("ratchetConfig keeps a stale working pureModules selector for the purity st
     });
 
     // Assert
-    assert.deepEqual(effective.purity?.pureModules, [
-        "src/a.ts",
-        "src/missing.ts",
-    ]);
+    assert.deepEqual(effective.purity?.pureModules, ["src/a.ts", "src/missing.ts"]);
 });
 
 test("ratchetConfig unions purity boundaries without duplicates", () => {
@@ -825,10 +818,7 @@ test("ratchetConfig unions purity boundaries without duplicates", () => {
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(effective.purity?.boundaries, [
-        rule,
-        { from: ["ui/**"], deny: ["db/**"] },
-    ]);
+    assert.deepEqual(effective.purity?.boundaries, [rule, { from: ["ui/**"], deny: ["db/**"] }]);
 });
 
 test("ratchetConfig keeps allow rules distinct when they share a from list", () => {
@@ -947,9 +937,7 @@ test("ratchetConfig ignores a new effect exemption from the branch", () => {
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), [
-        "src/env.ts",
-    ]);
+    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), ["src/env.ts"]);
 });
 
 test("mergeAllow_mixedEntries_returnsMergedAllowMap", () => {
@@ -1217,9 +1205,7 @@ test("ratchetConfig ignores a new exemption for a base-tracked path", () => {
     });
 
     // Assert
-    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), [
-        "src/env.ts",
-    ]);
+    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), ["src/env.ts"]);
 });
 
 test("ratchetConfig ignores a new effect exemption when the base inventory is unavailable", () => {
@@ -1248,9 +1234,7 @@ test("ratchetConfig ignores a new effect exemption when the base inventory is un
     const effective = ratchetConfig({ base, working, baseFiles: null });
 
     // Assert
-    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), [
-        "src/env.ts",
-    ]);
+    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), ["src/env.ts"]);
 });
 
 test("ratchetConfig applies an effect exemption the branch removes", () => {
@@ -1279,9 +1263,7 @@ test("ratchetConfig applies an effect exemption the branch removes", () => {
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), [
-        "src/env.ts",
-    ]);
+    assert.deepEqual(Object.keys(effective.purity?.effects?.allow ?? {}), ["src/env.ts"]);
 });
 
 test("ratchetConfig applies a narrowed effect capability", () => {
@@ -1383,9 +1365,7 @@ test("ratchetConfig keeps a node check the branch removes", () => {
     });
     const working = config({
         node: {
-            packages: [
-                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
-            ],
+            packages: [{ dir: "", checks: [{ name: "lint", command: "eslint ." }] }],
         },
     });
 
@@ -1416,9 +1396,7 @@ test("ignoredRatchetConfig compares section objects regardless of key order", ()
             packages: [
                 {
                     dir: "",
-                    checks: [
-                        { command: "node --test", name: "tests" },
-                    ] as unknown as NodeCheck[],
+                    checks: [{ command: "node --test", name: "tests" }] as unknown as NodeCheck[],
                 },
             ],
         },
@@ -1646,9 +1624,7 @@ test("ignoredRatchetConfig lists node checks the working config removed", () => 
     });
     const working = config({
         node: {
-            packages: [
-                { dir: "", checks: [{ name: "lint", command: "eslint ." }] },
-            ],
+            packages: [{ dir: "", checks: [{ name: "lint", command: "eslint ." }] }],
         },
     });
 
@@ -1996,10 +1972,7 @@ test("ratchetConfig refuses a coverage migration on a base with no coverage entr
     });
 
     // Act & Assert
-    assert.throws(
-        () => ratchetConfig({ base, working }),
-        /migration.*coverage/u,
-    );
+    assert.throws(() => ratchetConfig({ base, working }), /migration.*coverage/u);
 });
 
 test("ratchetConfig keeps the working settings when there is no base", () => {
@@ -2374,10 +2347,7 @@ test("source selectors merge upward across the base and branch", () => {
     const effective = ratchetConfig({ base, working });
 
     // Assert — a branch may add a file to the population, never remove one.
-    assert.deepEqual(effective.coverage?.node?.source, [
-        "src/**/*.mts",
-        "lib/**/*.mts",
-    ]);
+    assert.deepEqual(effective.coverage?.node?.source, ["src/**/*.mts", "lib/**/*.mts"]);
 });
 
 test("a branch-added source exclusion is ignored", () => {
@@ -2531,9 +2501,7 @@ test("ratchetConfig keeps a base dotnet.testProjects entry the branch omits", ()
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(effective.dotnet?.testProjects, [
-        "tests/Unit/Unit.csproj",
-    ]);
+    assert.deepEqual(effective.dotnet?.testProjects, ["tests/Unit/Unit.csproj"]);
 });
 
 test("ratchetConfig unions coverage.dotnet.reports across the base and branch", () => {
@@ -2583,9 +2551,7 @@ test("ratchetConfig keeps coverage.dotnet.reports when the branch omits them", (
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(effective.coverage?.dotnet?.reports, [
-        "reports/unit.cobertura.xml",
-    ]);
+    assert.deepEqual(effective.coverage?.dotnet?.reports, ["reports/unit.cobertura.xml"]);
 });
 
 test("ratchetConfig keeps coverage.dotnet.reports on a lone dotnet entry", () => {
@@ -2604,9 +2570,7 @@ test("ratchetConfig keeps coverage.dotnet.reports on a lone dotnet entry", () =>
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(effective.coverage?.dotnet?.reports, [
-        "reports/*.cobertura.xml",
-    ]);
+    assert.deepEqual(effective.coverage?.dotnet?.reports, ["reports/*.cobertura.xml"]);
 });
 
 test("ratchetConfig unions ranked layer selectors by rank", () => {

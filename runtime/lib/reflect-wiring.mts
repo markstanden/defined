@@ -63,9 +63,7 @@ function checkoutNameFnFor(
  * @param deps The partial injectable deps; defaults to {}.
  * @returns The deps with every production seam filled.
  */
-export function resolveReflectDeps(
-    deps: ReflectDeps = {},
-): ReflectResolvedDeps {
+export function resolveReflectDeps(deps: ReflectDeps = {}): ReflectResolvedDeps {
     const env = deps.env ?? nodeEnv;
     return {
         env,

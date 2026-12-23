@@ -26,66 +26,16 @@ import {
     writeMarkedBlock,
     type MarkedBlockStatus,
 } from "./lib/agents-block.mts";
-import {
-    checkManagedFiles,
-    installManagedFiles,
-    type CheckedFile,
-    type ManagedFile,
-} from "./lib/managed-files.mts";
+import { checkManagedFiles, installManagedFiles, type CheckedFile } from "./lib/managed-files.mts";
 import { gateConfigPath, standardsDir } from "./lib/config-path.mts";
 import { loadConfig, type DefinedConfig } from "./lib/config.mts";
-import { SEED_TOKENS, type SeedToken } from "./core/config-parse.mts";
-import {
-    hasConsumerEslintConfig,
-    SEEDED_ESLINT_FILES,
-} from "./core/eslint-config.mts";
+import type { SeedToken } from "./core/config-parse.mts";
+import { hasConsumerEslintConfig } from "./core/eslint-config.mts";
 import { removeExample } from "./lib/eslint-example.mts";
 import { configDrift, type DriftNotice } from "./core/ownership-drift.mts";
+import { optedInSeedFiles, SEED_FILES } from "./core/seeded-files.mts";
 import { trackedFiles } from "../lib/git.mts";
-import { MANAGED_WORKFLOW_FILE } from "./core/workflow-files.mts";
 import { deriveRepoRoot } from "../lib/paths.mts";
-
-/**
- * The `seed` tokens that install files, and where each lands. A token may own
- * several files: `eslintConfig` installs the config and every in-house rule
- * module it imports relatively, so all of them must travel together.
- */
-const SEED_FILES: Record<Exclude<SeedToken, "agentsBlock">, ManagedFile[]> = {
-    editorconfig: [{ source: ".editorconfig", target: ".editorconfig" }],
-    gitattributes: [{ source: ".gitattributes", target: ".gitattributes" }],
-    eslintConfig: SEEDED_ESLINT_FILES.map((target) => ({
-        source: target,
-        target,
-    })),
-    dotnetProps: [
-        {
-            source: "Directory.Build.props",
-            target: "Directory.Build.props",
-        },
-    ],
-    tsconfig: [{ source: "tsconfig.json", target: "tsconfig.json" }],
-    workflow: [
-        {
-            source: "workflows/defined--verify.yml",
-            target: MANAGED_WORKFLOW_FILE,
-        },
-    ],
-};
-
-/**
- * The opted-in files in token order. standards/ is the single source of truth
- * (decision #19): each file lives there and is installed from it — no copied
- * config/root/ that can drift. Token order keeps reports deterministic, never
- * the config's order.
- */
-function optedInFiles(config: DefinedConfig): ManagedFile[] {
-    const wanted = new Set(config.seed ?? []);
-    return SEED_TOKENS.flatMap((token) =>
-        token in SEED_FILES && wanted.has(token)
-            ? SEED_FILES[token as Exclude<SeedToken, "agentsBlock">]
-            : [],
-    );
-}
 
 /** True when `.defined.json` seed names the token. */
 function optedIn(config: DefinedConfig, token: SeedToken): boolean {
@@ -97,11 +47,7 @@ function optedIn(config: DefinedConfig, token: SeedToken): boolean {
  * or differ from the gate copy — the working tree no longer carries the seeded
  * config and rule modules the consumer's ESLint would run.
  */
-export function driftedEslintSeedFiles({
-    files,
-}: {
-    files: readonly CheckedFile[];
-}): string[] {
+export function driftedEslintSeedFiles({ files }: { files: readonly CheckedFile[] }): string[] {
     const owned = new Set(SEED_FILES.eslintConfig.map((file) => file.target));
     return files
         .filter((file) => owned.has(file.name) && file.status !== "present")
@@ -113,10 +59,7 @@ const CONFIG_FILE = ".defined.json";
 // tool-versions.env lives next to setup.mts — /opt/defined/runtime baked in
 // the image, runtime/ on a host checkout. Same bytes either way, so the
 // pinhash always matches what comply.sh and the publish workflow tag.
-const TOOL_VERSIONS_PATH = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "tool-versions.env",
-);
+const TOOL_VERSIONS_PATH = join(dirname(fileURLToPath(import.meta.url)), "tool-versions.env");
 
 /**
  * The immutable image tag for the image that actually ran: the 12-char hash
@@ -138,10 +81,7 @@ async function ensureConfigFile(repoRoot: string): Promise<void> {
     if (existsSync(configPath)) {
         return;
     }
-    await writeFile(
-        configPath,
-        `${JSON.stringify({ version: await imagePin() })}\n`,
-    );
+    await writeFile(configPath, `${JSON.stringify({ version: await imagePin() })}\n`);
 }
 
 /**
@@ -164,21 +104,16 @@ export async function runSetup({
     const repoRoot = await deriveRepoRoot({ startDir });
     const config = await loadConfig({ repoRoot });
     const tracked = await trackedFiles({ repoRoot });
-    const files = optedInFiles(config);
+    const files = optedInSeedFiles({ seed: config.seed });
     const installed = await installManagedFiles({
         sourceDir: standardsDir(),
         files,
         repoRoot,
     });
-    const sourceByTarget = new Map(
-        files.map((file) => [file.target, file.source]),
-    );
+    const sourceByTarget = new Map(files.map((file) => [file.target, file.source]));
     const restored = installed
         .filter((file) => file.status === "updated")
-        .map(
-            (file) =>
-                `${file.name} from standards/${sourceByTarget.get(file.name)}`,
-        );
+        .map((file) => `${file.name} from standards/${sourceByTarget.get(file.name)}`);
     if (restored.length > 0) {
         notifyFn(
             `defined: restored gate-owned ${restored.join(", ")} to the gate copy (review with git diff)`,
@@ -220,16 +155,12 @@ export interface SetupCheck {
  * and repairs these; `verify` must detect absence/drift/corruption and fail
  * loudly so local green always implies a fully bootstrapped checkout.
  */
-export async function checkSetup({
-    startDir,
-}: {
-    startDir: string;
-}): Promise<SetupCheck> {
+export async function checkSetup({ startDir }: { startDir: string }): Promise<SetupCheck> {
     const repoRoot = await deriveRepoRoot({ startDir });
     const config = await loadConfig({ repoRoot });
     const checked = await checkManagedFiles({
         sourceDir: standardsDir(),
-        files: optedInFiles(config),
+        files: optedInSeedFiles({ seed: config.seed }),
         repoRoot,
     });
     let agents: MarkedBlockStatus | undefined;

@@ -35,8 +35,7 @@ import { createLineIndex, type LineIndex } from "./line-index.mts";
 import { maskTestSource } from "./mask.mts";
 
 /** The test frameworks the scanner recognises. */
-export type TestFramework =
-    "node-test" | "jest" | "vitest" | "xunit" | "nunit" | "mstest";
+export type TestFramework = "node-test" | "jest" | "vitest" | "xunit" | "nunit" | "mstest";
 
 /** The class a C# test method is declared in. */
 export interface TestContainer {
@@ -108,13 +107,7 @@ interface TitleShape {
 }
 
 /** 1-based line number for a character offset. */
-export function lineAt({
-    content,
-    index,
-}: {
-    content: string;
-    index: number;
-}): number {
+export function lineAt({ content, index }: { content: string; index: number }): number {
     return createLineIndex({ content }).lineAt(index);
 }
 
@@ -236,13 +229,7 @@ function spanStep({ char, depth }: { char: string; depth: number }): {
 }
 
 /** The index of the top-level closer or comma ending an expression. */
-function expressionEnd({
-    masked,
-    start,
-}: {
-    masked: string;
-    start: number;
-}): number | null {
+function expressionEnd({ masked, start }: { masked: string; start: number }): number | null {
     let depth = 0;
     for (let index = start; index < masked.length; index += 1) {
         const step = spanStep({ char: masked[index]!, depth });
@@ -255,10 +242,7 @@ function expressionEnd({
 }
 
 /** Body span for a JavaScript test: arrow expression first, brace otherwise. */
-function javaScriptBodySpan(
-    masked: string,
-    index: number,
-): [number, number] | null {
+function javaScriptBodySpan(masked: string, index: number): [number, number] | null {
     const arrow = masked.indexOf("=>", index);
     if (arrow === -1 || arrow - index >= 500) {
         return bodySpan(masked, index);
@@ -317,11 +301,7 @@ function titleExpressionEnd(masked: string, start: number): number {
 const IDENTIFIER_CHAIN = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/;
 
 /** A computed title: the whole expression, whitespace collapsed to one line. */
-function computedTitle(
-    content: string,
-    masked: string,
-    start: number,
-): TitleShape {
+function computedTitle(content: string, masked: string, start: number): TitleShape {
     const end = titleExpressionEnd(masked, start);
     return {
         name: content.slice(start, end).replace(/\s+/g, " ").trim(),
@@ -329,22 +309,13 @@ function computedTitle(
 }
 
 /** Whether the title is continued by `+` or `?` and so computed. */
-function titleContinues(
-    content: string,
-    masked: string,
-    from: number,
-): boolean {
+function titleContinues(content: string, masked: string, from: number): boolean {
     const next = content[skipWhitespace(masked, from)]!;
     return next === "+" || next === "?";
 }
 
 /** A quoted or backtick title: its inner text, or the whole expression. */
-function quotedTitle(
-    content: string,
-    masked: string,
-    start: number,
-    quote: string,
-): TitleShape {
+function quotedTitle(content: string, masked: string, start: number, quote: string): TitleShape {
     const end = quotedEnd(content, start, quote);
     if (titleContinues(content, masked, end)) {
         return computedTitle(content, masked, start);
@@ -355,11 +326,7 @@ function quotedTitle(
 }
 
 /** An identifier-led title, classified by what follows the chain. */
-function identifierTitle(
-    content: string,
-    masked: string,
-    start: number,
-): TitleShape | null {
+function identifierTitle(content: string, masked: string, start: number): TitleShape | null {
     const chain = IDENTIFIER_CHAIN.exec(content.slice(start));
     if (chain === null) {
         return null;
@@ -388,11 +355,7 @@ function identifierTitle(
 }
 
 /** Classify the first argument of a test declaration; `null` when title-less. */
-function javascriptTitle(
-    content: string,
-    masked: string,
-    start: number,
-): TitleShape | null {
+function javascriptTitle(content: string, masked: string, start: number): TitleShape | null {
     const first = content[start]!;
     if (first === '"' || first === "'" || first === "`") {
         return quotedTitle(content, masked, start, first);
@@ -414,10 +377,7 @@ function modifierFlags(prefix: string): ModifierFlags {
 }
 
 /** The JavaScript frameworks the JS scanner recognises. */
-type JavaScriptFramework = Extract<
-    TestFramework,
-    "node-test" | "jest" | "vitest"
->;
+type JavaScriptFramework = Extract<TestFramework, "node-test" | "jest" | "vitest">;
 
 /** The framework a JavaScript test file is written for, or `null` if none. */
 function frameworkOf(content: string): JavaScriptFramework | null {
@@ -490,11 +450,7 @@ interface ArgumentList {
  * bracket span is therefore only a table when another `(` follows it;
  * otherwise it is the argument list itself.
  */
-function argumentList(
-    content: string,
-    masked: string,
-    from: number,
-): ArgumentList | null {
+function argumentList(content: string, masked: string, from: number): ArgumentList | null {
     const start = skipWhitespace(content, from);
     const char = content[start]!;
     let spanEnd: number;
@@ -535,17 +491,12 @@ function isFastCheckProperty(body: string | null): boolean {
     return [...body.matchAll(FAST_CHECK_ASSERT_CALL)].some((call) => {
         const open = call.index! + call[0].length - 1;
         const close = bracketEnd(body, open);
-        return (
-            close !== null &&
-            FAST_CHECK_PROPERTY_CALL.test(body.slice(open + 1, close - 1))
-        );
+        return close !== null && FAST_CHECK_PROPERTY_CALL.test(body.slice(open + 1, close - 1));
     });
 }
 
 /** The `property` marker for a fast-check law, or an empty spread. */
-function fastCheckPropertyFlag(
-    body: string | null,
-): Pick<TestDeclaration, "property"> {
+function fastCheckPropertyFlag(body: string | null): Pick<TestDeclaration, "property"> {
     return isFastCheckProperty(body) ? { property: true } : {};
 }
 
@@ -557,9 +508,7 @@ function literalTableText(table: string | null): string | null {
     }
     const trimmed = table.trim();
     const inner =
-        trimmed.startsWith("(") && trimmed.endsWith(")")
-            ? trimmed.slice(1, -1).trim()
-            : trimmed;
+        trimmed.startsWith("(") && trimmed.endsWith(")") ? trimmed.slice(1, -1).trim() : trimmed;
     if (!inner.startsWith("[")) {
         return null;
     }
@@ -635,10 +584,7 @@ function literalLoopBody(
         return null;
     }
     const bodyOpen = masked.indexOf("{", headerClose);
-    if (
-        bodyOpen === -1 ||
-        masked.slice(headerClose + 1, bodyOpen).trim() !== ""
-    ) {
+    if (bodyOpen === -1 || masked.slice(headerClose + 1, bodyOpen).trim() !== "") {
         return null;
     }
     const bodyEnd = bracketEnd(masked, bodyOpen)!;
@@ -646,11 +592,7 @@ function literalLoopBody(
 }
 
 /** Rows of the literal-array table this loop header wraps `index` in, or null. */
-function enclosedLoopRows(
-    masked: string,
-    afterOf: number,
-    index: number,
-): number | null {
+function enclosedLoopRows(masked: string, afterOf: number, index: number): number | null {
     const body = literalLoopBody(masked, afterOf);
     if (body === null || index <= body.bodyOpen || index >= body.bodyEnd) {
         return null;
@@ -668,10 +610,7 @@ function namedArrayTable({
     name: string;
     before: number;
 }): LoopTable | null {
-    const pattern = new RegExp(
-        String.raw`\bconst\s+${escapeRegex(name)}\s*=\s*`,
-        "gu",
-    );
+    const pattern = new RegExp(String.raw`\bconst\s+${escapeRegex(name)}\s*=\s*`, "gu");
     const tables = [...masked.matchAll(pattern)]
         .filter((match) => match.index! < before)
         .map((match): LoopTable | null => {
@@ -681,9 +620,7 @@ function namedArrayTable({
                 return null;
             }
             const end = bracketEnd(masked, bracket)!;
-            if (
-                !/^\s*(?:(?:as const)\s*)?(?:;|\n|$)/u.test(masked.slice(end))
-            ) {
+            if (!/^\s*(?:(?:as const)\s*)?(?:;|\n|$)/u.test(masked.slice(end))) {
                 return null;
             }
             return {
@@ -712,10 +649,7 @@ function namedLoopTable({
     }
     const headerClose = afterOf + header[0].length - 1;
     const bodyOpen = masked.indexOf("{", headerClose);
-    if (
-        bodyOpen === -1 ||
-        masked.slice(headerClose + 1, bodyOpen).trim() !== ""
-    ) {
+    if (bodyOpen === -1 || masked.slice(headerClose + 1, bodyOpen).trim() !== "") {
         return null;
     }
     const bodyEnd = bracketEnd(masked, bodyOpen)!;
@@ -777,9 +711,7 @@ function dataRowFields({
     const loop = loopTable(masked, index);
     const dataRowCount = eachRows ?? loop?.rows;
     const dataRowLine =
-        eachRows === undefined && loop !== null
-            ? lines.lineAt(loop.start)
-            : undefined;
+        eachRows === undefined && loop !== null ? lines.lineAt(loop.start) : undefined;
     return {
         ...(dataRowCount === undefined ? {} : { dataRowCount }),
         ...(dataRowLine === undefined ? {} : { dataRowLine }),
@@ -813,32 +745,20 @@ function declarationAtHead({
     if (list === null) {
         return null;
     }
-    const title = javascriptTitle(
-        content,
-        masked,
-        skipWhitespace(content, list.open + 1),
-    );
+    const title = javascriptTitle(content, masked, skipWhitespace(content, list.open + 1));
     if (title === null) {
         return null;
     }
     const line = lines.lineAt(index);
     const span = javaScriptBodySpan(masked, list.open);
-    const { body, maskedBody, bodyLine } = bodySlice(
-        content,
-        masked,
-        span,
-        line,
-        lines,
-    );
+    const { body, maskedBody, bodyLine } = bodySlice(content, masked, span, line, lines);
     return {
         path,
         line,
         name: title.name,
         framework,
         ...modifierFlags(content.slice(index, list.open + 1)),
-        ...(list.table !== null && EMPTY_TABLE.test(list.table)
-            ? { dataSourceMissing: true }
-            : {}),
+        ...(list.table !== null && EMPTY_TABLE.test(list.table) ? { dataSourceMissing: true } : {}),
         ...dataRowFields({ masked, index, table: list.table, lines }),
         ...fastCheckPropertyFlag(maskedBody),
         body,
@@ -932,10 +852,7 @@ function attributeNames(annotations: string): Set<string> {
 
 /** Whether an attribute block holds FsCheck's `[Property]` attribute. */
 function isFsCheckProperty(annotations: string): boolean {
-    return (
-        DOTNET_PROPERTY_ATTRIBUTE.test(annotations) &&
-        !DOTNET_NUNIT_PROPERTY.test(annotations)
-    );
+    return DOTNET_PROPERTY_ATTRIBUTE.test(annotations) && !DOTNET_NUNIT_PROPERTY.test(annotations);
 }
 
 /** The attribute block above a declaration: its text and first line. */
@@ -1041,9 +958,7 @@ function collectAttributeBlock({
         collected.unshift(trimmed);
         pendingOpen -= delta;
         if (pendingOpen <= 0) {
-            return isAttributeHead(trimmed)
-                ? { lines: collected, startIndex: index }
-                : null;
+            return isAttributeHead(trimmed) ? { lines: collected, startIndex: index } : null;
         }
     }
     return null;
@@ -1235,8 +1150,7 @@ function dotNetSkipReason(annotations: string): string | null {
 const MEMBER_DATA_NAME = /\[MemberData\(\s*nameof\(\s*([A-Za-z_]\w*)\s*\)/u;
 
 /** A data attribute whose rows the runner reads at runtime. */
-const DOTNET_DATA_ATTRIBUTE =
-    /\b(?:InlineData|MemberData|ClassData|DataRow|DynamicData)\b/u;
+const DOTNET_DATA_ATTRIBUTE = /\b(?:InlineData|MemberData|ClassData|DataRow|DynamicData)\b/u;
 
 /** Expressions that hold no theory rows. */
 const EMPTY_THEORY_DATA: readonly RegExp[] = [
@@ -1299,9 +1213,7 @@ function expressionToSemicolon(masked: string, from: number): string | null {
 function returnedExpression(block: string): string | null {
     const body = block.trim();
     const returned = /^return\b/u.exec(body);
-    return returned === null
-        ? null
-        : expressionToSemicolon(body, returned[0].length);
+    return returned === null ? null : expressionToSemicolon(body, returned[0].length);
 }
 
 /** The body that follows a member name at `from`, or `null`. */
@@ -1319,9 +1231,7 @@ function memberExpressionAt(masked: string, from: number): string | null {
     }
     if (masked[after] === "{") {
         const close = closeBracket(masked, after);
-        return close === -1
-            ? null
-            : returnedExpression(masked.slice(after + 1, close));
+        return close === -1 ? null : returnedExpression(masked.slice(after + 1, close));
     }
     if (masked[after] === "=" && masked[after + 1] !== "=") {
         return expressionToSemicolon(masked, after + 1);
@@ -1383,8 +1293,7 @@ function dotNetDataRowCount(annotations: string): number | undefined {
     if (/\b(?:MemberData|ClassData|DynamicData)\b/u.test(annotations)) {
         return undefined;
     }
-    const rows = [...annotations.matchAll(/\[(?:InlineData|DataRow)\b/gu)]
-        .length;
+    const rows = [...annotations.matchAll(/\[(?:InlineData|DataRow)\b/gu)].length;
     return rows === 0 ? undefined : rows;
 }
 
@@ -1467,10 +1376,7 @@ function scanDotNetDeclarations({
     // Cheap file-level gate, like the JS framework marker: a source with no
     // test attribute anywhere cannot declare a test, so the method scan is
     // skipped for production files.
-    if (
-        !DOTNET_TEST_ATTRIBUTE.test(content) &&
-        !DOTNET_PROPERTY_ATTRIBUTE.test(content)
-    ) {
+    if (!DOTNET_TEST_ATTRIBUTE.test(content) && !DOTNET_PROPERTY_ATTRIBUTE.test(content)) {
         return [];
     }
     const masked = maskTestSource(content);

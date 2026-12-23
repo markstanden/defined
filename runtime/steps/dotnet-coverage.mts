@@ -30,13 +30,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
 import { nodeProcess, type ProcessHost } from "../lib/adapters/process.mts";
-import {
-    failed,
-    passed,
-    skipped,
-    type StepNotice,
-    type StepResult,
-} from "../core/step-result.mts";
+import { failed, passed, skipped, type StepNotice, type StepResult } from "../core/step-result.mts";
 import { escapeRegex } from "../core/regex-escape.mts";
 import { formatPercent, normaliseCoveragePath } from "../core/coverage.mts";
 import { runScopedCommand } from "../lib/scoped-command.mts";
@@ -155,13 +149,7 @@ export function parseRate(attr: string | undefined): CoberturaRate | undefined {
 /** A decimal rate derived from merged file counts, truncated at ten places. */
 const COUNT_RATE_SCALE = 10;
 
-function rateFromCounts({
-    hit,
-    found,
-}: {
-    hit: number;
-    found: number;
-}): CoberturaRate {
+function rateFromCounts({ hit, found }: { hit: number; found: number }): CoberturaRate {
     if (found <= 0) {
         return ZERO_RATE;
     }
@@ -193,9 +181,7 @@ function formatRate(rate: CoberturaRate): string {
 
 /** The branch clause for the pass notice, or empty when Cobertura reports none. */
 function branchRateSuffix(summary: CoberturaSummary): string {
-    return summary.branchRate === undefined
-        ? ""
-        : `, ${formatRate(summary.branchRate)}% branch`;
+    return summary.branchRate === undefined ? "" : `, ${formatRate(summary.branchRate)}% branch`;
 }
 
 /**
@@ -203,11 +189,7 @@ function branchRateSuffix(summary: CoberturaSummary): string {
  * the root `<coverage>` element as exact decimals. Returns a zero line rate
  * when the rates are absent.
  */
-export function parseCobertura({
-    content,
-}: {
-    content: string;
-}): CoberturaSummary {
+export function parseCobertura({ content }: { content: string }): CoberturaSummary {
     const lineRate = parseRate(extractAttribute(content, "line-rate"));
     const branchRate = parseRate(extractAttribute(content, "branch-rate"));
     return {
@@ -222,10 +204,7 @@ export function parseCobertura({
  * attribute is not present.
  */
 function extractAttribute(xml: string, name: string): string | undefined {
-    const re = new RegExp(
-        String.raw`${escapeRegex(name)}\s*=\s*["']([^"']*)["']`,
-        "u",
-    );
+    const re = new RegExp(String.raw`${escapeRegex(name)}\s*=\s*["']([^"']*)["']`, "u");
     const match = re.exec(xml);
     return match?.[1];
 }
@@ -315,17 +294,11 @@ export function rebaseCoberturaFilenames({
             sourceRoot,
             workingRoot,
         });
-        const relativePath = relative(workingRoot, absolute).replaceAll(
-            "\\",
-            "/",
-        );
+        const relativePath = relative(workingRoot, absolute).replaceAll("\\", "/");
         if (relativePath === "" || relativePath.startsWith("..")) {
             return tag;
         }
-        return tag.replace(
-            /(\bfilename=)(["'])[^"']*\2/u,
-            `$1"${encodeXml(relativePath)}"`,
-        );
+        return tag.replace(/(\bfilename=)(["'])[^"']*\2/u, `$1"${encodeXml(relativePath)}"`);
     });
 }
 
@@ -375,9 +348,7 @@ function normaliseCoberturaPath(raw: string | undefined): string {
     if (raw === undefined) {
         return "";
     }
-    const withoutScheme = raw.startsWith("file://")
-        ? raw.slice("file://".length)
-        : raw;
+    const withoutScheme = raw.startsWith("file://") ? raw.slice("file://".length) : raw;
     const forward = withoutScheme.replaceAll("\\", "/");
     return forward.startsWith("./") ? forward.slice(2) : forward;
 }
@@ -449,13 +420,7 @@ function mergeLine(
 }
 
 /** One class element's file and line detail, or null when it names no file. */
-function parseClass({
-    attrs,
-    body,
-}: {
-    attrs: string;
-    body: string;
-}): ParsedClass | null {
+function parseClass({ attrs, body }: { attrs: string; body: string }): ParsedClass | null {
     const file = normaliseCoberturaPath(extractAttribute(attrs, "filename"));
     if (file === "") {
         return null;
@@ -509,11 +474,7 @@ function summariseFile({
  * @returns One record per filename, in first-appearance order; empty for a
  *   summary-only report.
  */
-export function parseCoberturaFiles({
-    content,
-}: {
-    content: string;
-}): CoberturaFileSummary[] {
+export function parseCoberturaFiles({ content }: { content: string }): CoberturaFileSummary[] {
     const byPath = new Map<string, Map<number, FileLineDetail>>();
     collectCoberturaLines({ content, byPath });
     return [...byPath].map(([path, lines]) => summariseFile({ path, lines }));
@@ -552,11 +513,7 @@ export interface MergedCobertura {
 }
 
 /** The aggregate summary from merged file counters. */
-function summaryFromFiles({
-    files,
-}: {
-    files: readonly CoberturaFileSummary[];
-}): CoberturaSummary {
+function summaryFromFiles({ files }: { files: readonly CoberturaFileSummary[] }): CoberturaSummary {
     let linesFound = 0;
     let linesHit = 0;
     let branchesFound = 0;
@@ -597,9 +554,7 @@ export function parseCoberturaReports({
     for (const content of contents) {
         collectCoberturaLines({ content, byPath });
     }
-    const files = [...byPath].map(([path, lines]) =>
-        summariseFile({ path, lines }),
-    );
+    const files = [...byPath].map(([path, lines]) => summariseFile({ path, lines }));
     return { summary: summaryFromFiles({ files }), files };
 }
 
@@ -684,9 +639,7 @@ function branchFailures({
         return [];
     }
     if (summary.branchRate === undefined) {
-        return [
-            `branch: report has no branch-rate data (minimum ${minimums.branch}%)`,
-        ];
+        return [`branch: report has no branch-rate data (minimum ${minimums.branch}%)`];
     }
     const failure = compareRate({
         label: "branch",
@@ -702,21 +655,13 @@ function branchFailures({
  * top-level metric we can aggregate reliably, so a configured function minimum
  * cannot be satisfied: fail loudly rather than silently ignore it.
  */
-function functionFailures({
-    minimums,
-}: {
-    minimums: CoverageMinimums;
-}): string[] {
+function functionFailures({ minimums }: { minimums: CoverageMinimums }): string[] {
     return minimums.function === undefined
         ? []
-        : [
-              `function: report format has no function coverage (minimum ${minimums.function}%)`,
-          ];
+        : [`function: report format has no function coverage (minimum ${minimums.function}%)`];
 }
 
-function effectiveMinimums(
-    configMinimums: CoverageMinimums | undefined,
-): CoverageMinimums {
+function effectiveMinimums(configMinimums: CoverageMinimums | undefined): CoverageMinimums {
     if (configMinimums === undefined) {
         return { line: 80 };
     }
@@ -872,8 +817,7 @@ function perFileFailure({
     today: string;
 }): StepResult | null {
     const minimums: CoverageMinimums =
-        coverage.fileMinimums ??
-        cappedLineFileMinimums({ minimums: coverage.minimums });
+        coverage.fileMinimums ?? cappedLineFileMinimums({ minimums: coverage.minimums });
     const functionMigration = coverageMigration({
         migrations,
         metric: "function",
@@ -911,10 +855,7 @@ function perFileFailure({
           });
 }
 
-type DotNetCoverageFs = Pick<
-    FileSystem,
-    "readText" | "existsSync" | "list" | "isFileSync"
->;
+type DotNetCoverageFs = Pick<FileSystem, "readText" | "existsSync" | "list" | "isFileSync">;
 
 /** Recursively list files under `dir`, relative to `root`. */
 async function filesUnder({
@@ -979,9 +920,7 @@ async function selectorMatches({
         return [];
     }
     const matches = globMatcher(selector);
-    return (await filesUnder({ root: workingRoot, dir: basePath, fs })).filter(
-        matches,
-    );
+    return (await filesUnder({ root: workingRoot, dir: basePath, fs })).filter(matches);
 }
 
 /** Every report file matched by the selectors, deduped and sorted. */
@@ -1013,10 +952,7 @@ function staleNotice({ stale }: { stale: readonly string[] }): string {
 }
 
 /** Default Cobertura report paths, in precedence order. */
-const DEFAULT_REPORT_PATHS = [
-    COBERTURA_NAME,
-    `TestResults/${COBERTURA_NAME}`,
-] as const;
+const DEFAULT_REPORT_PATHS = [COBERTURA_NAME, `TestResults/${COBERTURA_NAME}`] as const;
 
 /** A merged report plus any pre-existing reports ignored as stale. */
 interface LoadedCobertura extends MergedCobertura {
@@ -1390,9 +1326,7 @@ function sourcePopulationFailure({
         absentMessage:
             "not in the coverage report; add the project to the coverage command, or declare it in coverage.dotnet.exclude",
     });
-    return failure === null
-        ? null
-        : failed({ ...failure, errors: [...failure.errors] });
+    return failure === null ? null : failed({ ...failure, errors: [...failure.errors] });
 }
 
 /**
@@ -1428,10 +1362,8 @@ function fileFloorVerdict({
         files: files.map((file) => ({
             file: file.path,
             isLegacyFile: isBaseFile(file.path),
-            hit: (metric: CoverageMetric) =>
-                reportMetricCounts(file, metric).hit,
-            found: (metric: CoverageMetric) =>
-                reportMetricCounts(file, metric).found,
+            hit: (metric: CoverageMetric) => reportMetricCounts(file, metric).hit,
+            found: (metric: CoverageMetric) => reportMetricCounts(file, metric).found,
         })),
         minimums: floors,
         migrations,
@@ -1536,9 +1468,7 @@ async function evaluateCobertura({
     }
 
     const excluded = (coverageConfig.exclude ?? []).map(globMatcher);
-    const judged = normalised.filter(
-        (file) => !excluded.some((matches) => matches(file.path)),
-    );
+    const judged = normalised.filter((file) => !excluded.some((matches) => matches(file.path)));
     const outcome = fileFloorVerdict({
         files: judged,
         coverageConfig,

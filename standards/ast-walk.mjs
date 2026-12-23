@@ -28,11 +28,7 @@ export const SKIPPED_KEYS = new Set([
  * @returns True when the value is a node object.
  */
 export function isNode(value) {
-    return (
-        value !== null &&
-        typeof value === "object" &&
-        typeof value.type === "string"
-    );
+    return value !== null && typeof value === "object" && typeof value.type === "string";
 }
 
 /**

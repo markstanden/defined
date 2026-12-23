@@ -55,8 +55,7 @@ export function recordingRunner(outcomes: Record<string, RunResult> = {}): {
     const calls: RunnerCall[] = [];
     const runner = (async (input: RunnerCall) => {
         calls.push(input);
-        const command =
-            input.cmd === "sh" ? (input.args[1] ?? "sh") : input.cmd;
+        const command = input.cmd === "sh" ? (input.args[1] ?? "sh") : input.cmd;
         const o = outcomes[command] ?? { status: 0 };
         return {
             status: o.status,
@@ -103,11 +102,7 @@ const tempDirs: string[] = [];
 
 /** Remove every temp dir registered since the last call. */
 export async function cleanupTempDirs(): Promise<void> {
-    await Promise.all(
-        tempDirs
-            .splice(0)
-            .map((dir) => rm(dir, { recursive: true, force: true })),
-    );
+    await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 }
 
 /**
@@ -217,10 +212,7 @@ function refreshCoberturaReports(root: string | undefined): void {
 }
 
 /** First declared outcome for the given keys, or a clean pass. */
-function outcomeFor(
-    outcomes: Record<string, RunResult>,
-    keys: string[],
-): RunResult {
+function outcomeFor(outcomes: Record<string, RunResult>, keys: string[]): RunResult {
     for (const key of keys) {
         const o = outcomes[key];
         if (o !== undefined) {
@@ -253,15 +245,7 @@ export function fakeRunner(
     withCwd = false,
 ): { runner: typeof import("../lib/proc.mts").run; calls: string[][] } {
     const calls: string[][] = [];
-    const runner = (async ({
-        cmd,
-        args,
-        cwd,
-    }: {
-        cmd: string;
-        args: string[];
-        cwd?: string;
-    }) => {
+    const runner = (async ({ cmd, args, cwd }: { cmd: string; args: string[]; cwd?: string }) => {
         calls.push(withCwd ? [cmd, ...args, cwd ?? ""] : [cmd, ...args]);
         const key = withCwd ? `${cmd} ${args[0] ?? ""}`.trim() : cmd;
         return toResult(outcomeFor(outcomes, withCwd ? [key, cmd] : [cmd]));
@@ -385,11 +369,7 @@ export async function makeGitFixture({
             cwd: root,
             env: fixtureGitEnv({ env: nodeEnv.all() }),
         });
-        assert.equal(
-            result.status,
-            0,
-            `git ${args.join(" ")}: ${result.stderr}`,
-        );
+        assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
         return result.stdout.trim();
     };
     await git(["init", "-q", "-b", "main"]);
@@ -399,11 +379,7 @@ export async function makeGitFixture({
     await git(["commit", "-qm", "fixture"]);
     const commit = await git(["rev-parse", "HEAD"]);
     if (originHead) {
-        await git([
-            "symbolic-ref",
-            "refs/remotes/origin/HEAD",
-            "refs/heads/main",
-        ]);
+        await git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/main"]);
     }
     return { dir: root, commit, git };
 }
@@ -424,15 +400,9 @@ function toolPin(): string {
  * @returns The `defined-node` then `defined-cache` volume names.
  */
 export function gateVolumeNames(dir: string): [string, string] {
-    const repoHash = createHash("sha256")
-        .update(realpathSync(dir))
-        .digest("hex")
-        .slice(0, 12);
+    const repoHash = createHash("sha256").update(realpathSync(dir)).digest("hex").slice(0, 12);
     const pin = toolPin();
-    return [
-        `defined-node-${pin}-${repoHash}`,
-        `defined-cache-${pin}-${repoHash}`,
-    ];
+    return [`defined-node-${pin}-${repoHash}`, `defined-cache-${pin}-${repoHash}`];
 }
 
 /** The engine the shim would pick (podman, then docker), or undefined. */
@@ -455,10 +425,7 @@ function engineCommand(): string | undefined {
  * @param dir The checkout's absolute path.
  * @param engine The engine command; defaults to the shim's own selection.
  */
-export function removeGateVolumes(
-    dir: string,
-    engine: string | undefined = engineCommand(),
-): void {
+export function removeGateVolumes(dir: string, engine: string | undefined = engineCommand()): void {
     if (engine === undefined) {
         return;
     }

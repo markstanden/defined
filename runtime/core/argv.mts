@@ -23,8 +23,7 @@
 
 import type { Presentation } from "./report.mts";
 
-export type Verb =
-    "comply" | "verify" | "scan" | "explain" | "reflect" | "audit";
+export type Verb = "comply" | "verify" | "scan" | "explain" | "reflect" | "audit";
 
 /** A result verb: the timed gate run, never the guidance or report verb. */
 export type ResultVerb = Exclude<Verb, "explain" | "reflect" | "audit">;
@@ -284,13 +283,7 @@ function parseAudit({ argv }: { argv: string[] }): ParsedCommand {
 }
 
 /** Parse a result verb's files and output flags. */
-function parseResultVerb({
-    verb,
-    argv,
-}: {
-    verb: ResultVerb;
-    argv: string[];
-}): ParsedCommand {
+function parseResultVerb({ verb, argv }: { verb: ResultVerb; argv: string[] }): ParsedCommand {
     const { files, flags } = parseFileFlags({ argv });
     if (files !== undefined && verb !== "scan") {
         throw new Error("--files is a scan flag — verify has no file list");
@@ -306,10 +299,7 @@ function parseResultVerb({
 }
 
 /** The verbs served by their own parser rather than the result-verb shape. */
-const DEDICATED_PARSERS = new Map<
-    string,
-    (input: { argv: string[] }) => ParsedCommand
->([
+const DEDICATED_PARSERS = new Map<string, (input: { argv: string[] }) => ParsedCommand>([
     ["explain", parseExplain],
     ["reflect", parseReflect],
     ["audit", parseAudit],

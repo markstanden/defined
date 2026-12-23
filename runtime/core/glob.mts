@@ -61,13 +61,7 @@ export function globToRegExp(selector: string): RegExp {
  * True when the repo-relative `file` matches `selector`. An exact selector
  * compares literally; anything carrying glob syntax is compiled and anchored.
  */
-export function matchesGlob({
-    selector,
-    file,
-}: {
-    selector: string;
-    file: string;
-}): boolean {
+export function matchesGlob({ selector, file }: { selector: string; file: string }): boolean {
     return globMatcher(selector)(file);
 }
 

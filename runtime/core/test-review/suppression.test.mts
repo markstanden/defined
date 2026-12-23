@@ -5,12 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-    commentBlockAbove,
-    isVacuous,
-    readNote,
-    resolveRule,
-} from "./suppression.mts";
+import { commentBlockAbove, isVacuous, readNote, resolveRule } from "./suppression.mts";
 
 test("commentBlockAbove collects the contiguous comment lines above a declaration", () => {
     // Arrange
@@ -67,10 +62,7 @@ test("commentBlockAbove stops at a code line and keeps attribute lines", () => {
 
 test("commentBlockAbove stops at a code line with an inline comment", () => {
     // Arrange — a code line whose trailing comment must not extend the block.
-    const content = [
-        "const x = 1; // inline comment",
-        'test("works", () => {});',
-    ].join("\n");
+    const content = ["const x = 1; // inline comment", 'test("works", () => {});'].join("\n");
 
     // Act
     const block = commentBlockAbove({ content, line: 2 });

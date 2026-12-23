@@ -46,10 +46,7 @@ test("excludeExample appends the entry after a missing trailing newline", async 
 
     // Assert
     assert.equal(written, true);
-    assert.equal(
-        await readFile(excludePath(root), "utf8"),
-        `existing\n${ESLINT_EXAMPLE_NAME}\n`,
-    );
+    assert.equal(await readFile(excludePath(root), "utf8"), `existing\n${ESLINT_EXAMPLE_NAME}\n`);
 });
 
 test("excludeExample leaves an existing entry alone", async () => {
@@ -123,10 +120,7 @@ test("writeExample writes the sidecar and notices the exclusion", async () => {
     });
 
     // Assert
-    assert.equal(
-        await readFile(join(root, ESLINT_EXAMPLE_NAME), "utf8"),
-        "export default [];\n",
-    );
+    assert.equal(await readFile(join(root, ESLINT_EXAMPLE_NAME), "utf8"), "export default [];\n");
     assert.match(notes[0] ?? "", /added it to \.git\/info\/exclude/u);
 });
 

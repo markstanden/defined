@@ -47,9 +47,7 @@ test("createTimings forwards resolved formatters through the shell wrapper", () 
     });
 
     // Assert
-    assert.deepEqual(lines, [
-        "defined: formatters node=oxfmt dotnet=csharpier",
-    ]);
+    assert.deepEqual(lines, ["defined: formatters node=oxfmt dotnet=csharpier"]);
 });
 
 test("record_withDefaultSink_writesToStderr", () => {
@@ -232,9 +230,7 @@ test("parseTimingLines_RoundTripsCreateTimingsOutput", () => {
     const parsed = parseTimingLines({ text: lines.join("\n") });
 
     // Assert
-    assert.deepEqual(parsed, [
-        { kind: "timing", label: "no-fix/pass 2", ms: 42 },
-    ]);
+    assert.deepEqual(parsed, [{ kind: "timing", label: "no-fix/pass 2", ms: 42 }]);
 });
 
 test("parseTimingLines_RoundTripsReportCacheMetricOutput", () => {
@@ -250,9 +246,7 @@ test("parseTimingLines_RoundTripsReportCacheMetricOutput", () => {
     const parsed = parseTimingLines({ text: lines.join("\n") });
 
     // Assert
-    assert.deepEqual(parsed, [
-        { kind: "cache", step: "eslint", hits: 41, misses: 3 },
-    ]);
+    assert.deepEqual(parsed, [{ kind: "cache", step: "eslint", hits: 41, misses: 3 }]);
 });
 
 test("parseRunRecord_separatesEntriesFromTheVerdictLine", () => {

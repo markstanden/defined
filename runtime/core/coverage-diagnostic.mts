@@ -3,8 +3,7 @@
 // the console names the failing test without flooding the report.
 
 /** Flags a diagnostic rerun adds so Node prints failing-test output. */
-const DIAGNOSTIC_FLAGS =
-    "--test-reporter=spec --test-reporter-destination=stdout";
+const DIAGNOSTIC_FLAGS = "--test-reporter=spec --test-reporter-destination=stdout";
 
 /** Marker Node's spec reporter prints before its failing-tests summary. */
 const FAILING_TESTS_MARKER = "✖ failing tests:";
@@ -67,11 +66,7 @@ function lastShellSegment({ command }: { command: string }): {
  * @returns the command with visible reporter flags inserted after --test, or
  *   null when it is not a recognisable Node --test invocation
  */
-export function nodeTestDiagnosticCommand({
-    command,
-}: {
-    command: string;
-}): string | null {
+export function nodeTestDiagnosticCommand({ command }: { command: string }): string | null {
     const trimmed = command.trim();
     const segment = lastShellSegment({ command: trimmed });
     if (segment.text === "") {
@@ -83,10 +78,7 @@ export function nodeTestDiagnosticCommand({
         index += 1;
     }
     const program = tokens[index];
-    if (
-        program === undefined ||
-        (program !== "node" && !program.endsWith("/node"))
-    ) {
+    if (program === undefined || (program !== "node" && !program.endsWith("/node"))) {
         return null;
     }
     const testFlag = /(?:^|\s)--test(?=\s|$)/u.exec(segment.text);
@@ -122,13 +114,7 @@ function boundedTail({ text }: { text: string }): string {
  * @param root0.stderr captured stderr
  * @returns the trimmed tail, or "no output" when both streams are empty
  */
-export function diagnosticTail({
-    stdout,
-    stderr,
-}: {
-    stdout: string;
-    stderr: string;
-}): string {
+export function diagnosticTail({ stdout, stderr }: { stdout: string; stderr: string }): string {
     return boundedTail({ text: [stderr, stdout].join("\n") });
 }
 
@@ -141,18 +127,10 @@ export function diagnosticTail({
  * @param root0.stderr captured stderr from the failed command
  * @returns the trimmed failing block or bounded tail, or "no output" when both streams are empty
  */
-export function failureOutputTail({
-    stdout,
-    stderr,
-}: {
-    stdout: string;
-    stderr: string;
-}): string {
+export function failureOutputTail({ stdout, stderr }: { stdout: string; stderr: string }): string {
     const text = [stderr, stdout].join("\n");
     const lines = text.split("\n");
-    const marker = lines.findIndex(
-        (line) => line.trim() === FAILING_TESTS_MARKER,
-    );
+    const marker = lines.findIndex((line) => line.trim() === FAILING_TESTS_MARKER);
     return marker === -1
         ? diagnosticTail({ stdout, stderr })
         : boundedTail({ text: lines.slice(marker).join("\n") });

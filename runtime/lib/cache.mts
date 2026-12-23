@@ -98,13 +98,7 @@ export function hashFile({
 }
 
 /** Byte hash of a file, or `fallback` when it cannot be read. */
-export function hashFileOr({
-    path,
-    fallback,
-}: {
-    path: string;
-    fallback: string;
-}): string {
+export function hashFileOr({ path, fallback }: { path: string; fallback: string }): string {
     return hashFile({ path }) ?? fallback;
 }
 
@@ -198,9 +192,7 @@ function loadManifest<T>({
     identity: string;
     readFileSyncFn: typeof readTextSync;
 }): Record<string, ManifestEntry<T>> {
-    const isManifestEntry = (
-        value: unknown,
-    ): value is ManifestEntry<unknown> => {
+    const isManifestEntry = (value: unknown): value is ManifestEntry<unknown> => {
         if (typeof value !== "object" || value === null) {
             return false;
         }

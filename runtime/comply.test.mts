@@ -51,11 +51,7 @@ import type { AcquireLockResult, LockInfo } from "./lib/lock.mts";
 import type { RatchetSession } from "./lib/ratchet-run.mts";
 import { failed, passed, type StepResult } from "./core/step-result.mts";
 import type { GateResult } from "./core/report.mts";
-import {
-    createTimings,
-    parseTimingLines,
-    type Timings,
-} from "./lib/timings.mts";
+import { createTimings, parseTimingLines, type Timings } from "./lib/timings.mts";
 import type { SetupCheck } from "./setup.mts";
 import type { CommandResult } from "../lib/proc.mts";
 
@@ -88,10 +84,7 @@ function fakeEnvironment(overrides: Partial<Environment> = {}): Environment {
     };
 }
 
-function fakeStep(
-    id: string,
-    result: StepResult,
-): { id: string; run: () => Promise<StepResult> } {
+function fakeStep(id: string, result: StepResult): { id: string; run: () => Promise<StepResult> } {
     return { id, run: async () => result };
 }
 
@@ -112,9 +105,7 @@ function commandStep(
     command: { cmd: string; args: string[] },
 ): {
     id: string;
-    run: (ctx: {
-        runner?: typeof import("../lib/proc.mts").run;
-    }) => Promise<StepResult>;
+    run: (ctx: { runner?: typeof import("../lib/proc.mts").run }) => Promise<StepResult>;
 } {
     return {
         id,
@@ -251,8 +242,7 @@ for (const row of [
         // Arrange
         const labels: string[] = [];
         const timings: Timings = { record: (label) => labels.push(label) };
-        const runner = (async () =>
-            zeroCommandResult()) as typeof import("../lib/proc.mts").run;
+        const runner = (async () => zeroCommandResult()) as typeof import("../lib/proc.mts").run;
 
         // Act
         await runPass({
@@ -278,8 +268,7 @@ test("runPass ignores non-formatter commands for formatter timings", async () =>
     // Arrange
     const labels: string[] = [];
     const timings: Timings = { record: (label) => labels.push(label) };
-    const runner = (async () =>
-        zeroCommandResult()) as typeof import("../lib/proc.mts").run;
+    const runner = (async () => zeroCommandResult()) as typeof import("../lib/proc.mts").run;
 
     // Act
     await runPass({
@@ -299,8 +288,7 @@ test("runPass emits formatter timings in table order regardless of command order
     // Arrange
     const labels: string[] = [];
     const timings: Timings = { record: (label) => labels.push(label) };
-    const runner = (async () =>
-        zeroCommandResult()) as typeof import("../lib/proc.mts").run;
+    const runner = (async () => zeroCommandResult()) as typeof import("../lib/proc.mts").run;
 
     // Act
     await runPass({
@@ -772,8 +760,7 @@ test("runGate_verify_reportsBootstrapAndNewPinLintForDriftedOrAbsentSeededConfig
             label: "drift",
             status: "drift" as const,
             files: {
-                ".defined.json":
-                    '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+                ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
                 "eslint.config.mjs": "export default [];\n",
                 "a.ts": "export function selects(flag: boolean): number {\n    if (flag) {\n        return 1;\n    }\n    return 0;\n}\n",
             },
@@ -783,17 +770,14 @@ test("runGate_verify_reportsBootstrapAndNewPinLintForDriftedOrAbsentSeededConfig
             label: "absence",
             status: "absent" as const,
             files: {
-                ".defined.json":
-                    '{"version":"deadbeef","seed":["eslintConfig"]}\n',
+                ".defined.json": '{"version":"deadbeef","seed":["eslintConfig"]}\n',
                 "a.ts": "export function selects(flag: boolean): number {\n    if (flag) {\n        return 1;\n    }\n    return 0;\n}\n",
             },
             trackedFiles: [".defined.json", "a.ts"],
         },
     ];
     for (const row of cases) {
-        const repoRoot = await mkdtemp(
-            join(tmpdir(), `quality-verify-preview-${row.label}-`),
-        );
+        const repoRoot = await mkdtemp(join(tmpdir(), `quality-verify-preview-${row.label}-`));
         const cacheDir = await mkdtemp(
             join(tmpdir(), `quality-verify-preview-cache-${row.label}-`),
         );
@@ -823,8 +807,7 @@ test("runGate_verify_reportsBootstrapAndNewPinLintForDriftedOrAbsentSeededConfig
                                     severity: 2,
                                     line: 2,
                                     column: 21,
-                                    message:
-                                        "boolean parameter selects behaviour",
+                                    message: "boolean parameter selects behaviour",
                                 },
                             ],
                         },
@@ -867,8 +850,7 @@ test("runGate_verify_reportsBootstrapAndNewPinLintForDriftedOrAbsentSeededConfig
                         agents: "present",
                         drift: [],
                     }),
-                    runPassFn: (input) =>
-                        runPass({ ...input, runner, concurrency: 1 }),
+                    runPassFn: (input) => runPass({ ...input, runner, concurrency: 1 }),
                     cacheDir,
                     printFn: (line) => printed.push(line),
                     exitFn: (code) => exits.push(code),
@@ -918,16 +900,10 @@ test("runGate_verify_reportsBootstrapAndNewPinLintForDriftedOrAbsentSeededConfig
         );
         const eslintCall = calls.find(
             (call) =>
-                call.cmd === "eslint" &&
-                call.args[0] === "--config" &&
-                call.args.includes("a.ts"),
+                call.cmd === "eslint" && call.args[0] === "--config" && call.args.includes("a.ts"),
         );
         assert.ok(eslintCall, `${row.label}: baked eslint ran`);
-        assert.match(
-            eslintCall.args[1] ?? "",
-            /standards\/eslint\.config\.mjs$/u,
-            row.label,
-        );
+        assert.match(eslintCall.args[1] ?? "", /standards\/eslint\.config\.mjs$/u, row.label);
         assert.deepEqual(
             result.notices,
             [
@@ -1045,13 +1021,7 @@ test("the static and dynamic step id lists partition the plan", () => {
                 "workflow",
                 "tofu",
             ],
-            dynamic: [
-                "node-checks",
-                "typecheck",
-                "node-coverage",
-                "dotnet",
-                "dotnet-coverage",
-            ],
+            dynamic: ["node-checks", "typecheck", "node-coverage", "dotnet", "dotnet-coverage"],
         },
     );
 });
@@ -1116,10 +1086,7 @@ for (const verb of ["verify", "comply"] as const) {
         });
 
         // Assert
-        assert.deepEqual(
-            staticTiers,
-            verb === "comply" ? [undefined, undefined] : [undefined],
-        );
+        assert.deepEqual(staticTiers, verb === "comply" ? [undefined, undefined] : [undefined]);
     });
 }
 
@@ -1234,26 +1201,18 @@ test("runPass_staticTier restores only a config-triggered root, never declared p
                     packages: [
                         {
                             dir: "lib",
-                            checks: [
-                                { name: "probe", command: "probe-check.sh" },
-                            ],
+                            checks: [{ name: "probe", command: "probe-check.sh" }],
                         },
                     ],
                 },
             }),
         );
-        await writeFile(
-            join(repoRoot, "package.json"),
-            '{"name":"consumer","private":true}\n',
-        );
+        await writeFile(join(repoRoot, "package.json"), '{"name":"consumer","private":true}\n');
         await writeFile(
             join(repoRoot, "package-lock.json"),
             '{"lockfileVersion":3,"packages":{}}\n',
         );
-        await writeFile(
-            join(repoRoot, "prettier.config.mjs"),
-            "export default {};\n",
-        );
+        await writeFile(join(repoRoot, "prettier.config.mjs"), "export default {};\n");
         await writeFile(join(repoRoot, "lib/package.json"), '{"name":"lib"}\n');
 
         // Act
@@ -1268,17 +1227,13 @@ test("runPass_staticTier restores only a config-triggered root, never declared p
 
         // Assert — only the config-triggered root restores, in scratch.
         const installs = calls.filter(
-            (call) =>
-                call.cmd === "sh" &&
-                call.args[1] === "npm ci --no-audit --no-fund",
+            (call) => call.cmd === "sh" && call.args[1] === "npm ci --no-audit --no-fund",
         );
         assert.equal(results.get("node-deps")?.status, "pass");
         assert.equal(installs.length, 1);
         assert.notEqual(installs[0]?.cwd, join(repoRoot, "lib"));
         assert.equal(
-            calls.some((call) =>
-                call.args.join(" ").includes("probe-check.sh"),
-            ),
+            calls.some((call) => call.args.join(" ").includes("probe-check.sh")),
             false,
         );
         assert.equal(results.get("node-checks")?.status, "skip");
@@ -1290,9 +1245,7 @@ test("runPass_staticTier restores only a config-triggered root, never declared p
 test("runGate_scan_withFiles_runsNoDynamicStep", async () => {
     // Arrange — a repo declaring every dynamic command and ecosystem.
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-scan-static-"));
-    const cacheDir = await mkdtemp(
-        join(tmpdir(), "quality-scan-static-cache-"),
-    );
+    const cacheDir = await mkdtemp(join(tmpdir(), "quality-scan-static-cache-"));
     const calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
     const runner = (async (input: {
         cmd: string;
@@ -1340,16 +1293,10 @@ test("runGate_scan_withFiles_runsNoDynamicStep", async () => {
                 naming: { command: "consumer-naming.sh" },
             }),
         );
-        await writeFile(
-            join(repoRoot, "package.json"),
-            '{"name":"consumer","private":true}\n',
-        );
+        await writeFile(join(repoRoot, "package.json"), '{"name":"consumer","private":true}\n');
         await writeFile(join(repoRoot, "a.mts"), "export const a = 1;\n");
         await writeFile(join(repoRoot, "tsconfig.json"), "{}\n");
-        await writeFile(
-            join(repoRoot, "App.csproj"),
-            '<Project Sdk="Microsoft.NET.Sdk" />\n',
-        );
+        await writeFile(join(repoRoot, "App.csproj"), '<Project Sdk="Microsoft.NET.Sdk" />\n');
         await writeFile(
             join(repoRoot, "main.tf"),
             'terraform {\n  required_version = ">= 1.0"\n}\n',
@@ -1364,8 +1311,7 @@ test("runGate_scan_withFiles_runsNoDynamicStep", async () => {
             presentation: "full",
             deps: {
                 cacheDir,
-                runPassFn: (input) =>
-                    runPass({ ...input, runner, concurrency: 1 }),
+                runPassFn: (input) => runPass({ ...input, runner, concurrency: 1 }),
                 printFn: (line) => printed.push(line),
                 exitFn: () => undefined,
             },
@@ -1375,44 +1321,30 @@ test("runGate_scan_withFiles_runsNoDynamicStep", async () => {
         const result = parsePrinted(printed);
         assert.equal(result.status, "compliant");
         assert.deepEqual(
-            [
-                "node-checks",
-                "typecheck",
-                "node-coverage",
-                "dotnet",
-                "dotnet-coverage",
-            ].map((id) => result.results[id]),
+            ["node-checks", "typecheck", "node-coverage", "dotnet", "dotnet-coverage"].map(
+                (id) => result.results[id],
+            ),
             ["skip", "skip", "skip", "skip", "skip"],
         );
         assert.equal(result.results.node, "pass");
         assert.equal(result.results.eslint, "pass");
         assert.equal(result.results.tofu, "pass");
         assert.equal(
-            calls.some(
-                (call) =>
-                    call.cmd === "sh" && call.args[1]?.includes("consumer-"),
-            ),
+            calls.some((call) => call.cmd === "sh" && call.args[1]?.includes("consumer-")),
             false,
         );
         assert.equal(
             calls.some(
-                (call) =>
-                    call.cmd === "tsc" ||
-                    call.cmd === "dotnet" ||
-                    call.cmd === "tflint",
+                (call) => call.cmd === "tsc" || call.cmd === "dotnet" || call.cmd === "tflint",
             ),
             false,
         );
         assert.deepEqual(
-            calls
-                .filter((call) => call.cmd === "tofu")
-                .map((call) => call.args.join(" ")),
+            calls.filter((call) => call.cmd === "tofu").map((call) => call.args.join(" ")),
             ["fmt -check main.tf"],
         );
         assert.equal(
-            calls.some(
-                (call) => call.cmd === "sh" && call.args[1]?.includes("npm"),
-            ),
+            calls.some((call) => call.cmd === "sh" && call.args[1]?.includes("npm")),
             false,
             "declared packages are never restored by the static tier",
         );
@@ -1536,13 +1468,7 @@ test("timingIdentityFor_resolvesHeadShaAndTrimsHost", async () => {
     // Arrange
     const sha = "a".repeat(40);
     const calls: string[][] = [];
-    const runner = (async ({
-        cmd,
-        args,
-    }: {
-        cmd: string;
-        args?: readonly string[];
-    }) => {
+    const runner = (async ({ cmd, args }: { cmd: string; args?: readonly string[] }) => {
         calls.push([cmd, ...(args ?? [])]);
         const status = args?.includes("status") === true;
         return {
@@ -1708,8 +1634,7 @@ test("runParsed_withTimings_writesIdentityLineBeforeOtherTimingLines", async () 
         {
             process: fakeProcess(),
             env: fakeEnvironment({
-                read: ({ name }) =>
-                    name === "DEFINED_HOST" ? "stormtrooper" : undefined,
+                read: ({ name }) => (name === "DEFINED_HOST" ? "stormtrooper" : undefined),
             }),
             createContextFn: async () => ({
                 verb: "scan",
@@ -1719,10 +1644,7 @@ test("runParsed_withTimings_writesIdentityLineBeforeOtherTimingLines", async () 
             }),
             timingIdentityFn: async ({ repoRoot, env }) => {
                 assert.equal(repoRoot, "/repo");
-                assert.equal(
-                    env.read({ name: "DEFINED_HOST" }),
-                    "stormtrooper",
-                );
+                assert.equal(env.read({ name: "DEFINED_HOST" }), "stormtrooper");
                 return { sha, host: "stormtrooper" };
             },
             nodeFormatterFn: async () => "prettier",
@@ -1835,10 +1757,7 @@ test("runParsed_withTimings_writesTimingsThenVerdictToTheRunRecord", async () =>
 test("runParsed_withTimings_writesTheConfiguredOxfmtFormatterLine", async () => {
     // Arrange
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
-    await writeFile(
-        join(repoRoot, ".defined.json"),
-        JSON.stringify({ formatter: "oxfmt" }),
-    );
+    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ formatter: "oxfmt" }));
     const errors: string[] = [];
     try {
         // Act
@@ -2285,9 +2204,7 @@ test("runGate threads the cache dir into the no-fix pass", async () => {
 
 test("runGate passes the diagnostics sink only when the caller supplies it", async () => {
     // Arrange
-    const runVerifyWith = async (
-        diagnostics?: (line: string) => void,
-    ): Promise<boolean> => {
+    const runVerifyWith = async (diagnostics?: (line: string) => void): Promise<boolean> => {
         let received: ((line: string) => void) | undefined;
         await runGate({
             verb: "verify",
@@ -2309,10 +2226,7 @@ test("runGate passes the diagnostics sink only when the caller supplies it", asy
     };
 
     // Act — run once without the sink and once with it.
-    const received = [
-        await runVerifyWith(undefined),
-        await runVerifyWith(() => undefined),
-    ];
+    const received = [await runVerifyWith(undefined), await runVerifyWith(() => undefined)];
 
     // Assert — the sink reaches the steps only when supplied.
     assert.deepEqual(received, [false, true]);
@@ -2544,9 +2458,7 @@ test("runAudit_selectionError_printsTheErrorAndExitsTwo", async () => {
 
     // Assert
     assert.equal(audited, false);
-    assert.deepEqual(errors, [
-        "audit: --files: not in the git scope: missing.ts",
-    ]);
+    assert.deepEqual(errors, ["audit: --files: not in the git scope: missing.ts"]);
     assert.deepEqual(exits, [2]);
 });
 
@@ -2651,9 +2563,7 @@ test("runReflect_withBase_forwardsItToTheCollector", async () => {
     });
 
     // Assert
-    assert.deepEqual(seen, [
-        { effort: "reflect-verb", repoRoot: "/repo", base: "main" },
-    ]);
+    assert.deepEqual(seen, [{ effort: "reflect-verb", repoRoot: "/repo", base: "main" }]);
 });
 
 test("runReflect_withoutBase_omitsTheBaseKey", async () => {
@@ -2821,11 +2731,7 @@ test("runPass_noFix_overlapsIndependentSteps", async () => {
     });
 
     // Assert
-    assert.deepEqual(
-        [...started].sort(),
-        ["a", "b"],
-        "independent steps run together",
-    );
+    assert.deepEqual([...started].sort(), ["a", "b"], "independent steps run together");
     a.resolve();
     b.resolve();
     await pass;
@@ -3197,9 +3103,7 @@ test("cancellableRunner_forwardsTheSignalToTheWrappedRunner", async () => {
     // Arrange
     const controller = new AbortController();
     const seen: Array<AbortSignal | undefined> = [];
-    const fake = (async (options: {
-        signal?: AbortSignal;
-    }): Promise<CommandResult> => {
+    const fake = (async (options: { signal?: AbortSignal }): Promise<CommandResult> => {
         seen.push(options.signal);
         return {
             status: 0,
@@ -3441,11 +3345,7 @@ test("every run-plan step is scoped, whole-repo judging or machinery", () => {
     // Arrange — a new step must be classified here, so the `--files` notice
     // cannot claim to name every step that still judges the repository.
     const machinery = ["node-deps", "smoke"];
-    const classified = new Set([
-        ...SCOPED_STEP_IDS,
-        ...WHOLE_REPO_STEP_IDS,
-        ...machinery,
-    ]);
+    const classified = new Set([...SCOPED_STEP_IDS, ...WHOLE_REPO_STEP_IDS, ...machinery]);
 
     // Act
     const actual = [...classified].sort();
@@ -3458,9 +3358,7 @@ test("every run-plan step is scoped, whole-repo judging or machinery", () => {
  * A temp repo whose `.defined.json` declares `scope.include: ["src/**"]`, so a
  * gate run can resolve a real config without a bootstrap phase.
  */
-async function withScopedConfig(
-    run: (repoRoot: string) => Promise<void>,
-): Promise<void> {
+async function withScopedConfig(run: (repoRoot: string) => Promise<void>): Promise<void> {
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-scope-"));
     await writeFile(
         join(repoRoot, ".defined.json"),
@@ -3502,10 +3400,7 @@ test("runGate_scan passes the configured formatter to the pass", async () => {
     // Arrange
     const formatters: (string | undefined)[] = [];
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
-    await writeFile(
-        join(repoRoot, ".defined.json"),
-        JSON.stringify({ formatter: "oxfmt" }),
-    );
+    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ formatter: "oxfmt" }));
     try {
         // Act
         await runGate({
@@ -3527,6 +3422,80 @@ test("runGate_scan passes the configured formatter to the pass", async () => {
 
     // Assert
     assert.deepEqual(formatters, ["oxfmt"]);
+});
+
+test("runGate comply passes the seeded gate-owned targets to both passes", async () => {
+    // Arrange
+    const repoRoot = await mkdtemp(join(tmpdir(), "quality-owned-"));
+    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ seed: ["eslintConfig"] }));
+    const claimed: (readonly string[] | undefined)[] = [];
+    try {
+        // Act
+        await runGate({
+            verb: "comply",
+            repoRoot,
+            files: [],
+            deps: {
+                runSetupFn: async () => undefined,
+                checkSetupFn: async () => cleanSetup(),
+                trackedFilesFn: async () => [],
+                runPassFn: async (input) => {
+                    claimed.push(input.gateOwnedFiles);
+                    return allGreen();
+                },
+                printFn: () => undefined,
+                exitFn: () => undefined,
+            },
+        });
+    } finally {
+        await rm(repoRoot, { recursive: true, force: true });
+    }
+
+    // Assert
+    const expected = [
+        "eslint.config.mjs",
+        "eslint-env.mjs",
+        "cognitive-complexity.mjs",
+        "no-boolean-flag.mjs",
+        "duplicate-shapes.mjs",
+        "regex-density.mjs",
+        "ast-walk.mjs",
+    ];
+    assert.deepEqual(claimed, [expected, expected]);
+});
+
+test("runGate comply re-syncs gate-owned files after repair before verification", async () => {
+    // Arrange
+    const events: string[] = [];
+
+    // Act
+    await runGate({
+        verb: "comply",
+        repoRoot: "/repo",
+        files: [],
+        deps: {
+            runSetupFn: async () => {
+                events.push("setup");
+            },
+            checkSetupFn: async () => {
+                events.push("check");
+                return cleanSetup();
+            },
+            trackedFilesFn: async () => {
+                events.push("tracked");
+                return [];
+            },
+            runPassFn: async ({ mode }) => {
+                events.push(mode);
+                return allGreen();
+            },
+            printFn: () => undefined,
+            exitFn: () => undefined,
+        },
+    });
+
+    // Assert
+    assert.deepEqual(events, ["setup", "tracked", "fix", "setup", "tracked", "no-fix", "check"]);
 });
 
 // Why not use property here: fixed verb wiring cases, not a generated domain
@@ -3555,9 +3524,7 @@ for (const row of MALFORMED_FORMATTER_CONFIG_CASES) {
                               trackedFilesFn: async () => [],
                           }
                         : {}),
-                    ...(row.mode === "scan"
-                        ? {}
-                        : { checkSetupFn: async () => cleanSetup() }),
+                    ...(row.mode === "scan" ? {} : { checkSetupFn: async () => cleanSetup() }),
                     runPassFn: async (input) => {
                         formatters.push(input.formatter);
                         return allGreen();
@@ -3579,10 +3546,7 @@ test("runGate_comply passes the configured formatter to both passes", async () =
     // Arrange
     const formatters: (string | undefined)[] = [];
     const repoRoot = await mkdtemp(join(tmpdir(), "quality-formatter-"));
-    await writeFile(
-        join(repoRoot, ".defined.json"),
-        JSON.stringify({ formatter: "oxfmt" }),
-    );
+    await writeFile(join(repoRoot, ".defined.json"), JSON.stringify({ formatter: "oxfmt" }));
     try {
         // Act
         await runGate({
@@ -3772,19 +3736,12 @@ test("selectReviewFiles keeps inventory order and drops duplicates", () => {
 test("selectReviewFiles expands a directory to its inventory files", () => {
     // Act
     const selected = selectReviewFiles({
-        files: [
-            "lib/adapters/fs.test.mts",
-            "lib/adapters/clock.mts",
-            "lib/idle.mts",
-        ],
+        files: ["lib/adapters/fs.test.mts", "lib/adapters/clock.mts", "lib/idle.mts"],
         selection: [{ path: "lib/adapters", directory: true }],
     });
 
     // Assert
-    assert.deepEqual(selected, [
-        "lib/adapters/fs.test.mts",
-        "lib/adapters/clock.mts",
-    ]);
+    assert.deepEqual(selected, ["lib/adapters/fs.test.mts", "lib/adapters/clock.mts"]);
 });
 
 test("selectReviewFiles directory expansion stops at the path boundary", () => {
@@ -3943,11 +3900,7 @@ test("settleExit records the status without ending the process", () => {
             settleExit(exitCode);
 
             // Assert
-            assert.equal(
-                process.exitCode,
-                exitCode,
-                `process.exitCode must be ${exitCode}`,
-            );
+            assert.equal(process.exitCode, exitCode, `process.exitCode must be ${exitCode}`);
         }
     } finally {
         process.exitCode = previous;
@@ -4064,10 +4017,7 @@ test("runPass carries reviewFiles when the selection is defined", async () => {
     });
 
     // Assert
-    assert.deepEqual(
-        (seen[0] as { reviewFiles?: readonly string[] }).reviewFiles,
-        ["a.ts"],
-    );
+    assert.deepEqual((seen[0] as { reviewFiles?: readonly string[] }).reviewFiles, ["a.ts"]);
 });
 
 test("reviewFilesInput spreads nothing for an undefined selection", () => {
@@ -4182,25 +4132,15 @@ test("the step plan declares its prerequisites and resources", () => {
     // Act
     const observed = {
         ids: STEP_PLAN.map((entry) => entry.id),
-        scoped: STEP_PLAN.filter((entry) => entry.scoped).map(
-            (entry) => entry.id,
+        scoped: STEP_PLAN.filter((entry) => entry.scoped).map((entry) => entry.id),
+        needs: ["node", "eslint", "node-checks", "typecheck", "node-coverage"].map(
+            (id) => byId.get(id)?.needs,
         ),
-        needs: [
-            "node",
-            "eslint",
-            "node-checks",
-            "typecheck",
-            "node-coverage",
-        ].map((id) => byId.get(id)?.needs),
         dotnetNeeds: byId.get("dotnet-coverage")?.needs,
         uses: consumerSteps.map((id) => byId.get(id)?.uses),
-        independentUses: [
-            "purity",
-            "architecture",
-            "shell",
-            "yaml",
-            "smoke",
-        ].map((id) => byId.get(id)?.uses),
+        independentUses: ["purity", "architecture", "shell", "yaml", "smoke"].map(
+            (id) => byId.get(id)?.uses,
+        ),
     };
 
     // Assert
@@ -4262,10 +4202,7 @@ test("a scheduled pass cancelled before start names each pending step", async ()
 
     // Assert
     assert.equal(results.get("first")?.status, "error");
-    assert.match(
-        results.get("first")?.notice ?? "",
-        /first: cancelled before start/u,
-    );
+    assert.match(results.get("first")?.notice ?? "", /first: cancelled before start/u);
 });
 
 test("runGate reports the ratchet notices resolved before the pass", async () => {
@@ -4543,9 +4480,7 @@ test("runParsed audit repo mode is the default dispatch", async () => {
     );
 
     // Assert
-    assert.deepEqual(seen, [
-        { repoRoot: "/repo", mode: "repo", presentation: "min" },
-    ]);
+    assert.deepEqual(seen, [{ repoRoot: "/repo", mode: "repo", presentation: "min" }]);
 });
 
 test("runParsed audit files mode forwards the resolved selection", async () => {
@@ -4623,9 +4558,7 @@ test("runParsed reflect dispatches without ratchet, lock or gate", async () => {
     );
 
     // Assert
-    assert.deepEqual(seen, [
-        { effort: "reflect-verb", repoRoot: "/repo", base: "main" },
-    ]);
+    assert.deepEqual(seen, [{ effort: "reflect-verb", repoRoot: "/repo", base: "main" }]);
 });
 
 test("runParsed reflect without base omits the base key", async () => {
@@ -4806,12 +4739,7 @@ test("runParsed runs the gate and propagates its exit and cleanup", async () => 
     assert.equal(gateVerb, "scan");
     assert.deepEqual(preparedEnv, { A: "1" });
     assert.deepEqual(exits, [1]);
-    assert.deepEqual(signals, [
-        "on:SIGINT",
-        "on:SIGTERM",
-        "off:SIGINT",
-        "off:SIGTERM",
-    ]);
+    assert.deepEqual(signals, ["on:SIGINT", "on:SIGTERM", "off:SIGINT", "off:SIGTERM"]);
     assert.equal(disposed, true);
 });
 
@@ -4860,12 +4788,7 @@ test("runParsed returns early when the comply lock is busy", async () => {
     // Assert
     assert.equal(gateCalled, false);
     assert.deepEqual(exits, []);
-    assert.deepEqual(signals, [
-        "on:SIGINT",
-        "on:SIGTERM",
-        "off:SIGINT",
-        "off:SIGTERM",
-    ]);
+    assert.deepEqual(signals, ["on:SIGINT", "on:SIGTERM", "off:SIGINT", "off:SIGTERM"]);
     assert.equal(disposed, true);
 });
 

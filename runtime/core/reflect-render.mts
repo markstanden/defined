@@ -10,12 +10,7 @@
 
 import type { ResultVerb } from "./argv.mts";
 import type { CircumventionCandidate } from "./circumvention-scan.mts";
-import type {
-    BoundaryFacts,
-    CommitFact,
-    DirtyState,
-    PublishState,
-} from "./reflect-facts.mts";
+import type { BoundaryFacts, CommitFact, DirtyState, PublishState } from "./reflect-facts.mts";
 import type {
     CacheEntry,
     FormattersEntry,
@@ -153,13 +148,7 @@ function treeChip({ tree }: { tree: DirtyState }): string {
 }
 
 /** The Effort boundary line with its out-of-scope placeholder. */
-function boundaryLine({
-    repo,
-    facts,
-}: {
-    repo: string;
-    facts: BoundaryFacts;
-}): string {
+function boundaryLine({ repo, facts }: { repo: string; facts: BoundaryFacts }): string {
     const scope = `${countNoun({ count: facts.commits.length, noun: "commit" })}, ${countNoun({ count: facts.scopeFiles.length, noun: "file" })} in scope`;
     return `- **Effort boundary:** \`${repo} · branch ${branchText({ branch: facts.branch })} · base ${facts.base} · head ${facts.head}\`; \`${scope}\`; \`<explicitly out of scope>\``;
 }
@@ -212,34 +201,18 @@ export function recordedSha({ record }: { record: RunRecord }): string {
 
 /** Timing entries of a record, in emission order. */
 function timingEntries({ record }: { record: RunRecord }): TimingEntry[] {
-    return record.entries.filter(
-        (entry): entry is TimingEntry => entry.kind === "timing",
-    );
+    return record.entries.filter((entry): entry is TimingEntry => entry.kind === "timing");
 }
 
 /** One labelled timing as `<n>ms`, or `not measured` when absent. */
-function timingValue({
-    record,
-    label,
-}: {
-    record: RunRecord;
-    label: string;
-}): string {
-    const entry = timingEntries({ record }).find(
-        (candidate) => candidate.label === label,
-    );
+function timingValue({ record, label }: { record: RunRecord; label: string }): string {
+    const entry = timingEntries({ record }).find((candidate) => candidate.label === label);
     return entry === undefined ? "not measured" : `${entry.ms}ms`;
 }
 
 /** The recorded identity entry of a run record, when it has one. */
-function recordedIdentity({
-    record,
-}: {
-    record: RunRecord;
-}): IdentityEntry | undefined {
-    return record.entries.find(
-        (entry): entry is IdentityEntry => entry.kind === "identity",
-    );
+function recordedIdentity({ record }: { record: RunRecord }): IdentityEntry | undefined {
+    return record.entries.find((entry): entry is IdentityEntry => entry.kind === "identity");
 }
 
 /** The recorded dirty marker, or `not recorded` for an older/failed record. */
@@ -276,13 +249,7 @@ function verdictCell({ record }: { record: RunRecord }): string {
 }
 
 /** The Timings line: total, fix pass and no-fix pass. */
-function timingsLine({
-    record,
-    verb,
-}: {
-    record: RunRecord;
-    verb: ResultVerb;
-}): string {
+function timingsLine({ record, verb }: { record: RunRecord; verb: ResultVerb }): string {
     const total = timingValue({ record, label: `${verb} total` });
     const fixPass = timingValue({ record, label: "fix pass" });
     const noFixPass = timingValue({ record, label: "no-fix pass" });
@@ -290,13 +257,7 @@ function timingsLine({
 }
 
 /** Whether a timing entry is a no-fix step (not a pass, fix step, total or formatter). */
-function isNoFixStep({
-    entry,
-    verb,
-}: {
-    entry: TimingEntry;
-    verb: ResultVerb;
-}): boolean {
+function isNoFixStep({ entry, verb }: { entry: TimingEntry; verb: ResultVerb }): boolean {
     const excluded =
         entry.label === `${verb} total` ||
         PASS_LABELS.has(entry.label) ||
@@ -307,20 +268,12 @@ function isNoFixStep({
 
 /** One no-fix step with the internal `no-fix/` prefix stripped. */
 function noFixStepText({ label, ms }: { label: string; ms: number }): string {
-    const stripped = label.startsWith("no-fix/")
-        ? label.slice("no-fix/".length)
-        : label;
+    const stripped = label.startsWith("no-fix/") ? label.slice("no-fix/".length) : label;
     return `\`${stripped} ${ms}ms\``;
 }
 
 /** The No-fix steps line from the record's timing entries. */
-function noFixStepsLine({
-    record,
-    verb,
-}: {
-    record: RunRecord;
-    verb: ResultVerb;
-}): string {
+function noFixStepsLine({ record, verb }: { record: RunRecord; verb: ResultVerb }): string {
     const steps = timingEntries({ record })
         .filter((entry) => isNoFixStep({ entry, verb }))
         .map((entry) => noFixStepText({ label: entry.label, ms: entry.ms }));
@@ -328,14 +281,8 @@ function noFixStepsLine({
 }
 
 /** The recorded formatters entry of a run record, when it has one. */
-function recordedFormatters({
-    record,
-}: {
-    record: RunRecord;
-}): FormattersEntry | undefined {
-    return record.entries.find(
-        (entry): entry is FormattersEntry => entry.kind === "formatters",
-    );
+function recordedFormatters({ record }: { record: RunRecord }): FormattersEntry | undefined {
+    return record.entries.find((entry): entry is FormattersEntry => entry.kind === "formatters");
 }
 
 /** The Formatters line: resolved ids, or `not recorded` for an older record. */
@@ -348,24 +295,14 @@ function formattersLine({ record }: { record: RunRecord }): string {
 }
 
 /** Formatter timing entries in record order. */
-function formatterTimingEntries({
-    record,
-}: {
-    record: RunRecord;
-}): TimingEntry[] {
+function formatterTimingEntries({ record }: { record: RunRecord }): TimingEntry[] {
     return timingEntries({ record }).filter((entry) =>
         entry.label.startsWith(FORMATTER_TIMING_PREFIX),
     );
 }
 
 /** One formatter timing with the internal `formatter/` prefix stripped. */
-function formatterTimingText({
-    label,
-    ms,
-}: {
-    label: string;
-    ms: number;
-}): string {
+function formatterTimingText({ label, ms }: { label: string; ms: number }): string {
     return `\`${label.slice(FORMATTER_TIMING_PREFIX.length)} ${ms}ms\``;
 }
 
@@ -379,13 +316,7 @@ function formatterTimingsLine({ record }: { record: RunRecord }): string {
 }
 
 /** One cache counter as `step hit=<n> miss=<m>`, or `step not measured`. */
-function cacheText({
-    entries,
-    step,
-}: {
-    entries: readonly CacheEntry[];
-    step: string;
-}): string {
+function cacheText({ entries, step }: { entries: readonly CacheEntry[]; step: string }): string {
     const entry = entries.find((candidate) => candidate.step === step);
     return entry === undefined
         ? `${step} not measured`
@@ -394,12 +325,8 @@ function cacheText({
 
 /** The Cache counters line in the fixed node, purity, eslint order. */
 function cacheCountersLine({ record }: { record: RunRecord }): string {
-    const entries = record.entries.filter(
-        (entry): entry is CacheEntry => entry.kind === "cache",
-    );
-    const parts = CACHE_STEPS.map(
-        (step) => `\`${cacheText({ entries, step })}\``,
-    );
+    const entries = record.entries.filter((entry): entry is CacheEntry => entry.kind === "cache");
+    const parts = CACHE_STEPS.map((step) => `\`${cacheText({ entries, step })}\``);
     return `- **Cache counters:** ${parts.join("; ")}`;
 }
 
@@ -434,8 +361,7 @@ function measurementLines({
     const sha = recordedSha({ record });
     const dirty = recordedIdentity({ record })?.dirty;
     const recorded = recordedHost({ record });
-    const hostForRecord =
-        recorded === undefined ? host : { ...host, hostname: recorded };
+    const hostForRecord = recorded === undefined ? host : { ...host, hostname: recorded };
     return [
         `- **Command:** \`defined ${verb} --timings\``,
         `- **Tested SHA:** \`${sha}\` (${testedShaDetail({ stale, facts, dirty })})`,
@@ -451,11 +377,7 @@ function measurementLines({
 }
 
 /** The final-state Gate line: verdict on the recorded SHA, or not measured. */
-function finalGateLine({
-    measurements,
-}: {
-    measurements: Measurements;
-}): string {
+function finalGateLine({ measurements }: { measurements: Measurements }): string {
     if (measurements.kind === "no-record") {
         return "- **Gate:** not measured";
     }
@@ -527,33 +449,17 @@ function rulesReadLines(): string[] {
 }
 
 /** The location cell of a circumvention candidate: file, plus a line when known. */
-function candidateLocation({
-    candidate,
-}: {
-    candidate: CircumventionCandidate;
-}): string {
-    return candidate.line === 0
-        ? candidate.file
-        : `${candidate.file}:${candidate.line}`;
+function candidateLocation({ candidate }: { candidate: CircumventionCandidate }): string {
+    return candidate.line === 0 ? candidate.file : `${candidate.file}:${candidate.line}`;
 }
 
 /** One candidate bullet for the Circumventions section. */
-function candidateLine({
-    candidate,
-}: {
-    candidate: CircumventionCandidate;
-}): string {
+function candidateLine({ candidate }: { candidate: CircumventionCandidate }): string {
     return `- ${inlineCode({ text: candidate.kind })} ${inlineCode({ text: candidateLocation({ candidate }) })} — ${inlineCode({ text: candidate.detail })}`;
 }
 
 /** The scripted scan summary sentence above the candidates. */
-function circumventionScanLine({
-    facts,
-    count,
-}: {
-    facts: BoundaryFacts;
-    count: number;
-}): string {
+function circumventionScanLine({ facts, count }: { facts: BoundaryFacts; count: number }): string {
     const found =
         count === 0
             ? "no mechanical candidates found"
@@ -635,16 +541,8 @@ function finalStateLines(input: ReflectReportInput): string[] {
 }
 
 /** One timing label's milliseconds, or null when the record has no entry. */
-function timingNumber({
-    record,
-    label,
-}: {
-    record: RunRecord;
-    label: string;
-}): number | null {
-    const entry = timingEntries({ record }).find(
-        (candidate) => candidate.label === label,
-    );
+function timingNumber({ record, label }: { record: RunRecord; label: string }): number | null {
+    const entry = timingEntries({ record }).find((candidate) => candidate.label === label);
     return entry === undefined ? null : entry.ms;
 }
 
@@ -682,11 +580,7 @@ function formattersMetadata({ record }: { record: RunRecord }): {
 }
 
 /** Formatter timings as a stripped-label millisecond map. */
-function formatterTimingsMetadata({
-    record,
-}: {
-    record: RunRecord;
-}): Record<string, number> {
+function formatterTimingsMetadata({ record }: { record: RunRecord }): Record<string, number> {
     const timings: Record<string, number> = {};
     for (const entry of formatterTimingEntries({ record })) {
         timings[entry.label.slice(FORMATTER_TIMING_PREFIX.length)] = entry.ms;
@@ -700,16 +594,11 @@ function cacheMetadata({
 }: {
     record: RunRecord;
 }): Record<string, { hits: number; misses: number } | null> {
-    const entries = record.entries.filter(
-        (entry): entry is CacheEntry => entry.kind === "cache",
-    );
+    const entries = record.entries.filter((entry): entry is CacheEntry => entry.kind === "cache");
     const cache: Record<string, { hits: number; misses: number } | null> = {};
     for (const step of CACHE_STEPS) {
         const entry = entries.find((candidate) => candidate.step === step);
-        cache[step] =
-            entry === undefined
-                ? null
-                : { hits: entry.hits, misses: entry.misses };
+        cache[step] = entry === undefined ? null : { hits: entry.hits, misses: entry.misses };
     }
     return cache;
 }
@@ -758,12 +647,9 @@ function runMetadata({
 
 /** The structured scripted half of the reflection metadata block. */
 function metadataFor(input: ReflectReportInput): Record<string, unknown> {
-    const { effort, repo, facts, measurements, host, gate, circumventions } =
-        input;
+    const { effort, repo, facts, measurements, host, gate, circumventions } = input;
     const recorded =
-        measurements.kind === "record"
-            ? recordedHost({ record: measurements.record })
-            : undefined;
+        measurements.kind === "record" ? recordedHost({ record: measurements.record }) : undefined;
     return {
         schema: 1,
         effort,
@@ -786,9 +672,7 @@ function metadataFor(input: ReflectReportInput): Record<string, unknown> {
         gate: {
             pin: gate.pin,
             launcher_rev:
-                gate.launcherRev === null
-                    ? null
-                    : launcherRevShort({ rev: gate.launcherRev }),
+                gate.launcherRev === null ? null : launcherRevShort({ rev: gate.launcherRev }),
             local_runtime: gate.localRuntime,
         },
         host: {
@@ -821,17 +705,8 @@ function longestBacktickRun({ text }: { text: string }): number {
 /** The Reflection metadata section lines: a fenced JSON block near the top. */
 function metadataLines(input: ReflectReportInput): string[] {
     const json = JSON.stringify(metadataFor(input), null, 2);
-    const fence = "`".repeat(
-        Math.max(3, longestBacktickRun({ text: json }) + 1),
-    );
-    return [
-        "## Reflection metadata",
-        "",
-        `${fence}json`,
-        ...json.split("\n"),
-        fence,
-        "",
-    ];
+    const fence = "`".repeat(Math.max(3, longestBacktickRun({ text: json }) + 1));
+    return ["## Reflection metadata", "", `${fence}json`, ...json.split("\n"), fence, ""];
 }
 
 /**

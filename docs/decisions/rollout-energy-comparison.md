@@ -106,7 +106,7 @@ friction, feed fixes back into `defined`, and align the template afterwards.
    on repin.
 
 8. **The gate caught the un-initialised template.** With standards' `AnalysisMode
-All` (plus the consumer's `TreatWarningsAsErrors` tightening), the template's
+   All` (plus the consumer's `TreatWarningsAsErrors` tightening), the template's
    `__dotnet_template__` placeholder names failed CA1707 as build errors — the
    gate enforces "you forgot to initialise the template". Resolved by running the
    template's own `scripts/dev-setup.sh EnergyComparison` (the canonical

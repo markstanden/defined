@@ -36,13 +36,7 @@ import {
 } from "../core/import-graph.mts";
 import { hasJsTsExtension, isTestFile } from "../core/js-files.mts";
 import { selectLayers, selectPureModules } from "../core/purity.mts";
-import {
-    errored,
-    failed,
-    passed,
-    skipped,
-    type StepResult,
-} from "../core/step-result.mts";
+import { errored, failed, passed, skipped, type StepResult } from "../core/step-result.mts";
 
 /** The rule id a cycle is reported under. */
 export const IMPORT_CYCLE_RULE = "defined/import-cycle";
@@ -344,9 +338,7 @@ function architectureResult({
     inventoryFiles: string[];
     policy: ArchitecturePolicy;
 }): StepResult {
-    const inventory = inventoryFiles.filter((file) =>
-        hasJsTsExtension({ file }),
-    );
+    const inventory = inventoryFiles.filter((file) => hasJsTsExtension({ file }));
     const cycles = findImportCycles({
         files,
         inventory,
@@ -372,20 +364,12 @@ function architectureResult({
                   resolution: IMPORT_RESOLUTION,
               });
     const pure = new Set(policy.pureModules);
-    const pureModuleCount = files.filter((module) =>
-        pure.has(module.file),
-    ).length;
+    const pureModuleCount = files.filter((module) => pure.has(module.file)).length;
     const reportedCycles = cycles.filter((cycle) => !cycle.noted);
-    const reportedViolations = violations.filter(
-        (violation) => !violation.noted,
-    );
+    const reportedViolations = violations.filter((violation) => !violation.noted);
     const notedCycles = cycles.length - reportedCycles.length;
     const notedViolations = violations.length - reportedViolations.length;
-    if (
-        reportedCycles.length === 0 &&
-        reportedViolations.length === 0 &&
-        chains.length === 0
-    ) {
+    if (reportedCycles.length === 0 && reportedViolations.length === 0 && chains.length === 0) {
         return passed({
             notice: passNotice({
                 fileCount: files.length,

@@ -52,8 +52,7 @@ export interface FormattersEntry {
 }
 
 /** One recognised line from the opt-in `--timings` channel. */
-export type ParsedTimingLine =
-    TimingEntry | CacheEntry | IdentityEntry | FormattersEntry;
+export type ParsedTimingLine = TimingEntry | CacheEntry | IdentityEntry | FormattersEntry;
 
 /** A persisted `--timings` run record: channel entries and the stdout verdict. */
 export interface RunRecord {
@@ -65,8 +64,7 @@ export interface RunRecord {
 
 const TIMING_LINE = /^defined: timing (.+) (\d+)ms$/u;
 const CACHE_LINE = /^defined: cache (.+) hit=(\d+) miss=(\d+)$/u;
-const IDENTITY_LINE =
-    /^defined: identity sha=(\S+) host=(\S+)(?: dirty=(yes|no))?$/u;
+const IDENTITY_LINE = /^defined: identity sha=(\S+) host=(\S+)(?: dirty=(yes|no))?$/u;
 const FORMATTERS_LINE = /^defined: formatters node=(\S+) dotnet=(\S+)$/u;
 
 /**
@@ -79,11 +77,7 @@ const FORMATTERS_LINE = /^defined: formatters node=(\S+) dotnet=(\S+)$/u;
  * @returns Recognised timing, cache, identity and formatters entries in their
  *   original order.
  */
-export function parseTimingLines({
-    text,
-}: {
-    text: string;
-}): ParsedTimingLine[] {
+export function parseTimingLines({ text }: { text: string }): ParsedTimingLine[] {
     const parsed: ParsedTimingLine[] = [];
     for (const line of text.split(/\r?\n/u)) {
         const entry = parseChannelLine({ line });
@@ -95,11 +89,7 @@ export function parseTimingLines({
 }
 
 /** Parse one `defined:` channel line, or undefined when it matches no grammar. */
-function parseChannelLine({
-    line,
-}: {
-    line: string;
-}): ParsedTimingLine | undefined {
+function parseChannelLine({ line }: { line: string }): ParsedTimingLine | undefined {
     const identity = IDENTITY_LINE.exec(line);
     if (identity !== null) {
         const dirty = identity[3];
@@ -152,8 +142,7 @@ export function parseRunRecord({ text }: { text: string }): RunRecord {
     const entries = parseTimingLines({ text });
     const lines = text.split(/\r?\n/u).filter((line) => line.trim() !== "");
     const last = lines.at(-1)?.trim();
-    const verdict =
-        last === undefined || last.startsWith("defined: ") ? null : last;
+    const verdict = last === undefined || last.startsWith("defined: ") ? null : last;
     return { entries, verdict };
 }
 

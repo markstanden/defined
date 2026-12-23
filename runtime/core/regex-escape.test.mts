@@ -37,16 +37,7 @@ for (const [value, escaped] of METACHARACTERS) {
 }
 
 // Why not use property here: fixed regex metacharacter samples, not a law
-const LITERALS = [
-    "a.b",
-    "a+b",
-    "[x]",
-    "$",
-    String.raw`a\b`,
-    "(x)",
-    "^$",
-    "a|b",
-];
+const LITERALS = ["a.b", "a+b", "[x]", "$", String.raw`a\b`, "(x)", "^$", "a|b"];
 
 for (const value of LITERALS) {
     test(`an escaped ${value} matches itself exactly`, () => {

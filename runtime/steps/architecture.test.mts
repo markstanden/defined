@@ -74,10 +74,7 @@ test("architecture fails a cycle at the closing import", async () => {
     assert.equal(result.errors?.[0]?.rule, "defined/import-cycle");
     assert.equal(result.errors?.[0]?.file, "a.mts");
     assert.equal(result.errors?.[0]?.line, 1);
-    assert.match(
-        result.errors?.[0]?.message ?? "",
-        /a\.mts → b\.mts → a\.mts/u,
-    );
+    assert.match(result.errors?.[0]?.message ?? "", /a\.mts → b\.mts → a\.mts/u);
 });
 
 test("architecture excludes test files from the graph", async () => {
@@ -180,8 +177,7 @@ test("architecture fails a lower-rank import into a higher rank", async () => {
                 ],
             },
         }),
-        "lib/core/store.mts":
-            'import { run } from "../app/run.mts";\nexport const store = run;\n',
+        "lib/core/store.mts": 'import { run } from "../app/run.mts";\nexport const store = run;\n',
         "lib/app/run.mts": "export const run = 1;\n",
     });
 
@@ -321,8 +317,7 @@ test("architecture counts a noted layer violation beside a reported one", async 
                 ],
             },
         }),
-        "lib/core/one.mts":
-            'import { a } from "../app/a.mts";\nexport const one = a;\n',
+        "lib/core/one.mts": 'import { a } from "../app/a.mts";\nexport const one = a;\n',
         "lib/core/two.mts": [
             "// Why use layer-direction here: the catalogue names its adapters.",
             'import { b } from "../app/b.mts";',
@@ -336,20 +331,12 @@ test("architecture counts a noted layer violation beside a reported one", async 
     // Act
     const result = await runArchitectureStep({
         ctx: { mode: "no-fix", repoRoot },
-        trackedFiles: [
-            "lib/core/one.mts",
-            "lib/core/two.mts",
-            "lib/app/a.mts",
-            "lib/app/b.mts",
-        ],
+        trackedFiles: ["lib/core/one.mts", "lib/core/two.mts", "lib/app/a.mts", "lib/app/b.mts"],
     });
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(
-        result.notice ?? "",
-        /1 layer violation\(s\), 1 noted layer violation/u,
-    );
+    assert.match(result.notice ?? "", /1 layer violation\(s\), 1 noted layer violation/u);
 });
 
 test("architecture fails a pure module that reaches a declared adapter", async () => {
@@ -364,10 +351,8 @@ test("architecture fails a pure module that reaches a declared adapter", async (
                 },
             },
         }),
-        "lib/pure.mts":
-            'import { mid } from "./mid.mts";\nexport const pure = mid;\n',
-        "lib/mid.mts":
-            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/pure.mts": 'import { mid } from "./mid.mts";\nexport const pure = mid;\n',
+        "lib/mid.mts": 'import { read } from "./adapter.mts";\nexport const mid = read;\n',
         "lib/adapter.mts": "export const read = 1;\n",
     });
 
@@ -401,10 +386,8 @@ test("architecture passes a chain reached only through a type-only import", asyn
                 },
             },
         }),
-        "lib/pure.mts":
-            'import type { Mid } from "./mid.mts";\nexport type Pure = Mid;\n',
-        "lib/mid.mts":
-            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/pure.mts": 'import type { Mid } from "./mid.mts";\nexport type Pure = Mid;\n',
+        "lib/mid.mts": 'import { read } from "./adapter.mts";\nexport const mid = read;\n',
         "lib/adapter.mts": "export const read = 1;\n",
     });
 
@@ -432,19 +415,14 @@ test("architecture ignores an adapter only a scope orchestrator reaches", async 
             },
         }),
         "lib/pure.mts": "export const pure = 1;\n",
-        "lib/orchestrator.mts":
-            'import { read } from "./adapter.mts";\nexport const run = read;\n',
+        "lib/orchestrator.mts": 'import { read } from "./adapter.mts";\nexport const run = read;\n',
         "lib/adapter.mts": "export const read = 1;\n",
     });
 
     // Act
     const result = await runArchitectureStep({
         ctx: { mode: "no-fix", repoRoot },
-        trackedFiles: [
-            "lib/pure.mts",
-            "lib/orchestrator.mts",
-            "lib/adapter.mts",
-        ],
+        trackedFiles: ["lib/pure.mts", "lib/orchestrator.mts", "lib/adapter.mts"],
     });
 
     // Assert
@@ -509,10 +487,8 @@ test("architecture follows a chain only through judged helpers", async () => {
                 },
             },
         }),
-        "lib/pure.mts":
-            'import { mid } from "./mid.mts";\nexport const pure = mid;\n',
-        "lib/mid.mts":
-            'import { read } from "./adapter.mts";\nexport const mid = read;\n',
+        "lib/pure.mts": 'import { mid } from "./mid.mts";\nexport const pure = mid;\n',
+        "lib/mid.mts": 'import { read } from "./adapter.mts";\nexport const mid = read;\n',
         "lib/adapter.mts": "export const read = 1;\n",
     });
 

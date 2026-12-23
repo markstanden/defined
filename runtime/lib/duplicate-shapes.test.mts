@@ -142,10 +142,7 @@ test("a composite condition repeated three times reports the duplicates", () => 
 
 test("two occurrences are ordinary code, not a repeated decision", () => {
     // Arrange
-    const nodes = withLines([
-        ifStmt(logical("a", "b")),
-        ifStmt(logical("a", "b")),
-    ]);
+    const nodes = withLines([ifStmt(logical("a", "b")), ifStmt(logical("a", "b"))]);
 
     // Act
     const findings = duplicateConditionals({
@@ -285,11 +282,7 @@ test("a composite condition repeated across functions still reports", () => {
 test("the duplicate-conditional rule reports through ESLint", () => {
     // Arrange
     const nodes = withLines(
-        [
-            ifStmt(logical("a", "b")),
-            ifStmt(logical("a", "b")),
-            ifStmt(logical("a", "b")),
-        ],
+        [ifStmt(logical("a", "b")), ifStmt(logical("a", "b")), ifStmt(logical("a", "b"))],
         4,
     );
     const reports: Array<{ node: unknown; data: unknown }> = [];
@@ -302,8 +295,7 @@ test("the duplicate-conditional rule reports through ESLint", () => {
                     ? "a && b"
                     : "",
         },
-        report: (descriptor: { node: unknown; data: unknown }) =>
-            reports.push(descriptor),
+        report: (descriptor: { node: unknown; data: unknown }) => reports.push(descriptor),
     };
 
     // Act
@@ -414,8 +406,7 @@ test("the optional-spread rule reports through ESLint", () => {
     withLines([first, second]);
     const reports: Array<{ node: unknown; data: unknown }> = [];
     const context = {
-        report: (descriptor: { node: unknown; data: unknown }) =>
-            reports.push(descriptor),
+        report: (descriptor: { node: unknown; data: unknown }) => reports.push(descriptor),
     };
 
     // Act
@@ -444,14 +435,8 @@ function optionalSpreadWith(test: Node, name: string): Node {
 
 test("a loose inequality and a reversed comparison are the same shape", () => {
     // Arrange
-    const loose = optionalSpreadWith(
-        binary("!=", ident("a"), ident("undefined")),
-        "a",
-    );
-    const reversed = optionalSpreadWith(
-        binary("!==", ident("undefined"), ident("b")),
-        "b",
-    );
+    const loose = optionalSpreadWith(binary("!=", ident("a"), ident("undefined")), "a");
+    const reversed = optionalSpreadWith(binary("!==", ident("undefined"), ident("b")), "b");
     withLines([loose, reversed]);
 
     // Act
@@ -465,14 +450,8 @@ test("a loose inequality and a reversed comparison are the same shape", () => {
 
 test("a conditional spread testing something else is not the shape", () => {
     // Arrange
-    const first = optionalSpreadWith(
-        binary("!==", ident("a"), ident("null")),
-        "a",
-    );
-    const second = optionalSpreadWith(
-        binary("!==", ident("b"), ident("null")),
-        "b",
-    );
+    const first = optionalSpreadWith(binary("!==", ident("a"), ident("null")), "a");
+    const second = optionalSpreadWith(binary("!==", ident("b"), ident("null")), "b");
     withLines([first, second]);
 
     // Act
@@ -527,10 +506,7 @@ test("a conditional spread with a non-object consequent is not the shape", () =>
 test("a conditional spread with a non-inequality test is not the shape", () => {
     // Arrange
     const first = optionalSpreadWith(ident("a"), "a");
-    const second = optionalSpreadWith(
-        binary("===", ident("b"), ident("undefined")),
-        "b",
-    );
+    const second = optionalSpreadWith(binary("===", ident("b"), ident("undefined")), "b");
     withLines([first, second]);
 
     // Act

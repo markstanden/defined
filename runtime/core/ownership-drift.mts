@@ -55,10 +55,8 @@ const DISABLE_SWITCHES = [
 
 /** Consumer overrides that switch off or lower a house check. */
 export function configDrift(config: DefinedConfig): DriftNotice[] {
-    const notices = DISABLE_SWITCHES.filter((switchConfig) =>
-        switchConfig.on(config),
-    ).map((switchConfig) =>
-        configNotice(switchConfig.key, switchConfig.message),
+    const notices = DISABLE_SWITCHES.filter((switchConfig) => switchConfig.on(config)).map(
+        (switchConfig) => configNotice(switchConfig.key, switchConfig.message),
     );
     // A scope is a legitimate narrowing, not a disabled check: it never widens
     // what passes, but it does shrink what is judged, so it must be visible on

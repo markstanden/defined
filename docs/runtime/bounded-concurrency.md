@@ -159,7 +159,7 @@ dependent or conflicting work race. Claim sections follow
 ### Facts
 
 - `node --test 'cli/*.test.mts' 'lib/*.test.mts'
-'runtime/**/*.test.mts'` → **465 pass, 0 fail** (includes the podman container
+  'runtime/**/*.test.mts'` → **465 pass, 0 fail** (includes the podman container
   e2e; 11 new orchestrator tests cover overlap, resource exclusion, the bound,
   blocked dependents, completion-order determinism, sequential repair, both
   cancellation paths, the runner signal seam and the env overlay).

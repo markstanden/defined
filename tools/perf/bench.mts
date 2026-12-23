@@ -34,11 +34,7 @@ interface CommandOutput {
     stderr: string;
 }
 
-function runCommand(
-    command: string,
-    args: readonly string[],
-    cwd?: string,
-): CommandOutput {
+function runCommand(command: string, args: readonly string[], cwd?: string): CommandOutput {
     const result = spawnSync(command, args, {
         cwd,
         encoding: "utf8",
@@ -55,12 +51,7 @@ function runCommand(
 }
 
 function checkoutRoot(repo: string): string {
-    const result = runCommand("git", [
-        "-C",
-        resolve(repo),
-        "rev-parse",
-        "--show-toplevel",
-    ]);
+    const result = runCommand("git", ["-C", resolve(repo), "rev-parse", "--show-toplevel"]);
     if (result.status !== 0) {
         throw new Error(`not a git repository: ${repo}`);
     }
@@ -82,10 +73,7 @@ function shimExists(root: string): boolean {
 function checkoutPin(root: string, launcher: "shim" | "defined"): string {
     if (launcher === "shim") {
         const envPath = join(root, "runtime", "tool-versions.env");
-        return createHash("sha256")
-            .update(readFileSync(envPath))
-            .digest("hex")
-            .slice(0, 12);
+        return createHash("sha256").update(readFileSync(envPath)).digest("hex").slice(0, 12);
     }
     const configPath = join(root, ".defined.json");
     if (!existsSync(configPath)) {
@@ -128,9 +116,7 @@ function removeColdVolumes(root: string): void {
         "{{.Name}}",
     ]);
     if (listed.status !== 0) {
-        throw new Error(
-            `cannot list ${engine} volumes: ${listed.stderr.trim()}`,
-        );
+        throw new Error(`cannot list ${engine} volumes: ${listed.stderr.trim()}`);
     }
     const names = listed.stdout
         .split("\n")
@@ -139,17 +125,12 @@ function removeColdVolumes(root: string): void {
     for (const name of coldVolumesToRemove({ names })) {
         const removed = runCommand(engine, ["volume", "rm", "-f", name]);
         if (removed.status !== 0) {
-            throw new Error(
-                `cannot remove volume ${name}: ${removed.stderr.trim()}`,
-            );
+            throw new Error(`cannot remove volume ${name}: ${removed.stderr.trim()}`);
         }
     }
 }
 
-function gateInvocation(
-    root: string,
-    verb: BenchVerb,
-): { command: string; args: string[] } {
+function gateInvocation(root: string, verb: BenchVerb): { command: string; args: string[] } {
     if (shimExists(root)) {
         const shim = join(root, "runtime", "comply.sh");
         if (verb === "verify") {
@@ -176,13 +157,7 @@ function checkoutMetadata(root: string): CheckoutMetadata {
     };
 }
 
-function runCheckout({
-    repo,
-    options,
-}: {
-    repo: string;
-    options: BenchOptions;
-}): CheckoutBench {
+function runCheckout({ repo, options }: { repo: string; options: BenchOptions }): CheckoutBench {
     const root = checkoutRoot(repo);
     const metadata = checkoutMetadata(root);
     if (options.cold) {
@@ -191,9 +166,7 @@ function runCheckout({
     const invocation = gateInvocation(root, options.verb);
     const runs: ParsedBenchRun[] = [];
     for (let index = 1; index <= options.runs; index += 1) {
-        process.stderr.write(
-            `bench: ${root} ${options.verb} run ${index}/${options.runs}\n`,
-        );
+        process.stderr.write(`bench: ${root} ${options.verb} run ${index}/${options.runs}\n`);
         const result = runCommand(invocation.command, invocation.args, root);
         runs.push({
             index,
@@ -252,15 +225,10 @@ export function runBenchCli(): number {
         const baseline =
             options.compare === undefined
                 ? undefined
-                : (JSON.parse(
-                      readFileSync(options.compare, "utf8"),
-                  ) as BenchDocument);
+                : (JSON.parse(readFileSync(options.compare, "utf8")) as BenchDocument);
         const document = collect(options);
         if (options.json !== undefined) {
-            writeFileSync(
-                options.json,
-                `${JSON.stringify(document, null, 2)}\n`,
-            );
+            writeFileSync(options.json, `${JSON.stringify(document, null, 2)}\n`);
         }
         console.log(renderBenchmark({ document, baseline }));
         return 0;

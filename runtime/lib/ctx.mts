@@ -10,11 +10,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { deriveRepoRoot } from "../../lib/paths.mts";
 import { nodeFs } from "./adapters/fs.mts";
 import type { Verb } from "../core/argv.mts";
-import {
-    resolveScanPath,
-    type ScanPath,
-    type ScanPathOperations,
-} from "../core/ctx.mts";
+import { resolveScanPath, type ScanPath, type ScanPathOperations } from "../core/ctx.mts";
 import type { Presentation } from "../core/report.mts";
 
 export type { ScanPath } from "../core/ctx.mts";

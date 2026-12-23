@@ -58,10 +58,7 @@ test("resolvePackageDir rejects a tree with no tracked manifest", () => {
 
 test("resolvePackageDir honours an explicit root dir", () => {
     // Act & Assert
-    assert.deepEqual(
-        resolvePackageDir({ files: ["lib/package.json"], dir: "" }),
-        { dir: "" },
-    );
+    assert.deepEqual(resolvePackageDir({ files: ["lib/package.json"], dir: "" }), { dir: "" });
 });
 
 test("packagesToRestore leaves the declared list alone with no consumer config", () => {
@@ -94,11 +91,7 @@ test("packagesToRestore adds the root package for a consumer ESLint config", () 
     assert.deepEqual(
         packagesToRestore({
             declared: [],
-            trackedFiles: [
-                "package.json",
-                "package-lock.json",
-                "eslint.config.mjs",
-            ],
+            trackedFiles: ["package.json", "package-lock.json", "eslint.config.mjs"],
         }),
         [{ dir: "" }],
     );

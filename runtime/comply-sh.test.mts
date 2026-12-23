@@ -8,15 +8,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import {
-    chmod,
-    mkdir,
-    mkdtemp,
-    readFile,
-    rm,
-    stat,
-    writeFile,
-} from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -56,10 +48,7 @@ function hostUid(): string {
  * FAKE_IMAGE_ABSENT set, `inspect` fails until a `build` writes
  * FAKE_BUILD_MARKER, and the build sleeps FAKE_BUILD_SLEEP — the cold-tag race.
  */
-async function fakeEngine(
-    bin: string,
-    env: Record<string, string> = {},
-): Promise<void> {
+async function fakeEngine(bin: string, env: Record<string, string> = {}): Promise<void> {
     const envAssign = Object.entries(env)
         .map(([k, v]) => `export ${k}="${v}"`)
         .join("\n");
@@ -150,9 +139,7 @@ exit 1
  * cleaning up. The fake engine is written by each test, since its env carries
  * paths that only exist once the fixture root is known.
  */
-async function withFixture(
-    fn: (fixture: Fixture) => Promise<void>,
-): Promise<void> {
+async function withFixture(fn: (fixture: Fixture) => Promise<void>): Promise<void> {
     const root = await mkdtemp(join(tmpdir(), "defined-shim-"));
     const bin = join(root, "bin");
     const repo = join(root, "repo");
@@ -243,10 +230,7 @@ test("creates the deps mount point as the host user, then removes it", async () 
         // Assert
         assert.equal(r.status, 0, r.stderr);
         assert.deepEqual(r.observed, [`present:${hostUid()}:0`]);
-        await assert.rejects(
-            stat(deps),
-            "the shim's own mount point must not persist",
-        );
+        await assert.rejects(stat(deps), "the shim's own mount point must not persist");
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.match(
             run!,
@@ -271,10 +255,7 @@ test("mounts the machine-global npm and nuget stores", async () => {
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "the shim must invoke the engine");
         assert.match(run!, /-v defined-npm:\/home\/node\/\.npm( |$)/u);
-        assert.match(
-            run!,
-            /-v defined-nuget:\/home\/node\/\.nuget\/packages( |$)/u,
-        );
+        assert.match(run!, /-v defined-nuget:\/home\/node\/\.nuget\/packages( |$)/u);
         assert.doesNotMatch(run!, /defined-npm-/u, "no per-repo npm store");
         assert.doesNotMatch(run!, /defined-nuget-/u, "no per-repo nuget store");
     });
@@ -290,9 +271,7 @@ test("labels the per-repo volumes with the checkout path", async () => {
 
         // Assert — `defined prune` joins the label path back to the checkout.
         assert.equal(r.status, 0, r.stderr);
-        const creates = r.log.filter((line) =>
-            line.startsWith("volume create"),
-        );
+        const creates = r.log.filter((line) => line.startsWith("volume create"));
         assert.deepEqual(creates, [
             `volume create --label defined.repo.path=${fixture.repo} defined-node-${pinHash()}-${repoHash(fixture.repo)}`,
             `volume create --label defined.repo.path=${fixture.repo} defined-cache-${pinHash()}-${repoHash(fixture.repo)}`,
@@ -336,10 +315,7 @@ test("mounts no deps volume and creates no mount point for audit", async () => {
         assert.equal(r.status, 0, r.stderr);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "audit must invoke the engine");
-        assert.match(
-            run!,
-            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
-        );
+        assert.match(run!, new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`));
         assert.doesNotMatch(run!, /defined-node-/u, "audit writes nothing");
         assert.doesNotMatch(run!, /defined-cache-/u, "audit writes nothing");
         assert.match(run!, / audit --diff$/u);
@@ -364,10 +340,7 @@ test("mounts the repo read-only with the content cache only for reflect", async 
         assert.equal(r.status, 0, r.stderr);
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "reflect must invoke the engine");
-        assert.match(
-            run!,
-            new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`),
-        );
+        assert.match(run!, new RegExp(`-v ${escapeRegex(fixture.repo)}:/repo:ro`));
         assert.match(
             run!,
             new RegExp(
@@ -375,11 +348,7 @@ test("mounts the repo read-only with the content cache only for reflect", async 
             ),
         );
         assert.doesNotMatch(run!, /defined-node-/u, "reflect mounts no deps");
-        assert.doesNotMatch(
-            run!,
-            /defined-npm:/u,
-            "reflect mounts no npm store",
-        );
+        assert.doesNotMatch(run!, /defined-npm:/u, "reflect mounts no npm store");
         assert.doesNotMatch(run!, /defined-nuget:/u, "reflect mounts no nuget");
         assert.match(run!, /reflect --effort e$/u);
         assert.ok(
@@ -439,11 +408,7 @@ test("passes the scan verb through to the gate with its flags", async () => {
         const run = r.log.find((line) => line.startsWith("run --rm"));
         assert.ok(run, "scan must invoke the engine");
         assert.match(run!, /scan --full$/u);
-        assert.doesNotMatch(
-            run!,
-            /--check-only/u,
-            "scan is verbatim, not a check-only alias",
-        );
+        assert.doesNotMatch(run!, /--check-only/u, "scan is verbatim, not a check-only alias");
     });
 });
 
@@ -650,18 +615,13 @@ test("removes its mount point even when the run fails", async () => {
 
         // Assert
         assert.equal(r.status, 4);
-        await assert.rejects(
-            stat(deps),
-            "cleanup must not depend on the run succeeding",
-        );
+        await assert.rejects(stat(deps), "cleanup must not depend on the run succeeding");
     });
 });
 
 test("warns when an existing deps mount point is not writable", async (t) => {
     if (process.getuid?.() === 0) {
-        t.skip(
-            "root writes through any mode, so the condition cannot be built",
-        );
+        t.skip("root writes through any mode, so the condition cannot be built");
         return;
     }
     await withFixture(async (fixture) => {
@@ -759,10 +719,7 @@ test("forwards DOTNET_TEST_RUNNER to the engine when the caller names one", asyn
         // Assert
         assert.equal(r.status, 0, r.stderr);
         const run = r.log.find((line) => line.startsWith("run --rm"));
-        assert.match(
-            run!,
-            /-e DOTNET_TEST_RUNNER=Microsoft\.Testing\.Platform( |$)/u,
-        );
+        assert.match(run!, /-e DOTNET_TEST_RUNNER=Microsoft\.Testing\.Platform( |$)/u);
     });
 });
 

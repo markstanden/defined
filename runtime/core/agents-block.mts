@@ -34,9 +34,7 @@ export function extractMarkedBlock({
     const startLine = lines.findIndex((line) => line.includes(BLOCK_START));
     const endLine = lines.findIndex((line) => line.includes(BLOCK_END));
     if (startLine === -1 || endLine === -1 || startLine > endLine) {
-        throw new Error(
-            `template ${templatePath} must contain ${BLOCK_START} before ${BLOCK_END}`,
-        );
+        throw new Error(`template ${templatePath} must contain ${BLOCK_START} before ${BLOCK_END}`);
     }
     return lines.slice(startLine, endLine + 1).join("\n");
 }
@@ -65,10 +63,7 @@ export function upsertMarkedBlock({
     const lines = existing === "" ? [] : existing.split("\n");
     const startLine = lines.findIndex((line) => line.includes(BLOCK_START));
     const endLine = lines.findIndex((line) => line.includes(BLOCK_END));
-    if (
-        (startLine === -1) !== (endLine === -1) ||
-        (startLine !== -1 && startLine > endLine)
-    ) {
+    if ((startLine === -1) !== (endLine === -1) || (startLine !== -1 && startLine > endLine)) {
         throw new Error(
             `${filePath} has a half-written or out-of-order defined block — resolve by hand, do not rerun`,
         );
@@ -111,10 +106,7 @@ export function markedBlockStatus({
     const lines = existing === "" ? [] : existing.split("\n");
     const startLine = lines.findIndex((line) => line.includes(BLOCK_START));
     const endLine = lines.findIndex((line) => line.includes(BLOCK_END));
-    if (
-        (startLine === -1) !== (endLine === -1) ||
-        (startLine !== -1 && startLine > endLine)
-    ) {
+    if ((startLine === -1) !== (endLine === -1) || (startLine !== -1 && startLine > endLine)) {
         return "corrupt";
     }
     if (startLine === -1) {

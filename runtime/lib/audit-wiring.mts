@@ -8,16 +8,8 @@ import { join } from "node:path";
 import { trackedFiles } from "../../lib/git.mts";
 import { run } from "../../lib/proc.mts";
 import { auditConfig } from "../core/audit-config.mts";
-import {
-    auditDeclarations,
-    type AuditDeclarations,
-} from "../core/audit-declarations.mts";
-import {
-    markerFindings,
-    renderAudit,
-    type AuditMode,
-    type AuditScope,
-} from "../core/audit.mts";
+import { auditDeclarations, type AuditDeclarations } from "../core/audit-declarations.mts";
+import { markerFindings, renderAudit, type AuditMode, type AuditScope } from "../core/audit.mts";
 import { collectDiffScope, markerScanFiles } from "../core/audit-scope.mts";
 import { isErrno } from "../core/errno.mts";
 import { BaseRefError } from "../core/reflect-facts.mts";
@@ -181,8 +173,8 @@ async function scopeFor({
         });
         return {
             mode,
-            files: markerScanFiles({ entries: diffScope.entries }).filter(
-                (file) => isMarkerSourceFile({ file }),
+            files: markerScanFiles({ entries: diffScope.entries }).filter((file) =>
+                isMarkerSourceFile({ file }),
             ),
             base: diffScope.base,
             mergeBase: diffScope.mergeBase,
@@ -270,11 +262,7 @@ export async function auditReport({
             });
             markerDiagnostics.push(...markerFindings({ file, text }));
         }
-        const findings = [
-            ...configFindings,
-            ...declarationFindings,
-            ...markerDiagnostics,
-        ];
+        const findings = [...configFindings, ...declarationFindings, ...markerDiagnostics];
         const line = renderAudit({
             findings,
             scope,

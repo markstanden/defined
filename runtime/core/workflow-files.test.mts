@@ -4,10 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-    filterWorkflowAuditFiles,
-    filterWorkflowFiles,
-} from "./workflow-files.mts";
+import { filterWorkflowAuditFiles, filterWorkflowFiles } from "./workflow-files.mts";
 
 const FILES = [
     ".github/workflows/ci.yml",

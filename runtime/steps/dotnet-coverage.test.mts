@@ -87,10 +87,7 @@ function classReport({
         .map(
             ({ file, hits }) =>
                 `<class name="${file}" filename="${file}" line-rate="1" branch-rate="1"><lines>${hits
-                    .map(
-                        (hit, index) =>
-                            `<line number="${index + 1}" hits="${hit}"/>`,
-                    )
+                    .map((hit, index) => `<line number="${index + 1}" hits="${hit}"/>`)
                     .join("")}</lines></class>`,
         )
         .join("");
@@ -107,9 +104,7 @@ function sourcedClassReport({
     filename: string;
     hits: number[];
 }): string {
-    const lines = hits
-        .map((hit, index) => `<line number="${index + 1}" hits="${hit}"/>`)
-        .join("");
+    const lines = hits.map((hit, index) => `<line number="${index + 1}" hits="${hit}"/>`).join("");
     return `<coverage line-rate="1" branch-rate="1"><sources><source>${source}</source></sources><packages><package name="P" line-rate="1" branch-rate="1"><classes><class name="A" filename="${filename}" line-rate="1" branch-rate="1"><lines>${lines}</lines></class></classes></package></packages></coverage>`;
 }
 
@@ -713,9 +708,7 @@ test("a failure message shows the exact rate and a floored percentage", () => {
     const result = checkMinimums({ summary, minimums: { line: 90 } });
 
     // Assert
-    assert.deepEqual(result.failures, [
-        "line: 89.9999% (0.899999) < 90% minimum",
-    ]);
+    assert.deepEqual(result.failures, ["line: 89.9999% (0.899999) < 90% minimum"]);
 });
 
 // --- runDotNetCoverageStep ---
@@ -898,8 +891,7 @@ test("write-capable no-fix runs in the repo so the report survives (#65)", async
             coverage: { dotnet: { command: "dotnet test" } },
         },
         reportPath: "TestResults/coverage.cobertura.xml",
-        reportContent:
-            '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
+        reportContent: '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
     });
 
     // Act
@@ -929,8 +921,7 @@ test("the pass notice names the line and branch rates", async () => {
             coverage: { dotnet: { command: "dotnet test" } },
         },
         reportPath: "TestResults/coverage.cobertura.xml",
-        reportContent:
-            '<coverage line-rate="0.85" branch-rate="0.7"></coverage>',
+        reportContent: '<coverage line-rate="0.85" branch-rate="0.7"></coverage>',
     });
 
     // Act
@@ -946,10 +937,7 @@ test("the pass notice names the line and branch rates", async () => {
 
     // Assert
     assert.equal(result.status, "pass");
-    assert.match(
-        result.notice ?? "",
-        /^dotnet-coverage: 85\.0% line, 70\.0% branch/u,
-    );
+    assert.match(result.notice ?? "", /^dotnet-coverage: 85\.0% line, 70\.0% branch/u);
 });
 
 test("the pass notice omits branch when Cobertura reports none", async () => {
@@ -1044,9 +1032,7 @@ test("gates line coverage against the minimum", async () => {
             coverage: { dotnet: { command: "dotnet test" } },
         };
         if (minimums) {
-            (
-                config.coverage as { dotnet: { minimums?: unknown } }
-            ).dotnet.minimums = minimums;
+            (config.coverage as { dotnet: { minimums?: unknown } }).dotnet.minimums = minimums;
         }
         const dir = await makeTempDir("quality-dc-");
         await setupCoverageRepo({ root: dir, config });
@@ -1283,10 +1269,7 @@ test("dotnet per-file branch coverage reads each line's condition coverage", asy
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(
-        result.errors?.[0]?.message ?? "",
-        /branch 50\.0%.*< 90% minimum/u,
-    );
+    assert.match(result.errors?.[0]?.message ?? "", /branch 50\.0%.*< 90% minimum/u);
 });
 
 test("dotnet per-file function coverage fails loudly as unsupported", async () => {
@@ -1531,9 +1514,7 @@ test("a dotnet migration still declared by the working config stays stale", asyn
 test("retiring a dotnet migration while lowering fileMinimums keeps the base floor", async () => {
     // Arrange — the base floor is 95; the branch removes the migration and
     // lowers its declared per-file floor to 50.
-    applyBaseConfig(
-        baseDotnetConfigWithMigration({ fileMinimums: 95, to: 95 }),
-    );
+    applyBaseConfig(baseDotnetConfigWithMigration({ fileMinimums: 95, to: 95 }));
     applyBaseFiles(["src/legacy.cs"]);
     const dir = await nestedFloorRepo({
         minimums: { line: 80 },
@@ -1830,12 +1811,7 @@ test("an excluded file is absent from the declared source population", async () 
             exclude: ["src/Excluded.cs"],
         },
         classes: [{ file: "src/Reached.cs", hits: [1] }],
-        trackedFiles: [
-            "App.csproj",
-            "src/Reached.cs",
-            "src/Missing.cs",
-            "src/Excluded.cs",
-        ],
+        trackedFiles: ["App.csproj", "src/Reached.cs", "src/Missing.cs", "src/Excluded.cs"],
     });
 
     // Act
@@ -1938,8 +1914,7 @@ test("a summary-only report cannot prove a declared source population", async ()
             },
         },
         reportPath: "coverage.cobertura.xml",
-        reportContent:
-            '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
+        reportContent: '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
     });
     await writeFile(join(dir, "App.csproj"), "<Project/>");
 
@@ -1955,10 +1930,7 @@ test("a summary-only report cannot prove a declared source population", async ()
 
     // Assert — a named ceiling, not one false finding per source file.
     assert.equal(result.status, "fail");
-    assert.match(
-        result.notice ?? "",
-        /cannot be proven from a summary-only report/u,
-    );
+    assert.match(result.notice ?? "", /cannot be proven from a summary-only report/u);
     assert.equal(result.errors, undefined);
 });
 
@@ -2463,10 +2435,7 @@ test("an all-stale default report fails with the no-report notice and stale path
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(
-        result.notice ?? "",
-        /no coverage report at coverage\.cobertura\.xml/u,
-    );
+    assert.match(result.notice ?? "", /no coverage report at coverage\.cobertura\.xml/u);
     assert.match(
         result.notice ?? "",
         /ignored 1 stale report\(s\) not written by this run: coverage\.cobertura\.xml/u,
@@ -2509,10 +2478,7 @@ test("a fresh default report with no coverage data names its stale sibling", asy
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(
-        result.notice ?? "",
-        /Cobertura XML contains no coverage data/u,
-    );
+    assert.match(result.notice ?? "", /Cobertura XML contains no coverage data/u);
     assert.match(
         result.notice ?? "",
         /ignored 1 stale report\(s\) not written by this run: coverage\.cobertura\.xml/u,
@@ -2695,8 +2661,7 @@ test("coverage.dotnet.reports fails when the matched reports have no per-file da
     const dir = await reportsRepo({
         reports: ["reports/summary.xml"],
         reportFiles: {
-            "reports/summary.xml":
-                '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
+            "reports/summary.xml": '<coverage line-rate="0.9" branch-rate="0.8"></coverage>',
         },
     });
 
@@ -2767,10 +2732,7 @@ test("coverage.dotnet.reports fails when an exact selector matches no file", asy
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(
-        result.notice ?? "",
-        /matched no report files.*reports\/missing\.cobertura\.xml/u,
-    );
+    assert.match(result.notice ?? "", /matched no report files.*reports\/missing\.cobertura\.xml/u);
 });
 
 test("coverage.dotnet.reports fails with a named notice when a glob base is not a directory", async () => {
@@ -2792,10 +2754,7 @@ test("coverage.dotnet.reports fails with a named notice when a glob base is not 
 
     // Assert
     assert.equal(result.status, "fail");
-    assert.match(
-        result.notice ?? "",
-        /matched no report files.*reports\/\*\.cobertura\.xml/u,
-    );
+    assert.match(result.notice ?? "", /matched no report files.*reports\/\*\.cobertura\.xml/u);
 });
 
 test("coverage.dotnet command failure names a missing .NET runtime", async () => {
@@ -2831,9 +2790,7 @@ test("coverage.dotnet command failure names a missing .NET runtime", async () =>
         "dotnet-coverage: coverage command failed: missing runtime Microsoft.NETCore.App 8.0.0 — the gate image does not carry this framework; retarget the test project or exclude it from coverage.dotnet.command",
     );
     assert.ok(
-        notes.includes(
-            "Framework: 'Microsoft.NETCore.App', version '8.0.0' (x64)",
-        ),
+        notes.includes("Framework: 'Microsoft.NETCore.App', version '8.0.0' (x64)"),
         "the stderr tail still names the missing runtime",
     );
 });

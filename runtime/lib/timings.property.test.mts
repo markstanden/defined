@@ -8,11 +8,7 @@ import fc from "fast-check";
 
 import { reportCacheMetric } from "./cache-metrics.mts";
 import { PROPERTY_SEED } from "./property-seed.mts";
-import {
-    createTimings,
-    parseTimingLines,
-    type ParsedTimingLine,
-} from "./timings.mts";
+import { createTimings, parseTimingLines, type ParsedTimingLine } from "./timings.mts";
 
 type Parser = (input: { text: string }) => ParsedTimingLine[];
 
@@ -31,23 +27,11 @@ interface RoundTripCase {
 
 /** The documented label domain: 1 to 4 gate-like words joined by space or slash. */
 const labelArbitrary = fc
-    .array(
-        fc.constantFrom(
-            "fix",
-            "no-fix",
-            "node",
-            "eslint",
-            "pass",
-            "total",
-            "step-1",
-        ),
-        { minLength: 1, maxLength: 4 },
-    )
-    .chain((parts) =>
-        fc
-            .constantFrom(" ", "/", " / ")
-            .map((separator) => parts.join(separator)),
-    );
+    .array(fc.constantFrom("fix", "no-fix", "node", "eslint", "pass", "total", "step-1"), {
+        minLength: 1,
+        maxLength: 4,
+    })
+    .chain((parts) => fc.constantFrom(" ", "/", " / ").map((separator) => parts.join(separator)));
 
 /** The documented count domain: non-negative whole milliseconds and hit/miss counts. */
 const countArbitrary = fc.integer({ min: 0, max: 10_000_000 });
@@ -64,11 +48,7 @@ const shaArbitrary = fc
     .map((digits) => digits.join(""));
 
 /** The documented host domain: machine names without whitespace. */
-const hostArbitrary = fc.constantFrom(
-    "stormtrooper",
-    "workstation",
-    "build-agent-01",
-);
+const hostArbitrary = fc.constantFrom("stormtrooper", "workstation", "build-agent-01");
 
 /** The documented resolved node formatter domain: gate-owned ids. */
 const nodeFormatterArbitrary = fc.constantFrom("prettier", "oxfmt");
@@ -196,16 +176,14 @@ const ROUND_TRIP_MUTATIONS: MutationCase[] = [
         judge: () => isRoundTrip({ parse: parseTimingLines, ...SPACED_CASE }),
     },
     {
-        because:
-            "a parser that splits spaced labels on whitespace must be caught",
+        because: "a parser that splits spaced labels on whitespace must be caught",
         expected: false,
         judge: () => isRoundTrip({ parse: spaceSplitParser, ...SPACED_CASE }),
     },
     {
         because: "a parser that drops identity metadata must be caught",
         expected: false,
-        judge: () =>
-            isRoundTrip({ parse: identityDroppedParser, ...SPACED_CASE }),
+        judge: () => isRoundTrip({ parse: identityDroppedParser, ...SPACED_CASE }),
     },
     {
         because: "a parser that drops the dirty marker must be caught",
@@ -215,14 +193,12 @@ const ROUND_TRIP_MUTATIONS: MutationCase[] = [
     {
         because: "a parser that drops the formatters metadata must be caught",
         expected: false,
-        judge: () =>
-            isRoundTrip({ parse: formattersDroppedParser, ...SPACED_CASE }),
+        judge: () => isRoundTrip({ parse: formattersDroppedParser, ...SPACED_CASE }),
     },
     {
         because: "a parser that swaps the formatter ids must be caught",
         expected: false,
-        judge: () =>
-            isRoundTrip({ parse: formattersSwappedParser, ...SPACED_CASE }),
+        judge: () => isRoundTrip({ parse: formattersSwappedParser, ...SPACED_CASE }),
     },
 ];
 
@@ -286,9 +262,9 @@ test("labelArbitrary_reachesTheDocumentedEdges", () => {
 
 test("parseTimingLines_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = ROUND_TRIP_MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = ROUND_TRIP_MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);

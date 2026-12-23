@@ -23,11 +23,7 @@ export interface ExclusionChange {
  * @param input.current Current `.git/info/exclude` text ("" when absent).
  * @returns The next text and whether it changed.
  */
-export function addExclusion({
-    current,
-}: {
-    current: string;
-}): ExclusionChange {
+export function addExclusion({ current }: { current: string }): ExclusionChange {
     if (current.split("\n").includes(ESLINT_EXAMPLE_NAME)) {
         return { changed: false, text: current };
     }
@@ -46,11 +42,7 @@ export function addExclusion({
  * @param input.current Current `.git/info/exclude` text.
  * @returns The next text and whether it changed.
  */
-export function pruneExclusion({
-    current,
-}: {
-    current: string;
-}): ExclusionChange {
+export function pruneExclusion({ current }: { current: string }): ExclusionChange {
     const text = current
         .split("\n")
         .filter((line) => line !== ESLINT_EXAMPLE_NAME)

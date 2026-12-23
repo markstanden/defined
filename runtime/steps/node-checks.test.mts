@@ -18,22 +18,14 @@ for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_OPTIONAL_LOCKS"]) {
 }
 import { nodeFs } from "../lib/adapters/fs.mts";
 import { cleanupScratch } from "../lib/scratch.mts";
-import {
-    baseCtx,
-    cleanupTempDirs,
-    makeTempDir,
-    recordingRunner,
-} from "../test-helpers.mts";
+import { baseCtx, cleanupTempDirs, makeTempDir, recordingRunner } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
 const existingFs = { ...nodeFs, existsSync: () => true };
 const missingFs = { ...nodeFs, existsSync: () => false };
 
-async function writeConfig(
-    root: string,
-    config: Record<string, unknown>,
-): Promise<void> {
+async function writeConfig(root: string, config: Record<string, unknown>): Promise<void> {
     await writeFile(`${root}/.defined.json`, `${JSON.stringify(config)}\n`);
 }
 
@@ -198,9 +190,7 @@ test("fix mode runs the autofix only, never the check (#65)", async () => {
     const root = await makeTempDir("quality-node-checks-");
     await writeConfig(root, {
         node: {
-            checks: [
-                { name: "lint", command: "eslint .", fix: "eslint --fix ." },
-            ],
+            checks: [{ name: "lint", command: "eslint .", fix: "eslint --fix ." }],
         },
     });
     await writeFile(`${root}/package.json`, "{}\n");
@@ -226,9 +216,7 @@ test("no-fix mode runs the check only, never the autofix (#65)", async () => {
     const root = await makeTempDir("quality-node-checks-");
     await writeConfig(root, {
         node: {
-            checks: [
-                { name: "lint", command: "eslint .", fix: "eslint --fix ." },
-            ],
+            checks: [{ name: "lint", command: "eslint .", fix: "eslint --fix ." }],
         },
     });
     await writeFile(`${root}/package.json`, "{}\n");
@@ -448,11 +436,7 @@ test("runPass_repoWritableNodeChecks_repoChildCarriesNoLentGitEnvironment", asyn
     assert.ok(check);
     assert.equal(check.cwd, root);
     assert.deepEqual(
-        [
-            check.env?.GIT_DIR,
-            check.env?.GIT_WORK_TREE,
-            check.env?.GIT_OPTIONAL_LOCKS,
-        ],
+        [check.env?.GIT_DIR, check.env?.GIT_WORK_TREE, check.env?.GIT_OPTIONAL_LOCKS],
         [undefined, undefined, undefined],
     );
 });

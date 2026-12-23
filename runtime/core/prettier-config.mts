@@ -34,14 +34,9 @@ export const CONSUMER_PRETTIER_CONFIGS = [
  * at the repo root. Data-driven (no filesystem reads) so callers can decide
  * whether prettier will load a consumer config before touching a scratch copy.
  */
-export function hasConsumerPrettierConfig({
-    files,
-}: {
-    files: string[];
-}): boolean {
+export function hasConsumerPrettierConfig({ files }: { files: string[] }): boolean {
     return files.some(
         (file) =>
-            !file.includes("/") &&
-            (CONSUMER_PRETTIER_CONFIGS as readonly string[]).includes(file),
+            !file.includes("/") && (CONSUMER_PRETTIER_CONFIGS as readonly string[]).includes(file),
     );
 }

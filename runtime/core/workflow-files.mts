@@ -27,11 +27,7 @@ export function filterWorkflowFiles({ files }: { files: string[] }): string[] {
 }
 
 /** The audit set zizmor sees: workflow definitions plus .github/dependabot.yml. */
-export function filterWorkflowAuditFiles({
-    files,
-}: {
-    files: string[];
-}): string[] {
+export function filterWorkflowAuditFiles({ files }: { files: string[] }): string[] {
     return files.filter(
         (file) =>
             (file.startsWith(".github/workflows/") &&
@@ -54,7 +50,5 @@ export const MANAGED_WORKFLOW_FILE = ".github/workflows/defined--verify.yml";
  * consumer's working tree, so an autofix must leave it alone.
  */
 export function filterFixableFiles({ files }: { files: string[] }): string[] {
-    return filterWorkflowAuditFiles({ files }).filter(
-        (file) => file !== MANAGED_WORKFLOW_FILE,
-    );
+    return filterWorkflowAuditFiles({ files }).filter((file) => file !== MANAGED_WORKFLOW_FILE);
 }

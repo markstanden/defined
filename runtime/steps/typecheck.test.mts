@@ -8,17 +8,11 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { parseTypecheckDiagnostics, runTypecheckStep } from "./typecheck.mts";
-import {
-    cleanupTempDirs,
-    makeTempDir,
-    recordingRunner,
-} from "../test-helpers.mts";
+import { cleanupTempDirs, makeTempDir, recordingRunner } from "../test-helpers.mts";
 
 afterEach(cleanupTempDirs);
 
-async function repoWithConfig(
-    config: Record<string, unknown> = {},
-): Promise<string> {
+async function repoWithConfig(config: Record<string, unknown> = {}): Promise<string> {
     const root = await makeTempDir("quality-typecheck-");
     await writeFile(join(root, ".defined.json"), `${JSON.stringify(config)}\n`);
     return root;

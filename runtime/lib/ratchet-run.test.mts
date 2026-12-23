@@ -9,11 +9,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
-import {
-    cleanupTempDirs,
-    makeGitFixture,
-    makeTempDir,
-} from "../test-helpers.mts";
+import { cleanupTempDirs, makeGitFixture, makeTempDir } from "../test-helpers.mts";
 import { baseCommit } from "../core/base-session.mts";
 import { loadConfig } from "./config.mts";
 import { openRatchet } from "./ratchet-run.mts";
@@ -177,10 +173,7 @@ test("openRatchet keeps a step enabled when the branch disables it", async () =>
         originHead: true,
         files: { ".defined.json": configText({ seed: ["editorconfig"] }) },
     });
-    await writeFile(
-        join(fixture.dir, ".defined.json"),
-        configText({ eslint: { disable: true } }),
-    );
+    await writeFile(join(fixture.dir, ".defined.json"), configText({ eslint: { disable: true } }));
 
     // Act
     const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
@@ -251,10 +244,9 @@ test("openRatchet resets the effective config on dispose", async () => {
     await session.dispose();
 
     // Assert
-    assert.deepEqual(
-        (await loadConfig({ repoRoot: fixture.dir })).coverage?.node?.minimums,
-        { line: 60 },
-    );
+    assert.deepEqual((await loadConfig({ repoRoot: fixture.dir })).coverage?.node?.minimums, {
+        line: 60,
+    });
 });
 
 test("openRatchet refuses a checkout with no base revision", async () => {
@@ -262,10 +254,7 @@ test("openRatchet refuses a checkout with no base revision", async () => {
     const dir = await makeTempDir("ratchet-run-");
 
     // Act & Assert
-    await assert.rejects(
-        () => openRatchet({ repoRoot: dir, env: {} }),
-        /no base revision/u,
-    );
+    await assert.rejects(() => openRatchet({ repoRoot: dir, env: {} }), /no base revision/u);
 });
 
 test("openRatchet names a malformed base config", async () => {
@@ -390,10 +379,7 @@ test("openRatchet does not notice a purity change after a declared pure file mov
     });
     await rm(join(fixture.dir, "runtime/lib/severities.mts"));
     await mkdir(join(fixture.dir, "runtime/core"), { recursive: true });
-    await writeFile(
-        join(fixture.dir, "runtime/core/severities.mts"),
-        "export const rank = 1;\n",
-    );
+    await writeFile(join(fixture.dir, "runtime/core/severities.mts"), "export const rank = 1;\n");
     await writeFile(
         join(fixture.dir, ".defined.json"),
         configText({

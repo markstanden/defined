@@ -43,7 +43,7 @@ Summary: Run `defined explain test-discovery-parity` for the rule and its owner;
   not select is not coverage. When a suite is deliberately separate, say so with
   a file-level `// Why use test-discovery-parity here: …` note in the test
   file's top comment block, or for .NET an `<!-- Why use
-dotnet-test-discovery-parity here: … -->` note in the project file.
+  dotnet-test-discovery-parity here: … -->` note in the project file.
 - **Clean a temp inside the test that created it**: a `try/finally`, a `t.after`
   registered in the test, or an `afterEach` that removes the root. Prompt cleanup
   survives a failing test; a file-level `after()` runs too late and leaks until

@@ -77,12 +77,7 @@ function scanCharacter({ pattern, index, counts, state }) {
 /** True when the `?` at `index` is an optional quantifier, not lazy or a prefix. */
 function isOptionalQuantifier(pattern, index) {
     const previous = pattern[index - 1];
-    if (
-        previous === "*" ||
-        previous === "+" ||
-        previous === "?" ||
-        previous === "}"
-    ) {
+    if (previous === "*" || previous === "+" || previous === "?" || previous === "}") {
         return false;
     }
     const next = pattern[index + 1];
@@ -116,8 +111,7 @@ function isInitializer(node, parent) {
 /** True when the literal is the value of a class or object property. */
 function isPropertyValue(node, parent) {
     return (
-        (parent?.type === "PropertyDefinition" ||
-            parent?.type === "Property") &&
+        (parent?.type === "PropertyDefinition" || parent?.type === "Property") &&
         parent.value === node &&
         parent.computed !== true
     );

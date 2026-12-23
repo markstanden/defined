@@ -2,11 +2,7 @@
 // Run: node --test runtime/lib/adapters/env.test.mts
 
 import assert from "node:assert/strict";
-import {
-    cpus as osCpus,
-    homedir as osHomedir,
-    tmpdir as osTmpdir,
-} from "node:os";
+import { cpus as osCpus, homedir as osHomedir, tmpdir as osTmpdir } from "node:os";
 import { test } from "node:test";
 
 import { all, cpuModel, homedir, logicalCores, read, tmpdir } from "./env.mts";

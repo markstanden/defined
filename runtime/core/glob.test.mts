@@ -48,8 +48,8 @@ test("matchesGlob lets **/ span zero or more directories", () => {
     const selector = "src/**/index.ts";
 
     // Act
-    const actual = ["src/index.ts", "src/a/index.ts", "src/a/b/index.ts"].map(
-        (file) => matchesGlob({ selector, file }),
+    const actual = ["src/index.ts", "src/a/index.ts", "src/a/b/index.ts"].map((file) =>
+        matchesGlob({ selector, file }),
     );
 
     // Assert
@@ -87,8 +87,8 @@ test("matchesGlob escapes regular-expression metacharacters", () => {
     const selector = "src/a(1)+[x].ts";
 
     // Act
-    const actual = ["src/a(1)+[x].ts", "src/a1+x.ts", "src/aa+[x].ts"].map(
-        (file) => matchesGlob({ selector, file }),
+    const actual = ["src/a(1)+[x].ts", "src/a1+x.ts", "src/aa+[x].ts"].map((file) =>
+        matchesGlob({ selector, file }),
     );
 
     // Assert
@@ -107,8 +107,5 @@ test("globToRegExp compiles a trailing ** to match any depth", () => {
     ].filter((file) => globToRegExp(pattern).test(file));
 
     // Assert
-    assert.deepEqual(actual, [
-        "terraform/main.tf",
-        "terraform/modules/net/main.tf",
-    ]);
+    assert.deepEqual(actual, ["terraform/main.tf", "terraform/modules/net/main.tf"]);
 });

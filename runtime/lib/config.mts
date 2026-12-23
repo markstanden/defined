@@ -23,11 +23,7 @@ import { join } from "node:path";
 
 import { parseConfigText, type SeedToken } from "../core/config-parse.mts";
 import { isErrno } from "../core/errno.mts";
-import {
-    currentBaseConfig,
-    isBaseApplied,
-    baseFileInventory,
-} from "../core/base-session.mts";
+import { currentBaseConfig, isBaseApplied, baseFileInventory } from "../core/base-session.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 import { ratchetConfig } from "../core/ratchet.mts";
 

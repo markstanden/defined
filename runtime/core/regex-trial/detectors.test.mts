@@ -18,9 +18,7 @@ function findings(text: string, path = "sample.mts") {
 
 test("reports an interpolated pattern that does not escape its fragment", () => {
     // Act
-    const found = findings(
-        "const r = new RegExp(String.raw`\\\\b${name}\\\\b`);\\n",
-    );
+    const found = findings("const r = new RegExp(String.raw`\\\\b${name}\\\\b`);\\n");
 
     // Assert
     assert.equal(found.length, 1);
@@ -66,9 +64,7 @@ test("an identifier boundary through the shared helper is silent", () => {
 
 test("a hand-rolled identifier boundary is still a finding", () => {
     // Act — the boundary is not the escaper's job; one shared definition is.
-    const found = findings(
-        "const r = new RegExp(`(?<![\\\\w$])${name}(?![\\\\w$])`);\n",
-    );
+    const found = findings("const r = new RegExp(`(?<![\\\\w$])${name}(?![\\\\w$])`);\n");
 
     // Assert
     assert.equal(found[0]?.rule, "unescaped-interpolation");
@@ -76,9 +72,7 @@ test("a hand-rolled identifier boundary is still a finding", () => {
 
 test("an interpolated pattern through the shared escaper is silent", () => {
     // Act
-    const found = findings(
-        "const r = new RegExp(String.raw`\\\\b${escapeRegex(name)}\\\\b`);\\n",
-    );
+    const found = findings("const r = new RegExp(String.raw`\\\\b${escapeRegex(name)}\\\\b`);\\n");
 
     // Assert
     assert.deepEqual(found, []);
@@ -86,9 +80,7 @@ test("an interpolated pattern through the shared escaper is silent", () => {
 
 test("an interpolated pattern through a path-specific escaper is silent", () => {
     // Act
-    const found = findings(
-        "const r = new RegExp(`^${escapeRegexPath(name)}$`);\n",
-    );
+    const found = findings("const r = new RegExp(`^${escapeRegexPath(name)}$`);\n");
 
     // Assert
     assert.deepEqual(found, []);
@@ -122,9 +114,7 @@ test("a static constructor reports nothing", () => {
 
 test("reports a four-word alternation used as membership", () => {
     // Act
-    const found = findings(
-        "const ok = /^(?:foo|bar|baz|qux)$/u.test(value);\\n",
-    );
+    const found = findings("const ok = /^(?:foo|bar|baz|qux)$/u.test(value);\\n");
 
     // Assert
     assert.equal(found.length, 1);
@@ -142,9 +132,7 @@ test("a three-word alternation is below the list threshold", () => {
 
 test("a branch that is not a literal word is not a list", () => {
     // Act
-    const found = findings(
-        "const ok = /^(?:foo|b.r|baz|qux)$/u.test(value);\\n",
-    );
+    const found = findings("const ok = /^(?:foo|b.r|baz|qux)$/u.test(value);\\n");
 
     // Assert
     assert.deepEqual(found, []);
@@ -160,9 +148,7 @@ test("a word alternation bound but not used for membership is silent", () => {
 
 test("reports a prefixed verb list used as membership", () => {
     // Act
-    const found = findings(
-        "const ok = /Should(?:Be|Not|Have|Contain)\\w*/u.test(value);\\n",
-    );
+    const found = findings("const ok = /Should(?:Be|Not|Have|Contain)\\w*/u.test(value);\\n");
 
     // Assert
     assert.equal(found[0]?.rule, "word-alternation");
@@ -179,9 +165,7 @@ test("finds the word list inside a nested group", () => {
 
 test("the widest word list wins when two groups qualify", () => {
     // Act
-    const found = findings(
-        "const ok = /^(?:a|b|c|d)(?:e|f|g|h|i)$/u.test(value);\n",
-    );
+    const found = findings("const ok = /^(?:a|b|c|d)(?:e|f|g|h|i)$/u.test(value);\n");
 
     // Assert
     assert.equal(found[0]?.evidence, "e|f|g|h|i");
@@ -189,9 +173,7 @@ test("the widest word list wins when two groups qualify", () => {
 
 test("a class branch in a would-be word list is not a list", () => {
     // Act
-    const found = findings(
-        "const ok = /^(?:[a|b]|foo|bar|baz)$/u.test(value);\n",
-    );
+    const found = findings("const ok = /^(?:[a|b]|foo|bar|baz)$/u.test(value);\n");
 
     // Assert
     assert.deepEqual(found, []);
@@ -199,9 +181,7 @@ test("a class branch in a would-be word list is not a list", () => {
 
 test("parentheses in a class or after an escape are not groups", () => {
     // Act
-    const found = findings(
-        String.raw`const ok = /[(|)]\(\(a|b|c|d\)/u.test(value);` + "\n",
-    );
+    const found = findings(String.raw`const ok = /[(|)]\(\(a|b|c|d\)/u.test(value);` + "\n");
 
     // Assert
     assert.deepEqual(found, []);

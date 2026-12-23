@@ -69,25 +69,17 @@ function markedExamples(): RemedyExample[] {
             const regionEnd = nextMarker === -1 ? lines.length : nextMarker;
             const open = lines.findIndex(
                 (line, candidate) =>
-                    candidate > index &&
-                    candidate < regionEnd &&
-                    FENCE_OPEN.test(line),
+                    candidate > index && candidate < regionEnd && FENCE_OPEN.test(line),
             );
             if (open === -1) {
-                throw new Error(
-                    `${page}: ${kind} marker for ${rule} has no ts fence`,
-                );
+                throw new Error(`${page}: ${kind} marker for ${rule} has no ts fence`);
             }
             const close = lines.findIndex(
                 (line, candidate) =>
-                    candidate > open &&
-                    candidate < regionEnd &&
-                    FENCE_CLOSE.test(line),
+                    candidate > open && candidate < regionEnd && FENCE_CLOSE.test(line),
             );
             if (close === -1) {
-                throw new Error(
-                    `${page}: ${kind} marker for ${rule} has an unterminated fence`,
-                );
+                throw new Error(`${page}: ${kind} marker for ${rule} has an unterminated fence`);
             }
             const ordinal = (counts.get(kind) ?? 0) + 1;
             counts.set(kind, ordinal);
@@ -151,9 +143,7 @@ async function lintExamples(examples: RemedyExample[]): Promise<{
         const gate = parseGate(check.stdout);
         return {
             gate,
-            eslintErrors: (gate.errors ?? []).filter(
-                (error) => error.check === "eslint",
-            ),
+            eslintErrors: (gate.errors ?? []).filter((error) => error.check === "eslint"),
         };
     } finally {
         await removeFixtureRepo(root);
@@ -165,9 +155,7 @@ test(
     { skip: !hasContainerEngine() },
     async () => {
         // Arrange
-        const examples = markedExamples().filter(
-            (example) => example.kind === "before",
-        );
+        const examples = markedExamples().filter((example) => example.kind === "before");
 
         // Act
         const { eslintErrors } = await lintExamples(examples);
@@ -188,29 +176,19 @@ test(
     },
 );
 
-test(
-    "remedyExamples_afterBlocks_passClean",
-    { skip: !hasContainerEngine() },
-    async () => {
-        // Arrange
-        const examples = markedExamples().filter(
-            (example) => example.kind === "after",
-        );
+test("remedyExamples_afterBlocks_passClean", { skip: !hasContainerEngine() }, async () => {
+    // Arrange
+    const examples = markedExamples().filter((example) => example.kind === "after");
 
-        // Act
-        const { gate, eslintErrors } = await lintExamples(examples);
+    // Act
+    const { gate, eslintErrors } = await lintExamples(examples);
 
-        // Assert
-        const failures = eslintErrors.map(
-            (error) =>
-                `${error.file ?? "unknown"} after must pass clean: ${error.rule ?? "unknown"}: ${error.message}`,
-        );
-        assert.ok(examples.length > 0, "there must be marked after examples");
-        assert.deepEqual(failures, []);
-        assert.equal(
-            gate.results.eslint,
-            "pass",
-            "the after examples must be linted and clean",
-        );
-    },
-);
+    // Assert
+    const failures = eslintErrors.map(
+        (error) =>
+            `${error.file ?? "unknown"} after must pass clean: ${error.rule ?? "unknown"}: ${error.message}`,
+    );
+    assert.ok(examples.length > 0, "there must be marked after examples");
+    assert.deepEqual(failures, []);
+    assert.equal(gate.results.eslint, "pass", "the after examples must be linted and clean");
+});

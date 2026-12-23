@@ -11,7 +11,7 @@ Summary: The gate detects the .NET test CLI mode from DOTNET_TEST_RUNNER or glob
 - `runtime/steps/dotnet.mts` runs `dotnet test` in the verification pass: one
   call per discovered or declared workspace (`runVerifyPhase`). Before this
   decision every call was positional (`dotnet test <workspace> --no-build
---no-restore`), which is the VSTest shape.
+  --no-restore`), which is the VSTest shape.
 - Under .NET 10, a repo opts into the new MTP `dotnet test` mode with
   `global.json`:
   `{ "test": { "runner": "Microsoft.Testing.Platform" } }`. Starting with

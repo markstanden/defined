@@ -39,8 +39,7 @@ async function readPins(): Promise<Map<string, string>> {
 /** Every GitHub release download in the Containerfile. */
 function downloads({ text }: { text: string }): Download[] {
     const found: Download[] = [];
-    const pattern =
-        /-o\s+(\/tmp\/\S+)\s+"https:\/\/github\.com\/[^"]*\$\{(\w+)_VERSION\}/gu;
+    const pattern = /-o\s+(\/tmp\/\S+)\s+"https:\/\/github\.com\/[^"]*\$\{(\w+)_VERSION\}/gu;
     for (const match of text.matchAll(pattern)) {
         found.push({ path: match[1]!, tool: match[2]! });
     }
@@ -120,9 +119,7 @@ for (const { major, versionPin, revisionPin } of DOTNET_SDKS) {
         // Act & Assert — both packages are pinned to the Debian revision
         // too, so a feed rename or dropped build fails the image build.
         assert.ok(
-            text.includes(
-                `"dotnet-sdk-${major}.0=\${${versionPin}}-\${${revisionPin}}"`,
-            ),
+            text.includes(`"dotnet-sdk-${major}.0=\${${versionPin}}-\${${revisionPin}}"`),
             `.NET SDK ${major} is not installed at its exact pin`,
         );
     });
@@ -173,9 +170,7 @@ test("the Containerfile downloads the pinned SDK 8 tarball for the host arch", a
  */
 async function readSdk8Block(): Promise<string> {
     const text = await readContainerfile();
-    const tarball = text.indexOf(
-        "dotnet-sdk-${DOTNET_SDK_8_VERSION}-linux-${DOTNET_ARCH}.tar.gz",
-    );
+    const tarball = text.indexOf("dotnet-sdk-${DOTNET_SDK_8_VERSION}-linux-${DOTNET_ARCH}.tar.gz");
     const runStart = text.lastIndexOf("RUN ", tarball);
     const start = text.lastIndexOf('arch="$(uname -m)"', tarball);
     const end = text.indexOf("dotnet --info >/dev/null", tarball);
@@ -261,14 +256,8 @@ test("the Containerfile verifies the SDK 8 tarball before extracting it", async 
     assert.ok(download !== -1, "the SDK 8 tarball download is missing");
     assert.ok(verify !== -1, "the SDK 8 tarball verification is missing");
     assert.ok(extract !== -1, "the SDK 8 tarball extraction is missing");
-    assert.ok(
-        download! < verify!,
-        "the SDK 8 tarball is not downloaded before verifying",
-    );
-    assert.ok(
-        verify! < extract!,
-        "the SDK 8 tarball is extracted before it is verified",
-    );
+    assert.ok(download! < verify!, "the SDK 8 tarball is not downloaded before verifying");
+    assert.ok(verify! < extract!, "the SDK 8 tarball is extracted before it is verified");
 });
 
 // Why use identical-body-shape here: pins the muxer-exclusion clause; the apt-pin, URL and verification clauses are separate contracts
@@ -303,9 +292,7 @@ for (const { major, versionPin } of DOTNET_SDK_PINS) {
 
         // Act & Assert
         assert.ok(
-            text.includes(
-                'dotnet --list-sdks | grep -Fq "${' + versionPin + '} ["',
-            ),
+            text.includes('dotnet --list-sdks | grep -Fq "${' + versionPin + '} ["'),
             `.NET SDK ${major} is not verified via dotnet --list-sdks`,
         );
     });
@@ -319,9 +306,7 @@ for (const major of ["11", "10", "8"] as const) {
         // Act & Assert
         assert.ok(
             text.includes(
-                'dotnet --list-runtimes | grep -Eq "^Microsoft\\.NETCore\\.App ' +
-                    major +
-                    '\\."',
+                'dotnet --list-runtimes | grep -Eq "^Microsoft\\.NETCore\\.App ' + major + '\\."',
             ),
             `.NET ${major} runtime is not verified via dotnet --list-runtimes`,
         );
@@ -339,24 +324,14 @@ for (const download of DOWNLOADS) {
 
         // Assert — the verify call precedes the unpack, and both architecture
         // aliases select that same pin.
-        const verified = text.includes(
-            `verify "\${${download.tool}_SHA256}" ${download.path}`,
-        );
+        const verified = text.includes(`verify "\${${download.tool}_SHA256}" ${download.path}`);
         const aliased = ["AMD64", "ARM64"].every((arch) =>
-            text.includes(
-                `${download.tool}_SHA256="\${${download.tool}_SHA256_${arch}}"`,
-            ),
+            text.includes(`${download.tool}_SHA256="\${${download.tool}_SHA256_${arch}}"`),
         );
 
         // Assert
-        assert.ok(
-            verified,
-            `${download.path} is not checked against ${download.tool}_SHA256`,
-        );
-        assert.ok(
-            aliased,
-            `${download.tool}_SHA256 is not selected for both architectures`,
-        );
+        assert.ok(verified, `${download.path} is not checked against ${download.tool}_SHA256`);
+        assert.ok(aliased, `${download.tool}_SHA256 is not selected for both architectures`);
         // A pipe would put unverified bytes straight into the install path.
         assert.ok(
             !text.includes(`| tar -xz`),
@@ -510,9 +485,7 @@ test("the Containerfile asserts the installed oxfmt version", async () => {
 
     // Act & Assert
     assert.ok(
-        text.includes(
-            'test "$(oxfmt --version)" = "Version: ${OXFMT_VERSION}"',
-        ),
+        text.includes('test "$(oxfmt --version)" = "Version: ${OXFMT_VERSION}"'),
         "oxfmt --version is not asserted against the OXFMT_VERSION pin",
     );
 });

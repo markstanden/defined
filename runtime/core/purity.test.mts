@@ -69,9 +69,7 @@ test("selectorMatches supports a leading ** and a trailing **", () => {
     ];
 
     // Act
-    const actual = cases.map(([selector, file]) =>
-        selectorMatches({ selector, file }),
-    );
+    const actual = cases.map(([selector, file]) => selectorMatches({ selector, file }));
 
     // Assert
     assert.deepEqual(actual, [true, true, true]);
@@ -88,9 +86,7 @@ test("selectorMatches supports ? and treats other characters literally", () => {
     ];
 
     // Act
-    const actual = cases.map(([selector, file]) =>
-        selectorMatches({ selector, file }),
-    );
+    const actual = cases.map(([selector, file]) => selectorMatches({ selector, file }));
 
     // Assert
     assert.deepEqual(actual, [true, false, true, true, true]);
@@ -136,10 +132,7 @@ const GROUP_EXISTING_CASES: readonly {
     readonly name: string;
     readonly role: "commands" | "queries";
     readonly target: { readonly file: string; readonly name: string };
-    readonly expected: Record<
-        string,
-        { commands: string[]; queries: string[] }
-    >;
+    readonly expected: Record<string, { commands: string[]; queries: string[] }>;
 }[] = [
     {
         name: "Commands",
@@ -210,10 +203,7 @@ for (const row of GROUP_EXISTING_CASES) {
             grouped["lib/receipts.mts"]?.commands,
             existing["lib/receipts.mts"].commands,
         );
-        assert.notEqual(
-            grouped["lib/receipts.mts"]?.queries,
-            existing["lib/receipts.mts"].queries,
-        );
+        assert.notEqual(grouped["lib/receipts.mts"]?.queries, existing["lib/receipts.mts"].queries);
     });
 }
 
@@ -570,12 +560,7 @@ test("selectPurityPolicy resolves each boundary to its exact denied files", () =
             { from: ["lib/core.mts"], deny: ["cli/**"] },
         ],
     };
-    const files = [
-        "lib/core.mts",
-        "lib/other.mts",
-        "runtime/steps/a.mts",
-        "cli/run.mts",
-    ];
+    const files = ["lib/core.mts", "lib/other.mts", "runtime/steps/a.mts", "cli/run.mts"];
 
     // Act
     const policy = selectPurityPolicy({ config, files });
@@ -637,11 +622,7 @@ test("selectPurityPolicy does not deny a file inside the allow set", () => {
     const config: PurityConfig = {
         boundaries: [{ from: ["lib/core/**"], allow: ["lib/core/**"] }],
     };
-    const files = [
-        "lib/core/use.mts",
-        "lib/core/helper.mts",
-        "lib/infra/store.mts",
-    ];
+    const files = ["lib/core/use.mts", "lib/core/helper.mts", "lib/infra/store.mts"];
 
     // Act
     const policy = selectPurityPolicy({ config, files });
@@ -658,11 +639,7 @@ test("selectPurityPolicy denies a file outside the allow set", () => {
     const config: PurityConfig = {
         boundaries: [{ from: ["lib/infra/**"], allow: ["lib/core/**"] }],
     };
-    const files = [
-        "lib/core/keep.mts",
-        "lib/infra/other.mts",
-        "lib/infra/store.mts",
-    ];
+    const files = ["lib/core/keep.mts", "lib/infra/other.mts", "lib/infra/store.mts"];
 
     // Act
     const policy = selectPurityPolicy({ config, files });
@@ -761,10 +738,7 @@ test("a branch cannot widen a boundary allow set into an exemption", () => {
     });
 
     // Assert
-    assert.deepEqual(policy.boundaries?.["src/db/b.ts"], [
-        "src/db/b.ts",
-        "src/db/c.ts",
-    ]);
+    assert.deepEqual(policy.boundaries?.["src/db/b.ts"], ["src/db/b.ts", "src/db/c.ts"]);
 });
 
 test("purityPolicyJson carries boundaries when declared", () => {
@@ -833,11 +807,7 @@ test("purityPolicyJson is stable JSON for the baked rule", () => {
 
 test("compareStrings orders by code unit and reports equality", () => {
     // Act
-    const results = [
-        compareStrings("a", "b"),
-        compareStrings("b", "a"),
-        compareStrings("a", "a"),
-    ];
+    const results = [compareStrings("a", "b"), compareStrings("b", "a"), compareStrings("a", "a")];
 
     // Assert
     assert.deepEqual(results, [-1, 1, 0]);

@@ -165,7 +165,7 @@ re-deriving, and the traps hit along the way. Claim sections follow
 ### Facts
 
 - `node --test 'cli/*.test.mts' 'lib/*.test.mts'
-'runtime/**/*.test.mts'` → **454 pass, 0 fail** (includes the podman container
+  'runtime/**/*.test.mts'` → **454 pass, 0 fail** (includes the podman container
   e2e, ~62s).
 - `./runtime/comply.sh` → `{"status":"compliant"}`, no repairs written.
 - A strict `tsc --noEmit` over the changed `.mts` surface (types from the

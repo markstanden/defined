@@ -39,9 +39,7 @@ test("extractMarkedBlock throws when the end marker is missing", () => {
     // Act & Assert
     assert.throws(
         () => extractMarkedBlock({ text, templatePath: "/template.md" }),
-        new Error(
-            `template /template.md must contain ${BLOCK_START} before ${BLOCK_END}`,
-        ),
+        new Error(`template /template.md must contain ${BLOCK_START} before ${BLOCK_END}`),
     );
 });
 
@@ -52,9 +50,7 @@ test("extractMarkedBlock throws when the start marker is missing", () => {
     // Act & Assert
     assert.throws(
         () => extractMarkedBlock({ text, templatePath: "/template.md" }),
-        new Error(
-            `template /template.md must contain ${BLOCK_START} before ${BLOCK_END}`,
-        ),
+        new Error(`template /template.md must contain ${BLOCK_START} before ${BLOCK_END}`),
     );
 });
 
@@ -65,9 +61,7 @@ test("extractMarkedBlock throws when markers are out of order", () => {
     // Act & Assert
     assert.throws(
         () => extractMarkedBlock({ text, templatePath: "/template.md" }),
-        new Error(
-            `template /template.md must contain ${BLOCK_START} before ${BLOCK_END}`,
-        ),
+        new Error(`template /template.md must contain ${BLOCK_START} before ${BLOCK_END}`),
     );
 });
 
@@ -115,11 +109,7 @@ test("upsertMarkedBlock replaces only the marked span", () => {
     const before = "# Project\n\nI own this bit.\n";
     const after = "\nCopyright: me.\n";
     const existing = `${before}${BLOCK}${after}`;
-    const replacement = [
-        BLOCK_START,
-        "Newer standards pointer.",
-        BLOCK_END,
-    ].join("\n");
+    const replacement = [BLOCK_START, "Newer standards pointer.", BLOCK_END].join("\n");
 
     // Act
     const next = upsertMarkedBlock({

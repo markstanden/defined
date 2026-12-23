@@ -24,22 +24,9 @@ import { join, relative } from "node:path";
 import { nodeClock, type Clock } from "../lib/adapters/clock.mts";
 import { nodeEnv, type Environment } from "../lib/adapters/env.mts";
 import { nodeFs, type FileSystem } from "../lib/adapters/fs.mts";
-import {
-    baseCommit,
-    baseFileInventory,
-    baseTreeDir,
-} from "../core/base-session.mts";
-import {
-    createFileCache,
-    hashFileOr,
-    partitionByHash,
-    type FileCache,
-} from "../lib/cache.mts";
-import {
-    identityHash,
-    reportCacheMetric,
-    sha256Hex,
-} from "../lib/cache-metrics.mts";
+import { baseCommit, baseFileInventory, baseTreeDir } from "../core/base-session.mts";
+import { createFileCache, hashFileOr, partitionByHash, type FileCache } from "../lib/cache.mts";
+import { identityHash, reportCacheMetric, sha256Hex } from "../lib/cache-metrics.mts";
 import { gateConfigPath, toolVersionsPath } from "../lib/config-path.mts";
 import {
     loadConfig,
@@ -55,10 +42,7 @@ import {
 } from "../core/finding-migrations.mts";
 import { hasJsTsExtension } from "../core/js-files.mts";
 import { migrationsForRun } from "../core/migrations.mts";
-import {
-    purityMigrations,
-    isPurityMigration,
-} from "../core/purity-migration.mts";
+import { purityMigrations, isPurityMigration } from "../core/purity-migration.mts";
 import {
     compareStrings,
     hasPurityPolicy,
@@ -93,11 +77,7 @@ type Runner = typeof run;
 type PurityReadFs = Pick<FileSystem, "readTextSync">;
 type PurityFs = Pick<
     FileSystem,
-    | "readText"
-    | "readTextSync"
-    | "writeTextSync"
-    | "makeTempDirSync"
-    | "removeTreeSync"
+    "readText" | "readTextSync" | "writeTextSync" | "makeTempDirSync" | "removeTreeSync"
 >;
 type PurityEnv = Pick<Environment, "all" | "tmpdir">;
 
@@ -138,9 +118,7 @@ interface PurityFinding {
 
 /** The sorted, deduped file list one run needs a verdict for. */
 function selectedFiles(policy: PurityPolicy): string[] {
-    return [...new Set([...policy.pure, ...Object.keys(policy.cqs)])].sort(
-        compareStrings,
-    );
+    return [...new Set([...policy.pure, ...Object.keys(policy.cqs)])].sort(compareStrings);
 }
 
 /**
@@ -164,16 +142,11 @@ function judgeFiles({
             .filter((file) => hasJsTsExtension({ file }))
             .sort(compareStrings);
     }
-    const constrained = [
-        ...(policy.effects?.scope ?? []),
-        ...Object.keys(policy.boundaries ?? {}),
-    ];
+    const constrained = [...(policy.effects?.scope ?? []), ...Object.keys(policy.boundaries ?? {})];
     if (constrained.length === 0) {
         return selectedFiles(policy);
     }
-    return [...new Set([...selectedFiles(policy), ...constrained])].sort(
-        compareStrings,
-    );
+    return [...new Set([...selectedFiles(policy), ...constrained])].sort(compareStrings);
 }
 
 /**
@@ -181,11 +154,7 @@ function judgeFiles({
  * while a selection with no supported file is a clean skip, like shell and yaml
  * on a selection with none of their files.
  */
-function emptyJudgeResult({
-    reviewFiles,
-}: {
-    reviewFiles?: readonly string[];
-}): StepResult {
+function emptyJudgeResult({ reviewFiles }: { reviewFiles?: readonly string[] }): StepResult {
     return reviewFiles === undefined
         ? errored({ message: "purity: policy selected no files" })
         : skipped({ notice: "purity: no JS/TS file in the selection" });
@@ -205,22 +174,12 @@ function firstLine({ result }: { result: CommandResult }): string {
     return text.split("\n")[0] ?? "";
 }
 
-function repoPath({
-    repoRoot,
-    file,
-}: {
-    repoRoot: string;
-    file: string;
-}): string {
+function repoPath({ repoRoot, file }: { repoRoot: string; file: string }): string {
     return relative(repoRoot, file).replaceAll("\\", "/");
 }
 
 /** Parse ESLint's JSON array; null when the output is not a result array. */
-function parseResults({
-    stdout,
-}: {
-    stdout: string;
-}): PurityFileResult[] | null {
+function parseResults({ stdout }: { stdout: string }): PurityFileResult[] | null {
     let parsed: unknown;
     try {
         parsed = JSON.parse(stdout);
@@ -231,13 +190,7 @@ function parseResults({
 }
 
 /** A file's lines, or [] when it cannot be read (a stale path, a deleted file). */
-function sourceLines({
-    file,
-    fs,
-}: {
-    file: string;
-    fs: PurityReadFs;
-}): string[] {
+function sourceLines({ file, fs }: { file: string; fs: PurityReadFs }): string[] {
     try {
         return fs.readTextSync({ path: file }).split("\n");
     } catch {
@@ -309,10 +262,7 @@ function messageProblem({
     if (message.severity !== 2) {
         return null;
     }
-    if (
-        typeof message.ruleId !== "string" ||
-        !PURITY_RULES.has(message.ruleId)
-    ) {
+    if (typeof message.ruleId !== "string" || !PURITY_RULES.has(message.ruleId)) {
         return messageError({
             file,
             message,
@@ -499,10 +449,7 @@ async function lintRun({
     runner: Runner;
     fs: PurityFs;
     env: PurityEnv;
-}): Promise<
-    | { findings: PurityFinding[]; result: CommandResult }
-    | { failure: StepResult }
-> {
+}): Promise<{ findings: PurityFinding[]; result: CommandResult } | { failure: StepResult }> {
     let policyDir: string;
     try {
         policyDir = fs.makeTempDirSync({
@@ -861,9 +808,7 @@ function declaredPurityPolicy(
  * migration adds a second pass over the base tree and grandfathers its findings
  * by source line.
  */
-export async function runPurityStep(
-    input: PurityStepInput,
-): Promise<StepResult> {
+export async function runPurityStep(input: PurityStepInput): Promise<StepResult> {
     return runPurityStepWithPorts({
         ...input,
         fs: input.fs ?? nodeFs,
@@ -1028,9 +973,9 @@ function preparedRun({
     if (selected.length === 0) {
         return { failure: emptyJudgeResult({ reviewFiles }) };
     }
-    const inventory = [
-        ...new Set(gatedFiles.filter((file) => hasJsTsExtension({ file }))),
-    ].sort(compareStrings);
+    const inventory = [...new Set(gatedFiles.filter((file) => hasJsTsExtension({ file })))].sort(
+        compareStrings,
+    );
     return {
         policy,
         selected,
@@ -1107,10 +1052,7 @@ async function lintCached({
     env: PurityEnv;
     cache: FileCache<PurityFinding[]> | undefined;
     notify?: (line: string) => void;
-}): Promise<
-    | { findings: PurityFinding[]; result: CommandResult }
-    | { failure: StepResult }
-> {
+}): Promise<{ findings: PurityFinding[]; result: CommandResult } | { failure: StepResult }> {
     if (cache === undefined) {
         return lintRun({ root, files, policyJson, runner, fs, env });
     }

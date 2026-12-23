@@ -200,10 +200,7 @@ test("auditFixture_diffMode_scansWholeChangedAndUntrackedFiles", async () => {
             ].join("\n"),
         );
         await mkdir(join(root, "src"), { recursive: true });
-        await writeFile(
-            join(root, "src/new.mts"),
-            'test.only("one", () => {});\n',
-        );
+        await writeFile(join(root, "src/new.mts"), 'test.only("one", () => {});\n');
 
         // Act
         const outcome = await auditReport({
@@ -220,10 +217,7 @@ test("auditFixture_diffMode_scansWholeChangedAndUntrackedFiles", async () => {
         }
         const output = parsed(outcome.line);
         assert.equal(output.scope?.mode, "diff");
-        assert.deepEqual(output.scope?.files, [
-            "lib/adapter.mts",
-            "src/new.mts",
-        ]);
+        assert.deepEqual(output.scope?.files, ["lib/adapter.mts", "src/new.mts"]);
         assert.deepEqual(triples(output.findings), [
             ...BASE_FINDINGS,
             ["audit/suppression-marker", "lib/adapter.mts", 1],
@@ -239,10 +233,7 @@ test("auditFixture_diffMode_untrackedOnly_reportsOnlyUntrackedMarkers", async ()
     const root = await makeFixture();
     try {
         await mkdir(join(root, "src"), { recursive: true });
-        await writeFile(
-            join(root, "src/new.mts"),
-            'test.only("one", () => {});\n',
-        );
+        await writeFile(join(root, "src/new.mts"), 'test.only("one", () => {});\n');
 
         // Act
         const outcome = await auditReport({

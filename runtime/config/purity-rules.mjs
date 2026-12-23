@@ -159,9 +159,7 @@ export function builtinEffect(specifier) {
     if (!isBuiltinSpecifier(specifier)) {
         return null;
     }
-    const name = specifier.startsWith("node:")
-        ? specifier.slice("node:".length)
-        : specifier;
+    const name = specifier.startsWith("node:") ? specifier.slice("node:".length) : specifier;
     return EFFECT_BUILTINS.get(name.split("/")[0]) ?? null;
 }
 
@@ -196,12 +194,9 @@ export function ambientEffect(name, keys) {
 /** The literal key of a member expression (`a.b` or `a["b"]`), else null. */
 export function staticMemberKey(member) {
     if (!member.computed) {
-        return member.property?.type === "Identifier"
-            ? member.property.name
-            : null;
+        return member.property?.type === "Identifier" ? member.property.name : null;
     }
-    return member.property?.type === "Literal" &&
-        typeof member.property.value === "string"
+    return member.property?.type === "Literal" && typeof member.property.value === "string"
         ? member.property.value
         : null;
 }
@@ -272,10 +267,7 @@ function isAmbientReference(reference) {
     if (reference.resolved === null) {
         return true;
     }
-    return (
-        reference.resolved.scope?.type === "global" &&
-        reference.resolved.defs.length === 0
-    );
+    return reference.resolved.scope?.type === "global" && reference.resolved.defs.length === 0;
 }
 
 /** The repo-relative path of the file being linted, with forward slashes. */
@@ -350,19 +342,14 @@ function declaredItems(program) {
 
 /** Record a function declaration or an overload signature. */
 function addFunctionDeclaration(declaration, items) {
-    if (
-        declaration.type !== "FunctionDeclaration" &&
-        declaration.type !== "TSDeclareFunction"
-    ) {
+    if (declaration.type !== "FunctionDeclaration" && declaration.type !== "TSDeclareFunction") {
         return false;
     }
     items.push({
         name: declaration.id?.name,
         kind: "function",
         node: declaration,
-        implemented:
-            declaration.type === "FunctionDeclaration" &&
-            declaration.body !== null,
+        implemented: declaration.type === "FunctionDeclaration" && declaration.body !== null,
     });
     return true;
 }
@@ -378,8 +365,7 @@ function addVariableDeclaration(declaration, items) {
         }
         const init = unwrap(declarator.init);
         const callable =
-            init?.type === "ArrowFunctionExpression" ||
-            init?.type === "FunctionExpression";
+            init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression";
         items.push({
             name: declarator.id.name,
             kind: callable ? "const-function" : "other",
@@ -557,8 +543,7 @@ export const pureModuleRule = {
         }
         const sourceCode = context.sourceCode;
         const references = referenceIndex(sourceCode);
-        const ambient = (identifier) =>
-            isAmbientReference(references.get(identifier));
+        const ambient = (identifier) => isAmbientReference(references.get(identifier));
 
         function report(node, message) {
             context.report({ node, message });
@@ -630,11 +615,7 @@ export const pureModuleRule = {
                     continue;
                 }
                 const variable = references.get(write.id)?.resolved;
-                if (
-                    variable !== null &&
-                    variable !== undefined &&
-                    isParameter(variable)
-                ) {
+                if (variable !== null && variable !== undefined && isParameter(variable)) {
                     report(
                         write.id,
                         `mutates parameter "${write.id.name}". Treat inputs as read-only and build a new value instead.`,
@@ -660,10 +641,7 @@ export const pureModuleRule = {
                 if (node.source === null || node.source === undefined) {
                     return;
                 }
-                if (
-                    isTypeOnlyExportNamed(node) ||
-                    !isBuiltinSpecifier(node.source.value)
-                ) {
+                if (isTypeOnlyExportNamed(node) || !isBuiltinSpecifier(node.source.value)) {
                     return;
                 }
                 report(
@@ -672,10 +650,7 @@ export const pureModuleRule = {
                 );
             },
             ["ExportAllDeclaration"]: (node) => {
-                if (
-                    isTypeOnlyExportAll(node) ||
-                    !isBuiltinSpecifier(node.source.value)
-                ) {
+                if (isTypeOnlyExportAll(node) || !isBuiltinSpecifier(node.source.value)) {
                     return;
                 }
                 report(
@@ -701,11 +676,7 @@ export const pureModuleRule = {
             ["CallExpression"]: (node) => {
                 checkClockCall(node);
                 const callee = unwrap(node.callee);
-                if (
-                    callee?.type === "Identifier" &&
-                    callee.name === "require" &&
-                    ambient(callee)
-                ) {
+                if (callee?.type === "Identifier" && callee.name === "require" && ambient(callee)) {
                     report(
                         node,
                         "uses the ambient CommonJS require() loader. Load the dependency in the caller and pass the value in.",
@@ -1012,10 +983,7 @@ export const cqsTargetsRule = {
         const items = declaredItems(context.sourceCode.ast);
         return {
             ["Program"]: (node) => {
-                for (const name of [
-                    ...(entry.commands ?? []),
-                    ...(entry.queries ?? []),
-                ]) {
+                for (const name of [...(entry.commands ?? []), ...(entry.queries ?? [])]) {
                     const resolved = resolveTarget(items, name);
                     if (resolved.error !== undefined) {
                         context.report({
@@ -1046,21 +1014,16 @@ export const cqsTargetsRule = {
  *   the node carries no effect
  */
 function effectClassifier({ sourceCode, references }) {
-    const ambient = (identifier) =>
-        isAmbientReference(references.get(identifier));
+    const ambient = (identifier) => isAmbientReference(references.get(identifier));
     const effect = (capability, detail) => ({ capability, detail });
     const literalSpecifier = (node) =>
-        node?.type === "Literal" && typeof node.value === "string"
-            ? node.value
-            : undefined;
+        node?.type === "Literal" && typeof node.value === "string" ? node.value : undefined;
     const specifierEffect = (specifier) => {
         if (typeof specifier !== "string") {
             return null;
         }
         const capability = builtinEffect(specifier);
-        return capability === null
-            ? null
-            : effect(capability, `imports "${specifier}"`);
+        return capability === null ? null : effect(capability, `imports "${specifier}"`);
     };
     const loader = (detail, specifier) => ({
         capability: "loader",
@@ -1078,10 +1041,7 @@ function effectClassifier({ sourceCode, references }) {
     function staticMemberPrefix(node) {
         const keys = [];
         let current = node;
-        while (
-            current.parent?.type === "MemberExpression" &&
-            current.parent.object === current
-        ) {
+        while (current.parent?.type === "MemberExpression" && current.parent.object === current) {
             const key = staticMemberKey(current.parent);
             if (key === null) {
                 return { keys, dynamic: true };
@@ -1097,10 +1057,7 @@ function effectClassifier({ sourceCode, references }) {
      * is fully static and belongs to `memberEffect`.
      */
     function dynamicPrefixKeys(node) {
-        if (
-            node.parent?.type !== "MemberExpression" ||
-            node.parent.object !== node
-        ) {
+        if (node.parent?.type !== "MemberExpression" || node.parent.object !== node) {
             return [];
         }
         const prefix = staticMemberPrefix(node);
@@ -1124,27 +1081,16 @@ function effectClassifier({ sourceCode, references }) {
         }
         const reference = node.moduleReference;
         const expression =
-            reference?.type === "TSExternalModuleReference"
-                ? reference.expression
-                : undefined;
-        return loader(
-            "uses a runtime import-equals loader",
-            literalSpecifier(expression),
-        );
+            reference?.type === "TSExternalModuleReference" ? reference.expression : undefined;
+        return loader("uses a runtime import-equals loader", literalSpecifier(expression));
     }
 
     function exportNamedEffect(node) {
-        if (
-            node.source === null ||
-            node.source === undefined ||
-            isTypeOnlyExportNamed(node)
-        ) {
+        if (node.source === null || node.source === undefined || isTypeOnlyExportNamed(node)) {
             return null;
         }
         const capability = builtinEffect(node.source.value);
-        return capability === null
-            ? null
-            : effect(capability, `re-exports "${node.source.value}"`);
+        return capability === null ? null : effect(capability, `re-exports "${node.source.value}"`);
     }
 
     function exportAllEffect(node) {
@@ -1159,9 +1105,7 @@ function effectClassifier({ sourceCode, references }) {
 
     /** The clock read a bare `Date` callee names, when it is ambient. */
     function ambientDateCallEffect(callee) {
-        return isAmbientDate(callee, ambient)
-            ? effect("clock", "calls Date()")
-            : null;
+        return isAmbientDate(callee, ambient) ? effect("clock", "calls Date()") : null;
     }
 
     function callEffect(node) {
@@ -1186,11 +1130,7 @@ function effectClassifier({ sourceCode, references }) {
             return null;
         }
         const callee = unwrap(node.callee);
-        if (
-            callee?.type === "Identifier" &&
-            callee.name === "Date" &&
-            ambient(callee)
-        ) {
+        if (callee?.type === "Identifier" && callee.name === "Date" && ambient(callee)) {
             return effect("clock", "reads the clock via new Date()");
         }
         if (isGlobalThisMember(callee, "Date", ambient)) {
@@ -1227,9 +1167,7 @@ function effectClassifier({ sourceCode, references }) {
             return effect("random", "calls globalThis.Math.random()");
         }
         const capability = ambientEffect(inner, rest);
-        return capability === null
-            ? null
-            : effect(capability, `reads "globalThis.${inner}"`);
+        return capability === null ? null : effect(capability, `reads "globalThis.${inner}"`);
     }
 
     function namedMemberEffect(base, keys) {
@@ -1241,9 +1179,7 @@ function effectClassifier({ sourceCode, references }) {
             return effect("random", "calls Math.random()");
         }
         const capability = ambientEffect(base.name, keys);
-        return capability === null
-            ? null
-            : effect(capability, `reads "${base.name}"`);
+        return capability === null ? null : effect(capability, `reads "${base.name}"`);
     }
 
     function memberEffect(node) {
@@ -1285,9 +1221,7 @@ function effectClassifier({ sourceCode, references }) {
  * @returns Whether one records `Why use dynamic-import here:`.
  */
 export function hasDynamicImportNote(comments) {
-    return comments.some((comment) =>
-        /Why use dynamic-import here:/u.test(comment.value ?? ""),
-    );
+    return comments.some((comment) => /Why use dynamic-import here:/u.test(comment.value ?? ""));
 }
 
 /** True when this member is the object of a longer chain. */
@@ -1367,11 +1301,7 @@ export const effectAdapterRule = {
         /** Record or report the literal effect a loader's specifier carries. */
         function visitLoaderEffect(node, loaderEffect, noted) {
             if (noted) {
-                reportEffect(
-                    node,
-                    loaderEffect.capability,
-                    loaderEffect.detail,
-                );
+                reportEffect(node, loaderEffect.capability, loaderEffect.detail);
                 return;
             }
             used.add(loaderEffect.capability);
@@ -1440,11 +1370,7 @@ const WALK_SKIPPED = new Set([
 
 /** True for a parsed node rather than a token or a location. */
 function isAstNode(value) {
-    return (
-        value !== null &&
-        typeof value === "object" &&
-        typeof value.type === "string"
-    );
+    return value !== null && typeof value === "object" && typeof value.type === "string";
 }
 
 /** Every direct child node of `node`, in field order. */
@@ -1466,10 +1392,7 @@ function walkAst(root, visit) {
 /** The function a declarator's initialiser holds, when it is one. */
 function initialiserFunction(init) {
     const value = unwrap(init);
-    if (
-        value?.type === "ArrowFunctionExpression" ||
-        value?.type === "FunctionExpression"
-    ) {
+    if (value?.type === "ArrowFunctionExpression" || value?.type === "FunctionExpression") {
         return value;
     }
     return null;
@@ -1529,12 +1452,8 @@ function effectNamesOf(program, file, adapterFiles) {
         const candidates =
             target === null
                 ? []
-                : [target.base, target.source].filter(
-                      (candidate) => candidate !== null,
-                  );
-        const reachesAdapter = candidates.some((candidate) =>
-            adapterFiles.has(candidate),
-        );
+                : [target.base, target.source].filter((candidate) => candidate !== null);
+        const reachesAdapter = candidates.some((candidate) => adapterFiles.has(candidate));
         if (!reachesAdapter && builtinEffect(specifier) === null) {
             return;
         }
@@ -1653,11 +1572,7 @@ function effectReached(fn, inventory) {
         if (bodyHoldsEffect(current, inventory)) {
             return true;
         }
-        queue.push(
-            ...calledLocals(current, inventory.functions).filter(
-                (next) => !seen.has(next),
-            ),
-        );
+        queue.push(...calledLocals(current, inventory.functions).filter((next) => !seen.has(next)));
     }
     return false;
 }
@@ -1718,9 +1633,7 @@ function exportFunctions(node, functions) {
     }
     if (node.declaration?.type === "Identifier") {
         const fn = functions.get(node.declaration.name);
-        return fn === undefined
-            ? []
-            : [{ name: node.declaration.name, fn, anchor: node }];
+        return fn === undefined ? [] : [{ name: node.declaration.name, fn, anchor: node }];
     }
     return (node.specifiers ?? []).flatMap((specifier) => {
         const fn = functions.get(specifier.local?.name);
@@ -1740,10 +1653,7 @@ function exportFunctions(node, functions) {
 function exportedFunctions(program, functions) {
     const exports = [];
     walkAst(program, (node) => {
-        if (
-            node.type === "ExportNamedDeclaration" ||
-            node.type === "ExportDefaultDeclaration"
-        ) {
+        if (node.type === "ExportNamedDeclaration" || node.type === "ExportDefaultDeclaration") {
             exports.push(...exportFunctions(node, functions));
         }
     });
@@ -1844,9 +1754,7 @@ export const adapterSurfaceRule = {
             return [entry.anchor, entry.fn].some((node) =>
                 sourceCode
                     .getCommentsBefore(node)
-                    .some((comment) =>
-                        /Why use adapter-surface here:/u.test(comment.value),
-                    ),
+                    .some((comment) => /Why use adapter-surface here:/u.test(comment.value)),
             );
         }
 
@@ -1860,10 +1768,7 @@ export const adapterSurfaceRule = {
             );
             const exported = exportedFunctions(
                 program,
-                new Map([
-                    ...inventory.functions,
-                    ...topLevelFunctions(program),
-                ]),
+                new Map([...inventory.functions, ...topLevelFunctions(program)]),
             );
             const judgement = [
                 ...exported.map((entry) => ({ ...entry, what: "export" })),
@@ -1906,9 +1811,7 @@ export function boundaryTargets({ file, specifier }) {
     if (typeof specifier !== "string" || !specifier.startsWith(".")) {
         return null;
     }
-    const base = posix
-        .normalize(posix.join(posix.dirname(file), specifier))
-        .replace(/\/$/u, "");
+    const base = posix.normalize(posix.join(posix.dirname(file), specifier)).replace(/\/$/u, "");
     if (base.startsWith("..")) {
         return null;
     }
@@ -1916,24 +1819,12 @@ export function boundaryTargets({ file, specifier }) {
     const source = SOURCE_SPELLINGS.get(extension);
     return {
         base,
-        source:
-            source === undefined
-                ? null
-                : `${base.slice(0, -extension.length)}${source}`,
+        source: source === undefined ? null : `${base.slice(0, -extension.length)}${source}`,
     };
 }
 
 /** The extensions a directory's index module may carry. */
-const INDEX_EXTENSIONS = [
-    ".cjs",
-    ".cts",
-    ".js",
-    ".jsx",
-    ".mjs",
-    ".mts",
-    ".ts",
-    ".tsx",
-];
+const INDEX_EXTENSIONS = [".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"];
 
 /**
  * The boundary rule: a file matched by a `purity.boundaries` rule may not import
@@ -1949,8 +1840,7 @@ export const importBoundaryRule = {
     meta: {
         type: "problem",
         docs: {
-            description:
-                "A file may not import a module that purity.boundaries denies it.",
+            description: "A file may not import a module that purity.boundaries denies it.",
         },
         schema: POLICY_OPTIONS,
     },
@@ -1972,12 +1862,8 @@ export const importBoundaryRule = {
          * index and nothing below.
          */
         function deniedIndex(target) {
-            const candidates = INDEX_EXTENSIONS.map(
-                (extension) => `${target}/index${extension}`,
-            );
-            return (
-                candidates.find((candidate) => denySet.has(candidate)) ?? null
-            );
+            const candidates = INDEX_EXTENSIONS.map((extension) => `${target}/index${extension}`);
+            return candidates.find((candidate) => denySet.has(candidate)) ?? null;
         }
 
         /**
@@ -1996,10 +1882,7 @@ export const importBoundaryRule = {
             if (targets.source !== null && denySet.has(targets.source)) {
                 return { target: targets.source, directory: false };
             }
-            if (
-                posix.extname(targets.base) === "" &&
-                deniedIndex(targets.base) !== null
-            ) {
+            if (posix.extname(targets.base) === "" && deniedIndex(targets.base) !== null) {
                 return { target: targets.base, directory: true };
             }
             return null;

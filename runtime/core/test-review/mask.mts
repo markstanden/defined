@@ -158,10 +158,7 @@ export function maskTestSource(
     }
 
     /** Open a comment frame, blanking its delimiter unless the source is kept. */
-    function startComment(
-        index: number,
-        kind: "line-comment" | "block-comment",
-    ): number {
+    function startComment(index: number, kind: "line-comment" | "block-comment"): number {
         frames.push({ kind });
         if (!keep) {
             blankPair(index);
@@ -170,9 +167,7 @@ export function maskTestSource(
     }
 
     /** The comment kind opening at `index`, or null when none opens. */
-    function commentKind(
-        index: number,
-    ): "line-comment" | "block-comment" | null {
+    function commentKind(index: number): "line-comment" | "block-comment" | null {
         if (content.charAt(index) !== "/") {
             return null;
         }
@@ -245,10 +240,7 @@ export function maskTestSource(
      * regexes and nested templates push their own frames, `{` deepens the brace
      * count, and the unmatched `}` pops back to the enclosing template literal.
      */
-    function stepInterpolation(
-        index: number,
-        frame: InterpolationFrame,
-    ): number {
+    function stepInterpolation(index: number, frame: InterpolationFrame): number {
         const char = content.charAt(index);
         if (char === "{" || char === "}") {
             return stepInterpolationBrace(index, frame, char);

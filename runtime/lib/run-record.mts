@@ -12,11 +12,7 @@ import { join } from "node:path";
 
 import type { ResultVerb } from "../core/argv.mts";
 import { isErrno } from "../core/errno.mts";
-import {
-    latestRunRecord,
-    type LatestRunRecord,
-    type TimedRunRecord,
-} from "../core/run-record.mts";
+import { latestRunRecord, type LatestRunRecord, type TimedRunRecord } from "../core/run-record.mts";
 import { runRecordFileName } from "../core/timing-grammar.mts";
 import { nodeFs } from "./adapters/fs.mts";
 

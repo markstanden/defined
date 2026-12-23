@@ -9,12 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import {
-    BLOCK_END,
-    BLOCK_START,
-    readMarkedBlock,
-    writeMarkedBlock,
-} from "./agents-block.mts";
+import { BLOCK_END, BLOCK_START, readMarkedBlock, writeMarkedBlock } from "./agents-block.mts";
 
 const TEMPLATE = join(import.meta.dirname, "..", "config", "agents-block.md");
 
@@ -162,10 +157,7 @@ test("the block preserves project content above and below on re-install", async 
         const below = "\n\n## License\n\nMIT.\n";
         await writeFile(target, `${above}${template}${below}`);
         // A fresh template (simulating a gate update) must replace only the block.
-        const updated = template.replace(
-            "Tighten the floor",
-            "Tighten the floor (updated)",
-        );
+        const updated = template.replace("Tighten the floor", "Tighten the floor (updated)");
         // Act
         await writeMarkedBlock({ filePath: target, block: updated });
 

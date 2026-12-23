@@ -5,10 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-    isMarkerSourceFile,
-    scanSuppressionLine,
-} from "./suppression-grammar.mts";
+import { isMarkerSourceFile, scanSuppressionLine } from "./suppression-grammar.mts";
 
 interface MarkerRow {
     readonly name: string;
@@ -241,17 +238,14 @@ test("scanSuppressionLine reflect surface keeps an original marker", () => {
     const text = "// eslint-disable-next-line complexity";
 
     // Act & Assert
-    assert.deepEqual(
-        scanSuppressionLine({ text, line: 3, surface: "reflect" }),
-        [
-            {
-                kind: "disabled-rule",
-                line: 3,
-                marker: "eslint-disable",
-                text,
-            },
-        ],
-    );
+    assert.deepEqual(scanSuppressionLine({ text, line: 3, surface: "reflect" }), [
+        {
+            kind: "disabled-rule",
+            line: 3,
+            marker: "eslint-disable",
+            text,
+        },
+    ]);
 });
 
 // Why not use property here: the two non-code extensions are a fixed

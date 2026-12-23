@@ -55,9 +55,7 @@ test("runSetup installs nothing unless seed names it", async () => {
         await runSetup({ startDir: repo });
 
         // Assert
-        assert.ok(
-            (await readFile(join(repo, ".defined.json"), "utf8")).length > 0,
-        );
+        assert.ok((await readFile(join(repo, ".defined.json"), "utf8")).length > 0);
         for (const path of [
             ".editorconfig",
             ".gitattributes",
@@ -109,10 +107,7 @@ test("the seeded Directory.Build.props leaves the language version to the target
 
         // Assert — pinning latest makes SDK 11 format net10 code into syntax the
         // SDK 10 host cannot compile; the TFM default and repo-owned targets rule.
-        const props = await readFile(
-            join(repo, "Directory.Build.props"),
-            "utf8",
-        );
+        const props = await readFile(join(repo, "Directory.Build.props"), "utf8");
         assert.doesNotMatch(props, /<LangVersion>/u);
         assert.match(props, /<TargetFramework>net10\.0<\/TargetFramework>/u);
     } finally {
@@ -157,16 +152,8 @@ test("runSetup seeds the tough-love tsconfig defaults", async () => {
             await readFile(join(repo, "tsconfig.json"), "utf8"),
         ) as { compilerOptions?: Record<string, unknown> };
         assert.equal(compilerOptions.strict, true, "strict");
-        assert.equal(
-            compilerOptions.noUncheckedIndexedAccess,
-            true,
-            "noUncheckedIndexedAccess",
-        );
-        assert.equal(
-            compilerOptions.moduleResolution,
-            "nodenext",
-            "moduleResolution",
-        );
+        assert.equal(compilerOptions.noUncheckedIndexedAccess, true, "noUncheckedIndexedAccess");
+        assert.equal(compilerOptions.moduleResolution, "nodenext", "moduleResolution");
         assert.deepEqual(compilerOptions.types, ["node"], "types");
     } finally {
         await rm(repo, { recursive: true, force: true });
@@ -197,10 +184,7 @@ test("the seeded tsconfig leaves exactOptionalPropertyTypes out of the default",
 });
 
 /** True when the artefact the token installs is present with its content. */
-async function hasArtefact(
-    repo: string,
-    token: (typeof SEED_TOKENS)[number],
-): Promise<boolean> {
+async function hasArtefact(repo: string, token: (typeof SEED_TOKENS)[number]): Promise<boolean> {
     const paths: Record<(typeof SEED_TOKENS)[number], string> = {
         editorconfig: ".editorconfig",
         gitattributes: ".gitattributes",
@@ -230,9 +214,7 @@ test("runSetup replaces a differing opted-in file", async () => {
 
         // Assert
         assert.ok(
-            (await readFile(join(repo, ".editorconfig"), "utf8")).includes(
-                "root = true",
-            ),
+            (await readFile(join(repo, ".editorconfig"), "utf8")).includes("root = true"),
             "an opted-in file is brought back to the gate copy",
         );
     } finally {
@@ -246,10 +228,7 @@ test("runSetup names each restored file on the advisory sink", async () => {
     try {
         await writeFile(join(repo, ".editorconfig"), "indent_size = 2\n");
         await mkdir(join(repo, ".github", "workflows"), { recursive: true });
-        await writeFile(
-            join(repo, ".github", "workflows", "defined--verify.yml"),
-            "name: old\n",
-        );
+        await writeFile(join(repo, ".github", "workflows", "defined--verify.yml"), "name: old\n");
         await writeSeed(repo, ["editorconfig", "workflow"]);
         const lines: string[] = [];
 
@@ -272,10 +251,7 @@ test("runSetup restores a hand-edited seeded eslint config", async () => {
     // Arrange
     const repo = await makeTempRepo();
     try {
-        await writeFile(
-            join(repo, "eslint.config.mjs"),
-            "export default [];\n",
-        );
+        await writeFile(join(repo, "eslint.config.mjs"), "export default [];\n");
         await writeSeed(repo, ["eslintConfig"]);
 
         // Act
@@ -285,12 +261,7 @@ test("runSetup restores a hand-edited seeded eslint config", async () => {
         assert.equal(
             await readFile(join(repo, "eslint.config.mjs"), "utf8"),
             await readFile(
-                join(
-                    import.meta.dirname,
-                    "..",
-                    "standards",
-                    "eslint.config.mjs",
-                ),
+                join(import.meta.dirname, "..", "standards", "eslint.config.mjs"),
                 "utf8",
             ),
             "the installed file is the gate copy, byte for byte",
@@ -365,9 +336,7 @@ test("the seeded config's relative imports resolve beside it", async () => {
 
         // Assert — the config and every file it imports travel as one pair.
         const config = await readFile(join(repo, "eslint.config.mjs"), "utf8");
-        const specifiers = [...config.matchAll(/from\s+"(\.\/[^"]+)"/gu)].map(
-            (match) => match[1]!,
-        );
+        const specifiers = [...config.matchAll(/from\s+"(\.\/[^"]+)"/gu)].map((match) => match[1]!);
         assert.ok(specifiers.length > 0, "the config imports a sibling");
         for (const specifier of specifiers) {
             assert.ok(
@@ -386,10 +355,7 @@ test("a repo seeded before the rule module existed gains it on the next run", as
     // Arrange — the pre-existing consumer: a stale config, no rule module.
     const repo = await makeTempRepo();
     try {
-        await writeFile(
-            join(repo, "eslint.config.mjs"),
-            "export default [];\n",
-        );
+        await writeFile(join(repo, "eslint.config.mjs"), "export default [];\n");
         await writeSeed(repo, ["eslintConfig"]);
 
         // Act
@@ -407,10 +373,7 @@ test("a repo seeded before the rule module existed gains it on the next run", as
         ]) {
             assert.equal(
                 await readFile(join(repo, name), "utf8"),
-                await readFile(
-                    join(import.meta.dirname, "..", "standards", name),
-                    "utf8",
-                ),
+                await readFile(join(import.meta.dirname, "..", "standards", name), "utf8"),
                 `${name} is the gate copy`,
             );
         }
@@ -468,20 +431,14 @@ test("runSetup leaves a present workflow untouched when it is not opted in", asy
     const repo = await makeTempRepo();
     try {
         await mkdir(join(repo, ".github", "workflows"), { recursive: true });
-        await writeFile(
-            join(repo, ".github", "workflows", "defined--verify.yml"),
-            "name: Stale\n",
-        );
+        await writeFile(join(repo, ".github", "workflows", "defined--verify.yml"), "name: Stale\n");
 
         // Act
         await runSetup({ startDir: repo });
 
         // Assert
         assert.equal(
-            await readFile(
-                join(repo, ".github/workflows/defined--verify.yml"),
-                "utf8",
-            ),
+            await readFile(join(repo, ".github/workflows/defined--verify.yml"), "utf8"),
             "name: Stale\n",
         );
     } finally {
@@ -507,9 +464,7 @@ test("dotnet.disable alone does not gate seeding", async () => {
 
         // Assert
         assert.ok(
-            (
-                await readFile(join(repo, "Directory.Build.props"), "utf8")
-            ).includes("<Project>"),
+            (await readFile(join(repo, "Directory.Build.props"), "utf8")).includes("<Project>"),
             "step execution and file ownership are different concerns",
         );
     } finally {
@@ -579,10 +534,7 @@ test("runSetup never overwrites an existing .defined.json", async () => {
             version: "deadbeef",
             coverage: { node: { command: "npm t" } },
         };
-        await writeFile(
-            join(repo, ".defined.json"),
-            `${JSON.stringify(mine)}\n`,
-        );
+        await writeFile(join(repo, ".defined.json"), `${JSON.stringify(mine)}\n`);
 
         // Act
         await runSetup({ startDir: repo });
@@ -608,9 +560,7 @@ test("runSetup preserves pre-existing AGENTS.md content outside the block", asyn
 
         // Assert
         const agents = await readFile(join(repo, "AGENTS.md"), "utf8");
-        assert.ok(
-            agents.startsWith(mine.trimStart().slice(0, "# My Project".length)),
-        );
+        assert.ok(agents.startsWith(mine.trimStart().slice(0, "# My Project".length)));
         assert.ok(agents.includes(mine));
     } finally {
         await rm(repo, { recursive: true, force: true });
@@ -639,12 +589,7 @@ test("runSetup brings a drifted managed workflow back to the gate copy", async (
     // Arrange
     const repo = await makeTempRepo();
     try {
-        const target = join(
-            repo,
-            ".github",
-            "workflows",
-            "defined--verify.yml",
-        );
+        const target = join(repo, ".github", "workflows", "defined--verify.yml");
         await mkdir(join(repo, ".github", "workflows"), { recursive: true });
         await writeFile(target, "name: Stale\n");
         await writeSeed(repo, ["workflow"]);
@@ -660,9 +605,7 @@ test("runSetup brings a drifted managed workflow back to the gate copy", async (
         );
         const check = await checkSetup({ startDir: repo });
         assert.equal(
-            check.files.find(
-                (c) => c.name === ".github/workflows/defined--verify.yml",
-            )?.status,
+            check.files.find((c) => c.name === ".github/workflows/defined--verify.yml")?.status,
             "present",
         );
     } finally {
@@ -681,20 +624,11 @@ test("checkSetup reports absent artifacts and present after setup", async () => 
 
         // Assert — one file per seeded token except the AGENTS block itself;
         // `eslintConfig` owns the config and its sibling modules.
-        const fileStatuses = SEED_TOKENS.filter(
-            (token) => token !== "agentsBlock",
-        ).flatMap((token) =>
-            token === "eslintConfig"
-                ? [
-                      "absent",
-                      "absent",
-                      "absent",
-                      "absent",
-                      "absent",
-                      "absent",
-                      "absent",
-                  ]
-                : ["absent"],
+        const fileStatuses = SEED_TOKENS.filter((token) => token !== "agentsBlock").flatMap(
+            (token) =>
+                token === "eslintConfig"
+                    ? ["absent", "absent", "absent", "absent", "absent", "absent", "absent"]
+                    : ["absent"],
         );
         assert.deepEqual(
             before.files.map((c) => c.status),
@@ -721,12 +655,7 @@ test("checkSetup reports drift when the managed workflow differs", async () => {
     // Arrange
     const repo = await makeTempRepo();
     try {
-        const target = join(
-            repo,
-            ".github",
-            "workflows",
-            "defined--verify.yml",
-        );
+        const target = join(repo, ".github", "workflows", "defined--verify.yml");
         await mkdir(join(repo, ".github", "workflows"), { recursive: true });
         await writeFile(target, "name: Mine\n");
         await writeSeed(repo, ["workflow"]);
@@ -736,9 +665,7 @@ test("checkSetup reports drift when the managed workflow differs", async () => {
 
         // Assert
         assert.equal(
-            check.files.find(
-                (c) => c.name === ".github/workflows/defined--verify.yml",
-            )?.status,
+            check.files.find((c) => c.name === ".github/workflows/defined--verify.yml")?.status,
             "drift",
         );
     } finally {
@@ -752,19 +679,13 @@ test("checkSetup reports drift when the seeded eslint config differs", async () 
     try {
         await writeSeed(repo, ["eslintConfig"]);
         await runSetup({ startDir: repo });
-        await writeFile(
-            join(repo, "eslint.config.mjs"),
-            "export default [];\n",
-        );
+        await writeFile(join(repo, "eslint.config.mjs"), "export default [];\n");
 
         // Act
         const check = await checkSetup({ startDir: repo });
 
         // Assert
-        assert.equal(
-            check.files.find((c) => c.name === "eslint.config.mjs")?.status,
-            "drift",
-        );
+        assert.equal(check.files.find((c) => c.name === "eslint.config.mjs")?.status, "drift");
     } finally {
         await rm(repo, { recursive: true, force: true });
     }
@@ -804,10 +725,7 @@ test("runSetup prunes the eslint sidecar exclusion from .git/info/exclude", asyn
         await runSetup({ startDir: repo });
 
         // Assert
-        const exclude = await readFile(
-            join(repo, ".git", "info", "exclude"),
-            "utf8",
-        );
+        const exclude = await readFile(join(repo, ".git", "info", "exclude"), "utf8");
         assert.equal(
             exclude.split("\n").includes("eslint.config.defined.mjs"),
             false,
@@ -828,23 +746,16 @@ test("checkSetup_weakenedConfigAndUnoptedFile_reportsOnlyConfigDrift", async () 
             `${JSON.stringify({ version: "deadbeef", eslint: { disable: true } })}\n`,
         );
         await runSetup({ startDir: repo });
-        await writeFile(
-            join(repo, ".editorconfig"),
-            "root = true\nend_of_line = crlf\n",
-        );
+        await writeFile(join(repo, ".editorconfig"), "root = true\nend_of_line = crlf\n");
 
         // Act
         const check = await checkSetup({ startDir: repo });
 
         // Assert
-        const configDrift = check.drift.filter(
-            (notice) => notice.kind === "config",
-        );
+        const configDrift = check.drift.filter((notice) => notice.kind === "config");
         assert.ok(configDrift.length > 0, "a config drift notice is reported");
         assert.ok(
-            configDrift.some((notice) =>
-                notice.message.includes("eslint.disable"),
-            ),
+            configDrift.some((notice) => notice.message.includes("eslint.disable")),
             "the config drift notice names eslint.disable",
         );
         assert.equal(

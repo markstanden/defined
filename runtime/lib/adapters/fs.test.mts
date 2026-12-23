@@ -254,10 +254,7 @@ test("stat reports a file's metadata", async () => {
     const stats = await adapterStat({ path });
 
     // Assert
-    assert.deepEqual(
-        { isFile: stats.isFile(), size: stats.size },
-        { isFile: true, size: 6 },
-    );
+    assert.deepEqual({ isFile: stats.isFile(), size: stats.size }, { isFile: true, size: 6 });
 });
 
 test("statSync reports a file's metadata", async () => {
@@ -270,10 +267,7 @@ test("statSync reports a file's metadata", async () => {
     const stats = adapterStatSync({ path });
 
     // Assert
-    assert.deepEqual(
-        { isFile: stats.isFile(), size: stats.size },
-        { isFile: true, size: 6 },
-    );
+    assert.deepEqual({ isFile: stats.isFile(), size: stats.size }, { isFile: true, size: 6 });
 });
 
 test("statSync follows a symlink to its target", async () => {
@@ -288,10 +282,7 @@ test("statSync follows a symlink to its target", async () => {
     const stats = adapterStatSync({ path: link });
 
     // Assert
-    assert.deepEqual(
-        { isFile: stats.isFile(), size: stats.size },
-        { isFile: true, size: 6 },
-    );
+    assert.deepEqual({ isFile: stats.isFile(), size: stats.size }, { isFile: true, size: 6 });
 });
 
 test("rename moves a file to the destination", async () => {
@@ -506,10 +497,7 @@ test("copyTreeSync copies nested tree contents", async () => {
     copyTreeSync({ from, to });
 
     // Assert
-    assert.equal(
-        fsReadFileSync(join(to, "nested", "a.txt"), "utf8"),
-        "hello\n",
-    );
+    assert.equal(fsReadFileSync(join(to, "nested", "a.txt"), "utf8"), "hello\n");
 });
 
 test("copyTreeSync preserves a symlink verbatim", async () => {

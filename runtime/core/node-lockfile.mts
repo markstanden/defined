@@ -10,14 +10,8 @@ type NpmPackageIdentity = {
 };
 
 /** Parse an npm lockfile's `packages` map, skipping the root package entry. */
-function parsePackages(
-    packages: unknown,
-): Map<string, NpmPackageIdentity> | undefined {
-    if (
-        packages === null ||
-        typeof packages !== "object" ||
-        Array.isArray(packages)
-    ) {
+function parsePackages(packages: unknown): Map<string, NpmPackageIdentity> | undefined {
+    if (packages === null || typeof packages !== "object" || Array.isArray(packages)) {
         return undefined;
     }
     const identities = new Map<string, NpmPackageIdentity>();
@@ -25,11 +19,7 @@ function parsePackages(
         if (packagePath === "") {
             continue;
         }
-        if (
-            entry === null ||
-            typeof entry !== "object" ||
-            Array.isArray(entry)
-        ) {
+        if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
             return undefined;
         }
         const { version, integrity, optional } = entry as {
@@ -47,9 +37,7 @@ function parsePackages(
 }
 
 /** Parse one npm lockfile text; malformed input is undefined. */
-function parseLockfile(
-    text: string,
-): Map<string, NpmPackageIdentity> | undefined {
+function parseLockfile(text: string): Map<string, NpmPackageIdentity> | undefined {
     try {
         const lock = JSON.parse(text) as { packages?: unknown } | null;
         return parsePackages(lock?.packages);

@@ -93,6 +93,12 @@ export interface NodeRunContext {
     repoWritable?: boolean;
     /** Resolved node formatter; omitted means the house prettier default. */
     formatter?: NodeFormatter;
+    /**
+     * Opted-in gate-owned target paths (`.defined.json` seed). They stay at
+     * the gate's copy, so a consumer formatter must neither rewrite nor judge
+     * them — bootstrap owns their content.
+     */
+    gateOwnedFiles?: readonly string[];
 }
 
 type Runner = typeof run;
@@ -143,14 +149,21 @@ export const PRETTIER_EXTENSIONS = [
  * git-scoped (tracked + untracked-but-not-ignored), so gitignored build dirs
  * never reach prettier and no per-tool build-dir ignore is needed.
  */
-export function filterPrettierFiles({ files }: { files: string[] }): string[] {
+export function filterPrettierFiles({
+    files,
+    gateOwnedFiles = [],
+}: {
+    files: string[];
+    gateOwnedFiles?: readonly string[];
+}): string[] {
+    const owned = new Set(gateOwnedFiles);
     return files.filter((file) => {
         const dot = file.lastIndexOf(".");
         if (dot === -1) {
             return false;
         }
         const ext = file.slice(dot + 1);
-        return (PRETTIER_EXTENSIONS as readonly string[]).includes(ext);
+        return (PRETTIER_EXTENSIONS as readonly string[]).includes(ext) && !owned.has(file);
     });
 }
 
@@ -198,10 +211,7 @@ export async function prettierConfigArgs({
     fs?: Pick<FileSystem, "existsSync">;
 }): Promise<string[]> {
     const consumer = consumerPrettierConfigPath({ workingRoot: repoRoot, fs });
-    return [
-        "--config",
-        consumer ?? gateConfigPath({ name: "prettier.config.mjs" }),
-    ];
+    return ["--config", consumer ?? gateConfigPath({ name: "prettier.config.mjs" })];
 }
 
 /** The consumer prettier config prettier will load from `workingRoot`, if any. */
@@ -227,11 +237,7 @@ function consumerPrettierConfigPath({
 const PRETTIER_WARN = /^\[warn\] (.+)$/u;
 
 /** Every unformatted file prettier named, as a structured diagnostic. */
-export function parsePrettierFindings({
-    stderr,
-}: {
-    stderr: string;
-}): StepDiagnostic[] {
+export function parsePrettierFindings({ stderr }: { stderr: string }): StepDiagnostic[] {
     const errors: StepDiagnostic[] = [];
     for (const raw of stderr.split("\n")) {
         const match = PRETTIER_WARN.exec(raw.trim());
@@ -290,7 +296,12 @@ export async function runNodeStep({
 
     // Gate scope = git scope: format exactly the tracked files prettier can
     // parse (see module header). Gitignored build dirs never appear here.
-    const prettierFiles = filterPrettierFiles({ files: trackedFiles });
+    // Seeded gate-owned artefacts are installed from the image and stay at
+    // that copy, so the formatter never rewrites or judges them.
+    const prettierFiles = filterPrettierFiles({
+        files: trackedFiles,
+        gateOwnedFiles: ctx.gateOwnedFiles,
+    });
     if (prettierFiles.length === 0) {
         return skipped({
             notice: "node: no tracked files prettier can parse",
@@ -696,11 +707,7 @@ function nodeFileCache({
 }
 
 /** Root lockfile names that pin a consumer toolchain. */
-const ROOT_LOCKFILES = [
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-] as const;
+const ROOT_LOCKFILES = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"] as const;
 
 /**
  * Every input that can change prettier's per-file verdict: the pinned tool and
@@ -741,10 +748,7 @@ function prettierIdentityParts({
     const consumer = consumerPrettierConfigPath({ workingRoot, fs });
     if (consumer !== undefined) {
         const content = readTextFile({ path: consumer });
-        if (
-            content === undefined ||
-            relativeImportSpecifiers({ content }).length > 0
-        ) {
+        if (content === undefined || relativeImportSpecifiers({ content }).length > 0) {
             return undefined;
         }
         parts["consumer-config"] = sha256Hex({ data: content });

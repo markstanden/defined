@@ -28,11 +28,7 @@ import type { run } from "../../lib/proc.mts";
 
 import { dirname, join } from "node:path";
 
-import {
-    MISSING_SNAPSHOT,
-    treeChanged,
-    type TreeSnapshot,
-} from "../core/tree-snapshot.mts";
+import { MISSING_SNAPSHOT, treeChanged, type TreeSnapshot } from "../core/tree-snapshot.mts";
 import { nodeEnv, type Environment } from "./adapters/env.mts";
 import { nodeFs, type FileSystem } from "./adapters/fs.mts";
 
@@ -65,11 +61,7 @@ export function snapshotTree(root: string): TreeSnapshot {
 }
 
 /** Record one subtree level and recurse into real directories only. */
-function walkTree(
-    root: string,
-    relative: string,
-    entries: Map<string, string>,
-): void {
+function walkTree(root: string, relative: string, entries: Map<string, string>): void {
     const absolute = relative === "" ? root : join(root, relative);
     const stats = nodeFs.lstatSync({ path: absolute });
     entries.set(relative, `${stats.mtimeMs}:${stats.size}`);
@@ -222,9 +214,7 @@ export function resolveWorkingRoot({
     target?: "repo" | "scratch";
 }): string {
     const chosen = target ?? (mode === "fix" ? "repo" : "scratch");
-    return chosen === "repo"
-        ? repoRoot
-        : ensureScratch({ scratch, repoRoot, files });
+    return chosen === "repo" ? repoRoot : ensureScratch({ scratch, repoRoot, files });
 }
 
 /** The git variables lent to children whose cwd is inside the scratch. */
@@ -325,10 +315,7 @@ export function scratchGitRunner({
     let probe: Promise<boolean> | undefined;
     return async (options, spawnFn) => {
         const scratchDir = scratch.dir;
-        if (
-            scratchDir === null ||
-            !isWithinScratch({ cwd: options.cwd, scratchDir })
-        ) {
+        if (scratchDir === null || !isWithinScratch({ cwd: options.cwd, scratchDir })) {
             return runner(options, spawnFn);
         }
         probe ??= probeScratchGit({

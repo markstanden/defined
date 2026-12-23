@@ -88,9 +88,7 @@ test("resolveSeed_Locally_MapsTheRandomDrawIntoTheSeedRange", () => {
     const draws = [0, 0.5, 0.999999999];
 
     // Act
-    const seeds = draws.map((draw) =>
-        resolveSeed({ env: {}, random: () => draw }),
-    );
+    const seeds = draws.map((draw) => resolveSeed({ env: {}, random: () => draw }));
 
     // Assert
     assert.deepEqual(

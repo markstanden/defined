@@ -96,7 +96,7 @@ Summary: The measured calibration of defined/adapter-surface against this repo: 
   passes, including the effect-frontier case that pins undeclared effects, the
   computed-key double report and the dead declaration.
 - After the five moves: `node --test` 1887 pass, `./runtime/comply.sh
---check-only` gives `compliant` at `6f9d21b`.
+  --check-only` gives `compliant` at `6f9d21b`.
 - Each count above is a `comply --check-only` run with the rule temporarily
   registered and `PURITY_RULES` widened; the registration was reverted so the
   tree stayed green while it was unregistered.

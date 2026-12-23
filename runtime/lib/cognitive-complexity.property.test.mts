@@ -100,9 +100,7 @@ function logicalChain(operators: string[]): Node {
 function runs(operators: string[]): number {
     return (
         1 +
-        operators.filter(
-            (operator, index) => index > 0 && operator !== operators[index - 1],
-        ).length
+        operators.filter((operator, index) => index > 0 && operator !== operators[index - 1]).length
     );
 }
 
@@ -116,24 +114,12 @@ function nestedArrows(depth: number): Node {
 }
 
 /** Whether a nested-if score is the triangular number the paper implies. */
-function isTriangular({
-    depth,
-    actual,
-}: {
-    depth: number;
-    actual: number;
-}): boolean {
+function isTriangular({ depth, actual }: { depth: number; actual: number }): boolean {
     return actual === (depth * (depth + 1)) / 2;
 }
 
 /** Whether a logical chain scored once per like-operator run. */
-function hasOnePerRun({
-    operators,
-    actual,
-}: {
-    operators: string[];
-    actual: number;
-}): boolean {
+function hasOnePerRun({ operators, actual }: { operators: string[]; actual: number }): boolean {
     return actual === 1 + runs(operators);
 }
 
@@ -185,9 +171,9 @@ test("nestedArrows_RaiseTheEnclosingUnitsScore", () => {
     // Act & Assert
     fc.assert(
         fc.property(arrowDepth, (depth) => {
-            const outer = cognitiveComplexities(
-                program(fnDecl("outer", nestedArrows(depth))),
-            ).find((entry) => entry.name === "outer");
+            const outer = cognitiveComplexities(program(fnDecl("outer", nestedArrows(depth)))).find(
+                (entry) => entry.name === "outer",
+            );
             return isRaisingByNesting({ depth, outer: outer?.score });
         }),
         { seed: PROPERTY_SEED },
@@ -235,8 +221,7 @@ test("nestedIfs_WhenTheImplementationIsMutated_IsFalsified", () => {
         {
             because: "control: the real metric is triangular",
             expected: true,
-            judge: () =>
-                isTriangular({ depth, actual: score(nestedIfs(depth)) }),
+            judge: () => isTriangular({ depth, actual: score(nestedIfs(depth)) }),
         },
         {
             because: "counting each if once must be caught",
@@ -257,11 +242,7 @@ test("nestedIfs_WhenTheImplementationIsMutated_IsFalsified", () => {
 test("logicalChain_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Arrange — counting every operator, not every run, is the defect.
     const operators = ["&&", "&&", "&&", "||"];
-    const everyOperator = ({
-        operators: chain,
-    }: {
-        operators: string[];
-    }): number => chain.length;
+    const everyOperator = ({ operators: chain }: { operators: string[] }): number => chain.length;
     const mutations: MutationCase[] = [
         {
             because: "control: the real metric counts runs",
@@ -269,9 +250,7 @@ test("logicalChain_WhenTheImplementationIsMutated_IsFalsified", () => {
             judge: () =>
                 hasOnePerRun({
                     operators,
-                    actual: score(
-                        block(ifStmt(logicalChain(operators), block())),
-                    ),
+                    actual: score(block(ifStmt(logicalChain(operators), block()))),
                 }),
         },
         {
@@ -298,9 +277,9 @@ test("nestedArrows_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Arrange — a nested function that does not raise nesting is the defect.
     const depth = 3;
     const flat = ({ depth: nested }: { depth: number }): number => nested;
-    const outer = cognitiveComplexities(
-        program(fnDecl("outer", nestedArrows(depth))),
-    ).find((entry) => entry.name === "outer");
+    const outer = cognitiveComplexities(program(fnDecl("outer", nestedArrows(depth)))).find(
+        (entry) => entry.name === "outer",
+    );
     const mutations: MutationCase[] = [
         {
             because: "control: the real metric raises each nested level",

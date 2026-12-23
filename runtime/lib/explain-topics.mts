@@ -8,11 +8,7 @@
 
 import type { DefinedConfig } from "./config.mts";
 import { AUDIT_RULE_IDS } from "../core/audit-rules.mts";
-import {
-    DEFECT_RULES,
-    INTENT_LEAD_RULES,
-    SUPPRESSIBLE_RULES,
-} from "../core/test-review/rules.mts";
+import { DEFECT_RULES, INTENT_LEAD_RULES, SUPPRESSIBLE_RULES } from "../core/test-review/rules.mts";
 
 export { AUDIT_RULE_IDS };
 
@@ -65,10 +61,7 @@ export interface TopicEntry {
 }
 
 /** A fixed owner: the house config travels with the image. */
-function house(
-    detail: string,
-    side: OwnerSide = "house",
-): (ctx: OwnerContext) => Owner {
+function house(detail: string, side: OwnerSide = "house"): (ctx: OwnerContext) => Owner {
     return () => ({ side, detail });
 }
 
@@ -116,12 +109,8 @@ const ESLINT_TUNABLES = [
 ] as const;
 
 /** The labels of the ESLint tunables the consumer declared. */
-function tunedEslintKeys(
-    eslint: DefinedConfig["eslint"] | undefined,
-): string[] {
-    return ESLINT_TUNABLES.filter(([key]) => eslint?.[key] !== undefined).map(
-        ([, label]) => label,
-    );
+function tunedEslintKeys(eslint: DefinedConfig["eslint"] | undefined): string[] {
+    return ESLINT_TUNABLES.filter(([key]) => eslint?.[key] !== undefined).map(([, label]) => label);
 }
 
 /**
@@ -648,9 +637,7 @@ function matchedRuleEntry(topic: string): TopicEntry | undefined {
 }
 
 /** Resolve a raw topic to its entry, or null when nothing recognises it. */
-export function resolveTopic(
-    raw: string,
-): { topic: string; entry: TopicEntry } | null {
+export function resolveTopic(raw: string): { topic: string; entry: TopicEntry } | null {
     const topic = raw.trim();
     const entry = directEntry(topic) ?? matchedRuleEntry(topic);
     return entry === undefined ? null : { topic, entry };

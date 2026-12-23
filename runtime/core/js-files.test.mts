@@ -4,12 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-    filterJsTsFiles,
-    hasJsTsExtension,
-    isTestFile,
-    JS_TS_EXTENSIONS,
-} from "./js-files.mts";
+import { filterJsTsFiles, hasJsTsExtension, isTestFile, JS_TS_EXTENSIONS } from "./js-files.mts";
 
 test("hasJsTsExtension accepts every advertised extension", () => {
     // Arrange

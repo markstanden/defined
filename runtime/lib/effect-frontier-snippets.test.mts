@@ -86,12 +86,7 @@ test("effectFrontierSnippets_mutatedBlock_isReportedAsDrift", () => {
 
 test("effectFrontierSnippets_unknownMarker_isReported", () => {
     // Arrange
-    const doc = [
-        "<!-- snippet: unknown -->",
-        "```typescript",
-        "one();",
-        "```",
-    ].join("\n");
+    const doc = ["<!-- snippet: unknown -->", "```typescript", "one();", "```"].join("\n");
 
     // Act
     const drift = findDrift({ doc, sourceContent: () => "one();" });
@@ -102,9 +97,7 @@ test("effectFrontierSnippets_unknownMarker_isReported", () => {
 
 test("effectFrontierSnippets_emptyBlock_isReported", () => {
     // Arrange
-    const doc = ["<!-- snippet: pure-core -->", "```typescript", "```"].join(
-        "\n",
-    );
+    const doc = ["<!-- snippet: pure-core -->", "```typescript", "```"].join("\n");
 
     // Act
     const drift = findDrift({ doc, sourceContent: () => "" });
@@ -115,13 +108,8 @@ test("effectFrontierSnippets_emptyBlock_isReported", () => {
 
 test("effectFrontierSnippets_unterminatedFence_isRejected", () => {
     // Arrange
-    const doc = ["<!-- snippet: pure-core -->", "```typescript", "one();"].join(
-        "\n",
-    );
+    const doc = ["<!-- snippet: pure-core -->", "```typescript", "one();"].join("\n");
 
     // Act & Assert
-    assert.throws(
-        () => extractSnippets(doc),
-        /"pure-core" has an unterminated fence/u,
-    );
+    assert.throws(() => extractSnippets(doc), /"pure-core" has an unterminated fence/u);
 });

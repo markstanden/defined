@@ -177,9 +177,7 @@ test("parseLcov rejects negative, fractional and infinite counters", () => {
     // Assert
     assert.deepEqual(
         messages,
-        badCounters.map(
-            (bad) => `LH counter '${bad}' is not a non-negative integer`,
-        ),
+        badCounters.map((bad) => `LH counter '${bad}' is not a non-negative integer`),
     );
 });
 
@@ -193,36 +191,20 @@ test("parseLcov rejects a hit count exceeding found in any record", () => {
     // Arrange
     // Aggregate is 15/15 (valid), but the second record alone is inconsistent —
     // per-record validation must not let the total hide it.
-    const content = [
-        "LF:10",
-        "LH:10",
-        "end_of_record",
-        "LF:5",
-        "LH:6",
-        "end_of_record",
-    ].join("\n");
+    const content = ["LF:10", "LH:10", "end_of_record", "LF:5", "LH:6", "end_of_record"].join("\n");
 
     // Act & Assert
-    assert.throws(
-        () => parseLcov({ content }),
-        /line hit count 6 exceeds found count 5/u,
-    );
+    assert.throws(() => parseLcov({ content }), /line hit count 6 exceeds found count 5/u);
 });
 
 test("parseLcov rejects a malformed branch counter", () => {
     // Act & Assert
-    assert.throws(
-        () => parseLcov({ content: "BRF:4\nBRH:oops\n" }),
-        /BRH counter 'oops'/u,
-    );
+    assert.throws(() => parseLcov({ content: "BRF:4\nBRH:oops\n" }), /BRH counter 'oops'/u);
 });
 
 test("parseLcov rejects a malformed function counter", () => {
     // Act & Assert
-    assert.throws(
-        () => parseLcov({ content: "FNF:2\nFNH:-3\n" }),
-        /FNH counter '-3'/u,
-    );
+    assert.throws(() => parseLcov({ content: "FNF:2\nFNH:-3\n" }), /FNH counter '-3'/u);
 });
 
 // --- checkMinimums ---
@@ -342,9 +324,7 @@ test("checkMinimums reports the exact counter pair with a floored percentage", (
     const result = checkMinimums({ summary, minimums: { line: 29 } });
 
     // Assert
-    assert.deepEqual(result.failures, [
-        "line: 28.96% (724/2500) < 29% minimum",
-    ]);
+    assert.deepEqual(result.failures, ["line: 28.96% (724/2500) < 29% minimum"]);
 });
 
 test("a failure message never rounds its percentage up to the minimum", () => {
@@ -364,9 +344,7 @@ test("a failure message never rounds its percentage up to the minimum", () => {
     const result = checkMinimums({ summary, minimums: { line: 90 } });
 
     // Assert
-    assert.deepEqual(result.failures, [
-        "line: 89.9999% (899999/1000000) < 90% minimum",
-    ]);
+    assert.deepEqual(result.failures, ["line: 89.9999% (899999/1000000) < 90% minimum"]);
 });
 
 test("checkMinimums treats zero lines found as 0%", () => {
@@ -683,14 +661,7 @@ test("parseLcovReport omits uncovered branch lines a duplicate record takes", ()
 
 test("parseLcovReport returns no uncovered branch lines for a summary-only report", () => {
     // Arrange
-    const content = [
-        "SF:src/a.mts",
-        "LF:1",
-        "LH:1",
-        "BRF:2",
-        "BRH:1",
-        "end_of_record",
-    ].join("\n");
+    const content = ["SF:src/a.mts", "LF:1", "LH:1", "BRF:2", "BRH:1", "end_of_record"].join("\n");
 
     // Act
     const report = parseLcovReport({ content });
@@ -702,14 +673,7 @@ test("parseLcovReport returns no uncovered branch lines for a summary-only repor
 
 test("parseLcovReport returns no uncovered line or function detail for a summary-only report", () => {
     // Arrange — no DA, FN or FNDA detail lines are present.
-    const content = [
-        "SF:src/a.mts",
-        "LF:1",
-        "LH:1",
-        "FNF:1",
-        "FNH:0",
-        "end_of_record",
-    ].join("\n");
+    const content = ["SF:src/a.mts", "LF:1", "LH:1", "FNF:1", "FNH:0", "end_of_record"].join("\n");
 
     // Act
     const report = parseLcovReport({ content });
@@ -822,9 +786,7 @@ test("parseLcovReport fills an FN line from a duplicate record", () => {
     const report = parseLcovReport({ content });
 
     // Assert
-    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
-        { name: "read", line: 5 },
-    ]);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [{ name: "read", line: 5 }]);
 });
 
 test("parseLcovReport keeps an FN line when a duplicate record omits it", () => {
@@ -847,9 +809,7 @@ test("parseLcovReport keeps an FN line when a duplicate record omits it", () => 
     const report = parseLcovReport({ content });
 
     // Assert
-    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
-        { name: "read", line: 5 },
-    ]);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [{ name: "read", line: 5 }]);
 });
 
 test("parseLcovReport merges a function first seen in a later record", () => {
@@ -876,9 +836,7 @@ test("parseLcovReport merges a function first seen in a later record", () => {
     // Assert
     assert.equal(report.files[0]?.functionsFound, 1);
     assert.equal(report.files[0]?.functionsHit, 0);
-    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
-        { name: "read", line: 5 },
-    ]);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [{ name: "read", line: 5 }]);
 });
 
 test("parseLcovReport records an FN line after an FNDA line", () => {
@@ -897,9 +855,7 @@ test("parseLcovReport records an FN line after an FNDA line", () => {
 
     // Assert
     assert.equal(report.files[0]?.functionsHit, 0);
-    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
-        { name: "read", line: 5 },
-    ]);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [{ name: "read", line: 5 }]);
 });
 
 test("parseLcovReport falls back to counters when a duplicate has no detail", () => {
@@ -925,9 +881,7 @@ test("parseLcovReport falls back to counters when a duplicate has no detail", ()
 
 test("parseLcovReport rejects a malformed detail record", () => {
     // Arrange
-    const content = ["SF:src/a.mts", "DA:not-a-line,1", "end_of_record"].join(
-        "\n",
-    );
+    const content = ["SF:src/a.mts", "DA:not-a-line,1", "end_of_record"].join("\n");
 
     // Act & Assert
     assert.throws(() => parseLcovReport({ content }), /DA line/);
@@ -948,10 +902,7 @@ for (const [field, line] of MALFORMED_DETAIL) {
         const content = ["SF:src/a.mts", line, "end_of_record"].join("\n");
 
         // Act & Assert
-        assert.throws(
-            () => parseLcovReport({ content }),
-            new RegExp(escapeRegex(field)),
-        );
+        assert.throws(() => parseLcovReport({ content }), new RegExp(escapeRegex(field)));
     });
 }
 
@@ -1014,9 +965,7 @@ test("parseLcovReport registers a function first named by FNDA", () => {
     // Assert
     assert.equal(report.files[0]?.functionsFound, 1);
     assert.equal(report.files[0]?.functionsHit, 0);
-    assert.deepEqual(report.files[0]?.uncoveredFunctions, [
-        { name: "read", line: null },
-    ]);
+    assert.deepEqual(report.files[0]?.uncoveredFunctions, [{ name: "read", line: null }]);
 });
 
 test("parseLcovReport merges detail onto a summary-only first record", () => {
@@ -1096,9 +1045,7 @@ test("checkFileMinimums passes when every file meets the floor", () => {
 
 test("checkFileMinimums names the file, metric and shortfall", () => {
     // Arrange
-    const files = [
-        lcovFile({ path: "src/a.mts", linesFound: 10, linesHit: 8 }),
-    ];
+    const files = [lcovFile({ path: "src/a.mts", linesFound: 10, linesHit: 8 })];
 
     // Act
     const result = checkFileMinimums({ files, minimums: { line: 90 } });
@@ -1349,9 +1296,7 @@ test("checkFileMinimums omits uncovered function names without detail", () => {
 
 test("checkFileMinimums exempts a declared adapter path", () => {
     // Arrange — the adapter's uncovered branches are its effect boundary.
-    const files = [
-        lcovFile({ path: "lib/git.mts", linesFound: 10, linesHit: 5 }),
-    ];
+    const files = [lcovFile({ path: "lib/git.mts", linesFound: 10, linesHit: 5 })];
 
     // Act
     const result = checkFileMinimums({
@@ -1794,9 +1739,7 @@ test("the adapter count follows a declared adapter floor and skips an exclusion"
             label: run.label,
             status: run.status,
             counted:
-                run.notice?.includes(
-                    "; 1 adapter file(s) on a floor below the house 100",
-                ) ?? false,
+                run.notice?.includes("; 1 adapter file(s) on a floor below the house 100") ?? false,
         })),
         CASES.map((row) => ({
             label: row.label,
@@ -1840,9 +1783,7 @@ test("gates line coverage against the effective minimum", async () => {
                 coverage: { node: { command: "npm t" } },
             };
             if (minimums) {
-                (
-                    config.coverage as { node: { minimums?: unknown } }
-                ).node.minimums = minimums;
+                (config.coverage as { node: { minimums?: unknown } }).node.minimums = minimums;
             }
             const dir = await makeTempDir("quality-nc-");
             await setupCoverageRepo({
@@ -2185,8 +2126,7 @@ test("an absent fileMinimums fails a file below the house 100", async () => {
             line: 0,
             column: 0,
             rule: "coverage/line",
-            message:
-                "line 70.0% (7/10) < 100% minimum — 3 more line hits needed",
+            message: "line 70.0% (7/10) < 100% minimum — 3 more line hits needed",
         },
     ]);
 });
@@ -2374,8 +2314,7 @@ test("a migration keeps a base file low while new code meets the target", async 
             line: 0,
             column: 0,
             rule: "coverage/line",
-            message:
-                "line 80.0% (8/10) < 97% minimum — 2 more line hits needed",
+            message: "line 80.0% (8/10) < 97% minimum — 2 more line hits needed",
         },
     ]);
 });
@@ -2522,14 +2461,10 @@ test("a migration grandfathers a base file below the house 100 floor", async () 
             line: 0,
             column: 0,
             rule: "coverage/line",
-            message:
-                "line 95.0% (95/100) < 100% minimum — 5 more line hits needed",
+            message: "line 95.0% (95/100) < 100% minimum — 5 more line hits needed",
         },
     ]);
-    assert.match(
-        result.notice ?? "",
-        /1 base file\(s\) below the 100% target/u,
-    );
+    assert.match(result.notice ?? "", /1 base file\(s\) below the 100% target/u);
 });
 
 test("a stale migration fails when no base file is below the target", async () => {
@@ -2537,12 +2472,7 @@ test("a stale migration fails when no base file is below the target", async () =
     applyBaseFiles(["src/legacy.mts"]);
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
-        reportContent: [
-            "SF:src/legacy.mts",
-            "LF:10",
-            "LH:10",
-            "end_of_record",
-        ].join("\n"),
+        reportContent: ["SF:src/legacy.mts", "LF:10", "LH:10", "end_of_record"].join("\n"),
         extra: {
             legacyCodebase: {
                 migrations: [
@@ -2587,12 +2517,7 @@ test("a branch retires a base coverage migration the working config omits", asyn
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
         fileMinimums: { line: 95 },
-        reportContent: [
-            "SF:src/legacy.mts",
-            "LF:10",
-            "LH:10",
-            "end_of_record",
-        ].join("\n"),
+        reportContent: ["SF:src/legacy.mts", "LF:10", "LH:10", "end_of_record"].join("\n"),
     });
 
     // Act
@@ -2629,12 +2554,7 @@ test("a migration still declared by the working config stays stale", async () =>
     applyBaseFiles(["src/legacy.mts"]);
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
-        reportContent: [
-            "SF:src/legacy.mts",
-            "LF:10",
-            "LH:10",
-            "end_of_record",
-        ].join("\n"),
+        reportContent: ["SF:src/legacy.mts", "LF:10", "LH:10", "end_of_record"].join("\n"),
         extra: { legacyCodebase: base.legacyCodebase },
     });
 
@@ -2660,12 +2580,7 @@ test("retiring a migration while lowering fileMinimums keeps the base floor", as
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
         fileMinimums: { line: 85 },
-        reportContent: [
-            "SF:src/legacy.mts",
-            "LF:10",
-            "LH:8",
-            "end_of_record",
-        ].join("\n"),
+        reportContent: ["SF:src/legacy.mts", "LF:10", "LH:8", "end_of_record"].join("\n"),
     });
 
     // Act
@@ -2714,12 +2629,7 @@ test("a migration gap ignores an adapter on its declared floor", async () => {
     const dir = await defaultFloorRepo({
         minimums: { line: 80 },
         adapterMinimums: { line: 80 },
-        reportContent: [
-            "SF:src/adapter.mts",
-            "LF:10",
-            "LH:8",
-            "end_of_record",
-        ].join("\n"),
+        reportContent: ["SF:src/adapter.mts", "LF:10", "LH:8", "end_of_record"].join("\n"),
         extra: {
             purity: {
                 effects: {
@@ -2756,9 +2666,7 @@ test("a migration gap ignores an adapter on its declared floor", async () => {
 });
 
 /** Config naming one effect adapter, with optional node-floor overrides. */
-function adapterConfig(
-    overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+function adapterConfig(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return {
         version: TEST_SHA,
         coverage: {
@@ -3025,14 +2933,9 @@ test("a per-file line failure names uncovered lines", async () => {
             },
         },
         reportPath: "coverage/lcov.info",
-        reportContent: [
-            "SF:src/a.mts",
-            "DA:1,1",
-            "DA:4,0",
-            "LF:2",
-            "LH:1",
-            "end_of_record",
-        ].join("\n"),
+        reportContent: ["SF:src/a.mts", "DA:1,1", "DA:4,0", "LF:2", "LH:1", "end_of_record"].join(
+            "\n",
+        ),
     });
 
     // Act
@@ -3121,9 +3024,7 @@ test("a declared source population passes when the report contains it", async ()
             },
         },
         reportPath: "coverage/lcov.info",
-        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
-            "\n",
-        ),
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join("\n"),
     });
 
     // Act
@@ -3153,9 +3054,7 @@ test("a source file absent from the report fails by name", async () => {
             },
         },
         reportPath: "coverage/lcov.info",
-        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
-            "\n",
-        ),
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join("\n"),
     });
 
     // Act
@@ -3194,9 +3093,7 @@ test("a missing source names a runner-agnostic reporting remedy", async () => {
             },
         },
         reportPath: "coverage/lcov.info",
-        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
-            "\n",
-        ),
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join("\n"),
     });
 
     // Act
@@ -3209,10 +3106,7 @@ test("a missing source names a runner-agnostic reporting remedy", async () => {
 
     // Assert — the remedy fits any runner, not just Node's flag.
     const message = result.errors?.[0]?.message ?? "";
-    assert.match(
-        message,
-        /report every source file in coverage\.node\.command/u,
-    );
+    assert.match(message, /report every source file in coverage\.node\.command/u);
     assert.doesNotMatch(message, /include-all in the coverage command/u);
 });
 
@@ -3238,9 +3132,7 @@ test("a branch coverage command cannot hide a file in the base source population
             },
         },
         reportPath: "coverage/lcov.info",
-        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
-            "\n",
-        ),
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join("\n"),
     });
 
     // Act
@@ -3282,9 +3174,7 @@ test("a declared source exclusion passes when the file is absent", async () => {
             },
         },
         reportPath: "coverage/lcov.info",
-        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
-            "\n",
-        ),
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join("\n"),
     });
 
     // Act
@@ -3314,9 +3204,7 @@ test("a source selector matching no tracked file fails as a config error", async
             },
         },
         reportPath: "coverage/lcov.info",
-        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join(
-            "\n",
-        ),
+        reportContent: ["SF:src/a.mts", "LF:10", "LH:10", "end_of_record"].join("\n"),
     });
 
     // Act
@@ -3349,9 +3237,7 @@ test("a coverage root maps a package-relative report onto the population", async
             },
         },
         reportPath: "coverage/lcov.info",
-        reportContent: ["SF:src/a.ts", "LF:10", "LH:10", "end_of_record"].join(
-            "\n",
-        ),
+        reportContent: ["SF:src/a.ts", "LF:10", "LH:10", "end_of_record"].join("\n"),
     });
 
     // Act

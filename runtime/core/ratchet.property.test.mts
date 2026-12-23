@@ -34,12 +34,10 @@ const configValueArbitrary: fc.Arbitrary<unknown> = fc.letrec((tie) => ({
 
 /** Pairs from the domain: unrelated values, clones and identical references. */
 const configValuePairArbitrary = fc.oneof(
-    fc
-        .tuple(configValueArbitrary, configValueArbitrary)
-        .map(([left, right]) => ({
-            left,
-            right,
-        })),
+    fc.tuple(configValueArbitrary, configValueArbitrary).map(([left, right]) => ({
+        left,
+        right,
+    })),
     configValueArbitrary.map((value) => ({
         left: value,
         right: structuredClone(value),
@@ -116,9 +114,7 @@ test("configValueArbitrary_reachesTheDocumentedBoundaries", () => {
         "an empty array is reachable",
     );
     assert.equal(
-        samples.some(
-            (value) => isRecord(value) && Object.keys(value).length === 0,
-        ),
+        samples.some((value) => isRecord(value) && Object.keys(value).length === 0),
         true,
         "an empty record is reachable",
     );
@@ -136,8 +132,7 @@ interface MutationCase {
 }
 
 /** SameValueZero: treats 0 and -0 as equal, unlike Object.is. */
-const sameValueZero: Equality = (left, right) =>
-    Object.is(left, right) || left === right;
+const sameValueZero: Equality = (left, right) => Object.is(left, right) || left === right;
 
 /** Ignores array element order: equal when lengths match. */
 const arrayLengthOnly: Equality = (left, right) =>
@@ -157,9 +152,7 @@ const shallowRecords: Equality = (left, right) =>
     isRecord(left) &&
     isRecord(right) &&
     Object.keys(left).length === Object.keys(right).length &&
-    Object.keys(left).every(
-        (key) => Object.hasOwn(right, key) && left[key] === right[key],
-    );
+    Object.keys(left).every((key) => Object.hasOwn(right, key) && left[key] === right[key]);
 
 const MUTATIONS: MutationCase[] = [
     {
@@ -173,15 +166,12 @@ const MUTATIONS: MutationCase[] = [
             }),
     },
     {
-        because:
-            "same-value-zero equates 0 and -0, so the primitive clause must reject it",
+        because: "same-value-zero equates 0 and -0, so the primitive clause must reject it",
         expected: false,
-        judge: () =>
-            isAgreeingWithOracle({ equals: sameValueZero, left: 0, right: -0 }),
+        judge: () => isAgreeingWithOracle({ equals: sameValueZero, left: 0, right: -0 }),
     },
     {
-        because:
-            "length-only array comparison ignores order, so the array clause must reject it",
+        because: "length-only array comparison ignores order, so the array clause must reject it",
         expected: false,
         judge: () =>
             isAgreeingWithOracle({
@@ -216,9 +206,9 @@ const MUTATIONS: MutationCase[] = [
 
 test("configValuesEqual_WhenTheImplementationIsMutated_IsFalsified", () => {
     // Act
-    const failed = MUTATIONS.filter(
-        ({ expected, judge }) => judge() !== expected,
-    ).map(({ because }) => because);
+    const failed = MUTATIONS.filter(({ expected, judge }) => judge() !== expected).map(
+        ({ because }) => because,
+    );
 
     // Assert
     assert.deepEqual(failed, []);
