@@ -94,8 +94,13 @@ modules, not enforced against consumer code:
 
 ## Test naming
 
-`[methodName]_[condition]_[expectedBehaviour]` — same shape as the C#
-convention in `unit-testing.md`.
+TypeScript tests write a sentence carrying the same three slots as the C#
+convention in `unit-testing.md` — function under test, scenario, expected
+behaviour — in the runner's native style: `describe` names the unit and each
+`it` states the scenario and behaviour plainly ("returns 400 when the payload
+is incorrect"); without a `describe`, the unit leads the sentence (`parse
+returns zero when the input is empty`). No `Given` or `With` opener. `node:test`
+tables register one test per row, so each row still names its case.
 
 ## TDD
 

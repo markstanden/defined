@@ -5,7 +5,7 @@ public sealed class CustomerXmlTests
 {
     // Promoted from the failure: a mixed-case name must survive the round trip.
     [Fact]
-    public void RenderThenParse_WithMixedCaseName_RestoresOriginal()
+    public void RenderThenParse_MixedCaseName_RestoresOriginal()
     {
         // Arrange
         Customer original = new(1, "Alan");

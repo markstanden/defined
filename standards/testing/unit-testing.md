@@ -41,19 +41,21 @@ public class TrainingPeaksHistoryServiceTests
 ## Test methods
 
 Name them `[MethodName]_[Condition]_[ExpectedBehaviour]` —
-`AddRunHistory_WithValidData_ReturnsExpectedRowCount`. Existing methods keep an
+`AddRunHistory_ValidData_ReturnsExpectedRowCount`. Existing methods keep an
 American `_Behavior` suffix; new tests use `Behaviour`.
 
-Structure every test with `// Arrange`, `// Act`, `// Assert` comments, and
-verify exactly one behaviour per test. Use `[Theory]` with `[InlineData]` to run
-the same logic across values:
+Label the phases the test has: `// Arrange` when setup precedes the action,
+`// Act` and `// Assert` separately, or `// Act & Assert` when one expression
+both acts and asserts; never invent an empty `Arrange`. The act region holds one
+statement, and the test verifies exactly one behaviour. Use `[Theory]` with
+`[InlineData]` to run the same logic across values:
 
 ```csharp
 [Theory]
 [InlineData("")]
 [InlineData("   ")]
 [InlineData(null)]
-public async Task AddRunHistory_WithInvalidEntraId_ThrowsArgumentException(string? invalidEntraId)
+public async Task AddRunHistory_InvalidEntraId_ThrowsArgumentException(string? invalidEntraId)
 {
     // Arrange
     string validCsv = new TrainingPeaksCsvBuilder().Build();
@@ -70,8 +72,10 @@ public async Task AddRunHistory_WithInvalidEntraId_ThrowsArgumentException(strin
 - **Async**: use `async Task` and `await` when the code under test is
   asynchronous; keep the test synchronous when it is not.
 - **Exceptions**: name the lambda descriptively (`withInvalidEntraId`,
-  `withNullData`), assert with `Should.Throw`/`ShouldThrowAsync`, and always
-  assert the message contains the expected text.
+  `withNullData`), assert with `Should.Throw`/`ShouldThrowAsync`, and assert a
+  stable semantic fragment of the message — the clause or interpolated context
+  that distinguishes the failure — or the exact message when that wording is
+  the contract. Never a loose word the implementation could drop silently.
 
 ## Mocking
 
