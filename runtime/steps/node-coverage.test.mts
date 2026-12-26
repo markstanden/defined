@@ -2467,6 +2467,66 @@ test("a migration grandfathers a base file below the house 100 floor", async () 
     assert.match(result.notice ?? "", /1 base file\(s\) below the 100% target/u);
 });
 
+test("a migration grandfathers a base file when the ratchet omits fileMinimums", async () => {
+    // Arrange — base and working both omit fileMinimums; the house floor is
+    // 100 and the migration stages 90 -> 100.
+    const legacyCodebase = {
+        migrations: [
+            {
+                rule: "coverage.fileMinimums.line",
+                from: 90,
+                to: 100,
+                owner: "mark",
+                ticket: "#123",
+                due: "2099-12-31",
+            },
+        ],
+    };
+    applyBaseConfig({
+        version: TEST_SHA,
+        coverage: { node: { command: "npm t", minimums: { line: 80 } } },
+        legacyCodebase,
+    });
+    applyBaseFiles(["src/legacy.mts"]);
+    const dir = await defaultFloorRepo({
+        minimums: { line: 80 },
+        reportContent: [
+            "SF:src/legacy.mts",
+            "LF:100",
+            "LH:95",
+            "end_of_record",
+            "",
+            "SF:src/new.mts",
+            "LF:100",
+            "LH:95",
+            "end_of_record",
+        ].join("\n"),
+        extra: { legacyCodebase },
+    });
+
+    // Act
+    const result = await runCoverageScenario({
+        step: runNodeCoverageStep,
+        repoRoot: dir,
+        scratchDir: dir,
+        trackedFiles: ["package.json"],
+    }).then((scenario) => scenario.result);
+
+    // Assert — the base file keeps its 90% `from` floor; new code hits 100.
+    assert.equal(result.status, "fail");
+    assert.deepEqual(result.errors, [
+        {
+            kind: "finding",
+            file: "src/new.mts",
+            line: 0,
+            column: 0,
+            rule: "coverage/line",
+            message: "line 95.0% (95/100) < 100% minimum — 5 more line hits needed",
+        },
+    ]);
+    assert.match(result.notice ?? "", /1 base file\(s\) below the 100% target/u);
+});
+
 test("a stale migration fails when no base file is below the target", async () => {
     // Arrange — the base file already meets the 97% target.
     applyBaseFiles(["src/legacy.mts"]);
