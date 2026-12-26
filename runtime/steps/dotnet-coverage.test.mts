@@ -1417,6 +1417,47 @@ test("a dotnet migration fails a new file below the target", async () => {
     );
 });
 
+test("a dotnet migration grandfathers a base file when the ratchet omits fileMinimums", async () => {
+    // Arrange — base and working both omit fileMinimums; the .NET house floor
+    // is 80 and the migration stages 60 -> 95.
+    const legacyCodebase = {
+        migrations: [
+            {
+                rule: "coverage.fileMinimums.line",
+                from: 60,
+                to: 95,
+                owner: "mark",
+                ticket: "#123",
+                due: "2099-12-31",
+            },
+        ],
+    };
+    applyBaseConfig({
+        version: TEST_SHA,
+        coverage: { dotnet: { command: "dotnet test", minimums: { line: 80 } } },
+        legacyCodebase,
+    });
+    applyBaseFiles(["src/legacy.cs"]);
+    const dir = await nestedFloorRepo({
+        minimums: { line: 80 },
+        extra: { legacyCodebase },
+    });
+    const classes = [
+        { file: "src/legacy.cs", hits: [...Array(7).fill(1), ...Array(3).fill(0)] },
+        { file: "src/new.cs", hits: Array(10).fill(1) },
+    ];
+
+    // Act
+    const result = await runNestedFloorScenario({
+        dir,
+        xml: classReport({ lineRate: "0.85", classes }),
+    });
+
+    // Assert — the base file keeps its 60% `from` floor.
+    assert.equal(result.status, "pass");
+    assert.match(result.notice ?? "", /1 base file\(s\) below the 95% target/u);
+});
+
 test("a stale dotnet migration fails when no base file is below the target", async () => {
     // Arrange
     applyBaseFiles(["src/legacy.cs"]);

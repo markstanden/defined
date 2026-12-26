@@ -14,8 +14,10 @@
 //
 // The policy, in one table (the Phase 0.5 effective-config table):
 //   coverage minimums           higher wins; an absent value is the house 80
-//   coverage fileMinimums       higher wins; an absent value is the house
+//   coverage fileMinimums       higher wins among declared metrics; absent
+//                               stays absent so the step applies the house
 //                               default (100/100/100 node, capped line .NET)
+//                               without hiding a migration's `from`
 //   coverage adapterMinimums    higher wins per metric; absent = fileMinimums
 //   coverage source/exclude/root  base-governed once a population exists:
 //                               `source` unions, `exclude` keeps base entries
@@ -196,32 +198,25 @@ export function cappedLineFileMinimums({ minimums }: { minimums?: CoverageMinimu
  * Merge the two sides' declared file floors. A declaration is the repo's
  * floor, not a weakening of a previous one: an undeclared side has no opinion,
  * so a declared lower floor applies as written and is reviewed in the config
- * diff. The house default applies only when neither side declares
- * `fileMinimums` at all.
+ * diff. An undeclared metric stays absent: the step applies the house default
+ * to an absent floor, and materialising it here would make the migration
+ * grandfathering read the default as a declared floor.
  */
 function mergeFileMinimums({
     base,
     working,
-    defaultFloor,
 }: {
     base: CoverageConfig;
     working: CoverageConfig;
-    defaultFloor: FileFloor;
-}): CoverageMinimums {
-    if (base.fileMinimums === undefined && working.fileMinimums === undefined) {
-        return defaultFloor;
-    }
-    const declaredLine = maxDefined(base.fileMinimums?.line, working.fileMinimums?.line);
-    const merged: CoverageMinimums = {
-        line: declaredLine ?? defaultFloor.line,
-    };
-    for (const metric of ["branch", "function"] as const) {
+}): CoverageMinimums | undefined {
+    const merged: CoverageMinimums = {};
+    for (const metric of ["line", "branch", "function"] as const) {
         const value = maxDefined(base.fileMinimums?.[metric], working.fileMinimums?.[metric]);
         if (value !== undefined) {
             merged[metric] = value;
         }
     }
-    return merged;
+    return Object.keys(merged).length === 0 ? undefined : merged;
 }
 
 /** Merge the whole-report minimums: higher per metric, absent means the house. */
@@ -270,27 +265,19 @@ function mergeAdapterMinimums({
 }
 
 /**
- * One entry with its absent floors materialised: the house aggregate and the
- * ecosystem's per-file default.
+ * One entry with its absent aggregate materialised: the house line. An
+ * undeclared per-file floor stays absent so the step applies the ecosystem's
+ * default and a migration's `from` is not clamped to it.
  *
  * @param entry The lone coverage entry to normalise.
- * @param defaultFloorFor The per-file default, derived from the entry's
- *   effective aggregate (the .NET cap depends on it).
- * @returns The entry with `minimums` and `fileMinimums` always stated.
+ * @returns The entry with `minimums` always stated.
  */
-function normaliseCoverageEntry(
-    entry: CoverageConfig,
-    defaultFloorFor: (aggregate: CoverageMinimums) => FileFloor,
-): CoverageConfig {
-    const minimums = mergeMinimums({ base: entry, working: entry });
+function normaliseCoverageEntry(entry: CoverageConfig): CoverageConfig {
+    const fileMinimums = mergeFileMinimums({ base: entry, working: entry });
     return {
         command: entry.command,
-        minimums,
-        fileMinimums: mergeFileMinimums({
-            base: entry,
-            working: entry,
-            defaultFloor: defaultFloorFor(minimums),
-        }),
+        minimums: mergeMinimums({ base: entry, working: entry }),
+        ...(fileMinimums === undefined ? {} : { fileMinimums }),
         ...(entry.adapterMinimums === undefined ? {} : { adapterMinimums: entry.adapterMinimums }),
         ...(entry.satisfies === undefined ? {} : { satisfies: entry.satisfies }),
         ...(entry.source === undefined ? {} : { source: entry.source }),
@@ -385,21 +372,19 @@ function mergePopulation({
  *
  * @param base The base-revision entry, if any.
  * @param working The branch's entry, if any.
- * @param defaultFloorFor The ecosystem's per-file default, from an aggregate.
  * @returns The merged entry, or undefined when both sides are absent.
  */
 function mergeCoverageEntry(
     base: CoverageConfig | undefined,
     working: CoverageConfig | undefined,
-    defaultFloorFor: (aggregate: CoverageMinimums) => FileFloor,
 ): CoverageConfig | undefined {
     if (base === undefined) {
-        return working === undefined ? undefined : normaliseCoverageEntry(working, defaultFloorFor);
+        return working === undefined ? undefined : normaliseCoverageEntry(working);
     }
     if (working === undefined) {
-        return normaliseCoverageEntry(base, defaultFloorFor);
+        return normaliseCoverageEntry(base);
     }
-    const minimums = mergeMinimums({ base, working });
+    const fileMinimums = mergeFileMinimums({ base, working });
     const adapterMinimums = mergeAdapterMinimums({ base, working });
     const reports = mergeSelectorUnion(base.reports, working.reports);
     const merged: CoverageConfig = {
@@ -409,12 +394,8 @@ function mergeCoverageEntry(
         // command governs. Without a base population the command *is* the
         // population, so the base governs and a branch change is ignored.
         command: base.source === undefined ? base.command : working.command,
-        minimums,
-        fileMinimums: mergeFileMinimums({
-            base,
-            working,
-            defaultFloor: defaultFloorFor(minimums),
-        }),
+        minimums: mergeMinimums({ base, working }),
+        ...(fileMinimums === undefined ? {} : { fileMinimums }),
         ...(adapterMinimums === undefined ? {} : { adapterMinimums }),
         ...(reports === undefined ? {} : { reports }),
         ...mergePopulation({ base, working }),
@@ -429,10 +410,8 @@ function mergeCoverage(
     base: DefinedConfig["coverage"],
     working: DefinedConfig["coverage"],
 ): DefinedConfig["coverage"] {
-    const node = mergeCoverageEntry(base?.node, working?.node, () => defaultFileMinimums());
-    const dotnet = mergeCoverageEntry(base?.dotnet, working?.dotnet, (aggregate) =>
-        cappedLineFileMinimums({ minimums: aggregate }),
-    );
+    const node = mergeCoverageEntry(base?.node, working?.node);
+    const dotnet = mergeCoverageEntry(base?.dotnet, working?.dotnet);
     if (node === undefined && dotnet === undefined) {
         return undefined;
     }

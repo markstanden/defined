@@ -18,6 +18,7 @@ import type {
     PurityEffect,
 } from "../lib/config.mts";
 import {
+    cappedLineFileMinimums,
     configValuesEqual,
     defaultFileMinimums,
     ignoredRatchetConfig,
@@ -448,8 +449,9 @@ test("ratchetConfig keeps a declared file floor the branch removes", () => {
     });
 });
 
-test("ratchetConfig adds a file metric the branch declares", () => {
-    // Arrange
+test("ratchetConfig keeps only the file metric the branch declares", () => {
+    // Arrange — the line metric stays undeclared rather than materialising the
+    // house 100 as if it were a floor the config states.
     const base = coverageRepo({ minimums: { line: 90 } });
     const working = coverageRepo({
         minimums: { line: 90 },
@@ -460,10 +462,7 @@ test("ratchetConfig adds a file metric the branch declares", () => {
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
-        line: 100,
-        branch: 70,
-    });
+    assert.deepEqual(effective.coverage?.node?.fileMinimums, { branch: 70 });
 });
 
 test("ratchetConfig applies a declared adapter floor below the default", () => {
@@ -1998,8 +1997,8 @@ test("defaultFileMinimums is the house 100/100/100 file floor", () => {
     assert.deepEqual(floor, { line: 100, branch: 100, function: 100 });
 });
 
-test("the aggregate line does not cap the house file floor", () => {
-    // Arrange — a 97% aggregate still gets the 100% file floor.
+test("ratchetConfig leaves fileMinimums absent when a high aggregate is declared", () => {
+    // Arrange — the step applies the house 100 file floor, not the ratchet.
     const base = coverageRepo({ minimums: { line: 97 } });
     const working = coverageRepo({ minimums: { line: 97 } });
 
@@ -2007,15 +2006,11 @@ test("the aggregate line does not cap the house file floor", () => {
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
-        line: 100,
-        branch: 100,
-        function: 100,
-    });
+    assert.equal(effective.coverage?.node?.fileMinimums, undefined);
 });
 
-test("a low aggregate line does not lower the house file floor", () => {
-    // Arrange — an 18% aggregate still gets the 100% file floor.
+test("ratchetConfig leaves fileMinimums absent when a low aggregate is declared", () => {
+    // Arrange — a low aggregate neither caps nor materialises the file floor.
     const base = coverageRepo({ minimums: { line: 18 } });
     const working = coverageRepo({ minimums: { line: 18 } });
 
@@ -2023,15 +2018,11 @@ test("a low aggregate line does not lower the house file floor", () => {
     const effective = ratchetConfig({ base, working });
 
     // Assert
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
-        line: 100,
-        branch: 100,
-        function: 100,
-    });
+    assert.equal(effective.coverage?.node?.fileMinimums, undefined);
 });
 
-test("an absent aggregate leaves the house file floor at 100", () => {
-    // Arrange — the aggregate defaults to the house 80; the file floor does not.
+test("ratchetConfig fills the house aggregate and omits an undeclared file floor", () => {
+    // Arrange — the aggregate defaults to the house 80; fileMinimums stays absent.
     const base = coverageRepo({});
     const working = coverageRepo({});
 
@@ -2040,11 +2031,7 @@ test("an absent aggregate leaves the house file floor at 100", () => {
 
     // Assert
     assert.deepEqual(effective.coverage?.node?.minimums, { line: 80 });
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
-        line: 100,
-        branch: 100,
-        function: 100,
-    });
+    assert.equal(effective.coverage?.node?.fileMinimums, undefined);
 });
 
 test("ratchetConfig unions declared tofu module directories", () => {
@@ -2240,8 +2227,8 @@ test("ratchetConfig drops an empty migration set", () => {
     assert.equal(effective.legacyCodebase, undefined);
 });
 
-test("ratchetConfig fills the house floors into an entry the branch introduces", () => {
-    // Arrange
+test("ratchetConfig fills the house aggregate and omits an undeclared dotnet file floor", () => {
+    // Arrange — the step applies the capped .NET file default, not the ratchet.
     const base = config({});
     const working = config({
         coverage: { dotnet: { command: "dotnet test" } },
@@ -2252,7 +2239,7 @@ test("ratchetConfig fills the house floors into an entry the branch introduces",
 
     // Assert
     assert.deepEqual(effective.coverage?.dotnet?.minimums, { line: 80 });
-    assert.deepEqual(effective.coverage?.dotnet?.fileMinimums, { line: 80 });
+    assert.equal(effective.coverage?.dotnet?.fileMinimums, undefined);
 });
 
 test("ratchetConfig copies every optional coverage setting onto a lone entry", () => {
@@ -2273,7 +2260,6 @@ test("ratchetConfig copies every optional coverage setting onto a lone entry", (
     assert.deepEqual(effective.coverage?.node, {
         command: "node --test",
         minimums: { line: 80 },
-        fileMinimums: { line: 100, branch: 100, function: 100 },
         adapterMinimums: { line: 85 },
         satisfies: { package: "", check: "tests" },
         source: ["src/**/*.mts"],
@@ -2282,7 +2268,7 @@ test("ratchetConfig copies every optional coverage setting onto a lone entry", (
     });
 });
 
-test("ratchetConfig fills the house floors into a lone base entry", () => {
+test("ratchetConfig fills the house aggregate and omits an undeclared lone base file floor", () => {
     // Arrange
     const base = coverageRepo({});
     const working = config({});
@@ -2292,50 +2278,23 @@ test("ratchetConfig fills the house floors into a lone base entry", () => {
 
     // Assert
     assert.deepEqual(effective.coverage?.node?.minimums, { line: 80 });
-    assert.deepEqual(effective.coverage?.node?.fileMinimums, {
-        line: 100,
-        branch: 100,
-        function: 100,
-    });
+    assert.equal(effective.coverage?.node?.fileMinimums, undefined);
 });
 
-test("ratchetConfig caps the .NET file floor at a low aggregate", () => {
-    // Arrange — Cobertura has no per-file function metric, so .NET keeps the
-    // line-only cap while node coverage takes the 100/100/100 floor.
-    const base = config({});
-    const working = config({
-        coverage: {
-            dotnet: {
-                command: "dotnet test",
-                minimums: { line: 18 },
-            },
-        },
-    });
-
+test("cappedLineFileMinimums caps the .NET file floor at a low aggregate", () => {
     // Act
-    const effective = ratchetConfig({ base, working });
+    const floor = cappedLineFileMinimums({ minimums: { line: 18 } });
 
     // Assert
-    assert.deepEqual(effective.coverage?.dotnet?.fileMinimums, { line: 18 });
+    assert.deepEqual(floor, { line: 18 });
 });
 
-test("ratchetConfig caps the .NET file floor at the house line", () => {
-    // Arrange — a 97% aggregate still gets the house 80 file floor.
-    const base = config({});
-    const working = config({
-        coverage: {
-            dotnet: {
-                command: "dotnet test",
-                minimums: { line: 97 },
-            },
-        },
-    });
-
-    // Act
-    const effective = ratchetConfig({ base, working });
+test("cappedLineFileMinimums caps the .NET file floor at the house line", () => {
+    // Act — a 97% aggregate still gets the house 80 file floor.
+    const floor = cappedLineFileMinimums({ minimums: { line: 97 } });
 
     // Assert
-    assert.deepEqual(effective.coverage?.dotnet?.fileMinimums, { line: 80 });
+    assert.deepEqual(floor, { line: 80 });
 });
 
 test("source selectors merge upward across the base and branch", () => {
