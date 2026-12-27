@@ -1121,9 +1121,36 @@ export function ignoredRatchetConfig({
         if (section === "node" && removedNodeChecks.length > 0) {
             return false;
         }
-        return !configValuesEqual(effective[section], workingOnly[section]);
+        const effectiveValue =
+            section === "purity" ? canonicalPurityValue(effective[section]) : effective[section];
+        const workingValue =
+            section === "purity"
+                ? canonicalPurityValue(workingOnly[section])
+                : workingOnly[section];
+        return !configValuesEqual(effectiveValue, workingValue);
     });
     return { sections, removedNodeChecks, allowEntries };
+}
+
+/**
+ * Purity config with union-list order normalised for the ignored-setting
+ * comparison. Order is not policy: a base selector kept ahead of a working
+ * addition must not read as an ignored working entry.
+ */
+function canonicalPurityValue(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value
+            .map(canonicalPurityValue)
+            .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
+    }
+    if (!isRecord(value)) {
+        return value;
+    }
+    return Object.fromEntries(
+        Object.keys(value)
+            .sort()
+            .map((key) => [key, canonicalPurityValue(value[key])]),
+    );
 }
 
 /**

@@ -1412,6 +1412,27 @@ test("ignoredRatchetConfig compares section objects regardless of key order", ()
     });
 });
 
+test("ignoredRatchetConfig reports nothing when working pureModules additions change array order", () => {
+    // Arrange — the working config keeps the base selector and adds a new one.
+    const base = config({ purity: { pureModules: ["src/b.ts"] } });
+    const working = config({ purity: { pureModules: ["src/a.ts", "src/b.ts"] } });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["src/a.ts", "src/b.ts"],
+        workingFiles: ["src/a.ts", "src/b.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
 test("ignoredRatchetConfig reports nothing when working settings apply", () => {
     // Arrange
     const base = coverageRepo({ minimums: { line: 90 } });

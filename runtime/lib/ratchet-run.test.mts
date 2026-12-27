@@ -397,6 +397,36 @@ test("openRatchet does not notice a purity change after a declared pure file mov
     }
 });
 
+test("openRatchet does not notice working pureModules additions", async () => {
+    // Arrange — the branch adds a pure selector after the base selector.
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-pure-add-",
+        originHead: true,
+        files: {
+            ".defined.json": configText({
+                purity: { pureModules: ["lib/b.mts"] },
+            }),
+            "lib/b.mts": "export const b = 1;\n",
+        },
+    });
+    await writeFile(join(fixture.dir, "lib/a.mts"), "export const a = 1;\n");
+    await writeFile(
+        join(fixture.dir, ".defined.json"),
+        configText({
+            purity: { pureModules: ["lib/a.mts", "lib/b.mts"] },
+        }),
+    );
+
+    // Act
+    const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
+    try {
+        // Assert
+        assert.deepEqual(session.notices, []);
+    } finally {
+        await session.dispose();
+    }
+});
+
 test("openRatchet notices a removed node check the base-commit ratchet kept", async () => {
     // Arrange — the base declares two checks; the branch omits one.
     const fixture = await makeGitFixture({
