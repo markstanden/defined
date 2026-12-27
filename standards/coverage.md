@@ -103,14 +103,16 @@ coverage command, or a declared exclusion. A type-only module emits no runtime
 lines: move its types into a runtime module, or add a reviewed coverage
 exclusion if it must stay separate.
 
-The per-file floor is the house standard, **not a repo opt-out**: node coverage
-holds every file it judges to 100/100/100, and .NET keeps the line-only low
-default because its report has no per-file function metric. The repo aggregate
-is a separate floor over the whole report. A `legacyCodebase` migration stages
-a raise — new files meet the target immediately, existing files below it are
-grandfathered until the due date — and the migration is removed once the gap
-reaches zero. A migration's `from` is the grandfathered floor, so it may sit
-below the house default. Removal is a
+The house per-file default is **100/100/100** for node coverage (and the
+line-only low default for .NET, whose report has no per-file function metric)
+when `fileMinimums` is omitted. A declared per-repo `fileMinimums` is a
+reviewed base-level exception, never a branch tweak: it is honoured as written
+and is not replaced by the house default. The repo aggregate is a separate
+floor over the whole report. A `legacyCodebase` migration stages a raise — new
+files meet the target immediately, existing files below it are grandfathered
+until the due date — and the migration is removed once the gap reaches zero. A
+migration's `from` is the grandfathered floor, so it may sit below the house
+default. Removal is a
 retirement judged against the working config: a migration the base declares and
 the working `.defined.json` no longer declares is dropped for the run and
 reported as retired (the notice says the base revision still carries it until
@@ -118,9 +120,7 @@ merge), not failed as stale. A migration still declared whose working report has
 no base file below its target is stale, and the finding names the working report
 and asks for removal from `.defined.json`. The declared floors still merge
 upward, so deleting a migration cannot lower a floor; an absent working
-`.defined.json` is not a retirement signal and keeps the base migrations. An
-explicit lower `fileMinimums` is a reviewed base-level exception, never a branch
-tweak.
+`.defined.json` is not a retirement signal and keeps the base migrations.
 
 The gate is the single threshold authority: declare minimums here only, never
 duplicate them in XML (for example a coverlet `Threshold`).

@@ -336,7 +336,7 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
     legacyCodebase: {
         kind: "guide",
         docRel: "testing/mutation-friendly.md",
-        notice: ".defined.json legacyCodebase: a dated migration raises a repo to a stricter standard; it never weakens a ratchet or exempts new code, and a gated finding (a house ESLint rule or a purity contract) is staged by path:rule:<trimmed source line>",
+        notice: ".defined.json legacyCodebase: a dated migration raises a repo to a stricter standard; it never weakens a ratchet or exempts new code, and a gated finding (a house ESLint rule or a purity contract) is staged by path:rule:<trimmed source line>; a base-tracked finding first exposed by widening scope in the same branch can be staged too, while new code still fails from day one",
         owner: (ctx) =>
             ctx.config.legacyCodebase !== undefined
                 ? {
@@ -395,6 +395,12 @@ const GUIDE_ENTRIES: Record<string, TopicEntry> = {
         docRel: "run-modes.md",
         notice: "read-only gate-circumvention report: repo config weakenings, exclusions, declarations and source markers as one JSON line of findings; not a gate verdict — exits 0 whenever the report rendered",
         owner: house("standards/run-modes.md"),
+    },
+    formatter: {
+        kind: "guide",
+        docRel: "testing/node-testing.md",
+        notice: 'Oxfmt is the default node formatter; set .defined.json formatter to "prettier" to opt into Prettier (or "oxfmt" explicitly)',
+        owner: house("runtime/steps/node.mts formatter defaults"),
     },
 };
 
@@ -560,12 +566,14 @@ const RULE_ENTRIES: Record<string, TopicEntry> = {
     },
 };
 
-/** The import-architecture topics and the rule entry each names. */
-const IMPORT_RULE_TOPICS: Record<string, string> = {
+/** Short topic aliases and the rule entry each names. */
+const RULE_TOPIC_ALIASES: Record<string, string> = {
     "defined/import-cycle": "import-cycle",
     "import-cycle": "import-cycle",
     "defined/layer-direction": "layer-direction",
     "layer-direction": "layer-direction",
+    clock: "purity",
+    timer: "purity",
 };
 
 /** The step or guide entry named directly by a topic, if any. */
@@ -619,9 +627,9 @@ function matchedRuleEntry(topic: string): TopicEntry | undefined {
     if (HOUSE_ESLINT_RULES.has(topic)) {
         return RULE_ENTRIES[topic];
     }
-    const importRule = IMPORT_RULE_TOPICS[topic];
-    if (importRule !== undefined) {
-        return RULE_ENTRIES[importRule];
+    const alias = RULE_TOPIC_ALIASES[topic];
+    if (alias !== undefined) {
+        return RULE_ENTRIES[alias];
     }
     const family = familyRuleEntry(topic);
     if (family !== undefined) {
@@ -658,7 +666,7 @@ export function unknownTopic(raw: string): Error {
     return new Error(
         `unknown topic '${raw}' — known steps: ${STEP_IDS.join(", ")}; ` +
             "house guides: comply, verify, scan, audit, mutation-friendly, " +
-            "legacyCodebase, property-testing, " +
+            "legacyCodebase, formatter, property-testing, " +
             "property-testing-typescript, property-testing-conventions, " +
             "node-testing, unit-testing, property, testing; " +
             "known rules: shellcheck SC<code>, yamllint rules " +
@@ -672,6 +680,7 @@ export function unknownTopic(raw: string): Error {
             "defined/effect-adapter, defined/adapter-surface, " +
             "defined/import-boundary, defined/import-cycle, " +
             "defined/layer-direction, coverage/<rule>, audit/<rule>, " +
-            "and the test-review rule ids (standards/testing/test-review.md)",
+            "and the test-review rule ids (standards/testing/test-review.md); " +
+            "the effect vocabulary lives under purity (clock, timer, env, fs, …)",
     );
 }

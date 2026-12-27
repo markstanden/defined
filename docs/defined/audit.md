@@ -30,7 +30,10 @@ Summary: Run `defined explain audit` for the read-only gate-circumvention report
       `defined explain audit/legacy-migration`.
     - `audit/sonar-exclusion` — one per active `sonar.exclusions`,
       `sonar.coverage.exclusions` or `sonar.issue.ignore.*` line in
-      `sonar-project.properties`. Run `defined explain audit/sonar-exclusion`.
+      `sonar-project.properties`. Remove it or record its disposition in the
+      repo register: permanent policy gets a reviewed reason and dated review;
+      debt gets measured cost, removal condition and ticket/expiry when
+      actioned. Run `defined explain audit/sonar-exclusion`.
     - `audit/suppression-marker` — one per disabled-rule marker such as
       `eslint-disable`, `NOSONAR`, `@ts-ignore`, `@ts-expect-error`,
       `@ts-nocheck`, `SuppressMessage`, `noqa`, `#pragma warning disable`,
@@ -52,6 +55,14 @@ Summary: Run `defined explain audit` for the read-only gate-circumvention report
     - `audit/config-invalid` — `.defined.json` fails to parse or validate. Run
       `defined explain audit/config-invalid`.
 - A marker is a candidate, not a verdict: a recorded why-note may justify one.
+- Audit reports every candidate on every run so each exclusion is reassessed;
+  it never suppresses a dispositioned row. Keep the reassessment trail in a
+  repo-owned disposition register using the format in
+  `standards/run-modes.md` § audit.
+- A base-tracked finding first exposed by widening scope in the same branch may
+  be staged with a dated `legacyCodebase` migration (rule ids
+  `audit/legacy-migration`, `defined/effect-adapter`); new code still fails from
+  day one.
 - The verb contract and modes are in
   [`standards/run-modes.md`](../../standards/run-modes.md), the rule contract in
   [`standards/audit.md`](../../standards/audit.md); the rule ids are registered
@@ -62,8 +73,10 @@ Summary: Run `defined explain audit` for the read-only gate-circumvention report
 Remove the circumvention, not the evidence of it. For a config weakening,
 restore the gate's default; if a repo genuinely needs a staged migration, make
 it a dated `legacyCodebase` migration with an owner and ticket rather than a
-permanent switch. For a coverage or Sonar exclusion, make the file reachable
-and tested, or keep a narrow exclusion with its reason at the base. For a
+permanent switch, including a base-tracked finding newly exposed by widening
+scope in the same branch (the migration's legacy set still comes from the base
+tree, so new code fails). For a coverage or Sonar exclusion, make the file
+reachable and tested, or keep a narrow exclusion with its reason at the base. For a
 purity gap, declare the selector, adapter or frontier entry the file actually
 needs. For a suppression marker or skip/focus marker, fix the finding or record
 the why-note the gate accepts; delete a forgotten `.only` immediately.
