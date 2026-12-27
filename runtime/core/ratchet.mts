@@ -70,6 +70,7 @@
 
 import { matchesGlob } from "./glob.mts";
 import { hasJsTsExtension, isTestFile } from "./js-files.mts";
+import { compareStrings } from "./purity.mts";
 
 import type {
     CoverageConfig,
@@ -1054,8 +1055,8 @@ function capabilitiesEqual(left: readonly PurityEffect[], right: readonly Purity
     if (left.length !== right.length) {
         return false;
     }
-    const sortedLeft = [...left].sort();
-    const sortedRight = [...right].sort();
+    const sortedLeft = [...left].sort(compareStrings);
+    const sortedRight = [...right].sort(compareStrings);
     return sortedLeft.every((capability, index) => capability === sortedRight[index]);
 }
 
@@ -1149,18 +1150,18 @@ export function ignoredRatchetConfig({
  */
 function canonicalPurityValue(value: unknown): unknown {
     if (Array.isArray(value)) {
-        return value.map(canonicalPurityValue).sort((left, right) => {
-            const a = String(JSON.stringify(left));
-            const b = String(JSON.stringify(right));
-            return a < b ? -1 : 1;
-        });
+        return value
+            .map(canonicalPurityValue)
+            .sort((left, right) =>
+                compareStrings(String(JSON.stringify(left)), String(JSON.stringify(right))),
+            );
     }
     if (!isRecord(value)) {
         return value;
     }
     return Object.fromEntries(
         Object.keys(value)
-            .sort()
+            .sort(compareStrings)
             .map((key) => [key, canonicalPurityValue(value[key])]),
     );
 }
