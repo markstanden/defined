@@ -518,6 +518,7 @@ defined explain node-testing   # a testing guide
 defined explain mutation-friendly   # mutation-friendly code and test rules
 defined explain legacyCodebase   # the staged-migration contract
 defined explain audit   # the audit verb guide
+defined explain formatter   # the node formatter choice (Oxfmt, or Prettier by config)
 ```
 
 `explain` answers "what does this check mean?" from the house guidance **inside
@@ -530,7 +531,7 @@ rule such as `complexity` / `house/cognitive-complexity` / `regexp/*` /
 `defined/pure-module` / `defined/cqs-query`), or a **house guide**
 (`property-testing`, `property-testing-typescript`,
 `property-testing-conventions`, `node-testing`, `unit-testing`, `property`,
-`testing`, `mutation-friendly`, `legacyCodebase`), and
+`testing`, `mutation-friendly`, `legacyCodebase`, `formatter`), and
 prints one compact JSON object:
 
 ```json
