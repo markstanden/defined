@@ -70,6 +70,7 @@
 
 import { matchesGlob } from "./glob.mts";
 import { hasJsTsExtension, isTestFile } from "./js-files.mts";
+import { compareStrings } from "./purity.mts";
 
 import type {
     CoverageConfig,
@@ -574,7 +575,15 @@ function unionLayers(
     return [...byRank].map(([rank, selectors]) => ({ rank, selectors }));
 }
 
-/** Dedupe boundary rules by their selectors, first-seen order. */
+/** A copy of a selector list in code-unit order, for order-free identity keys. */
+function orderedSelectors(selectors: readonly string[]): string[] {
+    return [...selectors].sort(compareStrings);
+}
+
+/**
+ * Dedupe boundary rules by their selectors, first-seen order. Selector order
+ * is not identity: a rule whose lists are only reordered is the same rule.
+ */
 function unionBoundaries(
     left: PurityBoundaryRule[] | undefined,
     right: PurityBoundaryRule[] | undefined,
@@ -585,9 +594,9 @@ function unionBoundaries(
         // Both target lists are keyed: an `allow` rule and a `deny` rule may
         // share a `from`, and two `allow` rules may differ only in `allow`.
         const key = JSON.stringify({
-            from: rule.from,
-            deny: rule.deny ?? null,
-            allow: rule.allow ?? null,
+            from: orderedSelectors(rule.from),
+            deny: rule.deny === undefined ? null : orderedSelectors(rule.deny),
+            allow: rule.allow === undefined ? null : orderedSelectors(rule.allow),
         });
         if (!seen.has(key)) {
             seen.add(key);
@@ -1049,6 +1058,16 @@ export function configValuesEqual(left: unknown, right: unknown): boolean {
     return recordsEqual(left, right);
 }
 
+/** True when two capability sets name the same effects in any order. */
+function capabilitiesEqual(left: readonly PurityEffect[], right: readonly PurityEffect[]): boolean {
+    if (left.length !== right.length) {
+        return false;
+    }
+    const sortedLeft = [...left].sort(compareStrings);
+    const sortedRight = [...right].sort(compareStrings);
+    return sortedLeft.every((capability, index) => capability === sortedRight[index]);
+}
+
 /**
  * Working allow entries for paths the ratchet kept at base capabilities. A
  * working entry that matches the effective capabilities is not an ignored
@@ -1066,7 +1085,7 @@ function ignoredAllowEntriesFor({
     const entries: IgnoredAllowEntry[] = [];
     for (const [path, workingEffects] of Object.entries(workingAllow)) {
         const effectiveEffects = effectiveAllow[path] ?? [];
-        if (configValuesEqual(workingEffects, effectiveEffects)) {
+        if (capabilitiesEqual(workingEffects, effectiveEffects)) {
             continue;
         }
         entries.push({
@@ -1121,9 +1140,38 @@ export function ignoredRatchetConfig({
         if (section === "node" && removedNodeChecks.length > 0) {
             return false;
         }
-        return !configValuesEqual(effective[section], workingOnly[section]);
+        const effectiveValue =
+            section === "purity" ? canonicalPurityValue(effective[section]) : effective[section];
+        const workingValue =
+            section === "purity"
+                ? canonicalPurityValue(workingOnly[section])
+                : workingOnly[section];
+        return !configValuesEqual(effectiveValue, workingValue);
     });
     return { sections, removedNodeChecks, allowEntries };
+}
+
+/**
+ * Purity config with union-list order normalised for the ignored-setting
+ * comparison. Order is not policy: a base selector kept ahead of a working
+ * addition must not read as an ignored working entry.
+ */
+function canonicalPurityValue(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value
+            .map(canonicalPurityValue)
+            .sort((left, right) =>
+                compareStrings(String(JSON.stringify(left)), String(JSON.stringify(right))),
+            );
+    }
+    if (!isRecord(value)) {
+        return value;
+    }
+    return Object.fromEntries(
+        Object.keys(value)
+            .sort(compareStrings)
+            .map((key) => [key, canonicalPurityValue(value[key])]),
+    );
 }
 
 /**

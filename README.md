@@ -518,6 +518,7 @@ defined explain node-testing   # a testing guide
 defined explain mutation-friendly   # mutation-friendly code and test rules
 defined explain legacyCodebase   # the staged-migration contract
 defined explain audit   # the audit verb guide
+defined explain formatter   # the node formatter choice (Oxfmt, or Prettier by config)
 ```
 
 `explain` answers "what does this check mean?" from the house guidance **inside
@@ -530,7 +531,7 @@ rule such as `complexity` / `house/cognitive-complexity` / `regexp/*` /
 `defined/pure-module` / `defined/cqs-query`), or a **house guide**
 (`property-testing`, `property-testing-typescript`,
 `property-testing-conventions`, `node-testing`, `unit-testing`, `property`,
-`testing`, `mutation-friendly`, `legacyCodebase`), and
+`testing`, `mutation-friendly`, `legacyCodebase`, `formatter`), and
 prints one compact JSON object:
 
 ```json
@@ -1045,7 +1046,10 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     spawns nothing extra. `global.json` is read from that directory (the repo,
     or the scratch copy for read-only `verify`). Both launchers
     forward a non-empty `DOTNET_TEST_RUNNER` into the container, and the
-    managed workflow forwards the repository variable of the same name. When
+    managed workflow forwards the repository variable of the same name. Both
+    launchers and the managed workflow also forward a non-empty
+    `TOOL_WORKSPACE` (the managed workflow from the repository variable of the
+    same name) for an explicit solution or project selection. When
     MTP is selected, it runs `dotnet test --solution <workspace>` or
     `--project <workspace>` (MTP mode rejects a positional solution); any other
     value, or no file, keeps the default VSTest positional call. MTP mode

@@ -2274,6 +2274,23 @@ test("a why-note suppresses its rule and is not itself a finding", () => {
     );
 });
 
+test("an ambient-environment why-note suppresses a process-vector read", () => {
+    // Arrange
+    const content = notedTest(
+        "// Why use ambient-environment here: the test sets a controlled argv tail and restores it",
+        labelledBody("const args = process.argv.slice(2);"),
+    );
+
+    // Act
+    const findings = reviewTestSources([{ path: "a.test.ts", content }]);
+
+    // Assert
+    assert.deepEqual(
+        findings.map((finding) => finding.rule),
+        [],
+    );
+});
+
 test("a defect is reported and its suppression attempt is a fault", () => {
     // Arrange
     const content = notedTest(
@@ -6819,6 +6836,8 @@ test("every determinism alternative is recognised", () => {
         ["ambient-environment", "const a = Environment.CurrentDirectory;"],
         ["ambient-environment", "const a = Environment.MachineName;"],
         ["ambient-environment", "const a = process.env.SHELL;"],
+        ["ambient-environment", "const a = process.argv.slice(2);"],
+        ["ambient-environment", "const a = import.meta.env.MODE;"],
         ["ambient-environment", 'const a = os.environ["SHELL"];'],
         ["ambient-environment", 'const a = os.Getenv("X");'],
         ["ambient-environment", 'const a = getenv("X");'],

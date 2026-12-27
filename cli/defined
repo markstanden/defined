@@ -57,6 +57,9 @@
 #   DOTNET_TEST_RUNNER  .NET 11 test-runner override (`Microsoft.Testing.Platform`
 #                    or `VSTest`) forwarded when set so a repo can choose its
 #                    runner without a global.json (ignored by SDKs below 11).
+#   TOOL_WORKSPACE   explicit .NET workspace (a `.sln`, `.slnx` or `.csproj`
+#                    path) forwarded when set so a repo can select a subset of a
+#                    multi-project solution without relying on discovery.
 
 set -euo pipefail
 
@@ -1201,6 +1204,13 @@ main() {
         dotnet_runner_args=(-e "DOTNET_TEST_RUNNER=${DOTNET_TEST_RUNNER}")
     fi
 
+    # The explicit .NET workspace: forwarded when set so the container sees the
+    # same solution or project selection the host asked for.
+    local -a tool_workspace_args=()
+    if [[ -n "${TOOL_WORKSPACE:-}" ]]; then
+        tool_workspace_args=(-e "TOOL_WORKSPACE=${TOOL_WORKSPACE}")
+    fi
+
     # The container hostname is its container ID, so forward the host machine
     # name for `--timings` identity metadata.
     local host_name="${DEFINED_HOST:-${HOSTNAME:-unknown}}"
@@ -1220,7 +1230,7 @@ main() {
     out_file="$(mktemp)"
     err_file="$(mktemp)"
     local status=0
-    # shellcheck disable=SC2086 # mount_arg is two words by design
+    # shellcheck disable=SC2086 # deliberate: mount_arg is two words by design
     "${engine}" run --rm \
         "${user_args[@]}" \
         "${net_args[@]}" \
@@ -1229,6 +1239,7 @@ main() {
         "${base_args[@]}" \
         "${concurrency_args[@]}" \
         "${dotnet_runner_args[@]}" \
+        "${tool_workspace_args[@]}" \
         "${host_args[@]}" \
         "${launcher_args[@]}" \
         --workdir /repo \

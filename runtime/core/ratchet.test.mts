@@ -15,6 +15,7 @@ import type {
     LegacyMigration,
     NodeCheck,
     NodeFormatter,
+    PurityBoundaryRule,
     PurityEffect,
 } from "../lib/config.mts";
 import {
@@ -1407,6 +1408,136 @@ test("ignoredRatchetConfig compares section objects regardless of key order", ()
     // Assert
     assert.deepEqual(ignored, {
         sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
+test("ignoredRatchetConfig reports nothing when working pureModules additions change array order", () => {
+    // Arrange — the working config keeps the base selector and adds a new one.
+    const base = config({ purity: { pureModules: ["src/b.ts"] } });
+    const working = config({ purity: { pureModules: ["src/a.ts", "src/b.ts"] } });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["src/a.ts", "src/b.ts"],
+        workingFiles: ["src/a.ts", "src/b.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
+test("ignoredRatchetConfig ignores a reordered allow capability list", () => {
+    // Arrange — the same capability set in a different order.
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/x.mts": ["env", "fs"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/x.mts": ["fs", "env"] },
+            },
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["lib/x.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
+/** The same boundary rule with its selector lists in a different order. */
+const REORDERED_BOUNDARY_CASES: readonly {
+    readonly name: string;
+    readonly base: PurityBoundaryRule;
+    readonly working: PurityBoundaryRule;
+}[] = [
+    {
+        name: "a deny rule",
+        base: { from: ["src/a.ts", "src/b.ts"], deny: ["lib/c.mts", "lib/d.mts"] },
+        working: { from: ["src/b.ts", "src/a.ts"], deny: ["lib/d.mts", "lib/c.mts"] },
+    },
+    {
+        name: "an allow rule",
+        base: { from: ["src/a.ts", "src/b.ts"], allow: ["lib/c.mts", "lib/d.mts"] },
+        working: { from: ["src/b.ts", "src/a.ts"], allow: ["lib/d.mts", "lib/c.mts"] },
+    },
+];
+
+for (const row of REORDERED_BOUNDARY_CASES) {
+    test(`ignoredRatchetConfig ignores ${row.name} whose selectors are reordered`, () => {
+        // Arrange
+        const base = config({ purity: { boundaries: [row.base] } });
+        const working = config({ purity: { boundaries: [row.working] } });
+
+        // Act
+        const ignored = ignoredRatchetConfig({ base, working });
+
+        // Assert
+        assert.deepEqual(ignored, {
+            sections: [],
+            removedNodeChecks: [],
+            allowEntries: [],
+        });
+    });
+}
+
+test("ignoredRatchetConfig ignores reordered command targets", () => {
+    // Arrange — the same two targets declared in a different order.
+    const run = { file: "src/app.mts", name: "run" };
+    const save = { file: "src/store.mts", name: "save" };
+    const base = config({ purity: { commands: [run, save] } });
+    const working = config({ purity: { commands: [save, run] } });
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
+test("ignoredRatchetConfig reports a base pureModules selector whose removal is ignored", () => {
+    // Arrange — the branch drops one of two base selectors.
+    const base = config({ purity: { pureModules: ["src/a.ts", "src/b.ts"] } });
+    const working = config({ purity: { pureModules: ["src/a.ts"] } });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["src/a.ts", "src/b.ts"],
+        workingFiles: ["src/a.ts", "src/b.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: ["purity"],
         removedNodeChecks: [],
         allowEntries: [],
     });

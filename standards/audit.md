@@ -18,10 +18,15 @@ fixes is [`docs/defined/audit.md`](../docs/defined/audit.md).
   exclusion with its reason.
 - `audit/legacy-migration` — one per `legacyCodebase.migrations` entry,
   carrying its rule, from/to value, due date and ticket. Burn it down by the due
-  date; never lower the target.
+  date; never lower the target. Findings first exposed by widening scope in the
+  same branch may be staged with a dated migration (for example
+  `defined/effect-adapter`), while new code still fails from the first commit.
 - `audit/sonar-exclusion` — one per active `sonar.exclusions`,
   `sonar.coverage.exclusions` or `sonar.issue.ignore.*` line in
-  `sonar-project.properties`. Remove it or record a ticket and expiry.
+  `sonar-project.properties`. Remove it, or record its disposition in the
+  repo's register: a permanent policy category needs a reviewed reason and
+  dated review; debt needs measured cost, removal condition and ticket/expiry
+  when actioned.
 - `audit/suppression-marker` — one per disabled-rule marker: `eslint-disable`,
   `NOSONAR`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `SuppressMessage`,
   `noqa`, `#pragma warning disable`, `c8`/`istanbul`/`v8 ignore` and
@@ -47,3 +52,21 @@ The rule ids are registered in
 [`runtime/lib/explain-topics.mts`](../runtime/lib/explain-topics.mts) and the
 remedy catalogue is pinned by
 [`runtime/lib/explain-docs.test.mts`](../runtime/lib/explain-docs.test.mts).
+
+## Disposition register
+
+Audit repeats every candidate every run so each exclusion is reassessed; it
+never suppresses a retained finding. Record deliberate dispositions in a
+repo-owned register (for example `sonar-exclusions.md` or a dedicated
+audit-dispositions doc) using this shape:
+
+```markdown
+| Rule                       | Location                        | Verdict           | Reason                | Review / removal                                             |
+| -------------------------- | ------------------------------- | ----------------- | --------------------- | ------------------------------------------------------------ |
+| `audit/sonar-exclusion`    | `sonar-project.properties`      | retained — policy | vendored dependencies | reviewed 2026-12-26                                          |
+| `audit/coverage-exclusion` | `.defined.json` `lib/types.mts` | retained — debt   | type-only module      | remove when runtime code lands (ticket #123, due 2027-06-30) |
+```
+
+Permanent policy rows carry a reviewed reason and dated review; debt rows carry
+their measured cost and removal condition, plus a ticket and expiry when the
+removal is actioned.

@@ -62,6 +62,7 @@ test("cwd returns the process working directory", () => {
     assert.equal(directory, process.cwd());
 });
 
+// Why use ambient-environment here: the adapter's contract exposes process.argv; the test pins the adapter to the same live argument vector.
 test("argv returns the process argument vector in order", () => {
     // Act
     const args = argv();

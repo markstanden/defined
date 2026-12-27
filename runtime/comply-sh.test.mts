@@ -738,6 +738,38 @@ test("forwards no DOTNET_TEST_RUNNER env when the caller names none", async () =
     });
 });
 
+test("forwards TOOL_WORKSPACE to the engine when the caller names one", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, [], {
+            TOOL_WORKSPACE: "/repo/tools/app.sln",
+        });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e TOOL_WORKSPACE=\/repo\/tools\/app\.sln( |$)/u);
+    });
+});
+
+test("forwards no TOOL_WORKSPACE env when the caller names none", async () => {
+    await withFixture(async (fixture) => {
+        // Arrange
+        await fakeEngine(fixture.bin);
+
+        // Act
+        const r = await runShim(fixture, [], { TOOL_WORKSPACE: "" });
+
+        // Assert
+        assert.equal(r.status, 0, r.stderr);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.doesNotMatch(run!, /TOOL_WORKSPACE/u);
+    });
+});
+
 test("forwards the host machine name as DEFINED_HOST for timings identity", async () => {
     await withFixture(async (fixture) => {
         // Arrange

@@ -25,6 +25,9 @@ Summary: Run `defined explain coverage/line` for the rule and its owner; this do
   ecosystems honour it.
 - `root` maps a report's package-relative paths onto the repo (for example a
   Vitest report written under `frontend/`). Both ecosystems honour it.
+- The house per-file default is 100/100/100 on Node when `fileMinimums` is
+  omitted; a declared per-repo `fileMinimums` is a reviewed base-level
+  exception honoured as written, not replaced by the house default.
 - On Node, a declared effect adapter in `purity.effects.allow` faces
   `adapterMinimums` when declared (line required, every metric at least 80) and
   `fileMinimums` otherwise; the aggregate still counts it. The lower adapter

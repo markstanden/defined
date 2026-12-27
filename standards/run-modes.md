@@ -53,6 +53,24 @@ read-only and no network. The rule contract is
 [`docs/defined/audit.md`](../docs/defined/audit.md); run `defined verify` or
 `comply` alongside it for the verdict.
 
+### Disposition register
+
+Audit reports every candidate on every run so the repo reassesses its
+exclusions. When a finding is deliberately retained, record its disposition in
+a repo-owned register (for example alongside the Sonar exclusions or in a
+dedicated audit-dispositions doc); audit never suppresses a recorded row.
+
+```markdown
+| Rule                       | Location                        | Verdict           | Reason                | Review / removal                                             |
+| -------------------------- | ------------------------------- | ----------------- | --------------------- | ------------------------------------------------------------ |
+| `audit/sonar-exclusion`    | `sonar-project.properties`      | retained — policy | vendored dependencies | reviewed 2026-12-26                                          |
+| `audit/coverage-exclusion` | `.defined.json` `lib/types.mts` | retained — debt   | type-only module      | remove when runtime code lands (ticket #123, due 2027-06-30) |
+```
+
+A permanent policy category carries a reviewed reason and dated review. A debt
+row carries its measured cost, removal condition, and ticket/expiry when the
+removal is actioned.
+
 ## Never chain comply with a read-only verb
 
 Run `defined comply` alone. `comply` already runs the full verification pass

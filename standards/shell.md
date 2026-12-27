@@ -15,6 +15,22 @@ so these are enforced, not advisory.
 - **Explicit `return`.** End every function with `return` — `return 0` on
   success — so the exit status is deliberate rather than whatever ran last.
 
+## Suppressions
+
+A suppression is a last resort, not a formatting choice. When a shellcheck
+finding is genuinely a false positive or an unavoidable sourced-library side
+effect, use the inline form with a category and a reason:
+
+```bash
+# shellcheck disable=<id> # <category>: <reason>
+```
+
+The categories in use are `deliberate` (the construct is the contract),
+`false positive` (the tool misreads the syntax) and `sourced-library output`
+(callers read the variable after sourcing). A bare `# shellcheck disable=SCxxxx`
+without a reason, or a file-wide disable, is not an accepted remedy; the shell
+step runs shellcheck/shfmt and review checks this convention.
+
 ## Enforcement
 
 shellcheck gates at floor `style` (every finding fails) using the image's own

@@ -147,6 +147,37 @@ test("parseCommand_rejectsArgumentsAfterHelp", () => {
     assert.throws(() => parseCommand({ argv: ["--help", "extra"] }), /unexpected argument/u);
 });
 
+// Why not use property here: the rows are the fixed verb and help-flag inventory, not a law.
+for (const verb of ["comply", "verify", "scan", "explain", "reflect", "audit"]) {
+    for (const flag of ["--help", "-h"]) {
+        test(`parseCommand reports ${verb} ${flag} as help`, () => {
+            // Act & Assert
+            assert.deepEqual(parseCommand({ argv: [verb, flag] }), {
+                verb,
+                help: true,
+                presentation: "min",
+                timings: false,
+            });
+        });
+    }
+}
+
+// Why not use property here: the rows are the fixed CLI help-flag inventory, not a law.
+for (const flag of ["--help", "-h"]) {
+    test(`parseCommand rejects an unknown verb with ${flag}`, () => {
+        // Act & Assert
+        assert.throws(() => parseCommand({ argv: ["wat", flag] }), /unknown command/u);
+    });
+}
+
+test("parseCommand rejects extra arguments after subcommand help", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["comply", "--help", "extra"] }),
+        /unexpected argument: --help/u,
+    );
+});
+
 test("parseCommand_rejectsAMissingCommand", () => {
     // Act & Assert
     assert.throws(

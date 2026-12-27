@@ -15,6 +15,7 @@ import {
     effectAdapterRule,
     importBoundaryRule,
     isBuiltinSpecifier,
+    isImportMetaEnv,
     isTypeOnlyExportAll,
     isTypeOnlyExportNamed,
     isTypeOnlyImport,
@@ -160,6 +161,46 @@ test("memberPath resolves nested static keys and gives up on a dynamic link", ()
     assert.deepEqual(actual, [{ base: identifier("globalThis"), keys: ["Math", "random"] }, null]);
 });
 
+test("isImportMetaEnv recognises only env member chains rooted at import.meta", () => {
+    // Arrange — fixed import.meta syntax forms; a constructed key is unread.
+    const meta = { type: "MetaProperty", meta: identifier("import"), property: identifier("meta") };
+    const newTarget = {
+        type: "MetaProperty",
+        meta: identifier("new"),
+        property: identifier("target"),
+    };
+    const env = member(meta, identifier("env"));
+    const cases: Array<[string, Record<string, unknown>, boolean]> = [
+        ["import.meta.env", env, true],
+        ["import.meta.env.MODE", member(env, identifier("MODE")), true],
+        ["import.meta.env[name]", member(env, identifier("name"), true), true],
+        ['import.meta["env"]', member(meta, literal("env"), true), true],
+        [
+            "(import.meta as Meta).env",
+            member({ type: "TSAsExpression", expression: meta }, identifier("env")),
+            true,
+        ],
+        ["import.meta", meta, false],
+        ["import.meta.url", member(meta, identifier("url")), false],
+        [
+            "import.meta[name].env",
+            member(member(meta, identifier("name"), true), identifier("env")),
+            false,
+        ],
+        ["new.target.env", member(newTarget, identifier("env")), false],
+        ["process.env", member(identifier("process"), identifier("env")), false],
+    ];
+
+    // Act
+    const actual = cases.map(([, node]) => isImportMetaEnv(node));
+
+    // Assert
+    assert.deepEqual(
+        actual,
+        cases.map(([, , expected]) => expected),
+    );
+});
+
 test("rootIdentifier walks a member chain through TypeScript wrappers", () => {
     // Arrange
     const wrapped = {
@@ -271,6 +312,14 @@ test("ambientEffect names the capability a global exercises", () => {
         ["setImmediate", [], "timer"],
         ["performance", ["now"], "clock"],
         ["performance", [], "clock"],
+        ["Atomics", [], null],
+        ["Atomics", ["wait"], "timer"],
+        ["Atomics", ["waitAsync"], "timer"],
+        ["Atomics", ["notify"], "timer"],
+        ["Atomics", ["load"], null],
+        ["Atomics", ["store"], null],
+        ["Atomics", ["compareExchange"], null],
+        ["Math", ["wait"], null],
         ["crypto", ["randomUUID"], "random"],
         ["crypto", ["getRandomValues"], "random"],
         ["crypto", ["subtle"], null],

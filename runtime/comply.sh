@@ -196,6 +196,13 @@ if [[ -n "${DOTNET_TEST_RUNNER:-}" ]]; then
     DOTNET_RUNNER_ARGS=(-e "DOTNET_TEST_RUNNER=${DOTNET_TEST_RUNNER}")
 fi
 
+# The explicit .NET workspace: forwarded when set so the container sees the
+# same solution or project selection the host asked for.
+TOOL_WORKSPACE_ARGS=()
+if [[ -n "${TOOL_WORKSPACE:-}" ]]; then
+    TOOL_WORKSPACE_ARGS=(-e "TOOL_WORKSPACE=${TOOL_WORKSPACE}")
+fi
+
 # Reflect is read-only and needs only the content cache read-only, to read the
 # last timed run record; explain and audit mount no cache volumes either.
 CACHE_ARGS=()
@@ -251,6 +258,7 @@ STATUS=0
     "${BASE_ARGS[@]}" \
     "${CONCURRENCY_ARGS[@]}" \
     "${DOTNET_RUNNER_ARGS[@]}" \
+    "${TOOL_WORKSPACE_ARGS[@]}" \
     "${HOST_ARGS[@]}" \
     "${LOCAL_RUNTIME_ARGS[@]}" \
     --workdir /repo \

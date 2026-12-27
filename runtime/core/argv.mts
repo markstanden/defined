@@ -308,6 +308,23 @@ const DEDICATED_PARSERS = new Map<string, (input: { argv: string[] }) => ParsedC
 /** The result verbs: the timed gate run, dispatched through parseResultVerb. */
 const RESULT_VERBS: ReadonlySet<string> = new Set(["comply", "verify", "scan"]);
 
+/** Return a parsed help command when argv is `<known-verb> -h|--help`. */
+function subcommandHelp({ argv }: { argv: string[] }): ParsedCommand | undefined {
+    if (argv.length !== 2 || (argv[1] !== "-h" && argv[1] !== "--help")) {
+        return undefined;
+    }
+    const verb = argv[0] as string;
+    if (!DEDICATED_PARSERS.has(verb) && !RESULT_VERBS.has(verb)) {
+        return undefined;
+    }
+    return {
+        verb: verb as Verb,
+        help: true,
+        presentation: DEFAULT_PRESENTATION,
+        timings: false,
+    };
+}
+
 /**
  * Parse the positional verb and its flags. Returns help for `-h`/`--help`;
  * throws a concise usage error for anything else so typos never silently
@@ -321,6 +338,10 @@ export function parseCommand({ argv }: { argv: string[] }): ParsedCommand {
     }
     if (argv[0] === "-h" || argv[0] === "--help") {
         return parseHelp({ argv });
+    }
+    const subHelp = subcommandHelp({ argv });
+    if (subHelp !== undefined) {
+        return subHelp;
     }
     const verb = argv[0] as string;
     const dedicated = DEDICATED_PARSERS.get(verb);

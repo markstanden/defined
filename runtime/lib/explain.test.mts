@@ -263,6 +263,15 @@ test("unknownTopic_advertisesOnlyTopicsExplainServes", () => {
     );
 });
 
+test("unknownTopic_pointsAtPurityForTheEffectVocabulary", () => {
+    // Act
+    const message = unknownTopic("clockish").message;
+
+    // Assert
+    assert.match(message, /effect vocabulary lives under purity/u);
+    assert.match(message, /defined explain purity/u);
+});
+
 test("explainTopic_stepWithoutAStandardsDoc_carriesANotice", async () => {
     // Act
     const e = await explainTopic({
@@ -716,6 +725,36 @@ test("explainTopic_purityRules_routeToThePurityDoc", async () => {
     );
 });
 
+test("explainTopic_clockAndTimerAliases_routeToThePurityDoc", async () => {
+    // Arrange
+    const topics = ["clock", "timer"];
+
+    // Act
+    const explanations = await Promise.all(
+        topics.map((topic) => explainTopic({ topic, repoRoot: "/repo", deps: fakeDeps() })),
+    );
+
+    // Assert
+    assert.deepEqual(
+        explanations.map((explanation) => [explanation.kind, explanation.doc]),
+        topics.map(() => ["rule", "standards/node-purity.md"]),
+    );
+});
+
+test("explainTopic_formatterGuide_routesToTheNodeTestingDoc", async () => {
+    // Act
+    const explanation = await explainTopic({
+        topic: "formatter",
+        repoRoot: "/repo",
+        deps: fakeDeps(),
+    });
+
+    // Assert
+    assert.equal(explanation.kind, "guide");
+    assert.equal(explanation.doc, "standards/testing/node-testing.md");
+    assert.match(explanation.notice ?? "", /Oxfmt/u);
+});
+
 test("explainTopic_auditRuleIds_routeToTheAuditDoc", async () => {
     // Arrange — the ten canon audit rule ids.
     const topics = [
@@ -1003,6 +1042,50 @@ test("explainTopic_defaultFsDeps_readsTheStandardsDoc", async () => {
     assert.ok((e.guidance ?? "").startsWith("# Shell standards"));
 });
 
+test("explainTopic_defaultFsDeps_readsTheShellSuppressionGrammar", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("explain-shell-");
+
+    // Act
+    const e = await explainTopic({
+        topic: "shell",
+        repoRoot,
+        deps: {
+            standardsDirFn: () => resolve(import.meta.dirname, "../../standards"),
+            loadConfigFn: async () => ({ version: "" }),
+        },
+    });
+
+    // Assert
+    assert.match(e.guidance ?? "", /# shellcheck disable=<id> # <category>: <reason>/u);
+    assert.match(e.guidance ?? "", /deliberate/u);
+    assert.match(e.guidance ?? "", /false positive/u);
+    assert.match(e.guidance ?? "", /sourced-library output/u);
+});
+
+test("explainTopic_defaultFsDeps_readsTheAuditGuideDispositionRegisterFormat", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("explain-audit-guide-");
+
+    // Act
+    const e = await explainTopic({
+        topic: "audit",
+        repoRoot,
+        deps: {
+            standardsDirFn: () => resolve(import.meta.dirname, "../../standards"),
+            loadConfigFn: async () => ({ version: "" }),
+        },
+    });
+
+    // Assert
+    assert.equal(e.doc, "standards/run-modes.md");
+    assert.match(e.guidance ?? "", /Disposition register/u);
+    assert.match(
+        e.guidance ?? "",
+        /^\| Rule\s+\| Location\s+\| Verdict\s+\| Reason\s+\| Review \/ removal\s+\|$/mu,
+    );
+});
+
 test("explainTopic_auditRule_defaultFsDeps_readsTheAuditDoc", async () => {
     // Arrange
     const repoRoot = await makeTempDir("explain-audit-");
@@ -1021,6 +1104,27 @@ test("explainTopic_auditRule_defaultFsDeps_readsTheAuditDoc", async () => {
     assert.equal(e.doc, "standards/audit.md");
     assert.match(e.guidance ?? "", /audit\/suppression-marker/u);
     assert.match(e.guidance ?? "", /docs\/defined\/audit\.md/u);
+    assert.match(e.guidance ?? "", /Disposition register/u);
+    assert.match(e.guidance ?? "", /widening scope/u);
+});
+
+test("explainTopic_coverageRule_defaultFsDeps_distinguishesDeclaredFloorsFromTheHouseDefault", async () => {
+    // Arrange
+    const repoRoot = await makeTempDir("explain-coverage-");
+
+    // Act
+    const e = await explainTopic({
+        topic: "coverage/line",
+        repoRoot,
+        deps: {
+            standardsDirFn: () => resolve(import.meta.dirname, "../../standards"),
+            loadConfigFn: async () => ({ version: "" }),
+        },
+    });
+
+    // Assert
+    assert.match(e.guidance ?? "", /house per-file default/u);
+    assert.match(e.guidance ?? "", /declared per-repo `fileMinimums`/u);
 });
 
 test("explainTopic_trims the topic before resolving", async () => {
