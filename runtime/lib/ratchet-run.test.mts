@@ -427,6 +427,45 @@ test("openRatchet does not notice working pureModules additions", async () => {
     }
 });
 
+test("openRatchet ignores a reordered allow capability list", async () => {
+    // Arrange — the branch reorders the same base capability set.
+    const fixture = await makeGitFixture({
+        prefix: "ratchet-run-allow-order-",
+        originHead: true,
+        files: {
+            ".defined.json": configText({
+                purity: {
+                    effects: {
+                        scope: ["lib/**"],
+                        allow: { "lib/x.mts": ["env", "fs"] },
+                    },
+                },
+            }),
+            "lib/x.mts": "export const x = 1;\n",
+        },
+    });
+    await writeFile(
+        join(fixture.dir, ".defined.json"),
+        configText({
+            purity: {
+                effects: {
+                    scope: ["lib/**"],
+                    allow: { "lib/x.mts": ["fs", "env"] },
+                },
+            },
+        }),
+    );
+
+    // Act
+    const session = await openRatchet({ repoRoot: fixture.dir, env: {} });
+    try {
+        // Assert
+        assert.deepEqual(session.notices, []);
+    } finally {
+        await session.dispose();
+    }
+});
+
 test("openRatchet notices a removed node check the base-commit ratchet kept", async () => {
     // Arrange — the base declares two checks; the branch omits one.
     const fixture = await makeGitFixture({

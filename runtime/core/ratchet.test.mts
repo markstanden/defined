@@ -1433,6 +1433,61 @@ test("ignoredRatchetConfig reports nothing when working pureModules additions ch
     });
 });
 
+test("ignoredRatchetConfig ignores a reordered allow capability list", () => {
+    // Arrange — the same capability set in a different order.
+    const base = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/x.mts": ["env", "fs"] },
+            },
+        },
+    });
+    const working = config({
+        purity: {
+            effects: {
+                scope: ["lib/**"],
+                allow: { "lib/x.mts": ["fs", "env"] },
+            },
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["lib/x.mts"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
+test("ignoredRatchetConfig reports a base pureModules selector whose removal is ignored", () => {
+    // Arrange — the branch drops one of two base selectors.
+    const base = config({ purity: { pureModules: ["src/a.ts", "src/b.ts"] } });
+    const working = config({ purity: { pureModules: ["src/a.ts"] } });
+
+    // Act
+    const ignored = ignoredRatchetConfig({
+        base,
+        working,
+        baseFiles: ["src/a.ts", "src/b.ts"],
+        workingFiles: ["src/a.ts", "src/b.ts"],
+    });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: ["purity"],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
 test("ignoredRatchetConfig reports nothing when working settings apply", () => {
     // Arrange
     const base = coverageRepo({ minimums: { line: 90 } });

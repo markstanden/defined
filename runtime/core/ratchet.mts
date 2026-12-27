@@ -1049,6 +1049,16 @@ export function configValuesEqual(left: unknown, right: unknown): boolean {
     return recordsEqual(left, right);
 }
 
+/** True when two capability sets name the same effects in any order. */
+function capabilitiesEqual(left: readonly PurityEffect[], right: readonly PurityEffect[]): boolean {
+    if (left.length !== right.length) {
+        return false;
+    }
+    const sortedLeft = [...left].sort();
+    const sortedRight = [...right].sort();
+    return sortedLeft.every((capability, index) => capability === sortedRight[index]);
+}
+
 /**
  * Working allow entries for paths the ratchet kept at base capabilities. A
  * working entry that matches the effective capabilities is not an ignored
@@ -1066,7 +1076,7 @@ function ignoredAllowEntriesFor({
     const entries: IgnoredAllowEntry[] = [];
     for (const [path, workingEffects] of Object.entries(workingAllow)) {
         const effectiveEffects = effectiveAllow[path] ?? [];
-        if (configValuesEqual(workingEffects, effectiveEffects)) {
+        if (capabilitiesEqual(workingEffects, effectiveEffects)) {
             continue;
         }
         entries.push({
@@ -1140,9 +1150,9 @@ export function ignoredRatchetConfig({
 function canonicalPurityValue(value: unknown): unknown {
     if (Array.isArray(value)) {
         return value.map(canonicalPurityValue).sort((left, right) => {
-            const a = JSON.stringify(left) ?? "";
-            const b = JSON.stringify(right) ?? "";
-            return a < b ? -1 : a > b ? 1 : 0;
+            const a = String(JSON.stringify(left));
+            const b = String(JSON.stringify(right));
+            return a < b ? -1 : 1;
         });
     }
     if (!isRecord(value)) {
