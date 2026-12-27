@@ -1139,9 +1139,11 @@ export function ignoredRatchetConfig({
  */
 function canonicalPurityValue(value: unknown): unknown {
     if (Array.isArray(value)) {
-        return value
-            .map(canonicalPurityValue)
-            .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
+        return value.map(canonicalPurityValue).sort((left, right) => {
+            const a = JSON.stringify(left) ?? "";
+            const b = JSON.stringify(right) ?? "";
+            return a < b ? -1 : a > b ? 1 : 0;
+        });
     }
     if (!isRecord(value)) {
         return value;
