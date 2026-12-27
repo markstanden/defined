@@ -15,6 +15,7 @@ import type {
     LegacyMigration,
     NodeCheck,
     NodeFormatter,
+    PurityBoundaryRule,
     PurityEffect,
 } from "../lib/config.mts";
 import {
@@ -1467,29 +1468,41 @@ test("ignoredRatchetConfig ignores a reordered allow capability list", () => {
     });
 });
 
-test("ignoredRatchetConfig ignores a boundary rule whose selectors are reordered", () => {
-    // Arrange — the same deny rule with its selector lists in a different order.
-    const base = config({
-        purity: {
-            boundaries: [{ from: ["src/a.ts", "src/b.ts"], deny: ["lib/c.mts", "lib/d.mts"] }],
-        },
-    });
-    const working = config({
-        purity: {
-            boundaries: [{ from: ["src/b.ts", "src/a.ts"], deny: ["lib/d.mts", "lib/c.mts"] }],
-        },
-    });
+/** The same boundary rule with its selector lists in a different order. */
+const REORDERED_BOUNDARY_CASES: readonly {
+    readonly name: string;
+    readonly base: PurityBoundaryRule;
+    readonly working: PurityBoundaryRule;
+}[] = [
+    {
+        name: "a deny rule",
+        base: { from: ["src/a.ts", "src/b.ts"], deny: ["lib/c.mts", "lib/d.mts"] },
+        working: { from: ["src/b.ts", "src/a.ts"], deny: ["lib/d.mts", "lib/c.mts"] },
+    },
+    {
+        name: "an allow rule",
+        base: { from: ["src/a.ts", "src/b.ts"], allow: ["lib/c.mts", "lib/d.mts"] },
+        working: { from: ["src/b.ts", "src/a.ts"], allow: ["lib/d.mts", "lib/c.mts"] },
+    },
+];
 
-    // Act
-    const ignored = ignoredRatchetConfig({ base, working });
+for (const row of REORDERED_BOUNDARY_CASES) {
+    test(`ignoredRatchetConfig ignores ${row.name} whose selectors are reordered`, () => {
+        // Arrange
+        const base = config({ purity: { boundaries: [row.base] } });
+        const working = config({ purity: { boundaries: [row.working] } });
 
-    // Assert
-    assert.deepEqual(ignored, {
-        sections: [],
-        removedNodeChecks: [],
-        allowEntries: [],
+        // Act
+        const ignored = ignoredRatchetConfig({ base, working });
+
+        // Assert
+        assert.deepEqual(ignored, {
+            sections: [],
+            removedNodeChecks: [],
+            allowEntries: [],
+        });
     });
-});
+}
 
 test("ignoredRatchetConfig ignores reordered command targets", () => {
     // Arrange — the same two targets declared in a different order.
