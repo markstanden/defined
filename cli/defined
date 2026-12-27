@@ -1230,7 +1230,7 @@ main() {
     out_file="$(mktemp)"
     err_file="$(mktemp)"
     local status=0
-    # shellcheck disable=SC2086 # mount_arg is two words by design
+    # shellcheck disable=SC2086 # deliberate: mount_arg is two words by design
     "${engine}" run --rm \
         "${user_args[@]}" \
         "${net_args[@]}" \

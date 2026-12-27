@@ -18,9 +18,10 @@ Summary: Run `defined explain SC2086` for the rule and its owner; this doc is th
   `[ ]`, and an explicit `return` at the end of every function.
 - The contract is [`standards/shell.md`](../../standards/shell.md); naming is
   [`standards/naming/shell.md`](../../standards/naming/shell.md).
-- An inline suppression is `# shellcheck disable=<id> # <category>: <reason>`,
-  with the category `deliberate`, `false positive` or `sourced-library output`;
-  a bare or file-wide disable is not accepted.
+- An inline suppression uses the form
+  `# shellcheck disable=<id> # <category>: <reason>`, with the category
+  `deliberate`, `false positive` or `sourced-library output`; a bare or
+  file-wide disable is not an accepted remedy.
 
 ## The preferred move
 

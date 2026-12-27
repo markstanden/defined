@@ -162,6 +162,22 @@ for (const verb of ["comply", "verify", "scan", "explain", "reflect", "audit"]) 
     }
 }
 
+// Why not use property here: the rows are the fixed CLI help-flag inventory, not a law.
+for (const flag of ["--help", "-h"]) {
+    test(`parseCommand rejects an unknown verb with ${flag}`, () => {
+        // Act & Assert
+        assert.throws(() => parseCommand({ argv: ["wat", flag] }), /unknown command/u);
+    });
+}
+
+test("parseCommand rejects extra arguments after subcommand help", () => {
+    // Act & Assert
+    assert.throws(
+        () => parseCommand({ argv: ["comply", "--help", "extra"] }),
+        /unexpected argument: --help/u,
+    );
+});
+
 test("parseCommand_rejectsAMissingCommand", () => {
     // Act & Assert
     assert.throws(

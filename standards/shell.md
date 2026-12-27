@@ -25,10 +25,11 @@ effect, use the inline form with a category and a reason:
 # shellcheck disable=<id> # <category>: <reason>
 ```
 
-The observed categories are `deliberate` (the construct is the contract),
+The categories in use are `deliberate` (the construct is the contract),
 `false positive` (the tool misreads the syntax) and `sourced-library output`
 (callers read the variable after sourcing). A bare `# shellcheck disable=SCxxxx`
-without a reason, or a file-wide disable, is not accepted.
+without a reason, or a file-wide disable, is not an accepted remedy; the shell
+step runs shellcheck/shfmt and review checks this convention.
 
 ## Enforcement
 
