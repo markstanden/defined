@@ -14,7 +14,8 @@ per-repo `node.checks` entry. A repo opts in by installing the gate-owned
   its own scripts, not the gate's verdict; a tsconfig option the pinned compiler
   rejects is a finding to fix, not a reason to run an older compiler.
 - The **root project**: the step runs `<repo>/tsconfig.json` only, with
-  `--noEmit --pretty false --incremental false`. A type program is
+  `--noEmit --pretty false --incremental false --noErrorTruncation`, so nested
+  function types keep their full diagnostic detail. A type program is
   whole-project — the tsconfig's `include`/`exclude` decide the file set, and a
   named-file selection cannot narrow it — so the step takes the whole git
   inventory and is classified with the whole-repo judges (`WHOLE_REPO_STEP_IDS`).

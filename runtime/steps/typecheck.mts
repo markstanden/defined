@@ -64,7 +64,16 @@ const TSCONFIG = "tsconfig.json";
  * `composite` project refuses the flag (TS6379) and writes its build info
  * anyway; that write lands in the no-fix scratch root, never the checkout.
  */
-const TSC_ARGS = ["-p", TSCONFIG, "--noEmit", "--pretty", "false", "--incremental", "false"];
+const TSC_ARGS = [
+    "-p",
+    TSCONFIG,
+    "--noEmit",
+    "--pretty",
+    "false",
+    "--incremental",
+    "false",
+    "--noErrorTruncation",
+];
 
 /** `path(line,col): error TSxxxx: message` — tsc's `--pretty false` shape. */
 const DIAGNOSTIC_RE =

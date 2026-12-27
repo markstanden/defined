@@ -4354,6 +4354,34 @@ test("main prints usage and exits cleanly for --help", async () => {
     assert.deepEqual(exits, []);
 });
 
+test("main prints usage and exits cleanly for subcommand --help", async () => {
+    // Arrange
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const exits: number[] = [];
+    const process = fakeProcess({
+        argv: () => ["node", "comply", "reflect", "--help"],
+        writeStdoutLine: ({ line }) => stdout.push(line),
+        writeStderrLine: ({ line }) => stderr.push(line),
+        setExitCode: ({ code }) => exits.push(code),
+    });
+
+    // Act
+    await main({
+        process,
+        io: {
+            print: (line) => stdout.push(line),
+            error: (line) => stderr.push(line),
+        },
+    });
+
+    // Assert
+    assert.equal(stdout.length, 1);
+    assert.match(stdout[0]!, /^usage: defined comply/u);
+    assert.deepEqual(stderr, []);
+    assert.deepEqual(exits, []);
+});
+
 test("main reports a usage error and sets exit 2", async () => {
     // Arrange
     const stdout: string[] = [];

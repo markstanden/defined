@@ -1045,7 +1045,10 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     spawns nothing extra. `global.json` is read from that directory (the repo,
     or the scratch copy for read-only `verify`). Both launchers
     forward a non-empty `DOTNET_TEST_RUNNER` into the container, and the
-    managed workflow forwards the repository variable of the same name. When
+    managed workflow forwards the repository variable of the same name. Both
+    launchers and the managed workflow also forward a non-empty
+    `TOOL_WORKSPACE` (the managed workflow from the repository variable of the
+    same name) for an explicit solution or project selection. When
     MTP is selected, it runs `dotnet test --solution <workspace>` or
     `--project <workspace>` (MTP mode rejects a positional solution); any other
     value, or no file, keeps the default VSTest positional call. MTP mode

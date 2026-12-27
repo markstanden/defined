@@ -27,6 +27,7 @@ const TSC_ARGS = [
     "false",
     "--incremental",
     "false",
+    "--noErrorTruncation",
 ];
 
 test("runTypecheckStep skips when no root tsconfig is tracked", async () => {

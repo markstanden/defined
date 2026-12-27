@@ -797,6 +797,36 @@ test("forwards no DOTNET_TEST_RUNNER env when the caller names none", async () =
     });
 });
 
+test("forwards TOOL_WORKSPACE to the engine when the caller names one", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { TOOL_WORKSPACE: "/repo/tools/app.sln" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.match(run!, /-e TOOL_WORKSPACE=\/repo\/tools\/app\.sln( |$)/u);
+    });
+});
+
+test("forwards no TOOL_WORKSPACE env when the caller names none", async () => {
+    await withFixture("abc12345", async (fixture) => {
+        // Arrange
+        const env = { TOOL_WORKSPACE: "" };
+
+        // Act
+        const r = await runLauncher({ fixture, args: ["verify"], env });
+
+        // Assert
+        assert.equal(r.status, 0);
+        const run = r.log.find((line) => line.startsWith("run --rm"));
+        assert.doesNotMatch(run!, /TOOL_WORKSPACE/u);
+    });
+});
+
 test("forwards the host machine name as DEFINED_HOST for timings identity", async () => {
     await withFixture("abc12345", async (fixture) => {
         // Arrange
