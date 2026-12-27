@@ -135,6 +135,8 @@ const RED_FILES: Record<string, string> = {
         "export function globalWait() { globalThis.Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); }",
         "export function globalWaitAsync() { return globalThis.Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(4)), 0, 0); }",
         "export function globalNotify() { return globalThis.Atomics.notify(new Int32Array(new SharedArrayBuffer(4)), 0); }",
+        "export function boundWait() { return Atomics.wait.bind(null); }",
+        "export function globalBoundWait() { return globalThis.Atomics.wait.bind(null); }",
         "",
     ].join("\n"),
     "lib/pure/meta-url.mts": ["export function url() { return import.meta.url; }", ""].join("\n"),
@@ -443,14 +445,16 @@ test(
             );
 
             // Ambient effects, including globalThis, literal keys, import.meta.env
-            // and the blocking Atomics timing operations.
+            // and the blocking Atomics timing operations. A chained member is one
+            // expression and reports once, as the member itself.
             const ambient = byFile("lib/pure/ambient.mts");
-            assert.equal(ambient.length, 24);
+            assert.equal(ambient.length, 26);
             const ambientMessages = ambient.map((error) => error.message).join(" ");
             assert.match(ambientMessages, /import\.meta\.env/u);
             assert.match(ambientMessages, /Atomics\.waitAsync/u);
             assert.match(ambientMessages, /Atomics\.notify/u);
             assert.match(ambientMessages, /globalThis\.Atomics\.wait/u);
+            assert.doesNotMatch(ambientMessages, /\.bind\(\)/u);
             // Deterministic metadata, non-timing Atomics and shadowed names stay clean.
             assert.equal(byFile("lib/pure/meta-url.mts").length, 0);
             assert.equal(byFile("lib/pure/atomics-load.mts").length, 0);

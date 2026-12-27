@@ -164,12 +164,22 @@ test("memberPath resolves nested static keys and gives up on a dynamic link", ()
 test("isImportMetaEnv recognises only env member chains rooted at import.meta", () => {
     // Arrange — fixed import.meta syntax forms; a constructed key is unread.
     const meta = { type: "MetaProperty", meta: identifier("import"), property: identifier("meta") };
+    const newTarget = {
+        type: "MetaProperty",
+        meta: identifier("new"),
+        property: identifier("target"),
+    };
     const env = member(meta, identifier("env"));
     const cases: Array<[string, Record<string, unknown>, boolean]> = [
         ["import.meta.env", env, true],
         ["import.meta.env.MODE", member(env, identifier("MODE")), true],
         ["import.meta.env[name]", member(env, identifier("name"), true), true],
         ['import.meta["env"]', member(meta, literal("env"), true), true],
+        [
+            "(import.meta as Meta).env",
+            member({ type: "TSAsExpression", expression: meta }, identifier("env")),
+            true,
+        ],
         ["import.meta", meta, false],
         ["import.meta.url", member(meta, identifier("url")), false],
         [
@@ -177,6 +187,7 @@ test("isImportMetaEnv recognises only env member chains rooted at import.meta", 
             member(member(meta, identifier("name"), true), identifier("env")),
             false,
         ],
+        ["new.target.env", member(newTarget, identifier("env")), false],
         ["process.env", member(identifier("process"), identifier("env")), false],
     ];
 
@@ -308,6 +319,7 @@ test("ambientEffect names the capability a global exercises", () => {
         ["Atomics", ["load"], null],
         ["Atomics", ["store"], null],
         ["Atomics", ["compareExchange"], null],
+        ["Math", ["wait"], null],
         ["crypto", ["randomUUID"], "random"],
         ["crypto", ["getRandomValues"], "random"],
         ["crypto", ["subtle"], null],

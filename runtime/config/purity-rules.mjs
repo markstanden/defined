@@ -168,7 +168,7 @@ export function builtinEffect(specifier) {
 
 /** The timer effect of an Atomics wait/wake member, else null. */
 function atomicsEffect(name, keys) {
-    if (name !== "Atomics" || !TIMER_ATOMICS.has(keys[0] ?? "")) {
+    if (name !== "Atomics" || !TIMER_ATOMICS.has(keys[0])) {
         return null;
     }
     return "timer";
@@ -601,8 +601,11 @@ export const pureModuleRule = {
             return false;
         }
 
+        // Only the member itself reports: a longer chain such as
+        // `Atomics.wait.bind(...)` is one expression and reports on this link
+        // alone, exactly as `Date.now` does.
         function reportAtomicsMember(node, path) {
-            if (path.base.name !== "Atomics") {
+            if (path.base.name !== "Atomics" || path.keys.length !== 1) {
                 return false;
             }
             const capability = ambientEffect("Atomics", path.keys);
@@ -623,6 +626,7 @@ export const pureModuleRule = {
                 return;
             }
             if (
+                path.keys.length === 2 &&
                 path.keys[0] === "Atomics" &&
                 ambientEffect("Atomics", path.keys.slice(1)) !== null
             ) {
