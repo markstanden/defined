@@ -128,6 +128,13 @@ const RED_FILES: Record<string, string> = {
         'export function globalRandom() { return globalThis["Math"]["random"](); }',
         "export function globalCall() { return globalThis.Date(); }",
         "export function globalNew() { return new globalThis.Date(); }",
+        "export function mode() { return import.meta.env.MODE; }",
+        "export function wait() { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); }",
+        "",
+    ].join("\n"),
+    "lib/pure/meta-url.mts": ["export function url() { return import.meta.url; }", ""].join("\n"),
+    "lib/pure/atomics-load.mts": [
+        "export function read(view: Int32Array) { return Atomics.load(view, 0); }",
         "",
     ].join("\n"),
     "lib/pure/shadow.mts": [
@@ -428,8 +435,12 @@ test(
                 "the first finding must carry the remedy",
             );
 
-            // Ambient effects, including globalThis and literal keys.
-            assert.equal(byFile("lib/pure/ambient.mts").length, 17);
+            // Ambient effects, including globalThis, literal keys, import.meta.env
+            // and the blocking Atomics timing operations.
+            assert.equal(byFile("lib/pure/ambient.mts").length, 19);
+            // Deterministic metadata and non-timing Atomics operations stay clean.
+            assert.equal(byFile("lib/pure/meta-url.mts").length, 0);
+            assert.equal(byFile("lib/pure/atomics-load.mts").length, 0);
             // Direct parameter writes only: a local accumulator is clean.
             assert.equal(byFile("lib/pure/mutate.mts").length, 5);
             // The documented limits stay green: aliases and injected effects.
@@ -621,6 +632,8 @@ const EFFECT_FILES: Record<string, string> = {
                         "lib/proc.mts": ["subprocess"],
                         "lib/clock.mts": ["clock"],
                         "lib/waits.mts": ["timer"],
+                        "lib/atomics-sleep.mts": ["timer"],
+                        "lib/import-meta-env.mts": ["env"],
                         "lib/dead.mts": ["random"],
                     },
                 },
@@ -646,6 +659,36 @@ const EFFECT_FILES: Record<string, string> = {
     "lib/waits.mts": [
         'import { setTimeout as sleep } from "node:timers/promises";',
         "export const wait = (ms: number): Promise<void> => sleep(ms);",
+        "",
+    ].join("\n"),
+    "lib/atomics-sleep.mts": [
+        "export function sleep(ms: number) {",
+        "    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/atomics-load.mts": [
+        "export function read(view: Int32Array) {",
+        "    return Atomics.load(view, 0);",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/import-meta-env.mts": [
+        "export function mode() {",
+        "    return import.meta.env.MODE;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/reads-import-meta-env.mts": [
+        "export function mode() {",
+        "    return import.meta.env.MODE;",
+        "}",
+        "",
+    ].join("\n"),
+    "lib/import-meta-url.mts": [
+        "export function url() {",
+        "    return import.meta.url;",
+        "}",
         "",
     ].join("\n"),
     "lib/imports-timer.mts": [
@@ -726,6 +769,13 @@ test(
             assert.deepEqual(byFile("lib/proc.mts"), []);
             assert.deepEqual(byFile("lib/clock.mts"), []);
             assert.deepEqual(byFile("lib/waits.mts"), []);
+            assert.deepEqual(byFile("lib/atomics-sleep.mts"), []);
+            assert.deepEqual(byFile("lib/atomics-load.mts"), []);
+            assert.deepEqual(byFile("lib/import-meta-env.mts"), []);
+            assert.deepEqual(byFile("lib/import-meta-url.mts"), []);
+            const importMetaEnv = byFile("lib/reads-import-meta-env.mts");
+            assert.equal(importMetaEnv.length, 1);
+            assert.match(importMetaEnv[0]?.message ?? "", /"env"/u);
 
             // An imported effect built-in is the same capability as the global:
             // an undeclared one reports, so a declaration is never dead policy.

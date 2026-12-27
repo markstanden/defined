@@ -581,7 +581,7 @@ const DETERMINISM_RULES: ReadonlyArray<{
     {
         rule: "ambient-environment",
         pattern:
-            /\b(?:Environment\.(?:GetEnvironmentVariable|CurrentDirectory|MachineName)|process\.env|os\.environ|os\.Getenv|getenv\()/g,
+            /\b(?:Environment\.(?:GetEnvironmentVariable|CurrentDirectory|MachineName)|process\.(?:env|argv)|import\.meta\.env|os\.environ|os\.Getenv|getenv\()/g,
         subject: "ambient environment read",
         consequence: "the result depends on the host",
     },

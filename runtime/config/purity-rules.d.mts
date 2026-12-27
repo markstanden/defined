@@ -35,6 +35,9 @@ export function staticMemberKey(member: unknown): string | null;
 /** The static member path (`base` + `keys`), or null when any link is dynamic. */
 export function memberPath(node: unknown): { base: unknown; keys: string[] } | null;
 
+/** True when the member chain reads `import.meta.env`. */
+export function isImportMetaEnv(node: unknown): boolean;
+
 /** The root identifier of a member chain through TypeScript wrappers, or null. */
 export function rootIdentifier(node: unknown): unknown;
 

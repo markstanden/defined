@@ -102,10 +102,11 @@ something, move the read to an adapter and pass the value in — the same remedy
 
 - **Vocabulary.** `clock` (`Date()`, `new Date()`, `Date.now`,
   `performance.now`, `node:perf_hooks`), `timer`
-  (`setTimeout`/`setInterval`/`setImmediate`, `node:timers`), `random`
+  (`setTimeout`/`setInterval`/`setImmediate`, `Atomics.wait`,
+  `Atomics.waitAsync`, `Atomics.notify`, `node:timers`), `random`
   (`Math.random`, ambient `crypto.randomUUID` and the other `crypto.random*`
   members), `console` (`console.*`, `node:console`), `env` (`process.env`,
-  `node:os`),
+  `import.meta.env`, `node:os`),
   `process` (any other `process.*`, `node:process`), `fetch`,
   `fs` (`node:fs`, `node:fs/promises`, `node:sqlite`, any subpath),
   `subprocess` (`node:child_process`, `node:worker_threads`, `node:cluster`),
@@ -370,13 +371,13 @@ are left alone; type-only import-equals is erased and allowed.
 
 Rejected when unresolved (or a parser-lib global with no local definition):
 
-| effect                    | examples                                                               |
-| ------------------------- | ---------------------------------------------------------------------- |
-| process/console/fetch     | `process.env`, `console.log`, `fetch(url)`                             |
-| timers                    | `setTimeout`, `setInterval`, `setImmediate`                            |
-| clock                     | `Date()`, `Date(1)`, `new Date()`, `Date.now`                          |
-| randomness                | `Math.random`                                                          |
-| direct `globalThis` forms | `globalThis.process`, `globalThis["console"]`, `globalThis.Date.now()` |
+| effect                    | examples                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| process/console/fetch     | `process.env`, `import.meta.env`, `console.log`, `fetch(url)`                 |
+| timers                    | `setTimeout`, `setInterval`, `setImmediate`, `Atomics.wait`, `Atomics.notify` |
+| clock                     | `Date()`, `Date(1)`, `new Date()`, `Date.now`                                 |
+| randomness                | `Math.random`                                                                 |
+| direct `globalThis` forms | `globalThis.process`, `globalThis["console"]`, `globalThis.Date.now()`        |
 
 Allowed: `Math.max`, `new Date(0)` and any `new Date(instant)`, `Date.parse`,
 and any lexically shadowed name — a parameter named `process`, a destructured

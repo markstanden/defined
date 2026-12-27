@@ -12,8 +12,8 @@ Summary: Run `defined explain ambient-clock` for the rule and its owner; this do
 ## Facts
 
 - Each rule names one uncontrolled input: the wall clock, a sleep, randomness,
-  environment, locale, a real network, the filesystem, a child process, or debug
-  output left in the test.
+  environment (including `process.argv` and `import.meta.env`), locale, a real
+  network, the filesystem, a child process, or debug output left in the test.
 - The contract is
   [`standards/testing/test-review.md`](../../standards/testing/test-review.md) §
   Rules with a why-note.
@@ -36,9 +36,9 @@ its instant. A temp directory created for a test is cleaned in that test (see
 code's message table, not printed.
 
 When the effect **is** the subject — a clock boundary, a serialisation test over
-a real temporary file, a launcher spawned because the spawn is the behaviour —
-control it and record why with `// Why use <rule-id> here: <how it is
-controlled>`.
+a real temporary file, a launcher spawned because the spawn is the behaviour, a
+test that pins a controlled process-vector default — control it and record why
+with `// Why use <rule-id> here: <how it is controlled>`.
 
 ## Worked example
 

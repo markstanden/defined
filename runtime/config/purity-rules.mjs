@@ -45,6 +45,9 @@ const AMBIENT_GLOBALS = new Set([
 
 const TIMERS = new Set(["setTimeout", "setInterval", "setImmediate"]);
 
+/** The Atomics members that wait on or wake a timer-like blocking operation. */
+const TIMER_ATOMICS = new Set(["wait", "waitAsync", "notify"]);
+
 /** The random members of the ambient `crypto` global; the rest is a digest. */
 const RANDOM_MEMBERS = new Set([
     "getRandomValues",
@@ -163,6 +166,14 @@ export function builtinEffect(specifier) {
     return EFFECT_BUILTINS.get(name.split("/")[0]) ?? null;
 }
 
+/** The timer effect of an Atomics wait/wake member, else null. */
+function atomicsEffect(name, keys) {
+    if (name !== "Atomics" || !TIMER_ATOMICS.has(keys[0] ?? "")) {
+        return null;
+    }
+    return "timer";
+}
+
 /**
  * The effect an ambient global exercises, keyed by the dotted member path
  * from the root identifier (`process.env` → `env`). A bare `process` is
@@ -188,7 +199,7 @@ export function ambientEffect(name, keys) {
     if (name === "crypto") {
         return RANDOM_MEMBERS.has(keys[0]) ? "random" : null;
     }
-    return null;
+    return atomicsEffect(name, keys);
 }
 
 /** The literal key of a member expression (`a.b` or `a["b"]`), else null. */
@@ -221,6 +232,31 @@ export function memberPath(node) {
         return null;
     }
     return { base: current, keys };
+}
+
+/**
+ * True when `node` is an `import.meta` member chain whose first key is `env`.
+ * A dynamic key after `env` keeps the static segment; `import.meta.url` and a
+ * dynamic key before `env` are not env reads.
+ *
+ * @param node A member expression candidate.
+ * @returns Whether the chain reads `import.meta.env`.
+ */
+export function isImportMetaEnv(node) {
+    let current = unwrap(node);
+    const parts = [];
+    while (current?.type === "MemberExpression") {
+        parts.unshift(staticMemberKey(current));
+        current = unwrap(current.object);
+    }
+    if (
+        current?.type !== "MetaProperty" ||
+        current.meta?.name !== "import" ||
+        current.property?.name !== "meta"
+    ) {
+        return false;
+    }
+    return parts[0] === "env";
 }
 
 /** The root identifier of a member chain (`a.b.c` → `a`), else null. */
@@ -565,10 +601,35 @@ export const pureModuleRule = {
             return false;
         }
 
+        function reportAtomicsMember(node, path) {
+            if (path.base.name !== "Atomics") {
+                return false;
+            }
+            const capability = ambientEffect("Atomics", path.keys);
+            if (capability === null) {
+                return false;
+            }
+            report(
+                node,
+                `uses Atomics.${path.keys.join(".")}() (${capability}). Move the blocking or waking operation to the caller.`,
+            );
+            return true;
+        }
+
         function reportGlobalThisMember(node, path) {
             const dotted = path.keys.join(".");
             if (path.keys.length === 1 && AMBIENT_GLOBALS.has(path.keys[0])) {
                 report(node, ambientMessage(path.keys[0]));
+                return;
+            }
+            if (
+                path.keys[0] === "Atomics" &&
+                ambientEffect("Atomics", path.keys.slice(1)) !== null
+            ) {
+                report(
+                    node,
+                    `uses globalThis.Atomics.${path.keys.slice(1).join(".")}() (timer). Move the blocking or waking operation to the caller.`,
+                );
                 return;
             }
             if (dotted === "Date.now") {
@@ -588,7 +649,7 @@ export const pureModuleRule = {
             if (path === null || !ambient(path.base)) {
                 return;
             }
-            if (reportClockMember(node, path)) {
+            if (reportClockMember(node, path) || reportAtomicsMember(node, path)) {
                 return;
             }
             if (path.base.name === "globalThis") {
@@ -709,6 +770,13 @@ export const pureModuleRule = {
             },
             ["MemberExpression"]: (node) => {
                 if (isInTypeQuery(sourceCode, node)) {
+                    return;
+                }
+                if (!isMemberLink(node) && isImportMetaEnv(node)) {
+                    report(
+                        node,
+                        "reads import.meta.env. Pass the environment value in as a parameter and keep the module pure.",
+                    );
                     return;
                 }
                 checkGlobalPath(node);
@@ -1185,6 +1253,9 @@ function effectClassifier({ sourceCode, references }) {
     function memberEffect(node) {
         if (isMemberLink(node) || isInTypeQuery(sourceCode, node)) {
             return null;
+        }
+        if (isImportMetaEnv(node)) {
+            return effect("env", "reads import.meta.env");
         }
         const path = memberPath(node);
         if (path === null || !ambient(path.base)) {
