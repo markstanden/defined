@@ -575,7 +575,15 @@ function unionLayers(
     return [...byRank].map(([rank, selectors]) => ({ rank, selectors }));
 }
 
-/** Dedupe boundary rules by their selectors, first-seen order. */
+/** A copy of a selector list in code-unit order, for order-free identity keys. */
+function orderedSelectors(selectors: readonly string[]): string[] {
+    return [...selectors].sort(compareStrings);
+}
+
+/**
+ * Dedupe boundary rules by their selectors, first-seen order. Selector order
+ * is not identity: a rule whose lists are only reordered is the same rule.
+ */
 function unionBoundaries(
     left: PurityBoundaryRule[] | undefined,
     right: PurityBoundaryRule[] | undefined,
@@ -586,9 +594,9 @@ function unionBoundaries(
         // Both target lists are keyed: an `allow` rule and a `deny` rule may
         // share a `from`, and two `allow` rules may differ only in `allow`.
         const key = JSON.stringify({
-            from: rule.from,
-            deny: rule.deny ?? null,
-            allow: rule.allow ?? null,
+            from: orderedSelectors(rule.from),
+            deny: rule.deny === undefined ? null : orderedSelectors(rule.deny),
+            allow: rule.allow === undefined ? null : orderedSelectors(rule.allow),
         });
         if (!seen.has(key)) {
             seen.add(key);

@@ -1467,6 +1467,48 @@ test("ignoredRatchetConfig ignores a reordered allow capability list", () => {
     });
 });
 
+test("ignoredRatchetConfig ignores a boundary rule whose selectors are reordered", () => {
+    // Arrange — the same deny rule with its selector lists in a different order.
+    const base = config({
+        purity: {
+            boundaries: [{ from: ["src/a.ts", "src/b.ts"], deny: ["lib/c.mts", "lib/d.mts"] }],
+        },
+    });
+    const working = config({
+        purity: {
+            boundaries: [{ from: ["src/b.ts", "src/a.ts"], deny: ["lib/d.mts", "lib/c.mts"] }],
+        },
+    });
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
+test("ignoredRatchetConfig ignores reordered command targets", () => {
+    // Arrange — the same two targets declared in a different order.
+    const run = { file: "src/app.mts", name: "run" };
+    const save = { file: "src/store.mts", name: "save" };
+    const base = config({ purity: { commands: [run, save] } });
+    const working = config({ purity: { commands: [save, run] } });
+
+    // Act
+    const ignored = ignoredRatchetConfig({ base, working });
+
+    // Assert
+    assert.deepEqual(ignored, {
+        sections: [],
+        removedNodeChecks: [],
+        allowEntries: [],
+    });
+});
+
 test("ignoredRatchetConfig reports a base pureModules selector whose removal is ignored", () => {
     // Arrange — the branch drops one of two base selectors.
     const base = config({ purity: { pureModules: ["src/a.ts", "src/b.ts"] } });
