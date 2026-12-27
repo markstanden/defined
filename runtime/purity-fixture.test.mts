@@ -130,11 +130,17 @@ const RED_FILES: Record<string, string> = {
         "export function globalNew() { return new globalThis.Date(); }",
         "export function mode() { return import.meta.env.MODE; }",
         "export function wait() { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); }",
+        "export function waitAsync() { return Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(4)), 0, 0); }",
+        "export function notify() { return Atomics.notify(new Int32Array(new SharedArrayBuffer(4)), 0); }",
+        "export function globalWait() { globalThis.Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); }",
+        "export function globalWaitAsync() { return globalThis.Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(4)), 0, 0); }",
+        "export function globalNotify() { return globalThis.Atomics.notify(new Int32Array(new SharedArrayBuffer(4)), 0); }",
         "",
     ].join("\n"),
     "lib/pure/meta-url.mts": ["export function url() { return import.meta.url; }", ""].join("\n"),
     "lib/pure/atomics-load.mts": [
         "export function read(view: Int32Array) { return Atomics.load(view, 0); }",
+        "export function globalRead(view: Int32Array) { return globalThis.Atomics.load(view, 0); }",
         "",
     ].join("\n"),
     "lib/pure/shadow.mts": [
@@ -145,6 +151,7 @@ const RED_FILES: Record<string, string> = {
         "export const biggest = Math.max(1, 2);",
         "export const epoch = new Date(0);",
         'export const parsed = Date.parse("2020-01-01");',
+        "export function shadowedAtomics(Atomics: { wait: (...args: unknown[]) => unknown }) { return Atomics.wait(1, 2, 3, 4); }",
         "",
     ].join("\n"),
     "lib/pure/mutate.mts": [
@@ -437,10 +444,17 @@ test(
 
             // Ambient effects, including globalThis, literal keys, import.meta.env
             // and the blocking Atomics timing operations.
-            assert.equal(byFile("lib/pure/ambient.mts").length, 19);
-            // Deterministic metadata and non-timing Atomics operations stay clean.
+            const ambient = byFile("lib/pure/ambient.mts");
+            assert.equal(ambient.length, 24);
+            const ambientMessages = ambient.map((error) => error.message).join(" ");
+            assert.match(ambientMessages, /import\.meta\.env/u);
+            assert.match(ambientMessages, /Atomics\.waitAsync/u);
+            assert.match(ambientMessages, /Atomics\.notify/u);
+            assert.match(ambientMessages, /globalThis\.Atomics\.wait/u);
+            // Deterministic metadata, non-timing Atomics and shadowed names stay clean.
             assert.equal(byFile("lib/pure/meta-url.mts").length, 0);
             assert.equal(byFile("lib/pure/atomics-load.mts").length, 0);
+            assert.equal(byFile("lib/pure/shadow.mts").length, 0);
             // Direct parameter writes only: a local accumulator is clean.
             assert.equal(byFile("lib/pure/mutate.mts").length, 5);
             // The documented limits stay green: aliases and injected effects.
@@ -665,11 +679,23 @@ const EFFECT_FILES: Record<string, string> = {
         "export function sleep(ms: number) {",
         "    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);",
         "}",
+        "export function sleepAsync(ms: number) {",
+        "    return Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);",
+        "}",
+        "export function wake(view: Int32Array) {",
+        "    return Atomics.notify(view, 0);",
+        "}",
+        "export function globalSleep(ms: number) {",
+        "    globalThis.Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);",
+        "}",
         "",
     ].join("\n"),
     "lib/atomics-load.mts": [
         "export function read(view: Int32Array) {",
         "    return Atomics.load(view, 0);",
+        "}",
+        "export function globalRead(view: Int32Array) {",
+        "    return globalThis.Atomics.load(view, 0);",
         "}",
         "",
     ].join("\n"),
