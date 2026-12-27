@@ -60,9 +60,9 @@ Summary: Run `defined explain audit` for the read-only gate-circumvention report
   repo-owned disposition register using the format in
   `standards/run-modes.md` § audit.
 - A base-tracked finding first exposed by widening scope in the same branch may
-  be staged with a dated `legacyCodebase` migration (rule ids
-  `audit/legacy-migration`, `defined/effect-adapter`); new code still fails from
-  day one.
+  be staged with a dated `legacyCodebase` migration (audit reports the entry as
+  `audit/legacy-migration`; for purity findings the staged rule is
+  `defined/effect-adapter`); new code still fails from day one.
 - The verb contract and modes are in
   [`standards/run-modes.md`](../../standards/run-modes.md), the rule contract in
   [`standards/audit.md`](../../standards/audit.md); the rule ids are registered

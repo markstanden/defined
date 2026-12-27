@@ -681,6 +681,6 @@ export function unknownTopic(raw: string): Error {
             "defined/import-boundary, defined/import-cycle, " +
             "defined/layer-direction, coverage/<rule>, audit/<rule>, " +
             "and the test-review rule ids (standards/testing/test-review.md); " +
-            "the effect vocabulary lives under purity (clock, timer, env, fs, …)",
+            "the effect vocabulary lives under purity — run 'defined explain purity' for clock, timer, env, fs, …",
     );
 }

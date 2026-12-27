@@ -269,6 +269,7 @@ test("unknownTopic_pointsAtPurityForTheEffectVocabulary", () => {
 
     // Assert
     assert.match(message, /effect vocabulary lives under purity/u);
+    assert.match(message, /defined explain purity/u);
 });
 
 test("explainTopic_stepWithoutAStandardsDoc_carriesANotice", async () => {
