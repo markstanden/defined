@@ -167,9 +167,9 @@ in the command and its configuration:
   machine, benchmark `--test-concurrency=<n>` rather than assuming more is
   faster (oversubscription can slow the suite). `--test-isolation=none` removes
   per-file process startup by running every file in one process, but it also
-  gives up file-level parallelism: on a 16-thread machine it ran about three
-  times slower than the default on a measured consumer suite, so measure
-  before adopting it (small suites are the likelier win).
+  gives up file-level parallelism and ran substantially slower than the default
+  on a measured 16-thread consumer suite, so measure before adopting it (small
+  suites are the likelier win).
 - **Scope instrumentation.** Keep `--test-coverage-include` / `source` to the
   source population, and exclude test files, fixtures, generated output and
   type-only declarations. `--test-coverage-include-all` is useful for

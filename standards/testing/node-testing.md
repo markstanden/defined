@@ -33,9 +33,9 @@ does not substitute its image tools. When `comply` spends its wall time there:
   skipped rather than run twice.
 - **Run a current compiler.** A local `typescript` devDependency is what
   `tsc --noEmit` resolves. TypeScript 7's native compiler is roughly an order
-  of magnitude faster than 6.x on the same tsconfigs — measured on a consumer
-  with two package typechecks, 8.1s (6.0.3) against 0.9s (7.1.2) — so upgrade
-  the local pin before adding wrapper scripts that run compilers in parallel.
+  of magnitude faster than 6.x on the same tsconfigs (measured on a two-package
+  consumer typecheck on a 16-thread host), so upgrade the local pin before
+  adding wrapper scripts that run compilers in parallel.
   The house `typecheck` step already uses the image's TypeScript 7; see
   [`../typecheck.md`](../typecheck.md).
 - **Declare distinct work.** Checks run sequentially inside a package and

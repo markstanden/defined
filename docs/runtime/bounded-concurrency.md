@@ -138,9 +138,12 @@ dependent or conflicting work race. Claim sections follow
 
 - A throwaway gate clone with the `consumer-command:node` lock removed from
   `node-checks` and `node-coverage` was benchmarked with two-run read-only
-  `verify --timings` across nine consumer checkouts on a 16-thread host. Removing
-  the lock left both steps without a resource, so they also overlapped `naming`'s
-  all-resource hold.
+  `verify --timings` (`node tools/perf/bench.mts --verb verify --runs 2`) across
+  nine consumer checkouts on `stormtrooper` (16 threads, AMD Ryzen 7 5700G),
+  2026-12-28; raw output in `/var/tmp/opencode/bench-all.json` and
+  `/var/tmp/opencode/bench-d2-node.json` there. Removing the lock left both
+  steps without a resource, so they also overlapped `naming`'s all-resource
+  hold.
 - Warm-median wall deltas were within ±0.8s on every consumer: six improved by
   at most 0.8s, two .NET repos were unchanged within noise, and one
   light-typecheck consumer was 0.6s slower. Step timings put the real
@@ -148,8 +151,9 @@ dependent or conflicting work race. Claim sections follow
   overlapped a 3.5s coverage run; both commands slowed under contention, and
   much of the apparent run-to-run delta was `node-deps`/cache-volume variance.
 - The .NET consumers' wall time is dominated by the `dotnet` + `dotnet-coverage`
-  pair (about 16.5s of 16.7s and 19.3s of 19.5s); that pair is serialised by the
-  `needs` edge, not a resource lock.
+  pair (about 16.5s of 16.7s and 19.3s of 19.5s); that pair stays serialised by
+  its `needs` edge and shared `dotnet` resource, unaffected by the node-lock
+  experiment.
 
 ### Inferred
 

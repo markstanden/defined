@@ -485,12 +485,13 @@ test("fix mode repairs only files without a cached clean verdict", async () => {
     assert.deepEqual(calls, [["src/b.ts"]]);
 });
 
-test("fix mode caches the post-fix clean verdict so verification lints nothing", async () => {
+test("runEslintStep fix mode caches the post-fix clean verdict so verification lints nothing", async () => {
     // Arrange
     const root = await makeTempDir("quality-eslint-fix-cache-clean-write-");
     await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
     const cacheDir = await makeTempDir("quality-eslint-fix-cache-");
-    const ctx = { ...baseCtx, repoRoot: root, cacheDir };
+    const scratch = { dir: null as string | null };
+    const ctx = { ...baseCtx, repoRoot: root, scratch, cacheDir };
     const fixed = "export const a = 2;\n";
     const fixRunner = (async (input: { cwd?: string }) => {
         const cwd = input.cwd ?? root;
@@ -505,33 +506,32 @@ test("fix mode caches the post-fix clean verdict so verification lints nothing",
             truncated: false,
         };
     }) as typeof import("../../lib/proc.mts").run;
-
-    // Act
-    const fix = await runEslintStep({
-        ctx: { ...ctx, mode: "fix" },
-        trackedFiles: ["src/a.ts"],
-        runner: fixRunner,
-    });
-
-    // Assert
-    assert.equal(fix.status, "pass");
-
-    // Act — verification sees the post-fix bytes, not the pre-fix ones
     const { runner: verifyRunner, calls } = recordingRunner();
     const notes: string[] = [];
-    const verify = await runEslintStep({
-        ctx: { ...ctx, notify: (line) => notes.push(line) },
-        trackedFiles: ["src/a.ts"],
-        runner: verifyRunner,
-    });
+    try {
+        await runEslintStep({
+            ctx: { ...ctx, mode: "fix" },
+            trackedFiles: ["src/a.ts"],
+            runner: fixRunner,
+        });
 
-    // Assert
-    assert.equal(verify.status, "pass");
-    assert.deepEqual(calls, [], "a clean post-fix verdict is reused");
-    assert.deepEqual(notes, ["defined: cache eslint hit=1 miss=0"]);
+        // Act — verification sees the post-fix bytes, not the pre-fix ones
+        const verify = await runEslintStep({
+            ctx: { ...ctx, notify: (line) => notes.push(line) },
+            trackedFiles: ["src/a.ts"],
+            runner: verifyRunner,
+        });
+
+        // Assert
+        assert.equal(verify.status, "pass");
+        assert.deepEqual(calls, [], "a clean post-fix verdict is reused");
+        assert.deepEqual(notes, ["defined: cache eslint hit=1 miss=0"]);
+    } finally {
+        cleanupScratch(scratch);
+    }
 });
 
-test("fix mode caches remaining findings so verification reports them without re-linting", async () => {
+test("runEslintStep fix mode caches remaining findings so verification reports them without re-linting", async () => {
     // Arrange
     const root = await makeTempDir("quality-eslint-fix-cache-findings-");
     await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
@@ -560,19 +560,14 @@ test("fix mode caches remaining findings so verification reports them without re
         cancelled: false,
         truncated: false,
     })) as typeof import("../../lib/proc.mts").run;
-
-    // Act
-    const fix = await runEslintStep({
+    await runEslintStep({
         ctx: { ...ctx, mode: "fix" },
         trackedFiles: ["src/a.ts"],
         runner: fixRunner,
     });
-
-    // Assert — repair passes; verification owns the finding
-    assert.equal(fix.status, "pass");
+    const { runner: verifyRunner, calls } = recordingRunner();
 
     // Act
-    const { runner: verifyRunner, calls } = recordingRunner();
     const verify = await runEslintStep({
         ctx,
         trackedFiles: ["src/a.ts"],
@@ -586,7 +581,7 @@ test("fix mode caches remaining findings so verification reports them without re
     assert.deepEqual(calls, []);
 });
 
-test("fix mode records no cache entry when the repaired file vanishes", async () => {
+test("runEslintStep fix mode records no cache entry when the repaired file vanishes", async () => {
     // Arrange
     const root = await makeTempDir("quality-eslint-fix-cache-vanished-");
     await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
@@ -618,36 +613,95 @@ test("fix mode records no cache entry when the repaired file vanishes", async ()
     assert.equal(existsSync(join(cacheDir, "eslint.json")), false);
 });
 
-test("fix mode does not cache an exit-1 report whose findings list is empty", async () => {
+const uncacheableExitOneReports = [
+    { scenario: "whose findings list is empty", stdout: "[]" },
+    { scenario: "that is unparseable", stdout: "not json" },
+];
+
+for (const row of uncacheableExitOneReports) {
+    test(`runEslintStep fix mode does not cache an exit-1 report ${row.scenario}`, async () => {
+        // Arrange
+        const root = await makeTempDir("quality-eslint-fix-cache-unusable-");
+        await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
+        const cacheDir = await makeTempDir("quality-eslint-fix-cache-");
+        const ctx = { ...baseCtx, repoRoot: root, scratch: { dir: root }, cacheDir };
+        await runEslintStep({
+            ctx: { ...ctx, mode: "fix" },
+            trackedFiles: ["src/a.ts"],
+            runner: failingRunner(row.stdout),
+        });
+        const { runner: verifyRunner, calls } = recordingRunner({
+            eslint: { status: 1, stdout: row.stdout },
+        });
+
+        // Act
+        const verify = await runEslintStep({
+            ctx,
+            trackedFiles: ["src/a.ts"],
+            runner: verifyRunner,
+        });
+
+        // Assert — verification reruns instead of trusting the repair verdict
+        assert.equal(calls.length, 1);
+        assert.equal(verify.status, "fail");
+    });
+}
+
+test("runEslintStep fix mode caches each repaired file's own verdict", async () => {
     // Arrange
-    const root = await makeTempDir("quality-eslint-fix-cache-empty-report-");
-    await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
+    const root = await makeTempDir("quality-eslint-fix-cache-mixed-");
+    await writeTree(root, {
+        "src/a.ts": "export const a = 1;\n",
+        "src/b.ts": "export const b = 2;\n",
+    });
     const cacheDir = await makeTempDir("quality-eslint-fix-cache-");
     const ctx = { ...baseCtx, repoRoot: root, scratch: { dir: root }, cacheDir };
-
-    // Act
-    const fix = await runEslintStep({
+    const report = JSON.stringify([
+        {
+            filePath: join(root, "src/b.ts"),
+            messages: [
+                {
+                    ruleId: "house/test",
+                    severity: 2,
+                    line: 1,
+                    column: 1,
+                    message: "still broken",
+                },
+            ],
+        },
+    ]);
+    const fixRunner = (async () => ({
+        status: 1,
+        stdout: report,
+        stderr: "",
+        signal: null,
+        timedOut: false,
+        cancelled: false,
+        truncated: false,
+    })) as typeof import("../../lib/proc.mts").run;
+    await runEslintStep({
         ctx: { ...ctx, mode: "fix" },
-        trackedFiles: ["src/a.ts"],
-        runner: failingRunner("[]"),
+        trackedFiles: ["src/a.ts", "src/b.ts"],
+        runner: fixRunner,
     });
-
-    // Assert
-    assert.equal(fix.status, "pass");
+    const { runner: verifyRunner, calls } = recordingRunner();
+    const notes: string[] = [];
 
     // Act
-    const { runner: verifyRunner, calls } = recordingRunner({
-        eslint: { status: 1, stdout: "[]" },
-    });
     const verify = await runEslintStep({
-        ctx,
-        trackedFiles: ["src/a.ts"],
+        ctx: { ...ctx, notify: (line) => notes.push(line) },
+        trackedFiles: ["src/a.ts", "src/b.ts"],
         runner: verifyRunner,
     });
 
-    // Assert — verification reruns instead of trusting an unparseable repair verdict
-    assert.equal(calls.length, 1);
+    // Assert — only the dirty file's finding survives, both files come from cache
     assert.equal(verify.status, "fail");
+    assert.deepEqual(
+        verify.errors?.map((error) => error.file),
+        ["src/b.ts"],
+    );
+    assert.deepEqual(calls, []);
+    assert.deepEqual(notes, ["defined: cache eslint hit=2 miss=0"]);
 });
 
 test("fix mode passes when --fix leaves unfixable findings (verification decides, #65)", async () => {

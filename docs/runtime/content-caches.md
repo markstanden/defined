@@ -39,9 +39,10 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   the tool only over files without a cached clean verdict. The `node` formatter
   never writes the cache; the `eslint` repair records its post-fix per-file
   verdict under the file's post-fix content hash (a clean result or the
-  remaining findings; an unparseable or exit-1-empty report records nothing), so
-  the authoritative no-fix pass reuses it instead of linting the same files
-  twice. With every file cached clean, repair spawns neither prettier nor eslint.
+  remaining findings; an unparseable report or an exit-1 report with no findings
+  records nothing), so the authoritative no-fix pass reuses it instead of
+  linting the same files twice. With every file cached clean, repair spawns
+  neither prettier nor eslint.
 - Caching is bypassed for a repo-owned ESLint config (its invalidation inputs
   are not defined), and for a consumer Prettier config or a seeded ESLint config
   that reaches a relative import outside the hashed files. A consumer Prettier

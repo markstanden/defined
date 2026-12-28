@@ -372,7 +372,10 @@ the seeded gate-owned files, root `package.json` and lockfiles, and the
 `.defined.json` overrides; a relative import outside the seeded files bypasses
 it. A repo-owned ESLint config still bypasses the cache. The repair (`comply`)
 pass reads the same cache and runs only over files without a cached clean
-verdict, never writing it. The `purity` step has the same per-file cache, keyed
+verdict: the formatter never writes the cache, while the ESLint repair records
+its post-fix per-file verdict under the post-fix content hash so verification
+reuses it instead of linting the same files again. The `purity` step has the
+same per-file cache, keyed
 by the tool pin, its config and rule module, the resolved policy JSON and the
 hash of the gated JS/TS inventory. Migration base-tree verdicts are cached under
 the base commit, tool pin, rule code and policy.

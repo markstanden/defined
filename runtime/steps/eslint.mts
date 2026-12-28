@@ -551,8 +551,9 @@ function houseConfigEnv(
 /**
  * Cache the verdict an `eslint --fix` run just produced, keyed by the file's
  * post-fix bytes so the no-fix pass can reuse it without linting the same file
- * twice. An unparseable or an exit-1-empty report records nothing, so
- * verification reruns and reports the failure rather than trusting repair.
+ * twice. An unparseable report or an exit-1 report with no findings records
+ * nothing, so verification reruns and reports the failure rather than trusting
+ * repair.
  */
 function recordRepairVerdicts({
     fix,

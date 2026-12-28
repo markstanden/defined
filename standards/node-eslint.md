@@ -57,10 +57,10 @@ consumer's own ESLint version and do not pass the flag.
 - The verification pass caches one ESLint verdict per linted file, keyed by
   the file's content hash and an identity of the tool pin, the house config and
   its imported rule modules, and the `.defined.json` ESLint tunables. A repeat
-  run with no changes spawns no ESLint process: 340 cached files (2.9 MB) took
-  33ms in isolation on a measured consumer. A changed file re-lints only that
-  file; editing the house config, a rule module or the tool pin invalidates the
-  whole manifest once.
+  run with no changes spawns no ESLint process; a cached check is a hash pass
+  over the files, measured in milliseconds on a consumer. A changed file
+  re-lints only that file; editing the house config, a rule module or the tool
+  pin invalidates the whole manifest once.
 - The cache covers the baked house config and a seeded config. A repo-owned
   `eslint.config.*` bypasses caching because its invalidation inputs are not
   defined, so it pays a full lint on every pass; seeding `eslintConfig` keeps
@@ -72,7 +72,8 @@ consumer's own ESLint version and do not pass the flag.
   post-bump lint still uses the machine. The repair pass reads the cache, runs
   `--fix` only on files without a cached clean verdict, and records each
   post-fix verdict under the file's new content hash (a clean result or the
-  remaining findings; an unparseable or exit-1-empty report records nothing),
+  remaining findings; an unparseable report or an exit-1 report with no findings
+  records nothing),
   so the authoritative verification pass reuses it instead of linting the same
   changed files twice. With every file cached clean, repair starts no ESLint
   process.
