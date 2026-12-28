@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
@@ -586,7 +586,39 @@ test("fix mode caches remaining findings so verification reports them without re
     assert.deepEqual(calls, []);
 });
 
-test("fix mode does not cache an exit-1 report with no parseable findings", async () => {
+test("fix mode records no cache entry when the repaired file vanishes", async () => {
+    // Arrange
+    const root = await makeTempDir("quality-eslint-fix-cache-vanished-");
+    await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
+    const cacheDir = await makeTempDir("quality-eslint-fix-cache-");
+    const ctx = { ...baseCtx, repoRoot: root, cacheDir };
+    const fixRunner = (async (input: { cwd?: string }) => {
+        const cwd = input.cwd ?? root;
+        await rm(join(cwd, "src/a.ts"));
+        return {
+            status: 0,
+            stdout: "[]",
+            stderr: "",
+            signal: null,
+            timedOut: false,
+            cancelled: false,
+            truncated: false,
+        };
+    }) as typeof import("../../lib/proc.mts").run;
+
+    // Act
+    const fix = await runEslintStep({
+        ctx: { ...ctx, mode: "fix" },
+        trackedFiles: ["src/a.ts"],
+        runner: fixRunner,
+    });
+
+    // Assert — no hash means no entry and no manifest write
+    assert.equal(fix.status, "pass");
+    assert.equal(existsSync(join(cacheDir, "eslint.json")), false);
+});
+
+test("fix mode does not cache an exit-1 report whose findings list is empty", async () => {
     // Arrange
     const root = await makeTempDir("quality-eslint-fix-cache-empty-report-");
     await writeTree(root, { "src/a.ts": "export const a = 1;\n" });
