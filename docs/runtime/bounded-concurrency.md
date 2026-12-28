@@ -132,6 +132,31 @@ dependent or conflicting work race. Claim sections follow
   a test without one falls back to its `runner = run` default, so direct step tests
   are unchanged.
 
+## Measured overlap across consumers (2026-12-28)
+
+### Facts
+
+- A throwaway gate clone with the `consumer-command:node` lock removed from
+  `node-checks` and `node-coverage` was benchmarked with two-run read-only
+  `verify --timings` across nine consumer checkouts on a 16-thread host. Removing
+  the lock left both steps without a resource, so they also overlapped `naming`'s
+  all-resource hold.
+- Warm-median overlap savings were at most 1.6s (where a 6.3s typecheck and a
+  3.5s coverage run overlapped), and mostly below 0.5s. Both commands slowed
+  under contention; on a consumer whose typecheck became light after a
+  TypeScript 7 upgrade, overlap regressed wall time slightly.
+- The .NET consumers' wall time is dominated by the `dotnet` + `dotnet-coverage`
+  pair (about 16.5s of 16.7s and 19.3s of 19.5s); that pair is serialised by the
+  `needs` edge, not a resource lock.
+
+### Inferred
+
+- Node-family overlap is not worth making the default: the safety contract buys
+  more than the sub-second saving on most repos, and a real design would need an
+  opt-in for consumers that know their checks are read-only and independent.
+  The larger lever on the remaining consumers is their own command work
+  (TypeScript 7 typechecks and coverage command shape), not scheduler overlap.
+
 ## Traps for the next agent
 
 ### Facts
@@ -152,7 +177,8 @@ dependent or conflicting work race. Claim sections follow
 
 ### Open questions
 
-- `--timings` on a real polyglot repo is the measurement to take.
+- Whether an opt-in overlap control is worth its config surface, given the
+  measured savings above.
 
 ## Verification (#70 working tree)
 
