@@ -372,7 +372,10 @@ the seeded gate-owned files, root `package.json` and lockfiles, and the
 `.defined.json` overrides; a relative import outside the seeded files bypasses
 it. A repo-owned ESLint config still bypasses the cache. The repair (`comply`)
 pass reads the same cache and runs only over files without a cached clean
-verdict, never writing it. The `purity` step has the same per-file cache, keyed
+verdict: the formatter never writes the cache, while the ESLint repair records
+its post-fix per-file verdict under the post-fix content hash so verification
+reuses it instead of linting the same files again. The `purity` step has the
+same per-file cache, keyed
 by the tool pin, its config and rule module, the resolved policy JSON and the
 hash of the gated JS/TS inventory. Migration base-tree verdicts are cached under
 the base commit, tool pin, rule code and policy.
@@ -1134,6 +1137,12 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     - **Minimums are declared only here** (`.defined.json`) — CLI-declared.
       Don't duplicate them in XML (e.g. a coverlet `Threshold`): the gate is
       the single authority.
+    - **Performance** — the coverage command is usually the wall-clock cost.
+      Keep one run, name a duplicated test check in `coverage.node.satisfies`,
+      emit only the lcov reporter in the gate path, and measure
+      `--test-concurrency` / `--test-isolation` for the Node test runner. The
+      gate caches formatter and ESLint verdicts per file, so repeated runs only
+      re-check changed files. Full guidance: `defined explain node-coverage`.
 
     `fileMinimums` applies the same shape per file, so one file falling inside a
     passing average still fails:

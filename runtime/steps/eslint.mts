@@ -306,6 +306,26 @@ function fileFindings({
     return failures.map((message) => toFinding({ file, lines, message }));
 }
 
+/** Error-severity findings from ESLint's JSON output, or undefined when unparseable. */
+function parsedFindings({
+    stdout,
+    fs,
+}: {
+    stdout: string;
+    fs: Pick<FileSystem, "readTextSync">;
+}): Finding[] | undefined {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(stdout);
+    } catch {
+        return undefined;
+    }
+    if (!Array.isArray(parsed)) {
+        return undefined;
+    }
+    return (parsed as EslintFileResult[]).flatMap((raw) => fileFindings({ raw, fs }));
+}
+
 /** Error-severity messages from ESLint's JSON output; [] when unparseable. */
 function parseFindings({
     stdout,
@@ -314,16 +334,7 @@ function parseFindings({
     stdout: string;
     fs: Pick<FileSystem, "readTextSync">;
 }): Finding[] {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(stdout);
-    } catch {
-        return [];
-    }
-    if (!Array.isArray(parsed)) {
-        return [];
-    }
-    return (parsed as EslintFileResult[]).flatMap((raw) => fileFindings({ raw, fs }));
+    return parsedFindings({ stdout, fs }) ?? [];
 }
 
 /** Every finding as a repo-relative diagnostic (complete, never truncated). */
@@ -538,9 +549,53 @@ function houseConfigEnv(
 }
 
 /**
+ * Cache the verdict an `eslint --fix` run just produced, keyed by the file's
+ * post-fix bytes so the no-fix pass can reuse it without linting the same file
+ * twice. An unparseable report or an exit-1 report with no findings records
+ * nothing, so verification reruns and reports the failure rather than trusting
+ * repair.
+ */
+function recordRepairVerdicts({
+    fix,
+    files,
+    workingRoot,
+    cache,
+    fs,
+}: {
+    fix: CommandResult;
+    files: string[];
+    workingRoot: string;
+    cache: FileCache<StepDiagnostic[]> | undefined;
+    fs: Pick<FileSystem, "readTextSync">;
+}): void {
+    if (cache === undefined) {
+        return;
+    }
+    const findings = fix.status === 0 ? [] : parsedFindings({ stdout: fix.stdout, fs });
+    if (findings === undefined || (fix.status === 1 && findings.length === 0)) {
+        return;
+    }
+    const byFile = groupDiagnostics({ findings, workingRoot });
+    let recorded = 0;
+    for (const file of files) {
+        const hash = hashFile({ path: join(workingRoot, file) });
+        if (hash === undefined) {
+            continue;
+        }
+        cache.record({ path: file, hash }, byFile.get(file) ?? []);
+        recorded += 1;
+    }
+    if (recorded > 0) {
+        cache.flush();
+    }
+}
+
+/**
  * The repair pass: run `eslint --fix` and report only a real execution error.
  * Exit 1 means findings were left unfixed — verification reports them — so it
  * is not a failure here; any other non-zero is a crash or config error and is.
+ * The post-fix per-file verdict is recorded in the content cache so the
+ * authoritative no-fix pass reuses it instead of linting the same files again.
  */
 async function repairEslint({
     kind,
@@ -549,6 +604,8 @@ async function repairEslint({
     workingRoot,
     runner,
     env,
+    cache,
+    fs,
 }: {
     kind: ConfigKind;
     configPath: string;
@@ -556,6 +613,8 @@ async function repairEslint({
     workingRoot: string;
     runner: Runner;
     env?: NodeJS.ProcessEnv;
+    cache?: FileCache<StepDiagnostic[]>;
+    fs: Pick<FileSystem, "readTextSync">;
 }): Promise<StepResult> {
     if (files.length === 0) {
         return passed({
@@ -581,6 +640,7 @@ async function repairEslint({
             message: `eslint: fix failed (${KIND_LABEL[kind]}): ${cause}`,
         });
     }
+    recordRepairVerdicts({ fix, files, workingRoot, cache, fs });
     return passed({
         notice: `eslint: fixed ${files.length} file(s) (${KIND_LABEL[kind]})`,
     });
@@ -648,7 +708,8 @@ async function runEslintStepWithPorts({
     const houseEnv = kind === "repo" ? undefined : houseConfigEnv(config, env);
     // Repair (#65): mutate only — eslint --fix. The lint check is the single
     // authoritative no-fix pass; a fix that leaves findings is caught there.
-    // Files with a cached clean verdict skip the repair under the same identity.
+    // Files with a cached clean verdict skip repair under the same identity;
+    // repair records post-fix verdicts so verification does not lint them again.
     if (ctx.mode === "fix") {
         const cache = eslintFileCache({
             ctx,
@@ -664,6 +725,8 @@ async function runEslintStepWithPorts({
             workingRoot,
             runner,
             env: houseEnv,
+            cache,
+            fs,
         });
     }
     // Verification: one authoritative lint, per-file cached where the house
@@ -1211,7 +1274,7 @@ export function eslintCacheIdentity({
     });
 }
 
-/** Files without a cached clean verdict; the repair pass reads the cache, never writes it. */
+/** Files without a cached clean verdict; the repair pass reads and then records post-fix verdicts. */
 function uncleanEslintFiles({
     files,
     workingRoot,
@@ -1239,7 +1302,8 @@ function uncleanEslintFiles({
  * The content cache for this pass: house or seeded config, keyed by its
  * respective identity. Undefined when caching is off (no cache dir), the repo
  * owns its config, or a seeded config reaches a relative import outside its
- * seeded files. The fix pass reads the same cache and never writes it.
+ * seeded files. The fix pass reads the same cache and records post-fix verdicts
+ * so the no-fix pass does not lint the same files again.
  */
 function eslintFileCache({
     ctx,

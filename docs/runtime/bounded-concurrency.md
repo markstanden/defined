@@ -132,6 +132,37 @@ dependent or conflicting work race. Claim sections follow
   a test without one falls back to its `runner = run` default, so direct step tests
   are unchanged.
 
+## Measured overlap across consumers (2026-12-28)
+
+### Facts
+
+- A throwaway gate clone with the `consumer-command:node` lock removed from
+  `node-checks` and `node-coverage` was benchmarked with two-run read-only
+  `verify --timings` (`node tools/perf/bench.mts --verb verify --runs 2`) across
+  nine consumer checkouts on `stormtrooper` (16 threads, AMD Ryzen 7 5700G),
+  2026-12-28; raw output in `/var/tmp/opencode/bench-all.json` and
+  `/var/tmp/opencode/bench-d2-node.json` there. Removing the lock left both
+  steps without a resource, so they also overlapped `naming`'s all-resource
+  hold.
+- Warm-median wall deltas were within ±0.8s on every consumer: six improved by
+  at most 0.8s, two .NET repos were unchanged within noise, and one
+  light-typecheck consumer was 0.6s slower. Step timings put the real
+  critical-path saving at up to ~1.6s on one repo, where a 6.3s typecheck
+  overlapped a 3.5s coverage run; both commands slowed under contention, and
+  much of the apparent run-to-run delta was `node-deps`/cache-volume variance.
+- The .NET consumers' wall time is dominated by the `dotnet` + `dotnet-coverage`
+  pair (about 16.5s of 16.7s and 19.3s of 19.5s); that pair stays serialised by
+  its `needs` edge and shared `dotnet` resource, unaffected by the node-lock
+  experiment.
+
+### Inferred
+
+- Node-family overlap is not worth making the default: the safety contract buys
+  more than the sub-second saving on most repos, and a real design would need an
+  opt-in for consumers that know their checks are read-only and independent.
+  The larger lever on the remaining consumers is their own command work
+  (TypeScript 7 typechecks and coverage command shape), not scheduler overlap.
+
 ## Traps for the next agent
 
 ### Facts
@@ -152,7 +183,8 @@ dependent or conflicting work race. Claim sections follow
 
 ### Open questions
 
-- `--timings` on a real polyglot repo is the measurement to take.
+- Whether an opt-in overlap control is worth its config surface, given the
+  measured savings above.
 
 ## Verification (#70 working tree)
 

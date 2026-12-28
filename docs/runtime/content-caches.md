@@ -36,8 +36,13 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
   files that must be re-run, then merge in file order so a cached and an uncached
   run produce the same diagnostics.
 - The repair (`fix`) pass reads the same cache for `node` and `eslint` and runs
-  the tool only over files without a cached clean verdict; it never writes the
-  cache. With every file cached clean, repair spawns neither prettier nor eslint.
+  the tool only over files without a cached clean verdict. The `node` formatter
+  never writes the cache; the `eslint` repair records its post-fix per-file
+  verdict under the file's post-fix content hash (a clean result or the
+  remaining findings; an unparseable report or an exit-1 report with no findings
+  records nothing), so the authoritative no-fix pass reuses it instead of
+  linting the same files twice. With every file cached clean, repair spawns
+  neither prettier nor eslint.
 - Caching is bypassed for a repo-owned ESLint config (its invalidation inputs
   are not defined), and for a consumer Prettier config or a seeded ESLint config
   that reaches a relative import outside the hashed files. A consumer Prettier
@@ -166,7 +171,8 @@ sections follow [`standards/documentation.md`](../../standards/documentation.md)
 New tests cover: hit/miss reuse, content edit invalidates one file, effective
 config change invalidates all, added/deleted scope, cached-vs-uncached agreement
 (all caching steps), consumer and seeded config identities plus relative-import
-bypass, repair-pass cache reads, purity cache identity and inventory
+bypass, repair-pass cache reads and post-fix eslint verdict recording,
+purity cache identity and inventory
 invalidation, base-tree cache reuse, narrowed-run retention and inventory
 pruning, corrupt manifest shapes tolerated, unwritable flush swallowed,
 `partitionByHash`, metric gating, and the launcher volume.
