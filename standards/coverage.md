@@ -149,6 +149,43 @@ Before adding tests, ask why the line or branch is not hit:
   source, then cover the branch with a named example or a fixed canary row
   rather than pinning the seed.
 
+## Performance
+
+The coverage command dominates a gate run when it is large, so the levers are
+in the command and its configuration:
+
+- **Run the suite once.** If `node.checks` also declares a test command, name
+  it in `coverage.node.satisfies` so `node-checks` skips it instead of running
+  the tests a second time. Keep the coverage command single-pass; splitting
+  scopes into several coverage runs repeats reporter and instrumentation setup.
+- **Emit one reporter in the gate path.** The gate parses
+  `coverage/lcov.info`, so the `lcov` reporter is required and a human
+  reporter (such as `spec`) is optional output. Include it only when the run's
+  log is needed; on a large suite the extra formatting is pure overhead.
+- **Tune the Node test runner.** `node --test` runs test files in child
+  processes, up to roughly the machine's parallelism. On a small or shared
+  machine, benchmark `--test-concurrency=<n>` rather than assuming more is
+  faster (oversubscription can slow the suite). `--test-isolation=none` removes
+  per-file process startup by running every file in one process, but it also
+  gives up file-level parallelism: on a 16-thread machine it ran about three
+  times slower than the default on a measured consumer suite, so measure
+  before adopting it (small suites are the likelier win).
+- **Scope instrumentation.** Keep `--test-coverage-include` / `source` to the
+  source population, and exclude test files, fixtures, generated output and
+  type-only declarations. `--test-coverage-include-all` is useful for
+  enforcing `source` membership of unloaded modules, but it instruments files
+  nothing executes; add the missing tests rather than paying for a module that
+  can never reach the floor.
+- **Do dependency work once.** Restore belongs to `node-deps`; a coverage
+  command that reinstalls or rebuilds unrelated projects repeats that work on
+  every verification pass.
+
+The gate's own content cache does not cover the consumer's test suite — its
+verdict is all-or-nothing — so these command-level choices are the only lever
+on coverage wall time. For `node-checks` (typecheck and lint commands) see
+[`testing/node-testing.md`](testing/node-testing.md) and
+[`node-eslint.md`](node-eslint.md).
+
 ## Verify vs comply
 
 - A read-only `verify` runs the command against a scratch copy of the git scope

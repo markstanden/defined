@@ -1134,6 +1134,12 @@ In the defined source repo, `runtime/comply.sh` forwards the same plus
     - **Minimums are declared only here** (`.defined.json`) — CLI-declared.
       Don't duplicate them in XML (e.g. a coverlet `Threshold`): the gate is
       the single authority.
+    - **Performance** — the coverage command is usually the wall-clock cost.
+      Keep one run, name a duplicated test check in `coverage.node.satisfies`,
+      emit only the lcov reporter in the gate path, and measure
+      `--test-concurrency` / `--test-isolation` for the Node test runner. The
+      gate caches formatter and ESLint verdicts per file, so repeated runs only
+      re-check changed files. Full guidance: `defined explain node-coverage`.
 
     `fileMinimums` applies the same shape per file, so one file falling inside a
     passing average still fails:

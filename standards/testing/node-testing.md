@@ -21,6 +21,28 @@ target with no `dir` fails with `multiple package.json tracked (<paths>); set
 manifest. The `.defined.json` `node` key and its examples are documented in the
 [README](../../README.md).
 
+## Keeping node checks fast
+
+`node-checks` runs the declared commands one after another, inside each package
+in turn, using the package's own `node_modules/.bin` — the gate deliberately
+does not substitute its image tools. When `comply` spends its wall time there:
+
+- **Let coverage own the test run.** If `coverage.node.command` runs the suite
+  and `node.checks` also declares a test command, name that check in
+  `coverage.node.satisfies` (see [`../coverage.md`](../coverage.md)); it is
+  skipped rather than run twice.
+- **Run a current compiler.** A local `typescript` devDependency is what
+  `tsc --noEmit` resolves. TypeScript 7's native compiler is roughly an order
+  of magnitude faster than 6.x on the same tsconfigs — measured on a consumer
+  with two package typechecks, 8.1s (6.0.3) against 0.9s (7.1.2) — so upgrade
+  the local pin before adding wrapper scripts that run compilers in parallel.
+  The house `typecheck` step already uses the image's TypeScript 7; see
+  [`../typecheck.md`](../typecheck.md).
+- **Declare distinct work.** Checks run sequentially inside a package and
+  packages run sequentially, so a repeated lint or typecheck over the same tree
+  pays twice. Prefer one root program or one workspace command where the tool
+  supports it.
+
 ## Testing stack (gate-internal, guidance)
 
 These conventions apply to the `defined` runtime's own `*.test.mts` suite and
