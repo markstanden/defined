@@ -141,10 +141,12 @@ dependent or conflicting work race. Claim sections follow
   `verify --timings` across nine consumer checkouts on a 16-thread host. Removing
   the lock left both steps without a resource, so they also overlapped `naming`'s
   all-resource hold.
-- Warm-median overlap savings were at most 1.6s (where a 6.3s typecheck and a
-  3.5s coverage run overlapped), and mostly below 0.5s. Both commands slowed
-  under contention; on a consumer whose typecheck became light after a
-  TypeScript 7 upgrade, overlap regressed wall time slightly.
+- Warm-median wall deltas were within ±0.8s on every consumer: six improved by
+  at most 0.8s, two .NET repos were unchanged within noise, and one
+  light-typecheck consumer was 0.6s slower. Step timings put the real
+  critical-path saving at up to ~1.6s on one repo, where a 6.3s typecheck
+  overlapped a 3.5s coverage run; both commands slowed under contention, and
+  much of the apparent run-to-run delta was `node-deps`/cache-volume variance.
 - The .NET consumers' wall time is dominated by the `dotnet` + `dotnet-coverage`
   pair (about 16.5s of 16.7s and 19.3s of 19.5s); that pair is serialised by the
   `needs` edge, not a resource lock.
